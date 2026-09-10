@@ -5,6 +5,21 @@ This directory contains the actively developed, cartridge-backed C# translation.
 or use the commands below from this directory. The playable build is fully managed and requires
 the .NET 10 SDK; it no longer builds or deploys a native audio DLL or requires the C++ workload.
 
+`SuperMetroid.slnx` includes all 11 non-Android projects, grouped as apps, libraries, tools,
+and verification. `SuperMetroid.Full.slnx` includes all 12 projects and requires the Android
+workload. See the [current project inventory](../docs/project-inventory.md) for ownership and
+the [shared test support](test-support/README.md) for fixture imports.
+
+Portable import validation is explicitly ROM-free:
+
+```powershell
+dotnet run --project src/SuperMetroid.IntegrationVerification -c Release -- --asset-import
+```
+
+Add a private ROM path and optional reference-audio directory after `--asset-import` for full
+installation tests. Other integration commands retain their flags; the default integration
+suite requires the private ROM and extracted audio in the repository working directory.
+
 This file is the authoritative high-level status summary. Detailed Samus movement coverage,
 original routine addresses, and focused verification evidence live in
 [`MOVEMENT_COVERAGE.md`](MOVEMENT_COVERAGE.md). A translated focused audit proves the named
@@ -73,6 +88,33 @@ DPI awareness is enabled; an actual cross-monitor transition remains unverified.
 See [build and packaging](D3D11_BUILD.md), [coverage and performance](RENDERER_MIGRATION.md),
 and the [remaining acceptance gates](RENDERER_ACCEPTANCE_AUDIT.md). Issue #321 is
 not yet fully qualified. RDP reconnect testing is explicitly deferred by the user.
+
+### Development smoke audits
+
+Development smoke audits now run through `SuperMetroid.DesktopVerification`, rather than
+the player executable. Their argument names and ROM/recording parameters are unchanged:
+
+```powershell
+dotnet run --project src/SuperMetroid.DesktopVerification -- --keyboard-input-audit
+dotnet run --project src/SuperMetroid.DesktopVerification -- --viewport-layout-audit
+dotnet run --project src/SuperMetroid.DesktopVerification -- --frame-timing-audit
+```
+
+Other migrated switches are `--unhandled-exception-console-audit`, `--github-error-reporter-audit`,
+`--input-batch-audit`, `--state-audit`, `--audio-input-replay-audit`,
+`--full-audio-input-replay-audit`, `--recorded-pause-audio-audit`, `--waveout-audit`,
+`--audio-audit`, `--managed-audio-audit`, and `--pause-audio-audit`.
+`SuperMetroid.Game --replay` remains the player replay command. Its small
+`--dpi-awareness-audit` probe also remains, to verify the actual Game startup policy.
+It checks the STA apartment required by native Windows file dialogs as well as DPI awareness.
+`DesktopVerification --rom-picker-audit <published-Game.dll>` exercises the real Choose ROM
+button on the game's declared entry apartment, briefly opens and cancels its native dialog,
+and does not install content or touch player saves. The desktop publish script includes it.
+
+`csharp/tools/verify-desktop-publish.ps1`, run from the repository root, checks clean
+player/test publishes, identical production dependencies, absence of test types and bundled
+game assets, moved smoke commands, and hidden desktop lifecycle/presentation. Private ROM
+and audio fixtures are copied only into the isolated verification output after packaging checks.
 
 ### Controls
 
@@ -200,7 +242,7 @@ ROM and SRAM bytes, and is therefore not suitable for distribution.
 The headless deterministic round-trip audit is:
 
 ```powershell
-dotnet run --project src/SuperMetroid.Game -- --state-audit "..\Super Metroid.smc"
+dotnet run --project src/SuperMetroid.DesktopVerification -- --state-audit "..\Super Metroid.smc"
 ```
 
 ## Implementation coverage
@@ -331,28 +373,28 @@ live BRR, a PCM loop repeats decoded frames rather than reapplying BRR predictor
 loop boundary, which is the intentional seam that makes arbitrary replacement audio possible.
 
 ```powershell
-dotnet run --project src/SuperMetroid.Game -- --managed-audio-audit
+dotnet run --project src/SuperMetroid.DesktopVerification -- --managed-audio-audit
 ```
 
 For a non-device smoke test that loads the private ROM, runs the real initial upload/music
 sequence, and proves the mixer produced nonzero PCM:
 
 ```powershell
-dotnet run --project src/SuperMetroid.Game -- --audio-audit "..\Super Metroid.smc"
+dotnet run --project src/SuperMetroid.DesktopVerification -- --audio-audit "..\Super Metroid.smc"
 ```
 
 To exercise the Windows `waveOut` queue beyond its six-buffer capacity without a ROM or an
 audible test tone, run:
 
 ```powershell
-dotnet run --project src/SuperMetroid.Game -- --waveout-audit
+dotnet run --project src/SuperMetroid.DesktopVerification -- --waveout-audit
 ```
 
 To replay an always-on controller journal through the managed SPC without opening the window
 or an audio endpoint (useful when an SFX handshake appears to block a door transition):
 
 ```powershell
-dotnet run --project src/SuperMetroid.Game -- --audio-input-replay-audit `
+dotnet run --project src/SuperMetroid.DesktopVerification -- --audio-input-replay-audit `
   "..\input-recordings\SuperMetroid-input-YYYYMMDD-HHMMSS-fff.smrec" `
   "..\Super Metroid.smc"
 ```
@@ -402,25 +444,15 @@ Focused actor and boss flags are defined near the top of
 movement and weapon scripts such as `--jump-script`, `--grapple-script`,
 `--power-bomb-script`, and `--mother-brain-rainbow-script`.
 
-### Room viewer
+### Asset commands
 
-`SuperMetroid.RoomViewer` is a separate diagnostic UI, not the game entry point:
-
-```powershell
-dotnet run --project src/SuperMetroid.RoomViewer
-```
-
-It uses the private ROM plus `../standalone-assets/raw` for static-room and frame-stepping
-inspection. Its optional diagnostic composition modes should not be confused with the normal
-`SuperMetroid.Game` runtime.
-
-### Asset extractor
+Asset operations share the DebugRunner developer executable under the `assets` subcommand.
 
 ```powershell
-dotnet run --project src/SuperMetroid.AssetExtractor -- ../standalone-assets/raw ../standalone-assets/png
-dotnet run --project src/SuperMetroid.AssetExtractor -- audio ../standalone-assets/raw ../standalone-assets/audio
-dotnet run --project src/SuperMetroid.AssetExtractor -- audio-replace ../standalone-assets/audio sample-00-00 replacement.wav preserve
-dotnet run --project src/SuperMetroid.AssetExtractor -- room ../standalone-assets/raw ../standalone-assets/rooms/LandingSite.png
+dotnet run --project src/SuperMetroid.DebugRunner -- assets ../standalone-assets/raw ../standalone-assets/png
+dotnet run --project src/SuperMetroid.DebugRunner -- assets audio ../standalone-assets/raw ../standalone-assets/audio
+dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-replace ../standalone-assets/audio sample-00-00 replacement.wav preserve
+dotnet run --project src/SuperMetroid.DebugRunner -- assets room ../standalone-assets/raw ../standalone-assets/rooms/LandingSite.png
 ```
 
 The extractor produces named raw chunks, PNGs, manifests, composed-room diagnostics, exact SPC
