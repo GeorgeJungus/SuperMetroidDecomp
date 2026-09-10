@@ -7,10 +7,10 @@ namespace SuperMetroid.Core.Hardware;
 public sealed class SnesVram
 {
     /// <summary>The PPU contains 32,768 16-bit VRAM words.</summary>
-    public const int WordCount = 0x8000;
+    public const int WordCount = SnesPpuLayout.VramWordCount;
 
     /// <summary>Two bytes per word gives the physical 64 KiB storage size.</summary>
-    public const int ByteCount = WordCount * 2;
+    public const int ByteCount = SnesPpuLayout.VramByteCount;
 
     private readonly byte[] _bytes = new byte[ByteCount];
 
@@ -73,6 +73,45 @@ public sealed class SnesVram
         bytes.CopyTo(_bytes.AsSpan(destinationByteOffset));
     }
 
+    /// <summary>Loads bytes through Mode 7's high-byte-only $2119 DMA port.</summary>
+    public void LoadMode7CharacterBytes(ReadOnlySpan<byte> bytes, ushort destinationWord = 0)
+    {
+        if (bytes.Length > WordCount)
+            throw new ArgumentOutOfRangeException(nameof(bytes));
+        int destination = destinationWord & 0x7fff;
+        foreach (byte value in bytes)
+        {
+            _bytes[destination * 2 + 1] = value;
+            destination = (destination + 1) & 0x7fff;
+        }
+    }
+
+    /// <summary>Loads bytes through Mode 7's low-byte-only $2118 DMA port.</summary>
+    public void LoadMode7MapBytes(ReadOnlySpan<byte> bytes, ushort destinationWord = 0)
+    {
+        if (bytes.Length > WordCount)
+            throw new ArgumentOutOfRangeException(nameof(bytes));
+        int destination = destinationWord & 0x7fff;
+        foreach (byte value in bytes)
+        {
+            _bytes[destination * 2] = value;
+            destination = (destination + 1) & 0x7fff;
+        }
+    }
+
+    /// <summary>Fills Mode 7 low bytes as repeated writes to $2118 do.</summary>
+    public void FillMode7MapBytes(byte value, int wordCount, ushort destinationWord = 0)
+    {
+        if ((uint)wordCount > WordCount)
+            throw new ArgumentOutOfRangeException(nameof(wordCount));
+        int destination = destinationWord & 0x7fff;
+        for (int index = 0; index < wordCount; index++)
+        {
+            _bytes[destination * 2] = value;
+            destination = (destination + 1) & 0x7fff;
+        }
+    }
+
     /// <summary>
     /// Performs the transfer produced by <c>$80:8C83</c>'s DMA channel 1 setup.
     /// </summary>
@@ -96,13 +135,60 @@ public sealed class SnesVram
         if (sizeInBytes == 0)
             throw new ArgumentOutOfRangeException(nameof(sizeInBytes), "A zero size is the original queue terminator, not a transfer.");
 
+        ExecuteDmaWrite(
+            bus,
+            SnesAddress.FromBusAddress(sourceAddress),
+            sizeInBytes,
+            encodedDestination);
+    }
+
+    /// <summary>
+    /// Executes a literal DMA channel transfer, including the SNES DAS-zero convention.
+    /// </summary>
+    /// <param name="bus">CPU address space from which the DMA channel reads.</param>
+    /// <param name="sourceAddress">Fixed source bank plus initial 16-bit offset.</param>
+    /// <param name="dmaSize">
+    /// Raw 16-bit DAS register. Values one through <c>$FFFF</c> transfer that many bytes;
+    /// zero transfers <c>$10000</c> bytes because the channel decrements through the full
+    /// sixteen-bit counter before reaching zero again.
+    /// </param>
+    /// <param name="encodedDestination">
+    /// Initial VMADD word plus this model's VMAIN-column marker in bit 15.
+    /// </param>
+    public void ExecuteHardwareDmaWrite(
+        ISnesAddressSpace bus,
+        int sourceAddress,
+        ushort dmaSize,
+        ushort encodedDestination)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        if ((uint)sourceAddress > 0x00ff_ffff)
+            throw new ArgumentOutOfRangeException(nameof(sourceAddress), sourceAddress, "DMA source must be a 24-bit CPU address.");
+
+        int effectiveSize = dmaSize == 0 ? 0x10000 : dmaSize;
+        ExecuteDmaWrite(
+            bus,
+            SnesAddress.FromBusAddress(sourceAddress),
+            effectiveSize,
+            encodedDestination);
+    }
+
+    /// <summary>
+    /// Shared mode-$01 transfer loop after a caller has interpreted its own size encoding.
+    /// </summary>
+    private void ExecuteDmaWrite(
+        ISnesAddressSpace bus,
+        SnesAddress sourceAddress,
+        int sizeInBytes,
+        ushort encodedDestination)
+    {
+        if (sizeInBytes is <= 0 or > 0x10000)
+            throw new ArgumentOutOfRangeException(nameof(sizeInBytes));
+
         // $80:8CAA-$80:8CB2 uses the destination sign bit to choose VMAIN. The bit is
         // harmless when written to VMADD because VRAM contains only 15 address bits.
         int destinationWord = encodedDestination & 0x7fff;
         int wordIncrement = (encodedDestination & 0x8000) == 0 ? 1 : 32;
-
-        int sourceBank = sourceAddress & 0x00ff_0000;
-        int sourceOffset = sourceAddress & 0xffff;
 
         for (int byteIndex = 0; byteIndex < sizeInBytes; byteIndex++)
         {
@@ -113,8 +199,8 @@ public sealed class SnesVram
 
             // A-bus DMA increments its 16-bit source offset but leaves the bank register
             // fixed. Explicit wrapping here matters for a transfer beginning at xx:FFFF.
-            int currentSource = sourceBank | ((sourceOffset + byteIndex) & 0xffff);
-            _bytes[vramByteOffset] = bus.ReadByte(currentSource);
+            SnesAddress currentSource = sourceAddress.AddWithinBank(byteIndex);
+            _bytes[vramByteOffset] = bus.ReadByte((int)currentSource);
 
             if (writesHighByte)
             {

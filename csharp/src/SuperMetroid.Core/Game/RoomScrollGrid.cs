@@ -49,15 +49,12 @@ public sealed class RoomScrollGrid
         int heightInScreens)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        if ((uint)sourceAddress > 0x00ff_ffff)
-            throw new ArgumentOutOfRangeException(nameof(sourceAddress));
+        SnesAddress source = SnesAddress.FromBusAddress(sourceAddress);
 
         var grid = new RoomScrollGrid(bus, widthInScreens, heightInScreens);
-        int sourceBank = sourceAddress & 0xff0000;
-        int sourceOffset = sourceAddress & 0xffff;
         for (int index = 0; index < StorageByteCount; index++)
         {
-            byte value = bus.ReadByte(sourceBank | ((sourceOffset + index) & 0xffff));
+            byte value = bus.ReadByte((int)source.AddWithinBank(index));
             grid._cells[index] = value;
             bus.WriteByte(WorkRamAddress + index, value);
         }
@@ -69,6 +66,37 @@ public sealed class RoomScrollGrid
     public static RoomScrollGrid LoadLandingSite(ISnesAddressSpace bus) =>
         LoadExplicit(bus, LandingSiteRomAddress, widthInScreens: 9, heightInScreens: 5);
 
+    /// <summary>
+    /// Builds the implicit scroll table used when a room state's scroll word is nonnegative.
+    /// </summary>
+    /// <remarks>
+    /// This is the literal nested loop at $82:E84A: every row begins as blue/green value
+    /// two, while the final row receives <paramref name="lastRowState" />.
+    /// The remaining bytes in the fixed 50-byte WRAM allocation are cleared because this
+    /// path constructs the buffer rather than copying adjacent ROM bytes into all 50 slots.
+    /// </remarks>
+    public static RoomScrollGrid CreateImplicit(
+        ISnesAddressSpace bus,
+        int widthInScreens,
+        int heightInScreens,
+        RoomScrollState lastRowState)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        RoomScrollStates.Validate(lastRowState, nameof(lastRowState));
+        var grid = new RoomScrollGrid(bus, widthInScreens, heightInScreens);
+        for (int index = 0; index < StorageByteCount; index++)
+        {
+            byte value = index < grid.LogicalCellCount
+                ? (byte)(index / widthInScreens == heightInScreens - 1
+                    ? lastRowState
+                    : RoomScrollState.Green)
+                : (byte)RoomScrollState.RedBoundary;
+            grid._cells[index] = value;
+            bus.WriteByte(WorkRamAddress + index, value);
+        }
+        return grid;
+    }
+
     /// <summary>Reads one raw WRAM index used by the assembly's multiplication arithmetic.</summary>
     public byte ReadStorage(int index)
     {
@@ -76,6 +104,9 @@ public sealed class RoomScrollGrid
             throw new ArgumentOutOfRangeException(nameof(index), index, "Scroll routine indexed outside the 50-byte WRAM buffer.");
         return _cells[index];
     }
+
+    /// <summary>Typed view of one byte inside the owned 50-byte scroll allocation.</summary>
+    public RoomScrollState ReadState(int index) => (RoomScrollState)ReadStorage(index);
 
     /// <summary>
     /// Reads the native WRAM-relative byte selected by a bank-$80 scroll calculation.
@@ -95,15 +126,35 @@ public sealed class RoomScrollGrid
             : _bus.ReadByte(WorkRamAddress + index);
     }
 
+    /// <summary>
+    /// Typed view of a native-relative read, including legal adjacent-WRAM reads. Enum casts
+    /// preserve unexpected byte values; callers can still distinguish every raw state.
+    /// </summary>
+    public RoomScrollState ReadNativeState(int index) =>
+        (RoomScrollState)ReadNativeStorage(index);
+
+    /// <summary>
+    /// Writes one raw byte in the fixed 50-byte scroll allocation. Enemy and PLM scripts use
+    /// literal WRAM indexes rather than logical room coordinates, so this seam preserves their
+    /// overlapping word stores without reverse-engineering them into guessed screen cells.
+    /// </summary>
+    public void SetStorage(int index, RoomScrollState state)
+    {
+        if ((uint)index >= StorageByteCount)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        RoomScrollStates.Validate(state, nameof(state));
+        _cells[index] = (byte)state;
+        _bus.WriteByte(WorkRamAddress + index, (byte)state);
+    }
+
     /// <summary>Updates a logical cell as a scroll PLM would.</summary>
-    public void SetLogicalCell(int x, int y, byte value)
+    public void SetLogicalState(int x, int y, RoomScrollState state)
     {
         if ((uint)x >= WidthInScreens || (uint)y >= HeightInScreens)
             throw new ArgumentOutOfRangeException(nameof(x));
-        if (value > 2)
-            throw new ArgumentOutOfRangeException(nameof(value), "Known room scroll values are red=0, blue=1, or green=2.");
+        RoomScrollStates.Validate(state, nameof(state));
         int index = y * WidthInScreens + x;
-        _cells[index] = value;
-        _bus.WriteByte(WorkRamAddress + index, value);
+        _cells[index] = (byte)state;
+        _bus.WriteByte(WorkRamAddress + index, (byte)state);
     }
 }

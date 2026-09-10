@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Desktop;
 
 namespace SuperMetroid.RoomViewer;
 
@@ -70,6 +71,8 @@ internal sealed class RoomViewerForm : Form
         runtimeTab.Controls.Add(new RuntimePreviewControl(romPath, room));
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
+        // This executable is deliberately limited to focused room/runtime diagnostics.
+        // SuperMetroid.Game owns the normal reset-to-gameplay entry point.
         tabs.TabPages.Add(roomTab);
         tabs.TabPages.Add(runtimeTab);
         Controls.Add(tabs);

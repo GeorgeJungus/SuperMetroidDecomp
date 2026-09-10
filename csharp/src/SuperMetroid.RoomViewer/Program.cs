@@ -1,8 +1,24 @@
 using SuperMetroid.RoomViewer;
+using SuperMetroid.Desktop;
+using System.Runtime.InteropServices;
 
 // WinForms supplies a convenient zero-dependency debug shell on this Windows workstation.
 // The game-facing code remains in SuperMetroid.Core and has no dependency on WinForms;
 // replacing this shell with SDL, MonoGame, or another host will not affect ROM decoding.
+//
+// SEM_FAILCRITICALERRORS prevents Windows from opening a modal critical-error box. The other
+// two flags suppress the general-fault and file-open boxes which can otherwise be displayed by
+// native code below the CLR. Managed exceptions still retain their full diagnostic text below;
+// this changes only where the operating system reports a fatal process error.
+NativeViewerProcess.SetErrorMode(
+    NativeViewerProcess.SemFailCriticalErrors |
+    NativeViewerProcess.SemNoGpFaultErrorBox |
+    NativeViewerProcess.SemNoOpenFileErrorBox);
+
+// Use the same fatal boundary as the playable executable. The full exception remains visible
+// in this console until Enter is pressed, regardless of which managed thread failed.
+UnhandledExceptionConsole.InstallWinFormsHandlers();
+
 ApplicationConfiguration.Initialize();
 
 try
@@ -10,18 +26,12 @@ try
     ViewerStartupPaths paths = ViewerStartupPaths.Resolve(args);
     Application.Run(new RoomViewerForm(paths.RawAssetDirectory, paths.RomPath));
 }
-catch (Exception exception) when (
-    exception is ArgumentException or DirectoryNotFoundException or FileNotFoundException)
+catch (Exception exception)
 {
-    // Startup failures should be actionable when the executable is launched directly. Do
-    // not let WinForms turn a missing private input into a silent process exit or a long
-    // DirectoryNotFoundException from several layers below this boundary.
-    MessageBox.Show(
-        exception.Message,
-        "Super Metroid room viewer",
-        MessageBoxButtons.OK,
-        MessageBoxIcon.Error);
+    return UnhandledExceptionConsole.ReportAndWait(exception);
 }
+
+return Environment.ExitCode;
 
 /// <summary>Resolved private inputs for one viewer process.</summary>
 readonly record struct ViewerStartupPaths(string RawAssetDirectory, string RomPath)
@@ -41,7 +51,7 @@ readonly record struct ViewerStartupPaths(string RawAssetDirectory, string RomPa
     public static ViewerStartupPaths Resolve(string[] arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        IReadOnlyList<string> searchRoots = BuildBoundedSearchRoots();
+        List<string> searchRoots = BuildBoundedSearchRoots();
 
         return arguments.Length switch
         {
@@ -146,7 +156,7 @@ readonly record struct ViewerStartupPaths(string RawAssetDirectory, string RomPa
         Directory.Exists(directory) &&
         File.Exists(Path.Combine(directory, "LevelData_LandingSite.bin"));
 
-    private static IReadOnlyList<string> BuildBoundedSearchRoots()
+    private static List<string> BuildBoundedSearchRoots()
     {
         var roots = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -169,4 +179,18 @@ readonly record struct ViewerStartupPaths(string RawAssetDirectory, string RomPa
             directory = directory.Parent;
         }
     }
+}
+
+/// <summary>
+/// Windows process-error policy used only by this executable host. Keeping the constants named
+/// avoids opaque literals at startup and documents exactly which native dialogs are disabled.
+/// </summary>
+static partial class NativeViewerProcess
+{
+    internal const uint SemFailCriticalErrors = 0x0001;
+    internal const uint SemNoGpFaultErrorBox = 0x0002;
+    internal const uint SemNoOpenFileErrorBox = 0x8000;
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial uint SetErrorMode(uint errorMode);
 }

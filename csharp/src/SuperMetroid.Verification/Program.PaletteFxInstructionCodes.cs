@@ -1,0 +1,261 @@
+using System.Reflection;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Hardware;
+
+internal static partial class Program
+{
+    /// <summary>
+    /// Keeps the complete translated palette-FX dispatcher vocabulary explicit. This
+    /// catches accidental duplicate callbacks and verifies that every executable pointer
+    /// remains in mapped bank-$8D cartridge space.
+    /// </summary>
+    static void VerifyPaletteFxInstructionCodeCatalogs()
+    {
+        AssertPaletteFxCatalog(PaletteFxInstructionCodesType(), expectedCount: 19);
+        AssertPaletteFxCatalog(typeof(PaletteFxSetupCodes), expectedCount: 4);
+        AssertPaletteFxCatalog(typeof(PaletteFxPreInstructionCodes), expectedCount: 9);
+        AssertPaletteFxCatalog(typeof(PaletteFxInstructionListPointers), expectedCount: 5);
+        AssertPaletteFxCatalog(typeof(PaletteFxHeatData), expectedCount: 5, requireMappedPointers: false);
+        VerifyConstructedAudioInstructions();
+
+        string romPath = Path.GetFullPath("Super Metroid.smc");
+        if (!File.Exists(romPath))
+        {
+            Console.WriteLine(
+                "  Palette FX: 37 instruction, setup, pre-instruction, and list " +
+                "pointers are structurally valid; retail ROM reads skipped.");
+            return;
+        }
+
+        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        Type[] catalogs =
+        [
+            PaletteFxInstructionCodesType(),
+            typeof(PaletteFxSetupCodes),
+            typeof(PaletteFxPreInstructionCodes),
+            typeof(PaletteFxInstructionListPointers),
+        ];
+        foreach (Type catalog in catalogs)
+        {
+            foreach (FieldInfo field in GetUshortConstants(catalog))
+            {
+                ushort pointer = (ushort)field.GetRawConstantValue()!;
+                _ = bus.ReadByte(0x8d0000 | pointer);
+            }
+        }
+
+        VerifyBeaconSoundInstruction(bus);
+        VerifyNorfairHeatPaletteHandshake(bus);
+        VerifyNorfairGlowCycles(bus);
+        VerifyTitleGradientTables(bus);
+
+        Console.WriteLine(
+            "  Palette FX: all 37 code/list pointers are ROM-readable; all four audio " +
+            "opcodes and retail $F781's byte/cursor handoff agree.");
+    }
+
+    /// <summary>
+    /// Reproduces issue #253 with the two retail definitions active in native allocation
+    /// order. `$F785` must publish its byte-sized heat index without losing cursor
+    /// alignment; `$F761` must then consume that index, add quarter-energy subdamage, and
+    /// queue the native environmental-damage sound on an eight-frame boundary.
+    /// </summary>
+    private static void VerifyNorfairHeatPaletteHandshake(SuperMetroidAddressSpace bus)
+    {
+        var paletteFx = new RoomPaletteFxSystem();
+        var cgram = new SnesCgram();
+        var samus = new SamusState { Health = 99 };
+        paletteFx.SpawnDefinition(bus, definition: 0xf761, equippedItems: 0);
+        paletteFx.SpawnDefinition(bus, definition: 0xf785, equippedItems: 0);
+
+        int damageSoundCount = 0;
+        for (ushort frame = 0; frame <= 17; frame++)
+        {
+            paletteFx.Step(
+                bus,
+                cgram,
+                samusY: samus.YPosition,
+                equippedItems: samus.EquippedItems,
+                enemyZeroIsDead: false,
+                areaMiniBossDefeated: false,
+                samus,
+                nmiFrameCounter: frame);
+            damageSoundCount += paletteFx.SoundRequests.Count;
+            foreach (PaletteFxSoundRequest request in paletteFx.SoundRequests)
+            {
+                AssertEqual(SoundEffectLibrary3Sounds.EnvironmentalDamage,
+                    request.SoundEffect,
+                    "retail Norfair heat owner publishes native library-three sound");
+                AssertEqual(PaletteFxHeatData.DamageSoundMaximumQueued,
+                    request.MaximumQueued,
+                    "retail Norfair heat owner uses native Max6 queue");
+            }
+            if (frame == 16)
+            {
+                AssertEqual((ushort)1, paletteFx.SamusInHeatPaletteIndex,
+                    "$F785 publishes its second heat phase on its own slot pass");
+                AssertEqual((ushort)0, paletteFx.PreviousSamusInHeatPaletteIndex,
+                    "shared heat owner has not consumed the later slot's phase in the same frame");
+            }
+        }
+
+        AssertEqual((ushort)0x0004, samus.LiquidPhysics.PeriodicDamage,
+            "retail Norfair heat owner carries quarter-units into whole damage");
+        AssertEqual((ushort)0x4000, samus.LiquidPhysics.PeriodicSubDamage,
+            "retail Norfair heat owner retains exact 16.16 fractional carry");
+        AssertEqual((ushort)1, paletteFx.PreviousSamusInHeatPaletteIndex,
+            "shared heat owner consumes $F785 phase on following frame");
+        AssertEqual(2, damageSoundCount,
+            "retail Norfair heat owner publishes on frame-eight boundaries");
+    }
+
+    private static void VerifyConstructedAudioInstructions()
+    {
+        VerifyConstructedSoundInstruction(
+            PaletteFxInstructionCodes.QueueSfx1,
+            SoundEffectLibrary.Library1,
+            sound: 0x11);
+        VerifyConstructedSoundInstruction(
+            PaletteFxInstructionCodes.QueueSfx2,
+            SoundEffectLibrary.Library2,
+            sound: 0x22);
+        VerifyConstructedSoundInstruction(
+            PaletteFxInstructionCodes.QueueSfx3,
+            SoundEffectLibrary.Library3,
+            sound: 0x33);
+
+        (RoomPaletteFxSystem paletteFx, TestAddressSpace bus) =
+            CreateSingleAudioInstruction(PaletteFxInstructionCodes.QueueMusic, operand: 0x05);
+        paletteFx.Step(bus, new SnesCgram(), 0, 0, false, false);
+        AssertEqual(1, paletteFx.MusicRequests.Count,
+            "constructed palette-FX music opcode publishes once");
+        AssertEqual(MusicCommand.SelectTrack(5), paletteFx.MusicRequests[0].Command,
+            "constructed palette-FX music opcode preserves its byte operand");
+        AssertEqual(MusicCommandDelay.EightFrames, paletteFx.MusicRequests[0].Delay,
+            "constructed palette-FX music opcode selects QueueMusic_Delayed8");
+    }
+
+    private static void VerifyConstructedSoundInstruction(
+        ushort instruction,
+        SoundEffectLibrary expectedLibrary,
+        byte sound)
+    {
+        (RoomPaletteFxSystem paletteFx, TestAddressSpace bus) =
+            CreateSingleAudioInstruction(instruction, sound);
+        paletteFx.Step(bus, new SnesCgram(), 0, 0, false, false);
+        AssertEqual(1, paletteFx.SoundRequests.Count,
+            $"constructed {expectedLibrary} palette-FX sound opcode publishes once");
+        AssertEqual(new SoundEffectId(expectedLibrary, sound),
+            paletteFx.SoundRequests[0].SoundEffect,
+            $"constructed {expectedLibrary} palette-FX opcode preserves its byte operand");
+        AssertEqual(PaletteFxAudioQueueLimits.SoundEffects,
+            paletteFx.SoundRequests[0].MaximumQueued,
+            $"constructed {expectedLibrary} palette-FX opcode selects Max6");
+    }
+
+    private static (RoomPaletteFxSystem PaletteFx, TestAddressSpace Bus)
+        CreateSingleAudioInstruction(ushort instruction, byte operand)
+    {
+        const ushort definition = 0x9000;
+        const ushort instructionList = 0x9100;
+        var bus = new TestAddressSpace();
+        bus.WriteBytes(
+            0x8d0000 | definition,
+            [
+                unchecked((byte)PaletteFxSetupCodes.Null),
+                (byte)(PaletteFxSetupCodes.Null >> 8),
+                unchecked((byte)instructionList),
+                (byte)(instructionList >> 8),
+            ]);
+        bus.WriteBytes(
+            0x8d0000 | instructionList,
+            [
+                unchecked((byte)instruction),
+                (byte)(instruction >> 8),
+                operand,
+                0x01, 0x00,
+                unchecked((byte)PaletteFxInstructionCodes.Wait),
+                (byte)(PaletteFxInstructionCodes.Wait >> 8),
+            ]);
+
+        var paletteFx = new RoomPaletteFxSystem();
+        paletteFx.SpawnDefinition(bus, definition, equippedItems: 0);
+        return (paletteFx, bus);
+    }
+
+    /// <summary>
+    /// Reproduces the reported $F781 crash against its real retail bytecode. The assertion
+    /// covers the exact native side effect and the odd one-byte operand/cursor advancement:
+    /// if the interpreter accidentally advances a word, the following timed record fails.
+    /// </summary>
+    private static void VerifyBeaconSoundInstruction(SuperMetroidAddressSpace bus)
+    {
+        var paletteFx = new RoomPaletteFxSystem();
+        var cgram = new SnesCgram();
+        paletteFx.SpawnDefinition(bus, definition: 0xf781, equippedItems: 0);
+
+        int soundFrame = -1;
+        PaletteFxSoundRequest soundRequest = default;
+        for (int frame = 0; frame < 256; frame++)
+        {
+            paletteFx.Step(
+                bus,
+                cgram,
+                samusY: 0,
+                equippedItems: 0,
+                enemyZeroIsDead: false,
+                areaMiniBossDefeated: false);
+            if (paletteFx.SoundRequests.Count == 0)
+                continue;
+            AssertEqual(1, paletteFx.SoundRequests.Count,
+                "$F781 beacon publishes one palette-FX sound call");
+            soundFrame = frame;
+            soundRequest = paletteFx.SoundRequests[0];
+            break;
+        }
+
+        AssertTrue(soundFrame >= 0, "$F781 beacon reaches its sound opcode");
+        AssertEqual(SoundEffectLibrary.Library2, soundRequest.SoundEffect.Library,
+            "$F781 beacon sound uses library two");
+        AssertEqual((byte)0x18, soundRequest.SoundEffect.Value,
+            "$F781 beacon sound preserves byte operand $18");
+        AssertEqual(PaletteFxAudioQueueLimits.SoundEffects, soundRequest.MaximumQueued,
+            "$F781 beacon sound uses QueueSfx2_Max6");
+
+        // The next call must parse the timed palette record immediately after the byte
+        // operand. This is the observable consequence of returning Y+1 at $8D:C67A.
+        paletteFx.Step(
+            bus,
+            cgram,
+            samusY: 0,
+            equippedItems: 0,
+            enemyZeroIsDead: false,
+            areaMiniBossDefeated: false);
+        AssertEqual(0, paletteFx.SoundRequests.Count,
+            "$F781 advances beyond its one-byte sound operand");
+    }
+
+    // Keeping this tiny helper avoids a name collision between the method and the catalog
+    // in diagnostic stack traces while retaining the catalog's precise domain name.
+    private static Type PaletteFxInstructionCodesType() => typeof(PaletteFxInstructionCodes);
+
+    private static void AssertPaletteFxCatalog(
+        Type catalog,
+        int expectedCount,
+        bool requireMappedPointers = true)
+    {
+        FieldInfo[] fields = GetUshortConstants(catalog);
+        AssertEqual(expectedCount, fields.Length, $"{catalog.Name} exhaustive entry count");
+        ushort[] pointers = fields
+            .Select(field => (ushort)field.GetRawConstantValue()!)
+            .ToArray();
+        AssertEqual(pointers.Length, pointers.Distinct().Count(),
+            $"{catalog.Name} contains no duplicate callbacks");
+        if (requireMappedPointers)
+        {
+            foreach (ushort pointer in pointers)
+                AssertTrue(pointer >= 0x8000, $"{catalog.Name} pointer ${pointer:X4} is mapped");
+        }
+    }
+}

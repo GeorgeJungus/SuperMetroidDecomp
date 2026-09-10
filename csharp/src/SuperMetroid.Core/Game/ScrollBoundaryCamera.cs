@@ -29,6 +29,16 @@ public sealed class ScrollBoundaryCamera
     public ushort CameraYSpeed { get; private set; }
     public ushort CameraYSubspeed { get; private set; }
 
+    /// <summary>
+    /// Samus's four previous-position words written at the end of $90:94EC.
+    /// Room-main movement occurs later and must remain visible to the next scroll call.
+    /// Null represents a newly constructed camera without an accepted scrolling pass.
+    /// </summary>
+    public SamusCameraPoint? PreviousSamusPoint { get; private set; }
+
+    /// <summary>Publishes the native previous-position checkpoint after both axes and the scrolling hook.</summary>
+    public void FinishSamusScrolling(SamusCameraPoint current) => PreviousSamusPoint = current;
+
     /// <summary>The mutable 50-byte scroll table consulted by this camera.</summary>
     public RoomScrollGrid Scrolls => _scrolls;
 
@@ -38,6 +48,7 @@ public sealed class ScrollBoundaryCamera
     /// </summary>
     public void SetPosition(int x, int y)
     {
+        PreviousSamusPoint = null;
         int maxX = (_scrolls.WidthInScreens - 1) << 8;
 
         // The vertical maximum depends on blue/green scroll alignment. Starting with the
@@ -51,6 +62,42 @@ public sealed class ScrollBoundaryCamera
         IdealXPosition = XPosition;
         IdealYPosition = YPosition;
     }
+
+    /// <summary>
+    /// Publishes the raw modular layer-one words owned by the door-opening IRQ.
+    /// </summary>
+    /// <remarks>
+    /// The vertical transition routines deliberately begin outside the destination room:
+    /// down starts at destination Y minus <c>$E0</c> (often <c>$FF20</c>) and up starts at
+    /// destination Y plus <c>$FB</c>. These are valid 65C816 coordinates, not entry
+    /// positions to clamp. Keeping this operation separate from <see cref="SetPosition"/>
+    /// prevents ordinary loaders and debug callers from bypassing room-edge validation.
+    /// </remarks>
+    public void SetDoorTransitionPosition(ushort x, ushort y)
+    {
+        PreviousSamusPoint = null;
+        XPosition = x;
+        YPosition = y;
+        XSubposition = 0;
+        YSubposition = 0;
+        IdealXPosition = x;
+        IdealYPosition = y;
+    }
+
+    /// <summary>
+    /// Applies the direct <c>layer1_x_pos</c> write used by bank-$A9 Shitroid AI. Unlike
+    /// entry placement, the cartridge does not clear subposition or replace either ideal
+    /// camera coordinate at this point in the gameplay frame.
+    /// </summary>
+    public void SetLayerOneXFromEnemyAi(ushort xPosition) => XPosition = xPosition;
+
+    /// <summary>
+    /// Applies a direct layer-one Y write made by a room-installed scrolling-finished
+    /// hook. The cartridge changes only <c>Layer1YPosition</c> at this point: fractional
+    /// and ideal-camera words retain the values produced by ordinary scrolling.
+    /// </summary>
+    public void SetLayerOneYFromScrollingFinishedHook(ushort yPosition) =>
+        YPosition = yPosition;
 
     /// <summary>Applies a debug rightward stimulus, then runs <c>$80:A641</c>.</summary>
     public void MoveRight(ushort pixelDistance)
@@ -129,7 +176,7 @@ public sealed class ScrollBoundaryCamera
         // moonwalk movement type $10, or acceleration mode one reverses which facing table
         // applies; pose X direction four is the ROM's right-facing value.
         bool backwards = context.KnockbackDirection != 0
-            || context.MovementType == 0x10
+            || context.MovementType == SamusMovementType.Moonwalking
             || context.XAccelerationMode == 1;
         bool useFacingRightTable = backwards ^ (context.PoseXDirection != 4);
         int distanceSlot = context.CameraDistanceIndex >> 1;
@@ -226,7 +273,7 @@ public sealed class ScrollBoundaryCamera
         int row = ((ushort)(YPosition + 0x0080) >> 8) * _scrolls.WidthInScreens;
         int currentCell = row + (XPosition >> 8);
 
-        if (_scrolls.ReadNativeStorage(currentCell) == 0)
+        if (_scrolls.ReadNativeState(currentCell) == RoomScrollState.RedBoundary)
         {
             // In a red current cell, drift right by camera speed + 2 toward its right edge.
             // If the next cell is also red, discard the fractional screen position and stay
@@ -241,13 +288,13 @@ public sealed class ScrollBoundaryCamera
 
             proposed = candidate;
             int candidateRightCell = row + (proposed >> 8) + 1;
-            XPosition = _scrolls.ReadNativeStorage(candidateRightCell) != 0
+            XPosition = _scrolls.ReadNativeState(candidateRightCell) != RoomScrollState.RedBoundary
                 ? proposed
                 : (ushort)(proposed & 0xff00);
             return;
         }
 
-        if (_scrolls.ReadNativeStorage(currentCell + 1) != 0)
+        if (_scrolls.ReadNativeState(currentCell + 1) != RoomScrollState.RedBoundary)
             return;
 
         // A legal current cell with a red cell to its right is the mirror case: drift left
@@ -263,7 +310,7 @@ public sealed class ScrollBoundaryCamera
 
         proposed = leftCandidate;
         int candidateCell = row + (proposed >> 8);
-        XPosition = _scrolls.ReadNativeStorage(candidateCell) != 0
+        XPosition = _scrolls.ReadNativeState(candidateCell) != RoomScrollState.RedBoundary
             ? proposed
             : unchecked((ushort)((proposed & 0xff00) + 0x0100));
     }
@@ -282,7 +329,7 @@ public sealed class ScrollBoundaryCamera
         // Blue scroll cells align the 224-line gameplay viewport to the top of the screen;
         // red and green cells permit the ROM's $1F-pixel lower alignment. Crucially, the
         // alignment is selected before Y is clamped and remains fixed for this invocation.
-        ushort verticalAlignment = _scrolls.ReadNativeStorage(preClampCell) == 1
+        ushort verticalAlignment = _scrolls.ReadNativeState(preClampCell) == RoomScrollState.Blue
             ? (ushort)0
             : (ushort)0x001f;
         ushort proposed = YPosition;
@@ -295,7 +342,7 @@ public sealed class ScrollBoundaryCamera
             YPosition = roomMaximum;
 
         int currentCell = (YPosition >> 8) * _scrolls.WidthInScreens + centeredXScreen;
-        if (_scrolls.ReadNativeStorage(currentCell) == 0)
+        if (_scrolls.ReadNativeState(currentCell) == RoomScrollState.RedBoundary)
         {
             // A red current cell pushes downward toward its bottom boundary. As in the X
             // routine, a second red cell beyond the candidate causes screen-edge rounding.
@@ -309,13 +356,14 @@ public sealed class ScrollBoundaryCamera
 
             proposed = candidate;
             int belowCandidate = ((candidate >> 8) + 1) * _scrolls.WidthInScreens + centeredXScreen;
-            YPosition = _scrolls.ReadNativeStorage(belowCandidate) != 0
+            YPosition = _scrolls.ReadNativeState(belowCandidate) != RoomScrollState.RedBoundary
                 ? proposed
                 : (ushort)(proposed & 0xff00);
             return;
         }
 
-        if (_scrolls.ReadNativeStorage(currentCell + _scrolls.WidthInScreens) != 0)
+        if (_scrolls.ReadNativeState(currentCell + _scrolls.WidthInScreens) !=
+            RoomScrollState.RedBoundary)
             return;
 
         ushort topBoundary = unchecked((ushort)((YPosition & 0xff00) + verticalAlignment));
@@ -334,7 +382,7 @@ public sealed class ScrollBoundaryCamera
 
         proposed = upwardCandidate;
         int candidateCell = (upwardCandidate >> 8) * _scrolls.WidthInScreens + centeredXScreen;
-        YPosition = _scrolls.ReadNativeStorage(candidateCell) != 0
+        YPosition = _scrolls.ReadNativeState(candidateCell) != RoomScrollState.RedBoundary
             ? proposed
             : unchecked((ushort)((proposed & 0xff00) + 0x0100));
     }
@@ -362,7 +410,7 @@ public sealed class ScrollBoundaryCamera
         // (Y+$80), then the screen immediately to the right of the camera's high X byte.
         int row = ((ushort)(YPosition + 0x0080) >> 8) * _scrolls.WidthInScreens;
         int rightCell = row + (XPosition >> 8) + 1;
-        if (_scrolls.ReadNativeStorage(rightCell) != 0)
+        if (_scrolls.ReadNativeState(rightCell) != RoomScrollState.RedBoundary)
             return;
 
         ushort boundary = (ushort)(XPosition & 0xff00);
@@ -389,7 +437,7 @@ public sealed class ScrollBoundaryCamera
 
         int row = ((ushort)(YPosition + 0x0080) >> 8) * _scrolls.WidthInScreens;
         int currentCell = row + (XPosition >> 8);
-        if (_scrolls.ReadNativeStorage(currentCell) != 0)
+        if (_scrolls.ReadNativeState(currentCell) != RoomScrollState.RedBoundary)
             return;
 
         ushort boundary = unchecked((ushort)((XPosition & 0xff00) + 0x0100));
@@ -406,7 +454,9 @@ public sealed class ScrollBoundaryCamera
 
         // Blue scrolls align the 224-line playfield at +0; red/green scrolls use +$1F.
         // This is the LDY #0 / CMP #1 / LDY #$1F sequence at $80:A8A8-$80:A8C8.
-        ushort verticalAlignment = _scrolls.ReadNativeStorage(currentCell) == 1 ? (ushort)0 : (ushort)0x001f;
+        ushort verticalAlignment = _scrolls.ReadNativeState(currentCell) == RoomScrollState.Blue
+            ? (ushort)0
+            : (ushort)0x001f;
 
         if (SignedDifference(IdealYPosition, YPosition) < 0)
         {
@@ -422,7 +472,8 @@ public sealed class ScrollBoundaryCamera
             // Preserve the assembly branch order: if the physical room maximum was already
             // exceeded, $80:A8F2 branches before reading the cell below. This also prevents
             // a legitimate bottom-row/right-edge camera from indexing beyond $7E:CD51.
-            blockedBelow = _scrolls.ReadNativeStorage(currentCell + _scrolls.WidthInScreens) == 0;
+            blockedBelow = _scrolls.ReadNativeState(currentCell + _scrolls.WidthInScreens) ==
+                RoomScrollState.RedBoundary;
             if (blockedBelow)
             {
                 boundary = unchecked((ushort)((YPosition & 0xff00) + verticalAlignment));
@@ -455,7 +506,7 @@ public sealed class ScrollBoundaryCamera
         }
 
         int currentCell = VerticalCellIndex();
-        if (_scrolls.ReadNativeStorage(currentCell) != 0)
+        if (_scrolls.ReadNativeState(currentCell) != RoomScrollState.RedBoundary)
             return;
 
         ushort boundary = unchecked((ushort)((YPosition & 0xff00) + 0x0100));
@@ -546,7 +597,7 @@ public readonly record struct SamusCameraPoint(
 /// <summary>State branches used by horizontal camera target selection at <c>$90:95B7</c>.</summary>
 public readonly record struct HorizontalCameraContext(
     ushort KnockbackDirection,
-    byte MovementType,
+    SamusMovementType MovementType,
     ushort XAccelerationMode,
     byte PoseXDirection,
     ushort CameraDistanceIndex);

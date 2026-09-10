@@ -1,4 +1,7 @@
 using SuperMetroid.Core.Hardware;
+using static SuperMetroid.Core.Hardware.SnesAddressMath;
+using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Game;
 
@@ -11,34 +14,34 @@ namespace SuperMetroid.Core.Game;
 /// or the Landing Site cinematic actor. Keeping those boundaries blunt is preferable to
 /// filling unported bank-$90 behavior with plausible-looking host code.
 /// </remarks>
-public sealed class SamusState
+public sealed partial class SamusState
 {
-    private const int PoseDefinitions = 0x91b629;
-    private const int AnimationDelayPointerTable = 0x91b010;
-    private const int TopSpritemapBaseIndexTable = 0x929263;
-    private const int BottomSpritemapBaseIndexTable = 0x92945d;
-    private const int PowerSuitPalette = 0x9b9400;
 
-    /// <summary>Pose $01 is “facing right - normal” in the cartridge table.</summary>
-    public const byte FacingRightNormalPose = 0x01;
-
-    /// <summary>Pose $02 is “facing left - normal” in the cartridge table.</summary>
-    public const byte FacingLeftNormalPose = 0x02;
-
-    /// <summary>Pose $09 is “moving right - not aiming” in the cartridge table.</summary>
-    public const byte MovingRightNormalPose = 0x09;
-
-    /// <summary>Pose $0A is “moving left - not aiming” in the cartridge table.</summary>
-    public const byte MovingLeftNormalPose = 0x0a;
-
-    /// <summary>Pose $25 turns a right-facing grounded Samus toward the left.</summary>
-    public const byte TurningRightToLeftPose = 0x25;
-
-    /// <summary>Pose $26 turns a left-facing grounded Samus toward the right.</summary>
-    public const byte TurningLeftToRightPose = 0x26;
+    private byte _pose = SamusPoseIds.FacingRightNormalPose;
 
     /// <summary>Current one-byte pose index, corresponding to WRAM <c>$0A1C</c>.</summary>
-    public byte Pose { get; set; } = FacingRightNormalPose;
+    public byte Pose
+    {
+        get => _pose;
+        set
+        {
+            _pose = value;
+            // Bank $94 reads the global pose word directly while resolving special
+            // elevator doors. Mirror every pose write into the collision snapshot so the
+            // low-level dispatcher can reproduce that test without owning Samus state.
+            Kinematics.CollisionPose = value;
+        }
+    }
+
+    /// <summary>
+    /// Typed view of <see cref="Pose"/> for debugger watches and typed gameplay APIs.
+    /// Explicit casting preserves undefined cartridge bytes for strict diagnostics.
+    /// </summary>
+    public SamusPoseId PoseId
+    {
+        get => (SamusPoseId)_pose;
+        set => Pose = (byte)value;
+    }
 
     /// <summary>Current animation-frame index, corresponding to WRAM <c>$0A96</c>.</summary>
     public ushort AnimationFrame { get; set; }
@@ -53,13 +56,67 @@ public sealed class SamusState
     /// Delay added for speed/liquid physics at WRAM <c>$0A9A</c>. The translated standing
     /// dry-room slice keeps this equal to <see cref="XSpeedDivisor"/>.
     /// </summary>
-    public ushort AnimationFrameBuffer { get; private set; }
+    public ushort AnimationFrameBuffer { get; internal set; }
 
     /// <summary>
     /// Exact bank-$90 fixed-point horizontal-speed registers used by ordinary grounded
     /// right-running movement and exposed independently for debugger inspection.
     /// </summary>
     public SamusHorizontalSpeedState HorizontalSpeed { get; } = new();
+
+    /// <summary>
+    /// Live room-FX surface words and remembered liquid medium. Physics, animation, and
+    /// pose initialization intentionally share this object because the cartridge shares
+    /// WRAM `$195E/$1962/$197E/$0AD2` across all three phases.
+    /// </summary>
+    public SamusLiquidPhysicsState LiquidPhysics { get; } = new();
+
+    /// <summary>
+    /// Stored-shine palette countdown and the special shinespark movement-handler state.
+    /// Its fields map to the reused WRAM words documented on
+    /// <see cref="SamusShinesparkState"/> and remain individually debugger-visible.
+    /// </summary>
+    public SamusShinesparkState Shinespark { get; } = new();
+
+    /// <summary>
+    /// Crystal Flash initiation, ammo cadence, energy restoration, and installed handler
+    /// state. It is deliberately separate from <see cref="Shinespark"/> even though the
+    /// original aliases a few WRAM words between the mutually exclusive effects.
+    /// </summary>
+    public SamusCrystalFlashState CrystalFlash { get; } = new();
+
+    /// <summary>
+    /// X-ray admission, dedicated pose input/movement, beam-angle state, visor palette, and
+    /// teardown. Revealed-block tilemaps and window HDMA remain presentation-owned outputs.
+    /// </summary>
+    public SamusXrayState Xray { get; } = new();
+
+    /// <summary>
+    /// Fatal-damage `$D7/$D8` ownership, death tiles/palettes, whiteout, and suit explosion.
+    /// The outer music wait and post-explosion room fade remain explicit game-state seams.
+    /// </summary>
+    public SamusDeathSequenceState DeathSequence { get; } = new();
+
+    /// <summary>
+    /// Mother Brain/Baby Metroid drain poses, controller calls, and installed falling
+    /// movement handler. Enemy AI remains a separate producer of these literal commands.
+    /// </summary>
+    public SamusDrainedState Drained { get; } = new();
+
+    /// <summary>
+    /// Bank-$90's grabbed-pose hack handler and the narrow bank-$A5 owner-position seam.
+    /// Draygon's enemy AI owns its own flight path; this child owns every Samus-side word.
+    /// </summary>
+    public SamusDraygonGrabbedState DraygonGrabbed { get; } = new();
+
+    /// <summary>
+    /// Ceres Ridley's dedicated bank-$90 push/fall handler. This is not ordinary damage
+    /// knockback: `$90:E119` replaces the movement and gamma-handler pointers without
+    /// consuming energy, and `$90:E1C8` owns Samus until horizontal room collision.
+    /// Keeping that lifetime separate prevents the five-frame hurt timer from ending the
+    /// scripted ejection early or making normal controller input steer it.
+    /// </summary>
+    public SamusCeresRidleyEjectionState CeresRidleyEjection { get; } = new();
 
     /// <summary>
     /// Compatibility/debugger view of <c>samus_x_speed_divisor</c> at WRAM <c>$0A66</c>.
@@ -72,8 +129,249 @@ public sealed class SamusState
         set => HorizontalSpeed.SpeedDivisor = value;
     }
 
-    /// <summary>Current energy used by animation command $F6's low-health branch.</summary>
+    /// <summary>Current energy at WRAM `$09C2`, also used by animation command `$F6`.</summary>
     public ushort Health { get; set; } = 99;
+
+    /// <summary>
+    /// Fractional energy word consumed by `$90:E9CE` before the whole-energy subtraction.
+    /// Ordinary HUD/debug output shows only <see cref="Health"/>, but lava/acid damage uses
+    /// this word's borrow so sub-energy cannot be rounded independently on every frame.
+    /// </summary>
+    public ushort SubunitHealth { get; set; }
+
+    /// <summary>Maximum normal energy at WRAM `$09C4`; defaults to the initial 99.</summary>
+    public ushort MaxHealth { get; set; } = 99;
+
+    /// <summary>Current reserve energy at WRAM `$09D6`.</summary>
+    public ushort ReserveEnergy { get; set; }
+
+    /// <summary>Maximum reserve energy at WRAM `$09D4`.</summary>
+    public ushort MaxReserveEnergy { get; set; }
+
+    /// <summary>Reserve-tank mode at WRAM `$09C0`: zero off, one auto, two manual.</summary>
+    public ushort ReserveTankMode { get; set; }
+
+    /// <summary>Current missiles at WRAM `$09C6`.</summary>
+    public ushort Missiles { get; set; }
+
+    /// <summary>Maximum missiles at WRAM `$09C8`.</summary>
+    public ushort MaxMissiles { get; set; }
+
+    /// <summary>
+    /// Retail WRAM $09D8. Super Metroid never exposes a missile-reserve tank in normal
+    /// play, but its shared restore routine still sends overflow here and caps it at either
+    /// max missiles or 99. Retaining the otherwise-unused word makes enemy drops exact and
+    /// lets a debugger observe the original quirk.
+    /// </summary>
+    public ushort ReserveMissiles { get; set; }
+
+    /// <summary>Current super missiles at WRAM `$09CA`.</summary>
+    public ushort SuperMissiles { get; set; }
+
+    /// <summary>Maximum super missiles at WRAM `$09CC`.</summary>
+    public ushort MaxSuperMissiles { get; set; }
+
+    /// <summary>Current power bombs at WRAM `$09CE`.</summary>
+    public ushort PowerBombs { get; set; }
+
+    /// <summary>Maximum power bombs at WRAM `$09D0`.</summary>
+    public ushort MaxPowerBombs { get; set; }
+
+    /// <summary>Selected HUD item at WRAM <c>$09D2</c>: 0 none, 1 missiles, 2 supers, 3 bombs.</summary>
+    public ushort SelectedHudItem { get; set; }
+
+    /// <summary>Native HUD auto-cancel index at WRAM <c>$0A04</c>.</summary>
+    public ushort AutoCancelHudItemIndex { get; set; }
+
+    /// <summary>
+    /// Debugger-readable identity of the normal-versus-locked Samus state-handler pair.
+    /// Mother Brain command five/<c>$18</c> locks input; command one unlocks it after the
+    /// rainbow beam has narrowed. Movement type alone cannot represent this independent word.
+    /// </summary>
+    public bool InputLocked { get; set; }
+
+    /// <summary>
+    /// Equipped beam bitfield at WRAM `$09A6`. Drained-controller function three replaces
+    /// this with `$1009`, the exact charge/wave/plasma plus hyper-beam configuration.
+    /// </summary>
+    public ushort EquippedBeams { get; set; }
+
+    /// <summary>
+    /// Collected-beam bitfield at WRAM <c>$09A8</c>. Unlike
+    /// <see cref="EquippedBeams"/>, this retains beams disabled from the pause equipment
+    /// screen and is therefore the authoritative ownership word saved to SRAM.
+    /// </summary>
+    public ushort CollectedBeams { get; set; }
+
+    /// <summary>
+    /// WRAM <c>SamusProjectile_FlareCounter</c>. Values at least $003C mean the charge
+    /// beam is fully charged; spin and wall-jump movement use that producer-owned word to
+    /// publish contact-damage index four without owning the projectile charge lifecycle.
+    /// </summary>
+    public ushort ProjectileFlareCounter { get; set; }
+
+    /// <summary>
+    /// WRAM <c>$0CD0</c>, the shared bomb-spread charge timeout. The cartridge clears this
+    /// word in <c>InitializeSamusPose_MorphingTransition</c> at <c>$91:F7E7</c> after a
+    /// successful Morph Ball item check, regardless of the humanoid movement family that
+    /// selected the transition. Keeping it separate from the beam flare counter prevents a
+    /// mid-air morph from accidentally cancelling ordinary arm-cannon charge state.
+    /// </summary>
+    public ushort BombSpreadChargeTimeoutCounter { get; set; }
+
+    /// <summary>
+    /// WRAM <c>$0B5E</c>, <c>PoseTransitionShotDirection</c>. A pose initializer can
+    /// publish one shot direction after the current frame's projectile handler has already
+    /// run. The following frame's bank-$90 producer consumes the low byte, then the normal
+    /// current-state epilogue clears the complete word whether or not allocation succeeded.
+    /// </summary>
+    /// <remarks>
+    /// The high byte is meaningful provenance, not part of the direction: `$8000` marks a
+    /// fresh-shot normal-jump transition and `$0100` marks a moonwalk turn. Keeping the raw
+    /// word visible makes both native producers and the single consumer debugger-auditable.
+    /// </remarks>
+    public ushort PoseTransitionShotDirection { get; private set; }
+
+    /// <summary>WRAM `$0A76`; `$8000` marks Mother Brain's hyper beam as enabled.</summary>
+    public ushort HyperBeam { get; set; }
+
+    /// <summary>
+    /// Equipped-item bitfield corresponding to WRAM <c>$09A2</c>. Bit two ($0004) is Morph
+    /// Ball, bit one ($0002) is Spring Ball, and bit twelve ($1000) is Bombs. Animation
+    /// command $F9 and the Morph-Ball projectile handler read this word directly.
+    /// </summary>
+    public ushort EquippedItems { get; set; }
+
+    /// <summary>
+    /// Collected-item bitfield corresponding to WRAM <c>$09A4</c>. This normally contains
+    /// every equipped item, but equipment-menu toggles can make the two words differ. Enemy
+    /// logic such as the morph-ball eye tests ownership through this word specifically.
+    /// </summary>
+    public ushort CollectedItems { get; set; }
+
+    /// <summary>
+    /// WRAM <c>samus_special_super_palette_flags</c>. Ordinary Metroid command $12 writes
+    /// one while attached; bank-$91 palette handling then increments the word every frame,
+    /// alternating the speed-boost and normal suit palettes until command $13 clears it.
+    /// Bit $8000 belongs to the separate drained/rainbow sequence modeled by
+    /// <see cref="Drained"/> and is therefore never synthesized by Metroid AI.
+    /// </summary>
+    public ushort SpecialSuperPaletteFlags { get; internal set; }
+
+    /// <summary>
+    /// Morph-ball bounce state at WRAM <c>$0B20</c>: zero is not bouncing, one is the first
+    /// rebound, and two is the second rebound. Spring Ball also uses the high byte, but that
+    /// separate movement family is intentionally not folded into the ordinary-ball state.
+    /// </summary>
+    public ushort MorphBallBounceState { get; set; }
+
+    /// <summary>
+    /// WRAM `$0A56`: low byte 1/2/3 is left/straight/right; bit `$0800` marks the bank-$91
+    /// special prospective command as accepted and prevents the same explosion rearming it.
+    /// </summary>
+    public ushort BombJumpDirection { get; set; }
+
+    /// <summary>True for `$90:E025`'s one-frame velocity-initialization handler.</summary>
+    public bool BombJumpStarting { get; set; }
+
+    /// <summary>True while `$90:E032` owns the rising bomb-jump arc.</summary>
+    public bool BombJumpActive { get; set; }
+
+    /// <summary>Bomb command installed RTS pose input; independent of the current movement handler.</summary>
+    public bool BombJumpPoseInputLocked { get; set; }
+
+    /// <summary>
+    /// WRAM `$0A52`: zero means no knockback, one/two mean up-left/up-right, and four/five
+    /// mean down-left/down-right. Value three is the retail routine's unused straight-up
+    /// table entry and is intentionally rejected by the translated live path.
+    /// </summary>
+    public ushort KnockbackDirection { get; set; }
+
+    /// <summary>WRAM `$0A54`: zero moves knockback left; one moves it right.</summary>
+    public ushort KnockbackXDirection { get; set; }
+
+    /// <summary>
+    /// WRAM <c>$0A48</c>, the shared hurt-flash palette counter. Ordinary knockback starts
+    /// it at one, while an active shinespark repeatedly publishes eight and its crash
+    /// handler clears it. Bank <c>$91:D8A5</c> is the sole ordinary consumer: values one
+    /// through six alternate hurt and suit palettes, value forty restores interrupted
+    /// movement audio, and value sixty ends the lifetime.
+    /// </summary>
+    /// <remarks>
+    /// This word belongs to Samus rather than the shinespark child state. Keeping it here
+    /// preserves the cartridge's intentional sharing between unrelated damage, palette,
+    /// and special-movement producers and makes the complete effect debugger-watchable.
+    /// </remarks>
+    public ushort HurtFlashCounter { get; set; }
+
+    /// <summary>
+    /// WRAM <c>ResumeChargingBeamSFXFlag</c>. Hurt-flash recovery sets one at counter forty
+    /// when a non-spinning Samus is still holding a sufficiently charged beam; the native
+    /// post-draw sound handler consumes and clears it later in the same gameplay pass.
+    /// </summary>
+    public ushort ResumeChargingBeamSoundFlag { get; internal set; }
+
+    /// <summary>
+    /// WRAM `$18A8`, the general Samus invincibility timer tested by enemy, projectile,
+    /// ordinary spike, spike-air, and grapple-swing damage producers. Bank `$A0:9169`
+    /// decrements it once near the end of every gameplay frame, after all those producers
+    /// have had an opportunity to reject or publish damage.
+    /// </summary>
+    public ushort InvincibilityTimer { get; set; }
+
+    /// <summary>
+    /// WRAM `$18AA`, initialized to five by bank `$A0` damage collision and decremented once
+    /// per enemy-processing pass. The translated special handler owns movement only while
+    /// this counter remains nonzero.
+    /// </summary>
+    public ushort KnockbackTimer { get; set; }
+
+    /// <summary>
+    /// Ports the two Samus-owned words from <c>DecrementSamusHurtTimers</c> at
+    /// <c>$A0:9169-$9178</c>. This deliberately lives outside every individual movement
+    /// handler: grapple spikes can start the timers without installing knockback movement,
+    /// and the native gameplay tail ages them even while time is frozen.
+    /// </summary>
+    public void DecrementHurtTimers()
+    {
+        if (InvincibilityTimer != 0)
+            InvincibilityTimer--;
+        if (KnockbackTimer != 0)
+            KnockbackTimer--;
+    }
+
+    /// <summary>
+    /// Bank-$9B's grapple-beam state. Keeping this as a named child object makes the original
+    /// WRAM words individually watchable without polluting ordinary Samus kinematics.
+    /// </summary>
+    public SamusGrappleState Grapple { get; } = new();
+
+    /// <summary>
+    /// The independent opening cover, one-OBJ draw, and tile-$1F DMA used by aimed weapon
+    /// poses. Its state is driven by HUD selection rather than by the body animation timer.
+    /// </summary>
+    public SamusArmCannonState ArmCannon { get; } = new();
+
+    /// <summary>
+    /// Packed five-call visor color cycle used only by backdrop-color-math rooms.
+    /// </summary>
+    public SamusVisorPaletteState VisorPalette { get; } = new();
+
+    /// <summary>
+    /// Native WRAM <c>EnemyIndexToShake</c>, written when an ordinary or grapple wall jump
+    /// launches from a solid/frozen enemy instead of room terrain.
+    /// </summary>
+    /// <remarks>
+    /// Enemy AI owns consumption of this word. Retaining the slot index now makes the
+    /// movement result complete even before the general live-enemy update loop is translated.
+    /// </remarks>
+    public ushort EnemyIndexToShake { get; set; } = 0xffff;
+
+    /// <summary>
+    /// Host-visible equivalent of movement-handler pointer `$90:DF38`. It is separate from
+    /// movement type `$0A` because the cartridge also uses that type for crystal-flash art.
+    /// </summary>
+    public bool KnockbackActive { get; set; }
 
     /// <summary>Bank-$91 address of the active pose's byte-oriented delay program.</summary>
     public int AnimationDelayListAddress { get; private set; }
@@ -96,7 +394,35 @@ public sealed class SamusState
     public byte? PendingTransitionalPose { get; private set; }
 
     /// <summary>Exact fixed-point position/radius words consumed by bank-$94 collision.</summary>
-    public SamusKinematicsState Kinematics { get; } = new();
+    public SamusKinematicsState Kinematics { get; }
+
+    /// <summary>
+    /// Room-dependent admission for spike-block BTS zero, populated by the alpha-phase
+    /// inside-block owner before beta movement reaches a directional collision scan.
+    /// </summary>
+    internal bool OrdinarySpikeBlockBtsZeroDamageEnabled { get; set; } = true;
+
+    public SamusState()
+    {
+        Kinematics = new SamusKinematicsState(this);
+        // The backing field supplies the retail standing-right default without invoking
+        // the setter before property initializers have constructed Kinematics.
+        Kinematics.CollisionPose = _pose;
+    }
+
+    /// <summary>
+    /// Native 16.16 horizontal distance-plus-one from the most recent scrolling pass.
+    /// This is <c>absolute_moved_last_frame_x</c> and its fractional companion, not
+    /// an unbiased absolute delta. Yard consumes the same words as camera tracking.
+    /// </summary>
+    public uint AbsoluteMovedLastFrameXFixed { get; internal set; }
+
+    /// <summary>
+    /// WRAM <c>SamusSolidVerticalCollisionResult</c>. Most translated movement methods
+    /// return collision results directly; movement type `$1A` has no displacement and its
+    /// sole bank-$90 side effect is explicitly clearing this otherwise-stale word.
+    /// </summary>
+    public ushort SolidVerticalCollisionResult { get; set; }
 
     /// <summary>Debugger/rendering view of the whole-pixel world X position.</summary>
     public ushort XPosition
@@ -113,401 +439,270 @@ public sealed class SamusState
     }
 
     /// <summary>
-    /// Ports <c>Samus_SetRadius</c> at <c>$90:EC22</c>: every pose is five pixels wide and
-    /// reads its vertical radius from pose-definition byte six.
+    /// Applies the crouching table's direct `$27/$71/$73/$85 -> $01` and mirrored
+    /// `$28/$72/$74/$86 -> $02` exits. These are real six-byte transition-table records;
+    /// unlike the animated `$F7-$FC` stand-up family, they install the final standing pose
+    /// immediately after pose-change collision has made room for its larger radius.
     /// </summary>
-    public void RefreshCollisionRadii(ISnesAddressSpace bus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        int poseDefinition = AddWithinBank(PoseDefinitions, Pose * 8);
-        Kinematics.XRadius = 5;
-        Kinematics.YRadius = bus.ReadByte(AddWithinBank(poseDefinition, 6));
-    }
+    /// <returns>
+    /// False when the two-sided pose-change collision resolver falls back to stable
+    /// crouch because both the floor and ceiling constrain the larger body.
+    /// </returns>
 
-    /// <summary>Reads pose-definition byte zero, the direction consumed by camera tracking.</summary>
-    public byte ReadPoseXDirection(ISnesAddressSpace bus)
+    private enum LargerPoseCollisionOutcome
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        return bus.ReadByte(AddWithinBank(PoseDefinitions, Pose * 8));
-    }
-
-    /// <summary>Reads pose-definition byte one, the movement-type dispatcher index.</summary>
-    public byte ReadMovementType(ISnesAddressSpace bus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        return bus.ReadByte(AddWithinBank(PoseDefinitions, Pose * 8 + 1));
+        Allowed,
+        RetainSource,
+        CrouchFallback,
     }
 
     /// <summary>
-    /// Applies the verified ordinary transition from standing-right pose $01 to running-
-    /// right pose $09 at the end-of-frame bank-$91 transition seam.
+    /// Resolves the block-only portion of `HandlePoseChangeCollision` at `$91:FDAE` for
+    /// a target whose Y radius is larger than the live body's radius.
     /// </summary>
     /// <remarks>
-    /// This is intentionally not a general pose setter. For this transition, momentum
-    /// routine index zero is a no-op, both poses have radius 21, and pose $09 uses the
-    /// already-supported default render/tile paths. Other transitions can change momentum,
-    /// align radii, invoke collision, or run specialized handlers and remain rejected.
+    /// The cartridge first probes the radius difference upward and downward while retaining
+    /// the old radius. A one-sided hit calculates a compensating center shift, then probes
+    /// that shift toward the opposite surface before committing it. Failure of that second
+    /// probe restores the source pose; simultaneous initial hits select stable crouch. Solid-
+    /// enemy collision is deliberately outside the current room slice, with no substitute.
     /// </remarks>
-    public void ApplyStandingRightToRunningRight(ISnesAddressSpace bus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        if (Pose != FacingRightNormalPose)
-        {
-            throw new InvalidOperationException(
-                $"Standing-right to running-right transition requires pose $01, not ${Pose:X2}.");
-        }
-
-        Pose = MovingRightNormalPose;
-        RefreshCollisionRadii(bus);
-
-        // $91:F404 -> $91:FB08 resets animation frame zero and loads pose $09's first
-        // delay byte after SamusFunc_F433 refreshes pose direction/movement metadata.
-        InitializeAnimation(bus, initialFrame: 0);
-    }
-
-    /// <summary>
-    /// Applies the verified no-button fallback from running-right pose $09 to standing-right
-    /// pose $01 after ordinary running momentum has decelerated to zero.
-    /// </summary>
-    public void ApplyRunningRightToStandingRight(ISnesAddressSpace bus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        if (Pose != MovingRightNormalPose)
-        {
-            throw new InvalidOperationException(
-                $"Running-right to standing-right transition requires pose $09, not ${Pose:X2}.");
-        }
-
-        Pose = FacingRightNormalPose;
-        RefreshCollisionRadii(bus);
-
-        // Pose $09's new-pose-unless-buttons byte is $01. Once Samus_Pose_Func2 selects
-        // momentum index two, $91:F404 installs that pose and $91:FB08 starts its frame-zero
-        // delay stream. The following standing movement pass clears any base-speed residue.
-        InitializeAnimation(bus, initialFrame: 0);
-    }
-
-    /// <summary>Applies the ordinary grounded $02 -> $0A start-moving-left transition.</summary>
-    public void ApplyStandingLeftToRunningLeft(ISnesAddressSpace bus) =>
-        ApplySimpleGroundedPoseChange(
-            bus,
-            FacingLeftNormalPose,
-            MovingLeftNormalPose,
-            "Standing-left to running-left");
-
-    /// <summary>Applies the no-button grounded $0A -> $02 fallback.</summary>
-    public void ApplyRunningLeftToStandingLeft(ISnesAddressSpace bus) =>
-        ApplySimpleGroundedPoseChange(
-            bus,
-            MovingLeftNormalPose,
-            FacingLeftNormalPose,
-            "Running-left to standing-left");
-
-    /// <summary>
-    /// Applies bank-$91's grounded turn initialization at $91:F8D3 for pose $25 or $26.
-    /// </summary>
-    public void ApplyGroundedTurn(ISnesAddressSpace bus, byte targetPose)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-
-        bool turnsLeft = targetPose == TurningRightToLeftPose &&
-            Pose is FacingRightNormalPose or MovingRightNormalPose;
-        bool turnsRight = targetPose == TurningLeftToRightPose &&
-            Pose is FacingLeftNormalPose or MovingLeftNormalPose;
-        if (!turnsLeft && !turnsRight)
-        {
-            throw new InvalidOperationException(
-                $"Grounded turn ${Pose:X2} -> ${targetPose:X2} is not a verified transition.");
-        }
-
-        SamusHorizontalSpeedState speed = HorizontalSpeed;
-
-        // $91:F931-$91:F941 folds the run-button/speed-booster component into base speed
-        // with two independent 16-bit ADCs and their carry. Use one wrapping 16.16 add to
-        // preserve exactly that pair of operations, including overflow at the high word.
-        uint combinedSpeed = unchecked(speed.BaseFixed +
-            ((uint)speed.ExtraRunSpeed << 16) + speed.ExtraRunSubspeed);
-        speed.BaseSpeed = unchecked((ushort)(combinedSpeed >> 16));
-        speed.BaseSubspeed = unchecked((ushort)combinedSpeed);
-
-        // The native handler consumes the extra component and selects acceleration mode
-        // one. $90:8EA9 interprets that mode as “move opposite the NEW facing direction”
-        // while $90:9A7E decelerates, which is how reversal preserves old momentum.
-        speed.ExtraRunSpeed = 0;
-        speed.ExtraRunSubspeed = 0;
-        speed.AccelerationMode = 1;
-
-        ApplySimpleGroundedPoseChange(bus, Pose, targetPose, "Grounded turn");
-    }
-
-    /// <summary>
-    /// Consumes the grounded subset of animation command $F8's pending transition.
-    /// </summary>
-    /// <returns>True when a pending turn transition was installed; otherwise false.</returns>
-    public bool ApplyPendingGroundedAnimationTransition(ISnesAddressSpace bus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        if (PendingTransitionalPose is not byte targetPose)
-            return false;
-
-        bool completesLeftTurn = Pose == TurningRightToLeftPose &&
-            targetPose == FacingLeftNormalPose;
-        bool completesRightTurn = Pose == TurningLeftToRightPose &&
-            targetPose == FacingRightNormalPose;
-        if (!completesLeftTurn && !completesRightTurn)
-        {
-            throw new NotSupportedException(
-                $"Animation $F8 transition ${Pose:X2} -> ${targetPose:X2} is outside the translated grounded-turn route.");
-        }
-
-        ApplySimpleGroundedPoseChange(bus, Pose, targetPose, "Grounded turn animation");
-        return true;
-    }
-
-    /// <summary>
-    /// Installs one already-validated grounded pose and runs the common $91:F404/$91:FB08
-    /// metadata, radius, and frame-zero animation work modeled by this class.
-    /// </summary>
-    private void ApplySimpleGroundedPoseChange(
+    private LargerPoseCollisionOutcome ResolveLargerPoseCollision(
         ISnesAddressSpace bus,
-        byte expectedPose,
+        RoomLevelData level,
         byte targetPose,
-        string transitionName)
+        ushort nmiFrameCounter,
+        RoomPlmSystem? plms,
+        out int centerAdjustment)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        if (Pose != expectedPose)
+        int targetDefinition = AddWithinBank(
+            SamusMovementRomData.Poses.Definitions,
+            targetPose * SamusMovementRomData.Poses.DefinitionByteCount);
+        ushort targetRadius = bus.ReadByte(AddWithinBank(targetDefinition, 6));
+        if (targetRadius <= Kinematics.YRadius)
         {
-            throw new InvalidOperationException(
-                $"{transitionName} requires pose ${expectedPose:X2}, not ${Pose:X2}.");
+            centerAdjustment = 0;
+            return LargerPoseCollisionOutcome.Allowed;
         }
 
-        Pose = targetPose;
+        int radiusDifference = targetRadius - Kinematics.YRadius;
+
+        // Native checks enemies first, then terrain in a separate pass. Mixing the two
+        // probes changes both available space and the order of their live Y-fraction
+        // writes (enemy tangency clears it; a later floor scan can set it to FFFF).
+        SolidEnemyCollisionResult enemyUp = ProbeEnemy(SamusCollisionDirection.Up, radiusDifference, Kinematics.YRadius);
+        SolidEnemyCollisionResult enemyDown = ProbeEnemy(SamusCollisionDirection.Down, radiusDifference, Kinematics.YRadius);
+        int enemyAdjustment = 0;
+        if (enemyUp.Collided != enemyDown.Collided)
+        {
+            bool above = enemyUp.Collided;
+            int remaining = radiusDifference - (above ? enemyUp.Distance : enemyDown.Distance);
+            SolidEnemyCollisionResult opposite = ProbeEnemy(
+                above ? SamusCollisionDirection.Down : SamusCollisionDirection.Up,
+                remaining, targetRadius);
+            if (opposite.Collided)
+            {
+                centerAdjustment = 0;
+                return LargerPoseCollisionOutcome.RetainSource;
+            }
+            enemyAdjustment = above ? opposite.Distance : -opposite.Distance;
+        }
+
+        // The probes run against independent copies. Native stores both available-distance
+        // results before choosing a branch, so neither probe may move the live body early.
+        BlockMoveResult upward = ProbeChangedPoseVertical(
+            bus,
+            level,
+            displacement: unchecked(-radiusDifference << 16),
+            scanLeftToRight: (nmiFrameCounter & 1) == 0,
+            plms, includeSolidEnemies: false);
+        BlockMoveResult downward = ProbeChangedPoseVertical(
+            bus,
+            level,
+            displacement: radiusDifference << 16,
+            scanLeftToRight: (nmiFrameCounter & 1) == 0,
+            plms, includeSolidEnemies: false);
+
+        if (upward.Collided && downward.Collided)
+        {
+            centerAdjustment = 0;
+            // `$91:FFA7` compares the OLD live radius with eight. Radius seven means
+            // Morph Ball, and that branch restores PreviousPose instead of trying to fit
+            // stable crouch. Every non-morph compact/standing body still uses crouch.
+            return Kinematics.YRadius < 8
+                ? LargerPoseCollisionOutcome.RetainSource
+                : LargerPoseCollisionOutcome.CrouchFallback;
+        }
+
+        centerAdjustment = 0;
+        if (downward.Collided)
+        {
+            // `$91:FF49`: move away from the floor by
+            // radiusDifference-spaceToMoveDown, preserving the old bottom boundary.
+            int freeWholePixels = Math.Max(0, downward.AcceptedDisplacement >> 16);
+            centerAdjustment = -(radiusDifference - freeWholePixels);
+
+            // `$91:FF58` checks the proposed upward correction against the opposite side.
+            // A collision here takes `$91:FE82` and restores PreviousPose; it does not use
+            // `$91:FFA7`'s crouch selector because the initial flags were not both set.
+            BlockMoveResult opposite = ProbeChangedPoseVertical(
+                bus, level,
+                displacement: centerAdjustment << 16,
+                scanLeftToRight: (nmiFrameCounter & 1) == 0,
+                plms: plms, includeSolidEnemies: false);
+            if (opposite.Collided)
+                return LargerPoseCollisionOutcome.RetainSource;
+            if (enemyUp.Collided)
+                return BothSides();
+        }
+        else if (upward.Collided)
+        {
+            // `$91:FF20` is the mirror: move down only as far as necessary to clear the
+            // ceiling while admitting the enlarged body.
+            int acceptedWhole = unchecked((short)(upward.AcceptedDisplacement >> 16));
+            int freeWholePixels = Math.Max(0, -acceptedWhole);
+            centerAdjustment = radiusDifference - freeWholePixels;
+
+            // `$91:FF2B` is the downward mirror of the opposite-side check above.
+            BlockMoveResult opposite = ProbeChangedPoseVertical(
+                bus, level,
+                displacement: centerAdjustment << 16,
+                scanLeftToRight: (nmiFrameCounter & 1) == 0,
+                plms: plms, includeSolidEnemies: false);
+            if (opposite.Collided)
+                return LargerPoseCollisionOutcome.RetainSource;
+            if (enemyDown.Collided)
+                return BothSides();
+        }
+        else
+        {
+            if (enemyUp.Collided && enemyDown.Collided)
+                return BothSides();
+            centerAdjustment = enemyAdjustment;
+        }
+
+        return LargerPoseCollisionOutcome.Allowed;
+
+        LargerPoseCollisionOutcome BothSides() => Kinematics.YRadius < 8
+            ? LargerPoseCollisionOutcome.RetainSource : LargerPoseCollisionOutcome.CrouchFallback;
+
+        SolidEnemyCollisionResult ProbeEnemy(SamusCollisionDirection direction, int distance, ushort radius)
+        {
+            SamusKinematicsState probe = CopyKinematics(Kinematics);
+            probe.YRadius = radius;
+            SolidEnemyCollisionResult result = SamusSolidEnemyCollision.Probe(
+                probe, probe.InteractiveEnemies, direction, unchecked((ushort)distance), 0);
+            Kinematics.YSubposition = probe.YSubposition;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Executes the unusual two-pass distance probe in
+    /// <c>Samus_CollDetectChangedPose</c> at <c>$94:96AB</c>.
+    /// </summary>
+    /// <remarks>
+    /// A pose expansion of eight pixels or more is not tested only at its final leading
+    /// boundary. Native first tests the signed displacement rounded to the intermediate
+    /// eight-pixel boundary and returns immediately if that scan collides, then tests the
+    /// complete displacement only when the intermediate scan was clear. That first scan is
+    /// observable on square half-blocks: an eleven-pixel compact-to-standing expansion can
+    /// cross from the solid lower quadrant into an air upper quadrant at its final boundary.
+    /// A single final-boundary scan therefore misses the floor, expands Samus downward, and
+    /// lets her fall through the platform. Each probe uses a separate kinematics copy because
+    /// the cartridge collision routine publishes a distance without moving live Samus.
+    /// </remarks>
+    private BlockMoveResult ProbeChangedPoseVertical(
+        ISnesAddressSpace bus,
+        RoomLevelData level,
+        int displacement,
+        bool scanLeftToRight,
+        RoomPlmSystem? plms,
+        bool includeSolidEnemies = true)
+    {
+        short wholePixels = unchecked((short)(displacement >> 16));
+        if ((Math.Abs(wholePixels) & 0xfff8) != 0)
+        {
+            // `$94:96C0` computes `(signedWhole & $FFF0) | 8`. Retain the literal
+            // two's-complement expression rather than replacing it with a magnitude
+            // shortcut; negative probes deliberately produce -8 for the known pose radii.
+            short intermediateWhole = unchecked((short)((wholePixels & 0xfff0) | 8));
+            BlockMoveResult intermediate = Probe(intermediateWhole << 16);
+            if (intermediate.Collided)
+                return intermediate;
+        }
+
+        return Probe(displacement);
+
+        BlockMoveResult Probe(int amount)
+        {
+            SamusKinematicsState probe = CopyKinematics(Kinematics);
+            BlockMoveResult result = SamusBlockCollision.MoveVertical(
+                bus, level, probe, amount, scanLeftToRight,
+                includeSolidEnemies: includeSolidEnemies, plms: plms,
+                publishQuicksandGrounding: false,
+                blockReactionDirection: SamusCollisionDirection.NonDirectionalProbe);
+            // Submerging sand clears native speed/gravity even during an observation.
+            // Preserve these reaction writes without committing the probe's position.
+            Kinematics.YSpeed = probe.YSpeed;
+            Kinematics.YSubspeed = probe.YSubspeed;
+            Kinematics.YAcceleration = probe.YAcceleration;
+            Kinematics.YSubacceleration = probe.YSubacceleration;
+            // Native block dispatch clamps the live fractional Y word even for a
+            // changed-pose observation. Preserve that write, but never copy the
+            // probe's whole-position movement into the live body.
+            if (result.Collided)
+                Kinematics.YSubposition = probe.YSubposition;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Applies `$91:FFA7`'s non-morph fallback after simultaneous above/below collision.
+    /// Direction metadata selects `$27/$28`; an aimed crouch consequently loses its aim.
+    /// </summary>
+    private void ApplyPoseChangeCollisionCrouchFallback(ISnesAddressSpace bus, byte sourcePose)
+    {
+        ushort oldRadius = Kinematics.YRadius;
+        byte fallbackPose = IsFacingLeft(bus)
+            ? SamusPoseIds.CrouchingLeftPose
+            : SamusPoseIds.CrouchingRightPose;
+        if (sourcePose == fallbackPose)
+            return;
+
+        Pose = fallbackPose;
         RefreshCollisionRadii(bus);
+        if (oldRadius < Kinematics.YRadius)
+        {
+            // `$91:FFD4-$91:FFE9` subtracts the extra crouch radius from center Y. This is
+            // normally invisible for radius-16 aimed crouches, but compact radius ten must
+            // move up six pixels when simultaneous initial probes force `$27/$28`.
+            Kinematics.YPosition = unchecked((ushort)(
+                Kinematics.YPosition - (Kinematics.YRadius - oldRadius)));
+        }
         InitializeAnimation(bus, initialFrame: 0);
     }
 
-    /// <summary>Last top-half index passed to bank-$81's Samus spritemap routine.</summary>
-    public ushort TopSpritemapIndex { get; private set; }
-
-    /// <summary>Last bottom-half index passed to bank-$81's Samus spritemap routine.</summary>
-    public ushort BottomSpritemapIndex { get; private set; }
-
-    /// <summary>Last screen-space origin calculated from world position and layer-1 scroll.</summary>
-    public ushort SpritemapXPosition { get; private set; }
-
-    /// <summary>Last screen-space origin calculated from world position and layer-1 scroll.</summary>
-    public ushort SpritemapYPosition { get; private set; }
-
-    /// <summary>The exact pending bank-$92 definitions consumed by accepted NMI.</summary>
-    public SamusTileTransferState TileTransfers { get; } = new();
-
-    /// <summary>
-    /// Copies <c>SamusPalettes_PowerSuit</c> at <c>$9B:9400</c> to palette-buffer/CGRAM
-    /// entries 192–207, porting <c>Samus_LoadSuitPalette</c>'s no-suit branch.
-    /// </summary>
-    public void LoadPowerSuitPalette(ISnesAddressSpace bus, SnesCgram cgram)
+    private static SamusKinematicsState CopyKinematics(SamusKinematicsState source) => new()
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(cgram);
-
-        // OBJ palettes begin at CGRAM 128. Spritemap palette 4 therefore resolves to 192,
-        // exactly matching CopyToSamusSuitPalette's &palette_buffer[192] destination.
-        cgram.LoadFromBus(bus, PowerSuitPalette, colorCount: 16, destinationIndex: 192);
-    }
-
-    /// <summary>
-    /// Seeds pose/frame-zero graphics before the first NMI, as room/game setup must do
-    /// before a visible normal-gameplay Samus can be constructed.
-    /// </summary>
-    public void PrimeGraphics(ISnesAddressSpace bus) =>
-        TileTransfers.SelectForPoseFrame(bus, Pose, AnimationFrame);
-
-    /// <summary>
-    /// Seeds the animation frame timer as <c>Set_Samus_AnimationFrame_if_PoseChanged</c>
-    /// at <c>$91:FB08</c> does for dry-room, no-speed standing state.
-    /// </summary>
-    public void InitializeAnimation(ISnesAddressSpace bus, ushort initialFrame = 0)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-
-        AnimationFrame = initialFrame;
-        AnimationFrameBuffer = XSpeedDivisor;
-        AnimationDelayListAddress = ResolveAnimationDelayList(bus);
-        byte initialDelay = ReadAnimationByte(bus, AnimationFrame);
-        if ((initialDelay & 0x80) != 0)
-        {
-            throw new InvalidOperationException(
-                $"Samus pose ${Pose:X2} cannot initialize directly on delay command ${initialDelay:X2}.");
-        }
-
-        AnimationFrameTimer = unchecked((ushort)(AnimationFrameBuffer + initialDelay));
-        LastAnimationDelayCommand = null;
-        PendingTransitionalPose = null;
-    }
-
-    /// <summary>
-    /// Ports the dry-room path through <c>AnimateSamus</c> at <c>$90:8000</c>.
-    /// </summary>
-    /// <remarks>
-    /// FX-specific water/lava/acid delay buffering and their damage/splash side effects are
-    /// intentionally outside this method. Landing Site uses scrolling-sky FX $20, whose
-    /// dispatch slot calls the same no-FX animation-buffer routine used here.
-    /// </remarks>
-    public void AnimateNoFx(ISnesAddressSpace bus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        EnsureAnimationInitialized(bus);
-
-        // $90:8078 copies the horizontal speed divisor every frame before touching the
-        // timer. It is zero for our stationary debugger stimulus.
-        AnimationFrameBuffer = XSpeedDivisor;
-
-        // DEC is 16-bit. A timer accidentally initialized to zero becomes $FFFF; BMI then
-        // advances just like BEQ does for an ordinary 1 -> 0 expiration.
-        AnimationFrameTimer = unchecked((ushort)(AnimationFrameTimer - 1));
-        if (AnimationFrameTimer != 0 && (AnimationFrameTimer & 0x8000) == 0)
-            return;
-
-        AnimationFrame = unchecked((ushort)(AnimationFrame + 1));
-        HandleAnimationDelay(bus);
-    }
-
-    private void HandleAnimationDelay(ISnesAddressSpace bus)
-    {
-        byte delayOrCommand = ReadAnimationByte(bus, AnimationFrame);
-        if ((delayOrCommand & 0x80) == 0)
-        {
-            LastAnimationDelayCommand = null;
-            AnimationFrameTimer = unchecked((ushort)(AnimationFrameBuffer + delayOrCommand));
-            return;
-        }
-
-        LastAnimationDelayCommand = delayOrCommand;
-        switch (delayOrCommand & 0x0f)
-        {
-            case 6:
-                // $90:8346, command $F6: healthy Samus loops to zero; below 30 energy she
-                // advances past the command into the alternate breathing sequence.
-                AnimationFrame = Health < 30
-                    ? unchecked((ushort)(AnimationFrame + 1))
-                    : (ushort)0;
-                break;
-
-            case 8:
-                // $90:8370 falls through to command $FD's one-byte pose operand. For the
-                // grounded $25/$26 sequences this publishes $02/$01 through command three;
-                // it does NOT select a new delay or advance the visible animation frame.
-                // The runtime consumes this after AnimateNoFx, where Samus_HandleTransitions
-                // runs in the native frame. Jumping/autojump exclusions remain unsupported.
-                if (Pose is not (TurningRightToLeftPose or TurningLeftToRightPose))
-                {
-                    throw new NotSupportedException(
-                        $"Samus animation command $F8 is only translated for grounded turn poses, not ${Pose:X2}.");
-                }
-                PendingTransitionalPose = ReadAnimationByte(
-                    bus,
-                    unchecked((ushort)(AnimationFrame + 1)));
-                return;
-
-            case 14:
-                // $90:84C7, command $FE nn: move backward nn byte positions. The operand
-                // remains in the same delay stream and is not itself an animation frame.
-                byte backwardCount = ReadAnimationByte(bus, unchecked((ushort)(AnimationFrame + 1)));
-                AnimationFrame = unchecked((ushort)(AnimationFrame - backwardCount));
-                break;
-
-            case 15:
-                // $90:84DB, command $FF: unconditional loop to the start of the sequence.
-                AnimationFrame = 0;
-                break;
-
-            default:
-                // Other commands trigger pose transitions, equipment-dependent branches,
-                // movement handlers, or speed-booster state. Failing at that boundary is
-                // safer than displaying a plausible but fabricated continuation.
-                throw new NotSupportedException(
-                    $"Samus animation command ${delayOrCommand:X2} is not translated for pose ${Pose:X2}.");
-        }
-
-        byte selectedDelay = ReadAnimationByte(bus, AnimationFrame);
-        if ((selectedDelay & 0x80) != 0)
-        {
-            throw new InvalidDataException(
-                $"Samus animation command ${delayOrCommand:X2} selected another command ${selectedDelay:X2}.");
-        }
-        AnimationFrameTimer = unchecked((ushort)(AnimationFrameBuffer + selectedDelay));
-    }
-
-    private void EnsureAnimationInitialized(ISnesAddressSpace bus)
-    {
-        int expectedList = ResolveAnimationDelayList(bus);
-        if (AnimationDelayListAddress != expectedList)
-        {
-            throw new InvalidOperationException(
-                "Samus animation was not initialized for the current pose. Call InitializeAnimation after changing Pose.");
-        }
-    }
-
-    private int ResolveAnimationDelayList(ISnesAddressSpace bus)
-    {
-        ushort pointer = ReadWord(bus, AddWithinBank(AnimationDelayPointerTable, Pose * 2));
-        return 0x910000 | pointer;
-    }
-
-    private byte ReadAnimationByte(ISnesAddressSpace bus, ushort byteIndex) =>
-        bus.ReadByte(AddWithinBank(AnimationDelayListAddress, byteIndex));
-
-    /// <summary>
-    /// Ports the standing and ordinary-running portions of <c>Samus_Draw</c> at
-    /// <c>$90:85E2</c>.
-    /// </summary>
-    /// <remarks>
-    /// Movement type zero uses the standing position selector; movement type one uses the
-    /// default selector. Both draw top and bottom halves. Other movement types still select
-    /// specialized position or bottom-half rules and remain explicitly rejected.
-    /// </remarks>
-    public void Draw(ISnesAddressSpace bus, OamBuffer oam, ushort layer1X, ushort layer1Y)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(oam);
-
-        int poseDefinition = AddWithinBank(PoseDefinitions, Pose * 8);
-        byte movementType = bus.ReadByte(AddWithinBank(poseDefinition, 1));
-        if (movementType is not (0 or 1 or 0x0e))
-        {
-            throw new NotSupportedException(
-                $"Samus pose ${Pose:X2} uses movement type ${movementType:X2}; only standing, ordinary running, and grounded-turn rendering are translated.");
-        }
-
-        // $90:8C94 sign-extends the byte at pose-definition offset four. Pose $01 stores
-        // +6, moving the art origin six pixels above Samus's world-space center.
-        sbyte graphicsYOffset = unchecked((sbyte)bus.ReadByte(AddWithinBank(poseDefinition, 4)));
-        SpritemapXPosition = unchecked((ushort)(XPosition - layer1X));
-        SpritemapYPosition = unchecked((ushort)(YPosition - graphicsYOffset - layer1Y));
-
-        ushort topBase = ReadWord(bus, AddWithinBank(TopSpritemapBaseIndexTable, Pose * 2));
-        TopSpritemapIndex = unchecked((ushort)(topBase + AnimationFrame));
-        oam.AddSamusSpritemap(bus, TopSpritemapIndex, SpritemapXPosition, SpritemapYPosition);
-
-        // Movement types one and $0E use the native unconditional bottom-half selector.
-        // Movement type zero also draws the bottom, except forward-facing pose $00 has an
-        // additional visor OBJ that this intentionally narrow slice still rejects.
-        if (movementType == 0 && Pose == 0)
-            throw new NotSupportedException("Forward-facing Samus requires the standing visor OAM special case.");
-
-        ushort bottomBase = ReadWord(bus, AddWithinBank(BottomSpritemapBaseIndexTable, Pose * 2));
-        BottomSpritemapIndex = unchecked((ushort)(bottomBase + AnimationFrame));
-        oam.AddSamusSpritemap(bus, BottomSpritemapIndex, SpritemapXPosition, SpritemapYPosition);
-
-        // Native Samus_Draw always performs this selection after its conditional OAM work.
-        // Those flags drive the following accepted NMI, so stepping exposes the authentic
-        // one-main-loop/one-NMI producer-consumer relationship.
-        TileTransfers.SelectForPoseFrame(bus, Pose, AnimationFrame);
-    }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        (ushort)(bus.ReadByte(address) | (bus.ReadByte(AddWithinBank(address, 1)) << 8));
-
-    private static int AddWithinBank(int address, int byteCount) =>
-        (address & 0xff0000) | ((address + byteCount) & 0xffff);
+        ProbeContactDamageIndex = source.CollisionContactDamageIndex,
+        CollisionPose = source.CollisionPose,
+        XPosition = source.XPosition,
+        XSubposition = source.XSubposition,
+        YPosition = source.YPosition,
+        YSubposition = source.YSubposition,
+        XRadius = source.XRadius,
+        YRadius = source.YRadius,
+        YSpeed = source.YSpeed,
+        YSubspeed = source.YSubspeed,
+        YDirection = source.YDirection,
+        SandCollisionArea = source.SandCollisionArea,
+        YAcceleration = source.YAcceleration,
+        YSubacceleration = source.YSubacceleration,
+        HorizontalSlopeCollisionEnable = source.HorizontalSlopeCollisionEnable,
+        PositionAdjustedBySlope = source.PositionAdjustedBySlope,
+        // Prospective-pose probes still call the native solid-enemy detector before blocks.
+        // Share the immutable per-frame actor snapshots while copying only Samus's geometry.
+        InteractiveEnemies = source.InteractiveEnemies,
+    };
 }

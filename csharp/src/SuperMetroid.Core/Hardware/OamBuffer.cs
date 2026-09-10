@@ -1,3 +1,5 @@
+using static SuperMetroid.Core.Hardware.SnesAddressMath;
+
 namespace SuperMetroid.Core.Hardware;
 
 /// <summary>
@@ -12,10 +14,10 @@ namespace SuperMetroid.Core.Hardware;
 /// </remarks>
 public sealed class OamBuffer
 {
-    public const int SpriteCount = 128;
-    public const int LowTableByteCount = SpriteCount * 4;
-    public const int HighTableByteCount = SpriteCount / 4;
-    public const int UploadByteCount = LowTableByteCount + HighTableByteCount;
+    public const int SpriteCount = SnesPpuLayout.OamSpriteCount;
+    public const int LowTableByteCount = SnesPpuLayout.OamLowTableByteCount;
+    public const int HighTableByteCount = SnesPpuLayout.OamHighTableByteCount;
+    public const int UploadByteCount = SnesPpuLayout.OamUploadByteCount;
 
     private readonly byte[] _lowTable = new byte[LowTableByteCount];
     private readonly byte[] _highTable = new byte[HighTableByteCount];
@@ -64,30 +66,42 @@ public sealed class OamBuffer
         ushort originX,
         ushort originY,
         ushort paletteBits)
+        => AddGenericSpritemap(bus, spritemapAddress, originX, originY, paletteBits, originIsOnScreen: true);
+
+    /// <summary>
+    /// Ports $81:8853, DrawSpritemapOffScreen. It shares the on-screen loader's
+    /// palette/OAM packing but reverses its vertical-wrap parking condition.
+    /// </summary>
+    public void AddOffScreenSpritemap(ISnesAddressSpace bus, int spritemapAddress,
+        ushort originX, ushort originY, ushort paletteBits)
+        => AddGenericSpritemap(bus, spritemapAddress, originX, originY, paletteBits, originIsOnScreen: false);
+
+    private void AddGenericSpritemap(ISnesAddressSpace bus, int spritemapAddress,
+        ushort originX, ushort originY, ushort paletteBits, bool originIsOnScreen)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ValidateAddress(spritemapAddress);
-        if ((paletteBits & ~0x0e00) != 0)
-            throw new ArgumentOutOfRangeException(nameof(paletteBits), paletteBits, "OBJ palette bits must fit mask $0E00.");
+        _ = SnesObjAttributeWord.FromPaletteBits(paletteBits);
 
         ushort entryCount = ReadWordInFixedBank(bus, spritemapAddress);
         int entryAddress = AddWithinBank(spritemapAddress, 2);
 
         for (int entryIndex = 0; entryIndex < entryCount && NextByteOffset < LowTableByteCount; entryIndex++)
         {
-            ushort encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
+            SnesSpritemapXWord encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
             byte encodedYOffset = bus.ReadByte(AddWithinBank(entryAddress, 2));
             ushort sourceAttributes = ReadWordInFixedBank(bus, AddWithinBank(entryAddress, 3));
 
             // The low nine bits form a signed/modular X offset. Bit 15 is simultaneously
             // the large-sprite flag, and bits 9-14 are zero in valid records. Adding the
             // complete word looks odd but exactly reproduces the 16-bit ADC in $81:87B8.
-            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset));
-            bool isLarge = (encodedXOffset & 0x8000) != 0;
+            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset.Raw));
 
             int calculatedY = (byte)originY + encodedYOffset;
             bool yOffsetIsNegative = (encodedYOffset & 0x80) != 0;
             bool hideForVerticalWrap = ShouldHideForOnScreenOrigin(calculatedY, yOffsetIsNegative);
+            if (!originIsOnScreen)
+                hideForVerticalWrap = !hideForVerticalWrap;
 
             if (hideForVerticalWrap)
             {
@@ -104,10 +118,12 @@ public sealed class OamBuffer
 
             // Mask $F1FF preserves tile number, priority, and flips while clearing the
             // spritemap's palette bits. The caller-provided palette then replaces them.
-            ushort finalAttributes = (ushort)((sourceAttributes & 0xf1ff) | paletteBits);
-            _lowTable[lowOffset + 2] = (byte)finalAttributes;
-            _lowTable[lowOffset + 3] = (byte)(finalAttributes >> 8);
-            SetHighTablePair(spriteIndex, (calculatedX & 0x0100) != 0, isLarge);
+            SnesObjAttributeWord finalAttributes =
+                new SnesObjAttributeWord(sourceAttributes).WithPaletteBits(paletteBits);
+            WriteAttributes(lowOffset, finalAttributes);
+            SetHighTablePair(
+                spriteIndex,
+                SnesOamHighTablePair.FromSprite(calculatedX, encodedXOffset.IsLarge));
 
             NextByteOffset += 4;
             entryAddress = AddWithinBank(entryAddress, 5);
@@ -155,17 +171,15 @@ public sealed class OamBuffer
         int entryAddress = AddWithinBank(spritemapAddress, 2);
         for (int entryIndex = 0; entryIndex < entryCount; entryIndex++)
         {
-            ushort encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
+            SnesSpritemapXWord encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
             byte encodedYOffset = bus.ReadByte(AddWithinBank(entryAddress, 2));
             ushort attributes = ReadWordInFixedBank(bus, AddWithinBank(entryAddress, 3));
 
             // The 65C816 adds the complete encoded X word, including the size bit and any
             // irrelevant high bits produced by old art tools. Only X bit 8 reaches high
             // OAM; bit 15 of the original offset independently chooses the large OBJ size.
-            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset));
+            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset.Raw));
             byte calculatedY = unchecked((byte)(originY + encodedYOffset));
-            bool xHigh = (calculatedX & 0x0100) != 0;
-            bool isLarge = (encodedXOffset & 0x8000) != 0;
 
             int spriteIndex = NextByteOffset >> 2;
             int lowOffset = NextByteOffset;
@@ -174,9 +188,10 @@ public sealed class OamBuffer
 
             // Unlike $81:879F, $81:8A1A performs no $F1FF mask and no caller palette OR.
             // Pose spritemaps carry their complete tile/palette/priority/flip attributes.
-            _lowTable[lowOffset + 2] = (byte)attributes;
-            _lowTable[lowOffset + 3] = (byte)(attributes >> 8);
-            SetHighTablePair(spriteIndex, xHigh, isLarge);
+            WriteAttributes(lowOffset, new SnesObjAttributeWord(attributes));
+            SetHighTablePair(
+                spriteIndex,
+                SnesOamHighTablePair.FromSprite(calculatedX, encodedXOffset.IsLarge));
 
             // Native OAMStack is a nine-bit byte offset and therefore wraps after $1FC.
             // Normal gameplay stays below that limit, but retaining the mask makes the
@@ -184,6 +199,255 @@ public sealed class OamBuffer
             NextByteOffset = (NextByteOffset + 4) & 0x01ff;
             entryAddress = AddWithinBank(entryAddress, 5);
         }
+    }
+
+    /// <summary>
+    /// Ports <c>AddProjectileSpritemapToOAM</c> at <c>$81:8A4B</c> for a direct bank-$93
+    /// spritemap pointer. Projectile records keep their own palette, priority, and flips.
+    /// </summary>
+    /// <remarks>
+    /// The bank-$93 draw caller has already performed room-relative off-screen checks, so
+    /// this routine intentionally has no vertical-wrap parking rule. It is closer to the
+    /// common tail used by the original than <see cref="AddOnScreenSpritemap"/>, whose
+    /// caller supplies replacement palette bits.
+    /// </remarks>
+    public void AddProjectileSpritemap(
+        ISnesAddressSpace bus,
+        ushort bank93SpritemapPointer,
+        ushort originX,
+        ushort originY)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+
+        int spritemapAddress = 0x930000 | bank93SpritemapPointer;
+        ushort entryCount = ReadWordInFixedBank(bus, spritemapAddress);
+        if (entryCount == 0)
+            return;
+
+        int entryAddress = AddWithinBank(spritemapAddress, 2);
+        for (int entryIndex = 0; entryIndex < entryCount; entryIndex++)
+        {
+            SnesSpritemapXWord encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
+            byte encodedYOffset = bus.ReadByte(AddWithinBank(entryAddress, 2));
+            ushort attributes = ReadWordInFixedBank(bus, AddWithinBank(entryAddress, 3));
+
+            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset.Raw));
+            byte calculatedY = unchecked((byte)(originY + encodedYOffset));
+
+            int spriteIndex = NextByteOffset >> 2;
+            int lowOffset = NextByteOffset;
+            _lowTable[lowOffset] = (byte)calculatedX;
+            _lowTable[lowOffset + 1] = calculatedY;
+            WriteAttributes(lowOffset, new SnesObjAttributeWord(attributes));
+            SetHighTablePair(
+                spriteIndex,
+                SnesOamHighTablePair.FromSprite(calculatedX, encodedXOffset.IsLarge));
+
+            // $81:8A2B masks the byte-address stack to nine bits after each entry.
+            NextByteOffset = (NextByteOffset + 4) & 0x01ff;
+            entryAddress = AddWithinBank(entryAddress, 5);
+        }
+    }
+
+    /// <summary>
+    /// Ports <c>$81:8A37</c>: follows an index through bank-$93 table <c>$A1A1</c> and
+    /// emits the selected charge/grapple-flare spritemap without off-screen correction.
+    /// </summary>
+    public void AddFlareSpritemap(
+        ISnesAddressSpace bus,
+        ushort tableIndex,
+        ushort originX,
+        ushort originY)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+
+        // The native entry point doubles A, then reads a same-bank pointer. Reusing the
+        // projectile loader below is exact after that one lookup: both routes keep the
+        // ROM-authored palette/priority bits and wrap the nine-bit OAM stack identically.
+        ushort pointer = ReadWordInFixedBank(
+            bus,
+            0x930000 | ((0xa1a1 + tableIndex * 2) & 0xffff));
+        AddProjectileSpritemap(bus, pointer, originX, originY);
+    }
+
+    /// <summary>
+    /// Ports the bank-$86 enemy-projectile loaders at <c>$81:8C0A/$81:8C7F</c> for a direct
+    /// bank-$8D spritemap pointer and the projectile slot's packed graphics index.
+    /// </summary>
+    /// <remarks>
+    /// Enemy projectiles do not use bank-$93's “attributes are final” contract. The low byte
+    /// of <paramref name="graphicsIndex"/> is added to every ROM tile/attribute word as a
+    /// base tile number, and its high byte is ORed afterward as palette bits. The caller also
+    /// chooses between two opposite vertical-wrap rules depending on whether the projectile
+    /// origin itself is in screen Y <c>$00-$FF</c>. Those details are what let a multi-object
+    /// breath or explosion straddle the top/bottom edge without wrapping onto the wrong side.
+    /// </remarks>
+    public void AddEnemyProjectileSpritemap(
+        ISnesAddressSpace bus,
+        ushort bank8dSpritemapPointer,
+        ushort originX,
+        ushort originY,
+        ushort graphicsIndex,
+        bool originYIsOnScreen)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+
+        int spritemapAddress = 0x8d0000 | bank8dSpritemapPointer;
+        ushort entryCount = ReadWordInFixedBank(bus, spritemapAddress);
+        if (entryCount == 0)
+            return;
+
+        ushort baseTileNumber = unchecked((byte)graphicsIndex);
+        ushort paletteBits = unchecked((ushort)(graphicsIndex & 0xff00));
+        int entryAddress = AddWithinBank(spritemapAddress, 2);
+        for (int entryIndex = 0; entryIndex < entryCount; entryIndex++)
+        {
+            SnesSpritemapXWord encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
+            byte encodedYOffset = bus.ReadByte(AddWithinBank(entryAddress, 2));
+            ushort sourceAttributes = ReadWordInFixedBank(bus, AddWithinBank(entryAddress, 3));
+
+            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset.Raw));
+            int unsignedYSum = unchecked((byte)originY) + encodedYOffset;
+            bool yOffsetIsNegative = (encodedYOffset & 0x80) != 0;
+            bool hideForVerticalWrap = originYIsOnScreen
+                ? yOffsetIsNegative ? unsignedYSum < 0x100 : unsignedYSum >= 0x100
+                : yOffsetIsNegative ? unsignedYSum >= 0x100 : unsignedYSum < 0x100;
+            byte calculatedY = hideForVerticalWrap ? (byte)0xf0 : unchecked((byte)unsignedYSum);
+
+            int spriteIndex = NextByteOffset >> 2;
+            int lowOffset = NextByteOffset;
+            _lowTable[lowOffset] = unchecked((byte)calculatedX);
+            _lowTable[lowOffset + 1] = calculatedY;
+
+            // `$81:8C60` uses ADC, not OR, for the base tile. Carry is explicitly clear at
+            // this point, but an overflowing tile number may carry into attribute bits.
+            SnesObjAttributeWord finalAttributes = new SnesObjAttributeWord(sourceAttributes)
+                .AddPackedTileBase(baseTileNumber)
+            .Or(SnesObjAttributeWord.FromPaletteBits(paletteBits));
+            WriteAttributes(lowOffset, finalAttributes);
+            SetHighTablePair(
+                spriteIndex,
+                SnesOamHighTablePair.FromSprite(calculatedX, encodedXOffset.IsLarge));
+
+            // The native OAM stack is a wrapping nine-bit byte index, including within a
+            // single large spritemap. Preserve that diagnostic edge rather than truncating.
+            NextByteOffset = (NextByteOffset + 4) & 0x01ff;
+            entryAddress = AddWithinBank(entryAddress, 5);
+        }
+    }
+
+    /// <summary>
+    /// Ports <c>DrawSpritemapWithBaseTile</c> at <c>$81:8AB8</c>, the common enemy
+    /// spritemap writer used by <c>WriteEnemyOams</c>.
+    /// </summary>
+    /// <remarks>
+    /// Enemy definitions choose a fixed program/data bank, while each animation frame is
+    /// only a 16-bit pointer inside that bank. Unlike Samus, an enemy's graphics-set loader
+    /// supplies both a base tile number and replacement OBJ palette bits. The native code
+    /// adds the base tile to the complete ROM attribute word (so tile overflow can carry),
+    /// then ORs the palette selection. Coordinates and the nine-bit OAM stack wrap exactly
+    /// as they do on the 65C816.
+    /// </remarks>
+    public void AddEnemySpritemap(
+        ISnesAddressSpace bus,
+        byte bank,
+        ushort spritemapPointer,
+        ushort originX,
+        ushort originY,
+        ushort paletteBits,
+        ushort baseTileIndex,
+        bool clipVerticalWrap = false,
+        bool originYIsOnScreen = true)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        _ = SnesObjAttributeWord.FromPaletteBits(paletteBits);
+
+        int spritemapAddress = (bank << 16) | spritemapPointer;
+        ushort entryCount = ReadWordInFixedBank(bus, spritemapAddress);
+        int entryAddress = AddWithinBank(spritemapAddress, 2);
+        for (int entryIndex = 0; entryIndex < entryCount; entryIndex++)
+        {
+            SnesSpritemapXWord encodedXOffset = ReadWordInFixedBank(bus, entryAddress);
+            byte encodedYOffset = bus.ReadByte(AddWithinBank(entryAddress, 2));
+            ushort sourceAttributes = ReadWordInFixedBank(bus, AddWithinBank(entryAddress, 3));
+
+            ushort calculatedX = unchecked((ushort)(originX + encodedXOffset.Raw));
+            int unsignedYSum = unchecked((byte)originY) + encodedYOffset;
+            byte calculatedY;
+            if (!clipVerticalWrap)
+            {
+                calculatedY = unchecked((byte)unsignedYSum);
+            }
+            else
+            {
+                // Extended enemy spritemaps route each component through $81:8B22 or
+                // $81:8B96. Their complementary carry/sign tests prevent a piece on one
+                // side of the vertical boundary from wrapping onto the other side.
+                bool yOffsetIsNegative = (encodedYOffset & 0x80) != 0;
+                bool hideForVerticalWrap = originYIsOnScreen
+                    ? yOffsetIsNegative ? unsignedYSum < 0x100 : unsignedYSum >= 0x100
+                    : yOffsetIsNegative ? unsignedYSum >= 0x100 : unsignedYSum < 0x100;
+                calculatedY = hideForVerticalWrap ? (byte)0xf0 : unchecked((byte)unsignedYSum);
+            }
+            SnesObjAttributeWord finalAttributes = new SnesObjAttributeWord(sourceAttributes)
+                .AddPackedTileBase(baseTileIndex)
+            .Or(SnesObjAttributeWord.FromPaletteBits(paletteBits));
+
+            int spriteIndex = NextByteOffset >> 2;
+            int lowOffset = NextByteOffset;
+            _lowTable[lowOffset] = unchecked((byte)calculatedX);
+            _lowTable[lowOffset + 1] = calculatedY;
+            WriteAttributes(lowOffset, finalAttributes);
+            SetHighTablePair(
+                spriteIndex,
+                SnesOamHighTablePair.FromSprite(calculatedX, encodedXOffset.IsLarge));
+
+            NextByteOffset = (NextByteOffset + 4) & 0x01ff;
+            entryAddress = AddWithinBank(entryAddress, 5);
+        }
+    }
+
+    /// <summary>
+    /// Appends one already-packed small OBJ record. Bank $94's grapple renderer writes
+    /// these four bytes directly instead of routing through a spritemap loader.
+    /// </summary>
+    /// <remarks>
+    /// This deliberately accepts the complete attribute word: tile, palette, priority,
+    /// and flips are calculated by the native caller. X remains a nine-bit hardware value;
+    /// Y wraps to its low byte exactly like a direct store to OAMLow.
+    /// </remarks>
+    public void AddRawSmallSprite(ushort x, ushort y, ushort attributes)
+    {
+        int spriteIndex = NextByteOffset >> 2;
+        int lowOffset = NextByteOffset;
+        _lowTable[lowOffset] = unchecked((byte)x);
+        _lowTable[lowOffset + 1] = unchecked((byte)y);
+        WriteAttributes(lowOffset, new SnesObjAttributeWord(attributes));
+        SetHighTablePair(spriteIndex, SnesOamHighTablePair.FromSprite(x, isLarge: false));
+        NextByteOffset = (NextByteOffset + 4) & 0x01ff;
+    }
+
+    /// <summary>
+    /// Appends one projectile-trail OBJ exactly as <c>$90:B700/$90:B766</c> do: four low-OAM
+    /// bytes, no high-OAM write, and a non-wrapping stack increment.
+    /// </summary>
+    /// <remarks>
+    /// The distinction from <see cref="AddRawSmallSprite"/> is small but observable at the
+    /// 128th OBJ. The trail handler permits offset <c>$01FC</c>, advances the native stack to
+    /// <c>$0200</c>, and then rejects every later trail. It also knows that both screen
+    /// coordinates have zero high bytes, so the cleared high-OAM pair already describes a
+    /// small object at X 0..255 and is deliberately left untouched.
+    /// </remarks>
+    public void AddProjectileTrailSprite(byte x, byte y, ushort attributes)
+    {
+        if (NextByteOffset >= LowTableByteCount)
+            return;
+
+        int lowOffset = NextByteOffset;
+        _lowTable[lowOffset] = x;
+        _lowTable[lowOffset + 1] = y;
+        WriteAttributes(lowOffset, new SnesObjAttributeWord(attributes));
+        NextByteOffset += 4;
     }
 
     /// <summary>
@@ -212,18 +476,21 @@ public sealed class OamBuffer
 
         int lowOffset = spriteIndex * 4;
         int highShift = (spriteIndex & 3) * 2;
-        int highPair = (_highTable[spriteIndex >> 2] >> highShift) & 3;
-        ushort attributes = (ushort)(_lowTable[lowOffset + 2] | (_lowTable[lowOffset + 3] << 8));
+        var highPair = new SnesOamHighTablePair(unchecked((byte)(
+            (_highTable[spriteIndex >> 2] >> highShift) & 3)));
+        SnesObjAttributeWord attributes = (ushort)(
+            _lowTable[lowOffset + 2] |
+            (_lowTable[lowOffset + 3] << 8));
 
         return new OamEntry(
-            X: _lowTable[lowOffset] | ((highPair & 1) << 8),
+            X: _lowTable[lowOffset] | (highPair.XHigh ? 0x0100 : 0),
             Y: _lowTable[lowOffset + 1],
-            TileNumber: attributes & 0x01ff,
-            Palette: (attributes >> 9) & 7,
-            Priority: (attributes >> 12) & 3,
-            FlipX: (attributes & 0x4000) != 0,
-            FlipY: (attributes & 0x8000) != 0,
-            IsLarge: (highPair & 2) != 0);
+            TileNumber: attributes.TileNumber,
+            Palette: attributes.PaletteIndex,
+            Priority: attributes.Priority,
+            FlipX: attributes.FlipHorizontally,
+            FlipY: attributes.FlipVertically,
+            IsLarge: highPair.IsLarge);
     }
 
     /// <summary>Copies the exact contiguous 544-byte payload sent to PPU OAM.</summary>
@@ -233,6 +500,23 @@ public sealed class OamBuffer
         _lowTable.CopyTo(payload, 0);
         _highTable.CopyTo(payload, LowTableByteCount);
         return payload;
+    }
+
+    /// <summary>
+    /// Restores a complete physical OAM image for a software render consumer. The
+    /// physical image has no construction cursor. Retain the producer's modeled
+    /// sprite count because existing raster kernels deliberately stop at that count.
+    /// </summary>
+    public void LoadUploadPayload(ReadOnlySpan<byte> payload, int modeledSpriteCount)
+    {
+        if ((uint)modeledSpriteCount > SpriteCount)
+            throw new ArgumentOutOfRangeException(nameof(modeledSpriteCount));
+        if (payload.Length != UploadByteCount)
+            throw new ArgumentException("OAM requires a complete low/high table image.", nameof(payload));
+        payload[..LowTableByteCount].CopyTo(_lowTable);
+        payload[LowTableByteCount..].CopyTo(_highTable);
+        NextByteOffset = 0;
+        LastFinalizedSpriteCount = modeledSpriteCount;
     }
 
     /// <summary>
@@ -258,16 +542,23 @@ public sealed class OamBuffer
         NextByteOffset = 0;
     }
 
-    private void SetHighTablePair(int spriteIndex, bool xHigh, bool isLarge)
+    private void SetHighTablePair(int spriteIndex, SnesOamHighTablePair pair)
     {
         int byteIndex = spriteIndex >> 2;
         int shift = (spriteIndex & 3) * 2;
         int pairMask = 3 << shift;
-        int pairValue = ((xHigh ? 1 : 0) | (isLarge ? 2 : 0)) << shift;
+        int pairValue = pair.Raw << shift;
 
         // The ROM only ORs these bits because ClearHighOAM ran earlier. Clear-and-replace
         // is equivalent for a fresh frame and prevents stale debugger edits from leaking.
         _highTable[byteIndex] = (byte)((_highTable[byteIndex] & ~pairMask) | pairValue);
+    }
+
+    /// <summary>Stores one typed packed attribute word in the low-OAM record.</summary>
+    private void WriteAttributes(int lowOffset, SnesObjAttributeWord attributes)
+    {
+        _lowTable[lowOffset + 2] = unchecked((byte)attributes.Raw);
+        _lowTable[lowOffset + 3] = unchecked((byte)(attributes.Raw >> 8));
     }
 
     private static bool ShouldHideForOnScreenOrigin(int unsignedYSum, bool offsetIsNegative)
@@ -286,12 +577,6 @@ public sealed class OamBuffer
         byte low = bus.ReadByte(address);
         byte high = bus.ReadByte(AddWithinBank(address, 1));
         return (ushort)(low | (high << 8));
-    }
-
-    private static int AddWithinBank(int address, int byteCount)
-    {
-        int bank = address & 0xff0000;
-        return bank | ((address + byteCount) & 0xffff);
     }
 
     private static void ValidateAddress(int address)

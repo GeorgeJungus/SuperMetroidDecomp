@@ -1,52 +1,102 @@
-# Super Metroid decompilation notebook
+[![Join the Discord server — releases, playtesting, and project discussion](docs/images/discord-banner.svg)](https://discord.gg/N2W9pE7qWM)
 
-This private workspace is for studying and translating the original Super Metroid program into heavily commented, breakpoint-friendly C#. The checked-out native C decompilation remains a working behavioral reference. At the owner's explicit request, the private repository includes the verified ROM and generated ROM-derived assets so one checkout is runnable without an extraction step. It must remain private and is not intended for redistribution.
+<p align="center"><strong><a href="https://discord.gg/N2W9pE7qWM">Join the Discord server</a> · <a href="https://github.com/MrJackSpade/SuperMetroidDecomp/releases">Download releases</a></strong></p>
 
-## Verified input
+# Super Metroid — C# port
 
-`Super Metroid.smc` has been identified as the unheadered 3 MiB Japan/USA NTSC v1.0 ROM:
+## How to set up and play
 
-| Digest | Value |
+You need your own **Super Metroid Japan/USA NTSC v1.0 ROM** (`.smc` or `.sfc`).
+ROMs and extracted game assets are not included in the downloads or this repository.
+The app checks your ROM, copies it into application storage, and extracts the required
+audio automatically. Your original file is kept.
+
+### Windows
+
+1. Open [Releases](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) and download **SuperMetroid-windows-x64.zip**.
+2. Extract the entire ZIP into a folder.
+3. Run **SuperMetroid.Game.exe**. The download includes the .NET runtime; no separate installation is needed.
+4. Click **Choose ROM** and select your ROM. Once setup finishes, the game starts.
+
+Later launches use the installed copy. Game data, settings, saves, and recordings live
+under `%LOCALAPPDATA%\SuperMetroid`. Keep the extracted application files together when
+moving the app or installing an update.
+
+### Android
+
+1. Open [Releases](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) on your device and download **SuperMetroid-android-arm64.apk**.
+2. Install the APK. If Android asks, allow your browser or file manager to install apps.
+3. Open **Super Metroid C# Testing**, tap **Choose ROM**, and select your ROM through the file picker.
+4. Wait for extraction to finish, then play using your handheld's controls or a connected controller.
+
+The Android build targets **ARM64 devices running Android 8.0 or newer** and has been
+tested on the **Retroid Pocket Classic**, including ROM import and audio playback.
+It keeps its ROM copy and saves in app-private storage. Install new APKs over the existing
+app to keep your data; uninstalling the app or clearing its storage removes that data.
+
+### Controls and saves
+
+On Windows, use a gamepad or these default keyboard controls:
+
+| Action | Keyboard |
 | --- | --- |
-| MD5 | `21f3e98df4780ee1c667b84e57d88675` |
-| SHA-1 | `da957f0d63d14cb441d215462904c4fa8519c613` |
-| SHA-256 | `12b77c4bc9c1832cee8881244659065ee1d84c70c3d29e6eaf92e6798cc2ca72` |
+| Move / aim | Arrow keys |
+| Jump / confirm | `Space` or `X` |
+| Dash / cancel | `Z` |
+| Fire | `S` |
+| Cancel selected item | `A` |
+| Aim up / down | `Q` / `W` |
+| Start / pause | `Enter` |
+| Select item | `Shift` |
 
-It is a FastROM LoROM image. The reset vector is `$841C`; after reset the CPU begins at `$00:841C`, whose ROM mirror is conventionally written `$80:841C`.
+Use the game's save stations or gunship for normal saves. The desktop toolbar also
+provides debugger save-state slots. On Android, press **Back/Mode** or long-press the game
+surface to open **Testing tools**, including save states, settings, and controller bindings.
 
-## Runnable workspaces
+Setup accepts both the unheadered 3 MiB ROM and a copy with a 512-byte copier header.
+ZIP archives, PAL images, other revisions, and patched ROMs are not supported.
+See [ROM setup and storage](csharp/ROM-SETUP.md) for the expected ROM hash, command-line
+installation, and recovery details.
 
-- `standalone-native/` is the compiled native C port with its private ROM and SDL runtime. It has passed a headless game-loop smoke test.
-- `standalone-assets/raw/` contains 1,130 named ROM chunks; `standalone-assets/png/` contains 724 generated PNG/manifest files; `standalone-assets/rooms/LandingSite.png` is the composed 2304x1280 room; and `standalone-assets/runtime/` contains composed and transparent-layer frames rendered from the live C# VRAM/OAM/CGRAM model.
-- `csharp/SuperMetroid.slnx` contains the C# core, asset extractor, room viewer, translated-frame debug runner, and dependency-free verification executable. See `csharp/README.md` for launch instructions.
+For help, release announcements, and playtesting discussion, [join Discord](https://discord.gg/N2W9pE7qWM).
+Report bugs through [GitHub Issues](https://github.com/MrJackSpade/SuperMetroidDecomp/issues),
+including your platform, release version, and steps to reproduce the problem.
 
-The C# room viewer and translated subsystem runner work now: the frame tab combines recognizable ROM-composed Landing Site terrain with live HUD, OAM, Samus animation, collision, camera, and minimap state. The deliberately exposed all-live PPU toggle renders cartridge-backed BG1, bank-$88's circular/HDMA-scrolled BG2, and exact BG3 HUD while the remaining library-background behavior is translated. Grounded Samus can stand and run in both directions using poses `$01/$02/$09/$0A`; reversals execute the cartridge's `$25/$26` turn poses, mode-one old-direction momentum, and animation command `$F8`. Bank-$94 solid/square/non-square slope collision, bank-$80/$90 camera tracking, room scroll zones, BG streaming, 32x64 BGSC addressing, and the Landing Site door/library-background selection are translated and verified. The viewer supplies an explicitly host-selected spawn because the landing cinematic does not define a normal-gameplay Samus spawn. Jumping/falling, special block dispatchers, PLMs, enemies, effects, and cutscene actors remain incremental work. The native C build remains the complete playable desktop reference.
+## About the project
 
-## Pinned upstream references
+This project translates Super Metroid's original program into readable, heavily commented
+C#. It aims to preserve the cartridge's behavior while making the game's systems easier
+to inspect, debug, and understand. The original ROM supplies the graphics, room data,
+tables, and audio resources used by the translated code.
 
-The large reference worktrees are deliberately not embedded as nested Git repositories. The local workspace used these exact revisions:
+The Windows and Android applications share the same managed game core. Windows uses
+a Direct3D11 renderer with a software fallback; Android uses the software renderer.
+Music and sound effects run through a managed C# audio engine, with resources extracted
+from the player's ROM during setup.
 
-- Annotated disassembly: `https://github.com/InsaneFirebat/sm_disassembly.git` at `362be646929cf8e483f692b73a6561cfc2dc1d0d`
-- Native C reconstruction: `https://github.com/snesrev/sm.git` at `578f90b3cc49557bb70060ad033bb90b8cf8ac50`
+**This is a playable work in progress.** Movement, combat, enemies, bosses, rooms, menus,
+saving, rendering, and audio have substantial implementations, but bugs and differences
+from the original game remain. Focused subsystem tests and controller-driven regression
+tests help check behavior; they do not establish that every route or interaction is correct.
+Playtesting reports are welcome.
 
-## ROM-analysis tools
+### Development and references
 
-The analyzer has no third-party dependencies and never modifies the ROM.
+Start with the [developer guide](csharp/README.md) for build requirements, runnable
+projects, controls, diagnostics, and verification commands. Additional documentation:
 
-```powershell
-python tools/rom_analyze.py "Super Metroid.smc" info
-python tools/rom_analyze.py "Super Metroid.smc" disasm --address 00:841C --count 40
-python -m unittest discover -s tests -v
-```
+- [Desktop renderer build requirements](csharp/D3D11_BUILD.md)
+- [Android builds and testing](csharp/ANDROID-TESTING.md)
+- [Shared ROM extraction and installation](csharp/ROM-SETUP.md)
+- [Tagged releases and Discord announcements](docs/releases.md)
+- [Movement coverage](csharp/MOVEMENT_COVERAGE.md)
 
-The disassembler tracks the accumulator/index-width flags changed by `REP` and `SEP`. That matters on the 65C816: the same immediate instruction is two or three bytes long depending on processor state.
+Translation and diagnostics cross-check the original cartridge against these references:
 
-## Translation strategy
+- [InsaneFirebat's annotated disassembly](https://github.com/InsaneFirebat/sm_disassembly), pinned to `362be646929cf8e483f692b73a6561cfc2dc1d0d`.
+- [snesrev's native C reconstruction](https://github.com/snesrev/sm), pinned to `578f90b3cc49557bb70060ad033bb90b8cf8ac50`.
+- [Patrick Johnston's bank reference](https://patrickjohnston.org/bank/index.html).
 
-1. Establish ROM identity, address mapping, vectors, and reproducible extraction.
-2. Recover control flow and distinguish code from embedded tables.
-3. Name RAM, registers, routines, and data structures using observed behavior and existing annotated disassemblies as cross-checks.
-4. Translate one subsystem at a time into C# while retaining the SNES memory model at the boundary.
-5. Differentially test C# routines against the original 65C816 behavior, then replace hardware-facing layers deliberately.
-
-The sensible unit of progress is a bank or subsystem, not a whole-ROM machine-generated dump. A syntactic translation is easy to produce but hard to understand; the goal here is aggressively documented code with original ROM addresses, memory layouts, arithmetic-width behavior, and verification evidence beside the implementation.
+Original addresses, data tables, ordering, and side effects guide the translation.
+Reference annotations support diagnosis; reproduced behavior and regression tests are
+used to check the implementation against the supported ROM revision.

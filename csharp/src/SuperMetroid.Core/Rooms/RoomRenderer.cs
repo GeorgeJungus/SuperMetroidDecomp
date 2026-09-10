@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Rooms;
 
@@ -36,18 +37,6 @@ public static class RoomRenderer
         "TileTables_0_1_UpperCrateria.bin",
         "Palettes_0_UpperCrateria.bin");
 
-    // One 8x8 four-bit SNES tile has four 8-byte bitplanes.
-    private const int BytesPer4BppTile = 32;
-
-    // LoadCRETilesTilesetTilesAndPalette ($82:E783) decompresses the area tiles at VRAM
-    // byte address $0000 and CRE (Common Room Elements) tiles at byte address $5000.
-    // $5000 / 32 means CRE tile numbers begin at tile $280.
-    private const int CommonTilesVramByteOffset = 0x5000;
-
-    // CRE's decompressed block table is $800 bytes. Each 16x16 block uses four two-byte
-    // tilemap entries, so $800 / 8 gives 256 common blocks at indexes $000-$0FF.
-    private const int CommonBlockCount = 256;
-
     /// <summary>
     /// Loads and composes both static block layers for a room. This mirrors the data setup in
     /// <c>LoadLevelDataAndOtherThings</c> at <c>$82:E7D3</c>, but renders to RGBA instead of PPU VRAM.
@@ -80,17 +69,21 @@ public static class RoomRenderer
         // tile-number layout lets unmodified tile-table entries address this byte array.
         byte[] areaTiles = LoadCompressed(rawAssetDirectory, room.AreaTiles);
         byte[] commonTiles = LoadCompressed(rawAssetDirectory, room.CommonTiles);
-        var vram = new byte[0x8000];
-        areaTiles.CopyTo(vram, 0);
-        commonTiles.CopyTo(vram, CommonTilesVramByteOffset);
+        var vram = new byte[RoomAssetRomData.GraphicsLayout.BackgroundCharacterVramByteCount];
+        areaTiles.CopyTo(vram, RoomAssetRomData.GraphicsLayout.AreaCharactersVramByteOffset);
+        commonTiles.CopyTo(vram, RoomAssetRomData.GraphicsLayout.CreCharactersVramByteOffset);
 
         // $82:E7D3 places CRE block definitions at WRAM $7E:A000 and the current area's
         // definitions immediately after them at $7E:A800. A level block index can therefore
         // select either table without any runtime rebasing.
         byte[] commonBlocks = LoadCompressed(rawAssetDirectory, room.CommonTileTable);
         byte[] areaBlocks = LoadCompressed(rawAssetDirectory, room.AreaTileTable);
-        if (commonBlocks.Length != CommonBlockCount * 8)
-            throw new InvalidDataException($"Expected {CommonBlockCount} common 16x16 block definitions.");
+        if (commonBlocks.Length != RoomAssetRomData.GraphicsLayout.CreBlockDefinitionsByteCount)
+        {
+            throw new InvalidDataException(
+                $"Expected {RoomAssetRomData.GraphicsLayout.CreBlockDefinitionCount} " +
+                "common 16x16 block definitions.");
+        }
         var blockDefinitions = new byte[commonBlocks.Length + areaBlocks.Length];
         commonBlocks.CopyTo(blockDefinitions, 0);
         areaBlocks.CopyTo(blockDefinitions, commonBlocks.Length);
@@ -178,20 +171,19 @@ public static class RoomRenderer
         //   bit     13 priority
         //   bit     14 horizontal flip
         //   bit     15 vertical flip
-        int tileIndex = tileEntry & 0x03ff;
-        int tileOffset = tileIndex * BytesPer4BppTile;
-        if (tileOffset + BytesPer4BppTile > vram.Length)
+        SnesBgTilemapWord packedEntry = tileEntry;
+        int tileIndex = packedEntry.CharacterIndex;
+        int tileOffset = tileIndex * RoomAssetRomData.GraphicsLayout.BytesPer4BppCharacter;
+        if (tileOffset + RoomAssetRomData.GraphicsLayout.BytesPer4BppCharacter > vram.Length)
             throw new InvalidDataException($"Tile index ${tileIndex:X3} exceeds modeled VRAM.");
-        int paletteBase = ((tileEntry >> 10) & 7) * 16;
-        bool flipX = (tileEntry & 0x4000) != 0;
-        bool flipY = (tileEntry & 0x8000) != 0;
+        int paletteBase = packedEntry.PaletteIndex * 16;
 
         for (int y = 0; y < 8; y++)
         {
-            int sourceY = flipY ? 7 - y : y;
+            int sourceY = packedEntry.FlipVertically ? 7 - y : y;
             for (int x = 0; x < 8; x++)
             {
-                int sourceX = flipX ? 7 - x : x;
+                int sourceX = packedEntry.FlipHorizontally ? 7 - x : x;
                 int colorIndex = Read4BppPixel(vram[tileOffset..], sourceX, sourceY);
                 // Index zero is transparent for BG tiles. It reveals the lower BG or the
                 // backdrop; it is not necessarily the RGB value stored at paletteBase + 0.

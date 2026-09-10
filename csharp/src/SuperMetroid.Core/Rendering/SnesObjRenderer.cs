@@ -1,5 +1,6 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using System.Runtime.CompilerServices;
 
 namespace SuperMetroid.Core.Rendering;
 
@@ -11,6 +12,9 @@ namespace SuperMetroid.Core.Rendering;
 /// </remarks>
 public static class SnesObjRenderer
 {
+    /// <summary>Sentinel used when no opaque OBJ owns a raster pixel.</summary>
+    public const byte TransparentPriority = byte.MaxValue;
+
     // Bits 7-5 of OBSEL select these small/large OBJ dimensions. Modes 6 and 7 are the
     // rectangular interlace-oriented modes; retaining them keeps the register decoder
     // honest even though ordinary Super Metroid gameplay uses mode 0 (8x8 / 16x16).
@@ -35,28 +39,160 @@ public static class SnesObjRenderer
         SnesVram vram,
         SnesCgram cgram,
         byte obsel,
-        int width = 256,
-        int height = 224)
+        int width = SnesPpuLayout.ScreenWidthPixels,
+        int height = SnesPpuLayout.ScreenHeightPixels,
+        int? priority = null)
     {
         ArgumentNullException.ThrowIfNull(oam);
         ArgumentNullException.ThrowIfNull(vram);
         ArgumentNullException.ThrowIfNull(cgram);
-        if (width <= 0)
-            throw new ArgumentOutOfRangeException(nameof(width));
-        if (height <= 0)
-            throw new ArgumentOutOfRangeException(nameof(height));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 
         var output = new Rgba32[checked(width * height)];
 
         // A lower OAM number wins an OBJ-vs-OBJ overlap on the normal SNES priority
         // rotation setting. Painting records backwards lets the lower index overwrite
         // the higher one without a second priority buffer.
+        //
+        // Crucially, an OBJ's two priority bits do *not* participate in that OBJ-vs-OBJ
+        // choice. They only place the already-selected OBJ pixel relative to the BG
+        // planes. The gameplay compositor asks for one priority plane at a time so it can
+        // interleave those planes with BG1/BG2. We must therefore visit every OAM entry on
+        // every pass: when a lower-numbered sprite of a different priority owns a pixel,
+        // it clears that pixel from this plane. Skipping nonmatching entries would let a
+        // later OBJ3 (Ceres Ridley) incorrectly paint over an earlier OBJ2 (Samus).
         for (int spriteIndex = oam.LastFinalizedSpriteCount - 1; spriteIndex >= 0; spriteIndex--)
-            DrawSprite(output, width, height, oam.GetEntry(spriteIndex), vram, cgram, obsel);
+        {
+            OamEntry entry = oam.GetEntry(spriteIndex);
+            DrawSprite(output, width, height, entry, vram, cgram, obsel, priority);
+        }
 
         return output;
     }
 
+    /// <summary>
+    /// Composites the complete OBJ plane over an existing backdrop/BG. This is only
+    /// for compositions without BG insertion between OBJ priorities (such as titles).
+    /// Transparent samples preserve the destination; optional palette ownership is
+    /// reset and follows the winning OAM record for subsequent color math.
+    /// </summary>
+    public static void CompositeUnfiltered(OamBuffer oam, SnesVram vram, SnesCgram cgram,
+        byte obsel, Span<Rgba32> pixels, Span<byte> palettes = default,
+        int width = SnesPpuLayout.ScreenWidthPixels, int height = SnesPpuLayout.ScreenHeightPixels)
+    {
+        ArgumentNullException.ThrowIfNull(oam);
+        ArgumentNullException.ThrowIfNull(vram);
+        ArgumentNullException.ThrowIfNull(cgram);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if (pixels.Length != checked(width * height) || (!palettes.IsEmpty && palettes.Length != pixels.Length))
+            throw new ArgumentException("Unexpected OBJ composition buffer dimensions.");
+        palettes.Fill(TransparentPriority);
+        for (int spriteIndex = oam.LastFinalizedSpriteCount - 1; spriteIndex >= 0; spriteIndex--)
+            DrawSprite(pixels, width, height, oam.GetEntry(spriteIndex), vram, cgram, obsel,
+                selectedPriority: null, resolvedPalettes: palettes);
+    }
+
+    /// <summary>
+    /// Resolves the winning OBJ and its BG-relative priority for every output pixel in one
+    /// OAM walk.
+    /// </summary>
+    /// <remarks>
+    /// Ordinary gameplay needs to interleave four OBJ priority groups with BG1 and BG2.
+    /// Calling <see cref="Render"/> four times is correct but needlessly decodes every
+    /// sprite tile four times and allocates four RGBA canvases. This form performs the
+    /// expensive character decode once, stores only the winning color plus its priority,
+    /// and lets the PPU compositor place that winner at the appropriate point in its BG
+    /// ladder. Empty pixels retain <see cref="TransparentPriority"/>.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static ResolvedObjFrame RenderResolved(
+        OamBuffer oam,
+        SnesVram vram,
+        SnesCgram cgram,
+        byte obsel,
+        int width = SnesPpuLayout.ScreenWidthPixels,
+        int height = SnesPpuLayout.ScreenHeightPixels)
+    {
+        ArgumentNullException.ThrowIfNull(oam);
+        ArgumentNullException.ThrowIfNull(vram);
+        ArgumentNullException.ThrowIfNull(cgram);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        var pixels = new Rgba32[checked(width * height)];
+        var priorities = new byte[pixels.Length];
+        RenderResolved(
+            oam,
+            vram,
+            cgram,
+            obsel,
+            pixels,
+            priorities,
+            width,
+            height);
+
+        return new ResolvedObjFrame(pixels, priorities, width, height);
+    }
+
+    /// <summary>
+    /// Resolves OAM into caller-owned scratch buffers. The gameplay compositor rents these
+    /// buffers because their contents live only until BG priority composition completes;
+    /// the allocating overload remains available to diagnostics which retain the raster.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void RenderResolved(
+        OamBuffer oam,
+        SnesVram vram,
+        SnesCgram cgram,
+        byte obsel,
+        Span<Rgba32> pixels,
+        Span<byte> priorities,
+        int width = SnesPpuLayout.ScreenWidthPixels,
+        int height = SnesPpuLayout.ScreenHeightPixels,
+        Span<byte> palettes = default)
+    {
+        ArgumentNullException.ThrowIfNull(oam);
+        ArgumentNullException.ThrowIfNull(vram);
+        ArgumentNullException.ThrowIfNull(cgram);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        int pixelCount = checked(width * height);
+        if (pixels.Length != pixelCount)
+            throw new ArgumentException("OBJ color scratch buffer has the wrong size.", nameof(pixels));
+        if (priorities.Length != pixelCount)
+            throw new ArgumentException("OBJ priority scratch buffer has the wrong size.", nameof(priorities));
+        if (!palettes.IsEmpty && palettes.Length != pixelCount)
+            throw new ArgumentException("OBJ palette scratch buffer has the wrong size.", nameof(palettes));
+
+        pixels.Clear();
+        priorities.Fill(TransparentPriority);
+        palettes.Fill(TransparentPriority);
+
+        // As in Render, walking backwards makes each successively lower OAM number replace
+        // the previous winner. Unlike a priority-filtered plane, the resolved buffer keeps
+        // that winner's priority beside its color so no later pass can resurrect a sprite
+        // that already lost the OBJ-vs-OBJ comparison.
+        for (int spriteIndex = oam.LastFinalizedSpriteCount - 1; spriteIndex >= 0; spriteIndex--)
+        {
+            OamEntry entry = oam.GetEntry(spriteIndex);
+            DrawSprite(
+                pixels,
+                width,
+                height,
+                entry,
+                vram,
+                cgram,
+                obsel,
+                selectedPriority: null,
+                priorities,
+                palettes);
+        }
+
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void DrawSprite(
         Span<Rgba32> output,
         int frameWidth,
@@ -64,7 +200,10 @@ public static class SnesObjRenderer
         OamEntry entry,
         SnesVram vram,
         SnesCgram cgram,
-        byte obsel)
+        byte obsel,
+        int? selectedPriority,
+        Span<byte> resolvedPriorities = default,
+        Span<byte> resolvedPalettes = default)
     {
         var mode = SizeModes[(obsel >> 5) & 7];
         int objectWidth = entry.IsLarge ? mode.LargeWidth : mode.SmallWidth;
@@ -107,10 +246,40 @@ public static class SnesObjRenderer
                 if (colorIndex == 0)
                     continue;
 
+                int destination = screenY * frameWidth + screenX;
+                if (!resolvedPriorities.IsEmpty)
+                {
+                    // Every call reaching this point represents an opaque source pixel.
+                    // The reverse OAM walk guarantees that overwriting both fields here
+                    // leaves the lowest-numbered sprite as the final hardware winner.
+                    int resolvedCgramIndex = 128 + entry.Palette * 16 + colorIndex;
+                    output[destination] = cgram.GetRgba(resolvedCgramIndex);
+                    resolvedPriorities[destination] = (byte)entry.Priority;
+                    // Color math eligibility depends on the winning OAM palette, not
+                    // RGB: different palettes may contain exactly the same color.
+                    if (!resolvedPalettes.IsEmpty)
+                        resolvedPalettes[destination] = (byte)entry.Palette;
+                    continue;
+                }
+
+                // This assignment is deliberately performed for opaque pixels belonging
+                // to another priority plane. Because entries are visited from high OAM
+                // number to low, transparent here means "a lower-numbered OBJ owns this
+                // pixel, but its BG-relative priority is emitted by a different pass."
+                // It erases any higher-numbered sprite previously painted into this plane
+                // while leaving genuinely transparent source pixels alone.
+                if (selectedPriority.HasValue && entry.Priority != selectedPriority.Value)
+                {
+                    output[destination] = default;
+                    continue;
+                }
+
                 // OBJ palettes live in the upper half of CGRAM. Each OAM palette number
                 // selects one 16-color row: 128 + palette*16 + the 4-bpp pixel value.
                 int cgramIndex = 128 + entry.Palette * 16 + colorIndex;
-                output[screenY * frameWidth + screenX] = cgram.GetRgba(cgramIndex);
+                output[destination] = cgram.GetRgba(cgramIndex);
+                if (!resolvedPalettes.IsEmpty)
+                    resolvedPalettes[destination] = (byte)entry.Palette;
             }
         }
     }
@@ -148,3 +317,16 @@ public static class SnesObjRenderer
             | ((vram.ReadByte(plane23 + 1) & mask) != 0 ? 8 : 0));
     }
 }
+
+/// <summary>
+/// One software-PPU OBJ raster after SNES OAM-order ownership has been resolved.
+/// </summary>
+/// <param name="Pixels">Winning opaque color at each pixel, or transparent RGBA.</param>
+/// <param name="Priorities">Winning OBJ priority zero through three, or $FF when empty.</param>
+/// <param name="Width">Raster width used to resolve the parallel arrays.</param>
+/// <param name="Height">Raster height used to resolve the parallel arrays.</param>
+public readonly record struct ResolvedObjFrame(
+    Rgba32[] Pixels,
+    byte[] Priorities,
+    int Width,
+    int Height);

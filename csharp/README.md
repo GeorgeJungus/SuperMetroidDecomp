@@ -1,75 +1,455 @@
 # C# port workspace
 
-Open `SuperMetroid.slnx` in Visual Studio. The code currently contains the first independently translated subsystem:
+This directory contains the actively developed, cartridge-backed C# translation. It targets
+`.NET 10` on Windows and treats warnings as errors. Open `SuperMetroid.slnx` in Visual Studio
+or use the commands below from this directory. The playable build is fully managed and requires
+the .NET 10 SDK; it no longer builds or deploys a native audio DLL or requires the C++ workload.
 
-- LoROM address conversion
-- Super Metroid command-stream decompression (`$80:B119`)
-- SNES 2bpp/4bpp planar tile decoding
-- Mode 7 chunky tile decoding
-- SNES BGR555 palette decoding
-- dependency-free PNG output and JSON asset inventory
-- a WinForms viewer with a static Landing Site tab and live frame-steppable runtime tab
-- exact bank `$80` RNG, timed-held-input, event, boss-state, and multiplication routines
-- typed bank `$80` VRAM write queue with exact VMAIN word/column stepping and DMA bank wrap
-- the bank `$80` escape-timer state machine, including BCD arithmetic and fixed-point motion
-- the `$80:9459/$80:9583` controller/NMI frame seam for incrementally wiring game logic
-- a 24-bit cartridge/WRAM/SRAM bus with the native port's exact LoROM mirror expression
-- packed 544-byte OAM and distinct bank `$81` generic/Samus spritemap emission
-- modeled 256-color CGRAM and OBSEL/4-bpp OBJ rendering from real timer and Samus VRAM tiles
-- first normal-gameplay Samus render/movement slice: standing pose `$01` and ordinary
-  right-running pose `$09`, signed pose-offset math,
-  top/bottom spritemap lookup, power-suit OBJ palette, bank-$92 animation/tile definitions,
-  and bank-$80's four-destination dedicated NMI graphics DMA
-- bank-$90 dry-room Samus animation countdown plus pose `$01`'s healthy and low-energy
-  bytecode loops (`$F6` and `$FE,$04`), with distinct staged and NMI-visible OAM buffers
-- read-only bank-$91 prospective-pose matcher with exact required-new/required-held masks,
-  ROM-order priority, and winning-record addresses; the verified `$01`/`$09` route is applied
-  while every other physics-dependent result stays blocked
-- bank-$90 horizontal-speed core with the bank-$94 normal-air base-pointer handoff, exact
-  12-byte cartridge entries, 16.16 acceleration/deceleration, divisor, and displacement clamp
-- bank-$94 radius-aware horizontal/vertical room-block scans for air, non-square slopes, and
-  ordinary solids, including ROM slope multipliers/heights and post-X Y alignment
-- bank-$90 grounded standing/running in both directions plus `$25/$26` reversal: exact speed
-  calculation, old-direction mode-one carry, `$F8` animation completion, collision, and fallback
-- exact four-row BG3 HUD initialization, WRAM-to-VRAM updates, digits, icons, and palette bits
-- exact Landing Site scroll-table loading, directional boundaries, stationary autoscroll,
-  and bank-$90 16.16 Samus camera target/speed calculations
-- bank-$80 BG1/BG2 parallax, signed block tracking, row/column staging, ring-buffer DMA
-  geometry, and execution into modeled VRAM
-- cartridge-backed Landing Site graphics loading, native 17-column initial BG1 fill, and a
-  scroll-aware 4-bpp renderer used as the viewer's live foreground
-- shared decompressed room allocation preserving logical BG1 words and their parallel BTS
-  bytes for bank-$94 collision, while retaining native overread adjacency for BG streaming
-- bank-$88 Landing Site fixed-point sky HDMA, circular four-row BG2 uploads, BGSC 32x64
-  tilemap geometry, and a fully live BG2/BG1/BG3/OBJ compositor
-- ROM-parsed Landing Site door entry and command-E library-background selection, including
-  the cartridge's harmless camera-Y-zero wrapped pointer read
-- host-stimulated Landing Site camera controls over the live PPU-modeled layers
-- a dependency-free verification executable with exhaustive/boundary-oriented checks
+This file is the authoritative high-level status summary. Detailed Samus movement coverage,
+original routine addresses, and focused verification evidence live in
+[`MOVEMENT_COVERAGE.md`](MOVEMENT_COVERAGE.md). A translated focused audit proves the named
+subsystem; it does not imply that every surrounding room or top-level game state is connected.
 
-`SuperMetroid.AssetExtractor` is configured with debug arguments, so it can be selected as the startup project and stepped through immediately. From this directory, the equivalent command is:
+## Playable status
+
+`SuperMetroid.Game` is the normal entry point. The continuously playable C# path currently
+covers:
+
+1. reset, Nintendo/title sequence, file select, and options;
+2. the opening narration and cinematic, including the optional host-configured skip;
+3. Ceres approach, elevator arrival, station rooms, Ridley, escape, destruction, and Zebes
+   landing;
+4. the Crateria/Blue Brinstar route through Morph Ball and the first Missile;
+5. Bomb Torizo using normal projectile/enemy collision, native health/phases/death, native
+   Chozo-orb drops, condition-gated doors, and the Bombs item PLM; and
+6. the return through Flyway to awakened Parlor.
+
+The retained private-ROM controller regression reaches awakened Parlor without writing debug
+state to defeat Bomb Torizo, create drops, open doors, acquire items, or perform pause/save
+transitions. This is the current continuous-play boundary, not a claim that later rooms are
+playable in sequence.
+
+## Run the game
 
 ```powershell
-dotnet run --project src/SuperMetroid.AssetExtractor -- ../standalone-assets/raw ../standalone-assets/png
-dotnet run --project src/SuperMetroid.AssetExtractor -- room ../standalone-assets/raw ../standalone-assets/rooms/LandingSite.png
+dotnet run --project src/SuperMetroid.Game
 ```
 
-To inspect the composed room and live translated state interactively, select `SuperMetroid.RoomViewer` as the startup project and choose its `Landing Site viewer` launch profile. No arguments are required: startup searches the current/executable directory and their parents for `standalone-assets/raw` and `Super Metroid.smc`; `SUPERMETROID_ROM` or an explicit ROM argument can override the latter. The equivalent command is `dotnet run --project src/SuperMetroid.RoomViewer`. The **Landing Site** tab renders the complete static room. **Frame runtime** now starts directly in the grounded sandbox, placing Samus on Landing Site's real type-8/BTS-`$00` solid floor at block row `$4D`, where the ROM-derived cave terrain is visibly present. Toggle **Hold Left** or **Hold Right**, then use **Step frame**, **Step 60**, or **Play**. Releasing a direction runs native momentum/deceleration and returns the matching running pose `$09/$0A` to standing `$01/$02`. Pressing the opposite direction enters ROM turn pose `$25/$26`: acceleration mode one carries Samus in her old direction while decelerating, animation command `$F8` finishes the facing change, and continued input starts the mirrored run. The translated main-scrolling routine follows Samus using the pose's ROM direction/movement bytes and Landing Site's `$70/$A0` header scrollers; crossed 16-pixel boundaries stream their new BG edge. The HUD minimap uses Landing Site's map origin `(23,0)`, Crateria's bank-$82/$B5 map records, visited-tile bits, and the native eight-frame center blink. Its live center coordinate is printed beside the camera in the status line. **Live PPU layers** switches back to the deliberately exposed incomplete BG1/BG2 path; leaving it unchecked uses the precomposed terrain only for the background while HUD, Samus tiles, OAM, camera, animation, movement, and collision remain live. The Ceres/Mother Brain restarts retain the earlier stationary cinematic render stimulus. Useful first breakpoints are `SamusGroundedMovement.StepTurningOnGround`, `SamusGroundedMovement.StepRunningLeft`, `SamusGroundedMovement.StepRunningRight`, `ScrollBoundaryCamera.TrackMovedSamusHorizontally`, `HudState.UpdateMinimap`, `SamusBlockCollision.MoveHorizontal`, `SamusBlockCollision.MoveVertical`, `SamusState.HandleAnimationDelay`, `SamusState.Draw`, `SamusHorizontalSpeedState.CalculateBaseSpeed`, and `SuperMetroidRuntime.StepFrame`.
+First launch offers a ROM picker and extracts the required audio automatically. Later launches
+use the installed copy in `%LOCALAPPDATA%/SuperMetroid/game/`. The supported image is Japan/USA
+NTSC v1.0, with or without a copier header. See [ROM setup](ROM-SETUP.md) for storage and CLI usage.
+Startup also accepts one explicit ROM path or the `SUPERMETROID_ROM` environment variable:
 
-To step through the first translated game-support routines, select `SuperMetroid.Verification` as the startup project and place breakpoints in `Bank80SystemState`. From the command line:
+```powershell
+dotnet run --project src/SuperMetroid.Game -- "C:\path\to\Super Metroid.smc"
+```
+
+The host uses a 256x224 game framebuffer and scales it by an integer factor when the window
+allows. Click the game image if keyboard focus has moved to the toolbar. Gamepad polling does
+not depend on window focus.
+
+### Renderer selection and diagnostics
+
+The normal Windows host defaults to `Auto`: Direct3D11 hardware first, with a
+console-reported software fallback if hardware initialization fails. To select
+explicitly, add this section in `%LOCALAPPDATA%/SuperMetroid/SuperMetroid.ini`:
+
+```ini
+[Video]
+Renderer=Auto
+```
+
+`Software` selects the reference renderer. `Direct3D11` requires hardware and fails
+loudly on startup errors. Neither GPU selection hides missing scene support behind
+a CPU raster fallback. WARP is an explicit verification-tool option, not the normal
+game's hardware fallback. The console reports the selected backend and adapter.
+
+Simulation/audio and GPU presentation rates are separate: low displayed FPS over
+RDP does not by itself mean slow gameplay. The GPU worker uses a bounded latest-frame
+mailbox; superseded pictures may be discarded, not simulation inputs or audio.
+The native image stays 256x224 with TV-aspect scaling and letterboxing. Per-monitor
+DPI awareness is enabled; an actual cross-monitor transition remains unverified.
+
+See [build and packaging](D3D11_BUILD.md), [coverage and performance](RENDERER_MIGRATION.md),
+and the [remaining acceptance gates](RENDERER_ACCEPTANCE_AUDIT.md). Issue #321 is
+not yet fully qualified. RDP reconnect testing is explicitly deferred by the user.
+
+### Controls
+
+| Keyboard | SNES input | Game use |
+| --- | --- | --- |
+| Arrow keys | D-pad | Move and aim |
+| `Space` or `X` | A | Jump/confirm |
+| `Z` | B | Dash/cancel |
+| `S` | X | Fire |
+| `A` | Y | Item cancel |
+| `Q` | L | Aim up |
+| `W` | R | Aim down |
+| `Enter` | Start | Pause/start |
+| `Shift` | Select | Select HUD item |
+
+Generic USB/DirectInput gamepads are detected automatically and can be connected or removed
+while the game is running. The D-pad and left stick both provide directions. Face buttons map
+by physical position: south is B/dash, east is A/jump, west is Y/item cancel, and north is
+X/fire. The left/right shoulders provide L/R aim; Back/Select and Start provide the matching
+SNES menu buttons. Keyboard and gamepad input remain active together and are merged into the
+single SNES controller word captured by automatic recordings.
+
+The toolbar's Pause/Play, Step, Press Start, and Restart controls wrap the same game dispatcher;
+they do not install alternate gameplay state.
+
+### Configuration and saves
+
+The playable host reads `%LOCALAPPDATA%/SuperMetroid/SuperMetroid.ini` and creates a documented
+file if none exists. Its supported options are:
+
+```ini
+[Game]
+SkipOpeningCinematic=false
+Invincibility=false
+InfiniteAmmo=false
+
+[Audio]
+Enabled=true
+MasterVolumePercent=100
+
+[Diagnostics]
+ReportErrorsToGitHub=false
+GitHubErrorRepository=MrJackSpade/SuperMetroidDecomp
+```
+
+`SkipOpeningCinematic=true` preserves the title, file select, and options screens, then enters
+the same new-game Ceres loader used after the cinematic. `Invincibility=true` allows normal
+damage and hit reactions but prevents Samus from dropping below one energy. The
+`InfiniteAmmo=true` option lets missiles, super missiles, and power bombs consume normally,
+but raises an unlocked type from zero to one at the end of the frame. It does not grant
+ammo upgrades whose maximum is still zero. The generated defaults are `false`; this private
+workspace's checked-in `../SuperMetroid.ini` is intentionally set to `true` for development.
+Audio is enabled by default; `MasterVolumePercent` is the final host gain from zero through
+100 after SNES mixing. `ReportErrorsToGitHub=true` makes the desktop host print each distinct
+recoverable error locally, queue a private GitHub issue through the authenticated `gh` CLI,
+and attempt the next emulated frame. Reports include the exception, frame/input, active
+room/state/door pointers, and recording path, but no ROM data. A stable `SMERR-...`
+fingerprint suppresses repeats in the same process and is searched across both open and
+closed issues before creation. Because CLR exceptions cannot resume at their exact throw
+site, a repeatedly retried operation can still stall until its translation is fixed, though
+it no longer terminates the host. Startup and fatal background-thread failures still stop
+because their outer runtime boundary cannot resume. Unknown sections, unknown or duplicate
+keys, invalid Booleans, malformed repository names, and out-of-range volume values fail with
+a file and line number.
+
+Battery-backed data is stored as `%LOCALAPPDATA%/SuperMetroid/SuperMetroid.save.json`. Each
+slot names its checkpoint, resources, equipment, controller bindings, game time, progression
+bit sets, boss state, and explored map coordinates. A clearly labelled preservation section
+retains untranslated native SRAM bytes, while the named fields remain authoritative when the
+file is loaded or edited. Writes use a same-directory temporary file and atomic replacement;
+the previous JSON is retained as `.save.json.bak`.
+
+When no JSON save exists, an existing 8 KiB `.srm` is imported once and immediately written
+as JSON. The legacy `.srm` is left untouched as a migration backup and is no longer updated.
+Malformed JSON, unknown properties, unsupported schema versions, invalid enum/bit values,
+and wrong-sized legacy saves fail with the file and property path instead of being ignored.
+The implementation retains cartridge checksums, file-select ENERGY/TIME metadata, inventory
+and equipment, events, boss bits, Chozo/item bits, explored map data, Ceres automatic
+checkpoint, natural gunship save/reload, and room save-station confirmation/persistence.
+Existing saves resolve the native area/load-station record. Their native load-appearance
+presentation runs its ROM palette effect and complete 360-frame locked front-facing sequence
+before restoring ordinary movement.
+
+### Automatic input recordings and replay
+
+Every normal game reset creates an always-on recording under
+`%LOCALAPPDATA%/SuperMetroid/input-recordings`. The `.smrec` file contains the reset-time 8 KiB SRAM image, the ROM's SHA-256
+digest, the startup host option, and one raw controller word for every submitted frame. It
+does not contain ROM bytes. Periodic atomic flushes run off the UI thread; closing the game,
+restarting, or exiting after a managed failure waits for a final flush. Because Restart reads
+the current `.save.json` before opening a new recording, each session begins from the last durable
+save instead of carrying an earlier in-memory run forward.
+
+Replay a captured failure with the automatically discovered ROM:
+
+```powershell
+dotnet run --project src/SuperMetroid.Game -- --replay "C:\path\to\input-recordings\SuperMetroid-input-20260901-120000-000.smrec"
+```
+
+An explicit ROM path may follow the recording path. Replay rejects a SHA-256 mismatch, uses
+the recording's SRAM/INI seed, ignores live keyboard/gamepad input, and never writes replay mutations
+back to the user's `.save.json`.
+
+### Debugger save states
+
+The playable window has a **State slot** selector and **Save State** / **Load State** buttons
+for ten persistent debugger slots, numbered 0-9. Slot files are written to `debug-states`
+under `%LOCALAPPDATA%/SuperMetroid` as `SuperMetroid-debug-slot-N.smstate`; that is the file to attach to
+an issue when a failure depends on exact timing or late-game state. Loading replaces the
+complete managed frontend/runtime/address-space graph at the captured frame, refreshes the
+visible frame immediately, restores the managed SPC sequencer/DSP state, resets only the host
+audio buffers, and begins a new controller recording from the restored boundary.
+
+The state header records the slot, UTC timestamp, frame, game state, active room/state
+pointers, core/desktop build IDs, and ROM SHA-256. A different build produces a console/status
+warning and attempts restoration; it does not require approval or reject the state by itself.
+New schema-three states identify delegates by method name and signature instead of compiler
+token order. Schema-two states remain readable, with an additional cross-build legacy-token
+warning. Actual field/method incompatibilities, malformed data, unsupported schemas, and
+different ROMs still fail clearly. Empty slots show an informational message and keep the
+live game. These are private
+debug artifacts: the compressed payload contains the full emulated address space, including
+ROM and SRAM bytes, and is therefore not suitable for distribution.
+
+The headless deterministic round-trip audit is:
+
+```powershell
+dotnet run --project src/SuperMetroid.Game -- --state-audit "..\Super Metroid.smc"
+```
+
+## Implementation coverage
+
+### Samus and weapons
+
+The translated normal-movement dispatcher covers all active retail movement types and poses
+identified by the bank-$91 audit: standing/running/aiming, jumping/falling/turning, posture and
+Morph/Spring Ball transitions, wall jump, grapple, moonwalk, knockback/damage boost, liquids,
+Speed Booster, shinespark, Space Jump, Screw Attack, Crystal Flash, X-ray mechanics, Draygon
+grab, drained/Mother-Brain routes, and the translated death presentation.
+
+The projectile systems cover every valid ordinary/charged beam combination, Charge Beam flare,
+Hyper Beam production/motion, Missiles, Super Missiles, normal Bombs, Power Bombs, trails,
+explosions, terrain collision, breakable-block reactions, and the implemented HDMA/color-math
+effects. See `MOVEMENT_COVERAGE.md` for exact admitted poses, native addresses, and focused
+verification evidence. The current high-level gap list is maintained in this README.
+
+### Enemies
+
+The enemy pass is complete as a translated subsystem. `RoomEnemySystem` parses the terminated
+bank-$A1 populations, bank-$B4 graphics sets, and complete bank-$A0 definitions, preserving
+native slot order, spawn snapshots, graphics staging, boss bookkeeping, and the normal
+scheduler.
+
+Every retail definition referenced by a named room-state population has a translated dispatch
+path. The audit suite covers initialization and main AI, instruction lists, long lifecycle and
+directional behavior, touch/shot/normal-bomb/Power-Bomb/grapple reactions, Samus and enemy
+projectiles, freezing where applicable, boss phases, death, drops, and pickup collection.
+This supersedes older notes that described enemy AI or damage producers as untranslated.
+
+Enemy completion does not make the whole game complete: a boss audit can directly construct
+its native room state while unrelated room setup code, PLMs, frontend transitions, audio, or
+PPU effects remain absent from continuous gameplay.
+
+### Rooms, doors, and PLMs
+
+Implemented room infrastructure includes:
+
+- all six retail room-state selector functions and live event/boss/inventory inputs;
+- cartridge room/door headers, compressed level data, tileset/palette/background loading,
+  scroll grids, initial BG streaming, camera/minimap tracking, and four-way door placement;
+- blue door traversal plus persistent yellow, green, red, and condition-gated grey door PLMs;
+- permanent exposed/Chozo/shot-block collectible PLMs and suit/item message presentation;
+- scroll-trigger PLMs;
+- the six room elevator-platform PLMs and save, map-download, energy-recharge, and
+  missile-recharge station families, including collision blocks, animations, messages,
+  resource/world-state mutation, and selected-slot SRAM persistence;
+- collision-bomb, projectile-bombable, shootable, special-bomb, and breakable-grapple block
+  PLMs, including permanent and respawning variants; and
+- translated encounter mutations for Bomb Torizo, Spore Spawn, Botwoon, Crocomire, Shitroid,
+  and Mother Brain.
+
+Room loading now parses every six-byte population record exactly once in ROM order. It allocates
+the native forty-slot pool from highest ID downward before dispatching reusable setup handlers;
+synchronous-delete setups free their physical slot for the next record just as `$84:846A` does.
+Unsupported headers throw with population pointer, record index, header/setup/list pointers,
+coordinates, and room argument. The private-ROM exhaustive audit currently measures all 941
+retail records across all 70 headers as translated, including the three-header Draygon-cannon
+family and its shared bank-$A5 firing-control words.
+
+Room headers expose FX, X-ray, room-main, PLM, background, and setup pointers, but only the
+translated consumers are executed. Room loading now selects the door-matched sixteen-byte FX
+record and runs its bank-$8D palette-object bitset through a shared ROM interpreter; unsupported
+setup/pre-instruction/audio side effects fail with their native pointers. FX types, liquid/tide
+state, palette blending, bank-$87 animated tiles, and X-ray room-data-driven BG2 substitution are
+not general yet. Arbitrary room setup code and room-main code are also not generally dispatched;
+the Ceres elevator shaft and encounter-specific owners remain explicit specialized translations.
+
+### Frontend and persistent state
+
+The connected top-level states cover reset/title, file select, options, opening cinematic,
+new-game setup, Ceres handoff/destruction, load-station entry, gameplay fade-in, main gameplay,
+all four native door-opening scrolls, the pause/equipment/map transition cycle, reserve-tank
+automatic recovery, fatal damage, game-over/continue, successful Zebes escape, the ending,
+credits, time-selected reward, item percentage, and final message.
+
+The remaining top-level dispatcher gaps are time-up and the attract-mode demo family. Continuous
+play from the current early-game route to the final escape still depends on general room setup,
+room-main, remaining special-PLM, and progression work; that is distinct from the now-integrated ending
+state family itself.
+
+### Rendering and audio
+
+Rendering is a software composition of modeled VRAM, CGRAM, OAM, BG tilemaps, Mode 7, windows,
+and the translated color-math/HDMA effects. It is sufficient for the implemented frontend,
+playable route, and diagnostic captures, but it is CPU-heavy and is not a complete
+cycle-accurate SNES PPU. Arbitrary room FX/HDMA, mosaic, window, priority, and special-background
+combinations remain to be implemented as they are encountered. A GPU-backed compositor is a
+separate performance task.
+
+Audio is a C# translation of Super Metroid's SPC sequencer and eight-voice S-DSP mixer. It
+implements pitch, pan/volume, ADSR and gain envelopes, Gaussian interpolation, noise, pitch
+modulation, voice borrowing, and the shared FIR echo buffer. C# also owns the retail bank-$80
+music ring, three bank-$82 SFX handshakes, and acknowledgement timing; Windows `waveOut` owns
+only buffered delivery of the resulting 48 kHz stereo PCM.
+
+Runtime upload commands resolve against the SHA-verified catalog in
+the installed `game/audio/` directory. Developer tools may still use
+`../standalone-assets/audio`. Exact `.spcu` streams remain
+the source of sequence, instrument, and SFX command data; BRR decoding now occurs only during
+asset extraction. Runtime voices read 16-bit mono PCM WAVs and apply pitch, pan, envelopes,
+looping, cancellation/voice stealing, Gaussian interpolation, noise, pitch modulation, and FIR
+echo dynamically in C#. The manifest maps 935 bank/source aliases onto 112 deduplicated WAVs,
+each with a stable ID, sample rate, loop frame, and SHA-256 digest. Unknown commands, malformed
+streams/WAVs, missing sources, invalid loops, address misses, and digest mismatches throw.
+
+Every currently translated audio publisher is connected: title, intro, Ceres, room and boss
+music; file-select/options/pause feedback; Samus movement, damage, liquid, X-ray, Crystal Flash,
+shinespark, death, and weapon effects; PLMs; pickups/deaths; elevators; ordinary enemies; and all
+translated bosses. New enemy code publishes lossless per-frame requests directly. Older verified
+enemy translations are normalized by one central adapter that preserves the retained call's native
+library and `QueueSfxN_MaxM` admission limit without introducing room-specific playback code. Those
+legacy nullable debugger fields can retain only the final same-family call when several overwrite
+one another in a frame; migrating their individual call sites remains a fidelity cleanup, not a
+prerequisite for hearing those systems.
+
+Reserve-tank auto-refill, game-over/continue, ending/credits, both options submenus, and the full
+door-transition fade/scroll/wait owner now publish through the shared retail queue. Time-up and
+demo-only calls remain absent with those untranslated states. The managed implementation translates
+Super Metroid's sound driver; it is intentionally not a general-purpose SPC700 CPU emulator.
+
+The permanent ROM-free audio regression covers every music bank, all three SFX libraries,
+simultaneous SFX and cancellation, bank changes, stop, pause/resume, track restoration, all 935
+aliases, and the 112-WAV deduplication invariant. The acknowledgement hash remains identical to
+the pinned cartridge-driver oracle. The PCM hash is the stock extracted-WAV baseline: unlike
+live BRR, a PCM loop repeats decoded frames rather than reapplying BRR predictor history at each
+loop boundary, which is the intentional seam that makes arbitrary replacement audio possible.
+
+```powershell
+dotnet run --project src/SuperMetroid.Game -- --managed-audio-audit
+```
+
+For a non-device smoke test that loads the private ROM, runs the real initial upload/music
+sequence, and proves the mixer produced nonzero PCM:
+
+```powershell
+dotnet run --project src/SuperMetroid.Game -- --audio-audit "..\Super Metroid.smc"
+```
+
+To exercise the Windows `waveOut` queue beyond its six-buffer capacity without a ROM or an
+audible test tone, run:
+
+```powershell
+dotnet run --project src/SuperMetroid.Game -- --waveout-audit
+```
+
+To replay an always-on controller journal through the managed SPC without opening the window
+or an audio endpoint (useful when an SFX handshake appears to block a door transition):
+
+```powershell
+dotnet run --project src/SuperMetroid.Game -- --audio-input-replay-audit `
+  "..\input-recordings\SuperMetroid-input-YYYYMMDD-HHMMSS-fff.smrec" `
+  "..\Super Metroid.smc"
+```
+
+## Other runnable projects
+
+### Verification
+
+`SuperMetroid.Verification` is the fast, dependency-free synthetic regression executable:
 
 ```powershell
 dotnet run --project src/SuperMetroid.Verification
 ```
 
-`SuperMetroid.DebugRunner` is the evolving frame-level debugger host. Its Visual Studio launch profile finds the private ROM from the repository root. A particularly useful breakpoint is the deliberately non-inlined `FrameBreakpoint`; from the command line, run:
+It verifies typed address/memory behavior, decompression and rendering primitives, movement,
+collision, projectiles, PLMs, enemies, frontend state, pause/save behavior, and other translated
+dispatcher boundaries. It is not a complete-game playthrough.
+
+### Debug runner
+
+`SuperMetroid.DebugRunner` hosts private-ROM subsystem and room-state audits. Representative
+commands are shown below. Run the named retail-population audits from the repository root;
+they deliberately read the pinned `upstream-sm/assets/names.txt` population boundaries from
+that working directory.
 
 ```powershell
-dotnet run --project src/SuperMetroid.DebugRunner -- "../Super Metroid.smc" --frames 240 --timer ceres
-dotnet run --project src/SuperMetroid.DebugRunner -- "../Super Metroid.smc" --frames 18 --grounded-run --right-frames 5
-dotnet run --project src/SuperMetroid.DebugRunner -- "../Super Metroid.smc" --frames 210 --reversal-script
+cd ..
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-enemy-coverage-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-enemy-execution-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-enemy-lifecycle-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-enemy-touch-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-enemy-attack-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-plm-population-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --speed-booster-escape-plm-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --wrecked-ship-attic-plm-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --retail-scroll-ownership-audit "Super Metroid.smc"
+dotnet run --project csharp/src/SuperMetroid.DebugRunner -- --early-controller-route-audit "Super Metroid.smc"
 ```
 
-The debug runner currently exercises real ROM-to-VRAM DMA, NMI/controller latching, counters, the escape-timer state machine, packed OAM, CGRAM, the gameplay BG3 HUD, an OBSEL-aware software OBJ renderer, streamed BG1, bank-$88's scanline-scrolled BG2, and animated grounded Samus poses `$01/$02/$09/$0A/$25/$26`. It parses the landing-cutscene door header and matching library-background command directly from the ROM before frame one. Samus's pose tables, animation-delay bytecode, palette, split graphics definitions, four NMI DMA destinations, OAM pieces, prospective-pose input table, speed entry, slope multiplier/height, BG1 block, and BTS byte are likewise read from the cartridge. In `--grounded-run`, held Right applies the winning `$91:A16A` transition after the standing frame's movement/animation, then logs every 16.16 speed, accepted horizontal displacement, and grounding result. `--right-frames N` releases Right after N scripted samples so momentum deceleration and the `$09`→`$01` fallback are reproducible. `--reversal-script` automatically enables the grounded scenario and feeds Right 60 frames, Left 60, Right 60, then releases; this reproducibly exercises both ROM turn poses and both `$F8` completions. The runner writes the composed frame to `standalone-assets/runtime/EscapeTimerFrame.png`, its transparent sprite layer to `EscapeTimerFrame.objects.png`, live BG1 to `EscapeTimerFrame.background1.png`, and live BG2 to `EscapeTimerFrame.background2.png`; pass `--output path.png` to override the base output. Extracted raw assets are not a runtime dependency. This remains an incremental runtime shell, not yet a complete playable C# port.
+The scroll-ownership audit loads every named room state through the production PLM loader,
+checks every type-$3/BTS-$46 collision trigger against its resident `$B703` owner, exercises
+the first native touch/wake/sleep cycle, and reports untranslated PLMs that prevent a state
+from reaching that check.
 
-The first PNG pass is deliberately diagnostic: tile images use grayscale pixel indices, while palette files become accurate color swatches. The static room path composes real foreground/background block layers for asset inspection. The interactive grounded view intentionally reuses that ROM-derived composition until the live library-background path reproduces all terrain; the **Live PPU layers** toggle makes the incomplete all-live result directly comparable. Camera buttons and the initial visible Samus X/screen framing remain explicit host stimuli. The grounded floor and movement results are native; the landing-cutscene door itself has no normal-gameplay Samus spawn, so the host does not pretend otherwise. Square and non-square slope collision and grounded left/right reversal are translated. Special block dispatchers, jumping/falling, run-button/speed-booster state, native spawn selection, dynamic PLMs, enemies, effects, and cutscene actors still remain. Unsupported collision paths throw instead of being treated as air or solid. The raw files and PNGs are private ROM-derived material and should not be committed or distributed.
+Focused actor and boss flags are defined near the top of
+`src/SuperMetroid.DebugRunner/Program.cs`. The ordinary frame-script parser also supports
+movement and weapon scripts such as `--jump-script`, `--grapple-script`,
+`--power-bomb-script`, and `--mother-brain-rainbow-script`.
+
+### Room viewer
+
+`SuperMetroid.RoomViewer` is a separate diagnostic UI, not the game entry point:
+
+```powershell
+dotnet run --project src/SuperMetroid.RoomViewer
+```
+
+It uses the private ROM plus `../standalone-assets/raw` for static-room and frame-stepping
+inspection. Its optional diagnostic composition modes should not be confused with the normal
+`SuperMetroid.Game` runtime.
+
+### Asset extractor
+
+```powershell
+dotnet run --project src/SuperMetroid.AssetExtractor -- ../standalone-assets/raw ../standalone-assets/png
+dotnet run --project src/SuperMetroid.AssetExtractor -- audio ../standalone-assets/raw ../standalone-assets/audio
+dotnet run --project src/SuperMetroid.AssetExtractor -- audio-replace ../standalone-assets/audio sample-00-00 replacement.wav preserve
+dotnet run --project src/SuperMetroid.AssetExtractor -- room ../standalone-assets/raw ../standalone-assets/rooms/LandingSite.png
+```
+
+The extractor produces named raw chunks, PNGs, manifests, composed-room diagnostics, exact SPC
+upload streams, audio metadata, and canonical decoded PCM WAVs. The `audio-replace` command
+validates an uncompressed mono PCM16 WAV, retains the named sample ID and every bank alias,
+updates its rate/count/hash, and defaults to preserving the loop time across sample-rate changes.
+Pass `none` to disable looping or a non-negative PCM frame index to set it explicitly. Supported
+replacement rates are 8-384 kHz; the managed mixer normalizes pitch to the source rate. Running
+the ordinary `audio` extraction again restores every stock WAV. Gameplay still reads general
+cartridge code/data directly; audio alone uses its extracted catalog at runtime.
+
+## Testing policy
+
+- Synthetic tests cover arithmetic, dispatch, state-machine, and malformed-data boundaries.
+- Private-ROM audits cover real tables, populations, instruction streams, and focused room or
+  subsystem behavior.
+- Controller tests should normally begin from a deterministic cartridge-derived state and stay
+  within one room. Door handoff and destination loading are tested as data/state integration
+  seams rather than by scripting long journeys.
+- The existing Ceres and early-game multi-room controller routes are retained as historical
+  integration regressions, but they should not be extended unless explicitly requested.
+- Missing behavior must remain named and visible. Tests and runtime code must not invent
+  bespoke room fixes or write debug state merely to make a route pass.
+
+## Build
+
+```powershell
+dotnet build SuperMetroid.slnx
+```
+
+Generated screenshots and route logs belong under `test-temp/` and are intentionally not part
+of stable source checkpoints.

@@ -1,0 +1,139 @@
+namespace SuperMetroid.Core.Game;
+
+/// <summary>
+/// Rinka-owned uses of the shared bank-$86 projectile pool: the room-graphics dust emitted
+/// by special Mother Brain Rinkas and variant-zero generic enemy death explosions.
+/// </summary>
+public sealed partial class RoomEnemySystem
+{
+    private const ushort MiscDustInstructionPointerTable = 0xe42c;
+    private const ushort RinkaDustAnimationIndex = 3;
+    private const ushort RinkaDeathAnimationIndex = 0;
+    private const ushort EnemyDeathInstructionPointerTable = 0xefd5;
+    private const ushort EnemyDeathNoDropTail = 0xeca3;
+
+    /// <summary>Allocates <c>SpawnEprojWithRoomGfx($E509, 3)</c>.</summary>
+    private void SpawnRinkaDustExplosion(ushort xPosition, ushort yPosition)
+        => SpawnRoomGraphicsDustExplosion(xPosition, yPosition, RinkaDustAnimationIndex);
+
+    /// <summary>
+    /// Allocates the shared room-graphics dust/explosion actor at <c>$86:E509</c>.
+    /// The caller supplies the native animation-table index exactly as the spawn parameter;
+    /// this is shared by special Rinka deaths, Boulder's impact clouds, and later families
+    /// that invoke the same engine primitive.
+    /// </summary>
+    private void SpawnRoomGraphicsDustExplosion(
+        ushort xPosition,
+        ushort yPosition,
+        ushort animationIndex)
+    {
+        RoomEnemyProjectileSlot? projectile = AllocateEnemyProjectile();
+        if (projectile is null)
+            return;
+
+        InitializeEnemyProjectileFromDefinition(
+            projectile,
+            RoomEnemyProjectileKind.MiscDustExplosion,
+            graphicsIndex: 0);
+        projectile.XPosition = xPosition;
+        projectile.YPosition = yPosition;
+
+        // EprojInit_DustCloudOrExplosion ignores the definition's placeholder list and
+        // indexes this literal thirty-word table with the spawn parameter. Parameter three
+        // selects $E138 for Rinka; Boulder passes $11 for its impact cloud.
+        projectile.InstructionPointer = ReadWord(
+            _bus!,
+            0x860000 | unchecked((ushort)(
+                MiscDustInstructionPointerTable + animationIndex * 2)));
+        projectile.InstructionTimer = 1;
+    }
+
+    /// <summary>Ports <c>RinkasDeathAnimation(0)</c> at $A0:A410.</summary>
+    private void RunRinkaDeathAnimation(RoomEnemySlot slot)
+    {
+        bool respawns = slot.Properties.HasAny(EnemyProperties.RespawnIfKilled);
+        RoomEnemySpawnSnapshot survivingSpawnSnapshot = slot.Spawn;
+
+        // The shared spawn helper initially carries the dying enemy's graphics word, but
+        // EprojInit_EnemyDeathExplosion immediately replaces eproj_gfx_idx with zero. Pool
+        // exhaustion genuinely loses both the effect and the only future respawn instruction.
+        RoomEnemyProjectileSlot? projectile = AllocateEnemyProjectile();
+        if (projectile is not null)
+        {
+            InitializeEnemyProjectileFromDefinition(
+                projectile,
+                RoomEnemyProjectileKind.EnemyDeathExplosion,
+                graphicsIndex: 0);
+            projectile.XPosition = slot.XPosition;
+            projectile.YPosition = slot.YPosition;
+            projectile.EnemyHeaderPointer = slot.EnemyDefinitionPointer;
+            projectile.KilledEnemyNativeIndex = respawns
+                ? unchecked((ushort)(slot.NativeIndex | 0x8000))
+                : slot.NativeIndex;
+            projectile.InstructionPointer = ReadWord(
+                _bus!,
+                0x860000 | unchecked((ushort)(
+                    EnemyDeathInstructionPointerTable + RinkaDeathAnimationIndex * 2)));
+            projectile.InstructionTimer = 1;
+        }
+
+        int slotIndex = slot.SlotIndex;
+        slot.Clear();
+
+        // EnemySpawnData occupies a separate WRAM region and is not part of memset's
+        // 64-byte target. Preserve it even for a non-respawning special Rinka so debugger
+        // state remains structurally faithful after the common record disappears.
+        slot.Spawn = survivingSpawnSnapshot;
+        _rinkaStates[slotIndex] = null;
+        if (respawns)
+        {
+            InstallRespawnPlaceholder(slot);
+        }
+    }
+
+    /// <summary>
+    /// Executes instruction $86:EF10 for the high-bit enemy index retained by a death actor.
+    /// The method is deliberately population/snapshot based so later respawning families can
+    /// share it without acquiring a Rinka-specific reconstruction path.
+    /// </summary>
+    private void RespawnEnemyFromSnapshot(ushort nativeIndex)
+    {
+        RoomEnemySlot slot = SlotFromNativeIndex(nativeIndex);
+        RoomEnemySpawnSnapshot spawn = slot.Spawn;
+        if (spawn.Population.DefinitionPointer == 0)
+        {
+            throw new InvalidDataException(
+                $"Enemy slot ${nativeIndex:X4} has no surviving population snapshot to respawn.");
+        }
+
+        RoomEnemyDefinition definition = ReadDefinition(
+            _bus!,
+            spawn.Population.DefinitionPointer);
+        InitializeSlotFromDefinition(slot, spawn.Population, definition);
+        RunInitializationAi(slot);
+
+        // InitializeEnemies and RespawnEnemy both enter the family initializer, then leave
+        // instruction-driven actors on the canonical empty map until their first timed frame.
+        slot.SpritemapPointer = slot.Properties.HasAny(EnemyProperties.ProcessInstructions)
+            ? slot.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap)
+                ? (ushort)0x804f
+                : (ushort)0x804d
+            : (ushort)0;
+    }
+
+    /// <summary>Runs $86:E4FE's strict 256x256 camera cull for dust/explosion actors.</summary>
+    private static void CullMiscDustOutsideCamera(
+        RoomEnemyProjectileSlot projectile,
+        ushort cameraX,
+        ushort cameraY)
+    {
+        if (unchecked((short)(projectile.XPosition - cameraX)) < 0 ||
+            unchecked((short)(cameraX + 256 - projectile.XPosition)) < 0 ||
+            unchecked((short)(projectile.YPosition - cameraY)) < 0 ||
+            unchecked((short)(cameraY + 256 - projectile.YPosition)) < 0)
+        {
+            projectile.Clear();
+        }
+    }
+
+}

@@ -21,12 +21,58 @@ public static class SnesBgTilemapRenderer
         int height,
         int tilemapWidthInTiles = 64,
         int tilemapHeightInTiles = 32,
-        IReadOnlyList<ushort>? horizontalScrollByLine = null)
+        IReadOnlyList<ushort>? horizontalScrollByLine = null,
+        bool? priority = null)
+    {
+        var output = new Rgba32[checked(width * height)];
+        Composite4BppViewport(
+            output,
+            vram,
+            cgram,
+            tilemapBaseWord,
+            characterBaseWord,
+            horizontalScroll,
+            verticalScroll,
+            width,
+            height,
+            tilemapWidthInTiles,
+            tilemapHeightInTiles,
+            horizontalScrollByLine,
+            priority);
+        return output;
+    }
+
+    /// <summary>
+    /// Decodes a pixel-scrolled Mode-1 4-bpp viewport directly over an existing raster.
+    /// Transparent character pixels and nonmatching priority tiles leave the destination
+    /// untouched, allowing a PPU compositor to build its priority ladder without allocating
+    /// and copying a temporary full-plane RGBA array for every BG insertion.
+    /// </summary>
+    public static void Composite4BppViewport(
+        Span<Rgba32> output,
+        SnesVram vram,
+        SnesCgram cgram,
+        ushort tilemapBaseWord,
+        ushort characterBaseWord,
+        ushort horizontalScroll,
+        ushort verticalScroll,
+        int width,
+        int height,
+        int tilemapWidthInTiles = 64,
+        int tilemapHeightInTiles = 32,
+        IReadOnlyList<ushort>? horizontalScrollByLine = null,
+        bool? priority = null)
     {
         ArgumentNullException.ThrowIfNull(vram);
         ArgumentNullException.ThrowIfNull(cgram);
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width));
+        if (output.Length != checked(width * height))
+        {
+            throw new ArgumentException(
+                "A 4-bpp destination must contain exactly width*height pixels.",
+                nameof(output));
+        }
         if (tilemapWidthInTiles is not (32 or 64))
             throw new ArgumentOutOfRangeException(nameof(tilemapWidthInTiles));
         if (tilemapHeightInTiles is not (32 or 64))
@@ -34,7 +80,11 @@ public static class SnesBgTilemapRenderer
         if (horizontalScrollByLine is not null && horizontalScrollByLine.Count != height)
             throw new ArgumentException("Per-line scroll list must contain exactly one word per output line.", nameof(horizontalScrollByLine));
 
-        var output = new Rgba32[checked(width * height)];
+        // A tile row shares its map entry, four bitplanes and palette. Decode those
+        // once for the visible run, including partial tiles at either viewport edge.
+        // Palette colors are local to this call so live palette animation stays visible.
+        Span<Rgba32> colors = stackalloc Rgba32[128];
+        for (int color = 0; color < colors.Length; color++) colors[color] = cgram.GetRgba(color);
         for (int screenY = 0; screenY < height; screenY++)
         {
             // BGSC bits 0-1 select one, two horizontal, two vertical, or four 32x32-tile
@@ -48,7 +98,7 @@ public static class SnesBgTilemapRenderer
                 ? horizontalScroll
                 : horizontalScrollByLine[screenY];
 
-            for (int screenX = 0; screenX < width; screenX++)
+            for (int screenX = 0; screenX < width;)
             {
                 // Each BGSC screen is a contiguous $400-word 32x32 tilemap. Screen blocks
                 // are laid out top-left, top-right, bottom-left, bottom-right. Therefore a
@@ -57,6 +107,7 @@ public static class SnesBgTilemapRenderer
                 int scrolledX = unchecked(lineHorizontalScroll + screenX) & xMask;
                 int tileX = scrolledX >> 3;
                 int pixelX = scrolledX & 7;
+                int runLength = Math.Min(8 - pixelX, width - screenX);
                 int screenColumn = tileX >> 5;
                 int screenRow = tileY >> 5;
                 int screensPerRow = tilemapWidthInTiles >> 5;
@@ -66,25 +117,37 @@ public static class SnesBgTilemapRenderer
                     screenWordOffset +
                     (tileY & 31) * 32 +
                     (tileX & 31)) & 0x7fff;
-                ushort entry = vram.ReadWord(mapWord);
+                SnesBgTilemapWord entry = vram.ReadWord(mapWord);
 
-                int character = entry & 0x03ff;
-                int palette = (entry >> 10) & 7;
-                int sourceX = (entry & 0x4000) != 0 ? 7 - pixelX : pixelX;
-                int sourceY = (entry & 0x8000) != 0 ? 7 - pixelY : pixelY;
+                // A null filter decodes the complete layer for legacy single-layer users.
+                // Multi-layer PPU composition requests one priority plane at a time.
+                if (priority.HasValue && entry.HasPriority != priority.Value)
+                {
+                    screenX += runLength;
+                    continue;
+                }
+
+                int character = entry.CharacterIndex;
+                int palette = entry.PaletteIndex;
+                int sourceY = entry.FlipVertically ? 7 - pixelY : pixelY;
                 int characterByteAddress = ((characterBaseWord + character * 16) & 0x7fff) * 2;
-                int mask = 1 << (7 - sourceX);
                 int rowAddress = characterByteAddress + sourceY * 2;
-                int color = ((vram.ReadByte(rowAddress) & mask) != 0 ? 1 : 0)
-                          | ((vram.ReadByte(rowAddress + 1) & mask) != 0 ? 2 : 0)
-                          | ((vram.ReadByte(rowAddress + 16) & mask) != 0 ? 4 : 0)
-                          | ((vram.ReadByte(rowAddress + 17) & mask) != 0 ? 8 : 0);
-
-                if (color != 0)
-                    output[screenY * width + screenX] = cgram.GetRgba(palette * 16 + color);
+                byte plane0 = vram.ReadByte(rowAddress), plane1 = vram.ReadByte(rowAddress + 1);
+                byte plane2 = vram.ReadByte(rowAddress + 16), plane3 = vram.ReadByte(rowAddress + 17);
+                for (int offset = 0; offset < runLength; offset++)
+                {
+                    int sourceX = entry.FlipHorizontally ? 7 - pixelX - offset : pixelX + offset;
+                    int mask = 1 << (7 - sourceX);
+                    int color = ((plane0 & mask) != 0 ? 1 : 0)
+                              | ((plane1 & mask) != 0 ? 2 : 0)
+                              | ((plane2 & mask) != 0 ? 4 : 0)
+                              | ((plane3 & mask) != 0 ? 8 : 0);
+                    if (color != 0)
+                        output[screenY * width + screenX + offset] = colors[palette * 16 + color];
+                }
+                screenX += runLength;
             }
         }
-        return output;
     }
 
     /// <summary>
@@ -97,7 +160,38 @@ public static class SnesBgTilemapRenderer
         SnesCgram cgram,
         ushort tilemapBaseWord,
         ushort characterBaseWord,
-        int rowCount)
+        int rowCount,
+        bool transparentColorZero = false,
+        bool? priority = null)
+    {
+        const int width = 32 * 8;
+        int height = rowCount * 8;
+        var output = new Rgba32[width * height];
+        Render2Bpp(
+            output,
+            vram,
+            cgram,
+            tilemapBaseWord,
+            characterBaseWord,
+            rowCount,
+            transparentColorZero,
+            priority);
+        return output;
+    }
+
+    /// <summary>
+    /// Renders BG3 directly into caller-owned storage. Gameplay uses the first 32 scanlines
+    /// of its final frame, avoiding a temporary 32 KiB HUD raster and subsequent copy.
+    /// </summary>
+    public static void Render2Bpp(
+        Span<Rgba32> output,
+        SnesVram vram,
+        SnesCgram cgram,
+        ushort tilemapBaseWord,
+        ushort characterBaseWord,
+        int rowCount,
+        bool transparentColorZero = false,
+        bool? priority = null)
     {
         ArgumentNullException.ThrowIfNull(vram);
         ArgumentNullException.ThrowIfNull(cgram);
@@ -106,41 +200,52 @@ public static class SnesBgTilemapRenderer
 
         const int width = 32 * 8;
         int height = rowCount * 8;
-        var output = new Rgba32[width * height];
+        if (output.Length != checked(width * height))
+        {
+            throw new ArgumentException(
+                "A 2-bpp destination must contain exactly 256*rowCount*8 pixels.",
+                nameof(output));
+        }
 
         for (int tileY = 0; tileY < rowCount; tileY++)
         {
             for (int tileX = 0; tileX < 32; tileX++)
             {
                 int mapByteAddress = ((tilemapBaseWord + tileY * 32 + tileX) & 0x7fff) * 2;
-                ushort entry = (ushort)(vram.ReadByte(mapByteAddress) | (vram.ReadByte(mapByteAddress + 1) << 8));
-                int character = entry & 0x03ff;
-                int palette = (entry >> 10) & 7;
-                bool flipX = (entry & 0x4000) != 0;
-                bool flipY = (entry & 0x8000) != 0;
+                SnesBgTilemapWord entry = (ushort)(
+                    vram.ReadByte(mapByteAddress) |
+                    (vram.ReadByte(mapByteAddress + 1) << 8));
+                if (priority.HasValue && entry.HasPriority != priority.Value)
+                    continue;
+                int character = entry.CharacterIndex;
+                int palette = entry.PaletteIndex;
 
                 // BG3 is 2-bpp in mode 1. Each 8x8 character consumes 16 bytes / 8 VRAM
                 // words. Address wrapping mirrors the physical 15-bit VMADD bus.
                 int characterByteAddress = ((characterBaseWord + character * 8) & 0x7fff) * 2;
                 for (int y = 0; y < 8; y++)
                 {
-                    int sourceY = flipY ? 7 - y : y;
+                    int sourceY = entry.FlipVertically ? 7 - y : y;
                     for (int x = 0; x < 8; x++)
                     {
-                        int sourceX = flipX ? 7 - x : x;
+                        int sourceX = entry.FlipHorizontally ? 7 - x : x;
                         int mask = 1 << (7 - sourceX);
                         int planes = characterByteAddress + sourceY * 2;
                         int color = ((vram.ReadByte(planes) & mask) != 0 ? 1 : 0)
                                   | ((vram.ReadByte(planes + 1) & mask) != 0 ? 2 : 0);
 
-                        // 2-bpp BG palettes contain four colors each in CGRAM's lower
-                        // half. Unlike OBJ, color zero is allowed to draw the backdrop here.
-                        output[(tileY * 8 + y) * width + tileX * 8 + x] = cgram.GetRgba(palette * 4 + color);
+                        // Every SNES BG treats pixel value zero as transparent when another
+                        // layer is being composed below it. Existing single-layer callers
+                        // retain the historical opaque behavior by leaving the option false;
+                        // cinematic BG3 enables it so the portrait on BG2 remains visible.
+                        output[(tileY * 8 + y) * width + tileX * 8 + x] =
+                            transparentColorZero && color == 0
+                                ? default
+                                : cgram.GetRgba(palette * 4 + color);
                     }
                 }
             }
         }
 
-        return output;
     }
 }

@@ -68,6 +68,59 @@ public sealed class BackgroundScrollState
     public ushort PreviousLayer2YBlock { get; private set; }
 
     /// <summary>
+    /// Publishes a room actor's direct writes to the PPU BG2 scroll mirrors. Mother Brain
+    /// uses fixed layer-two room modes, so the ordinary scrolling pass intentionally leaves
+    /// these values untouched after the actor supplies them.
+    /// </summary>
+    public void SetBg2ScrollRegisters(ushort horizontal, ushort vertical)
+    {
+        Bg2HorizontalScroll = horizontal;
+        Bg2VerticalScroll = vertical;
+    }
+
+    /// <summary>
+    /// Implements <c>$80:AE29</c> after a directional door setup has staged its off-screen
+    /// layer-one coordinate. BG1 retains the source-room PPU scroll while state $0B clears
+    /// both BG2 registers; all four offsets then remain active throughout the opening IRQ.
+    /// </summary>
+    public void ConfigureDoorOpeningOffsets(
+        ushort retainedBg1Horizontal,
+        ushort retainedBg1Vertical,
+        ushort stagedLayer1X,
+        ushort stagedLayer1Y)
+    {
+        // State $0B preserves BG1's source-room mirrors (with the down-door one-pixel
+        // adjustment already supplied by the caller) and clears both BG2 mirrors before
+        // `$80:AE29` derives the four offsets. Keeping the register writes here makes the
+        // returned offset state and the block snapshot one indivisible cartridge action.
+        Bg1HorizontalScroll = retainedBg1Horizontal;
+        Bg1VerticalScroll = retainedBg1Vertical;
+        Bg2HorizontalScroll = 0;
+        Bg2VerticalScroll = 0;
+        Bg1XOffset = unchecked((ushort)(retainedBg1Horizontal - stagedLayer1X));
+        Bg1YOffset = unchecked((ushort)(retainedBg1Vertical - stagedLayer1Y));
+        // `$80:AE3B-$80:AE4A` deliberately subtracts layer 1 for both BG2 offsets.
+        // This is not a typo: layer 2's own position is combined with these words later.
+        Bg2XOffset = unchecked((ushort)(0 - stagedLayer1X));
+        Bg2YOffset = unchecked((ushort)(0 - stagedLayer1Y));
+    }
+
+    /// <summary>
+    /// Implements the two <c>CalculateLayer2*pos</c> calls made by each directional door
+    /// setup after bank $82 installs the destination layer-one coordinates. Fixed mode one
+    /// deliberately retains its old layer-two word, exactly like the native early return.
+    /// </summary>
+    public void PrepareDoorOpeningDestination(ushort layer1X, ushort layer1Y)
+    {
+        Layer1XPosition = layer1X;
+        Layer1YPosition = layer1Y;
+        if (TryCalculateLayer2Position(layer1X, Layer2ScrollX, out ushort layer2X))
+            Layer2XPosition = layer2X;
+        if (TryCalculateLayer2Position(layer1Y, Layer2ScrollY, out ushort layer2Y))
+            Layer2YPosition = layer2Y;
+    }
+
+    /// <summary>
     /// Implements the gameplay entry point at <c>$80:A3AB</c>. A frozen frame performs no
     /// register, parallax, previous-block, or streaming-request changes.
     /// </summary>
@@ -108,6 +161,134 @@ public sealed class BackgroundScrollState
         PreviousLayer1YBlock = Layer1YBlock;
         PreviousLayer2XBlock = Layer2XBlock;
         PreviousLayer2YBlock = Layer2YBlock;
+    }
+
+    /// <summary>
+    /// Recreates the horizontal previous-block words left by
+    /// <c>DoorTransitionScrollingSetup_Right/Left</c> after their built-in first
+    /// four-pixel transition call.
+    /// </summary>
+    /// <remarks>
+    /// The runtime stores the already-advanced +/-$FC coordinate atomically. Native first
+    /// primes the +/-$100 coordinate, biases its previous-X word, and only then advances.
+    /// Reconstructing those previous words is what makes the first streaming request select
+    /// room column zero/last instead of wrapping to an unrelated word before level data.
+    /// </remarks>
+    public void PrimeHorizontalDoorOpeningBlocks(byte orientation)
+    {
+        int direction = orientation & 3;
+        if (direction is not 0 and not 1)
+            throw new ArgumentOutOfRangeException(
+                nameof(orientation), orientation, "Horizontal door orientation must be 0 or 1.");
+
+        Bg1HorizontalScroll = unchecked((ushort)(Layer1XPosition + Bg1XOffset));
+        Bg1VerticalScroll = unchecked((ushort)(Layer1YPosition + Bg1YOffset));
+        Bg2HorizontalScroll = unchecked((ushort)(Layer2XPosition + Bg2XOffset));
+        Bg2VerticalScroll = unchecked((ushort)(Layer2YPosition + Bg2YOffset));
+        CalculateBlockCoordinates();
+
+        PreviousLayer1XBlock = direction == 0
+            ? unchecked((ushort)(Layer1XBlock - 1))
+            : unchecked((ushort)(Layer1XBlock + 2));
+        PreviousLayer2XBlock = direction == 0
+            ? unchecked((ushort)(Layer2XBlock - 1))
+            : unchecked((ushort)(Layer2XBlock + 2));
+        PreviousLayer1YBlock = Layer1YBlock;
+        PreviousLayer2YBlock = Layer2YBlock;
+    }
+
+    /// <summary>
+    /// Executes <c>$80:AD1D</c>'s source-room row repair before an upward door replaces
+    /// the active level data. The routine deliberately restores its layer positions and
+    /// PPU mirrors but retains the row written by its temporary 16-pixel probe.
+    /// </summary>
+    public IReadOnlyList<BackgroundUpdateRequest> FixDoorsMovingUp()
+    {
+        ushort savedLayer1Y = Layer1YPosition;
+        ushort savedLayer2Y = Layer2YPosition;
+        ushort savedBg1Horizontal = Bg1HorizontalScroll;
+        ushort savedBg1Vertical = Bg1VerticalScroll;
+        ushort savedBg2Horizontal = Bg2HorizontalScroll;
+        ushort savedBg2Vertical = Bg2VerticalScroll;
+
+        Layer1YPosition = unchecked((ushort)(Layer1YPosition - 16));
+        Layer2YPosition = unchecked((ushort)(Layer2YPosition - 16));
+        // `$80:AFAB` calls only CalculateBlocks before it copies the previous
+        // coordinates. At this instant the BG block words still come from the displayed
+        // PPU scroll registers, while the layer blocks come from this temporary probe.
+        // CalculateBGPositionAndUpdates at $AFB7 recomputes the registers afterwards.
+        CalculateBlockCoordinates();
+        CopyCurrentBlocksToPrevious();
+        PreviousLayer1YBlock = unchecked((ushort)(PreviousLayer1YBlock + 1));
+        PreviousLayer2YBlock = unchecked((ushort)(PreviousLayer2YBlock + 1));
+        CalculateScrollRegisters();
+        IReadOnlyList<BackgroundUpdateRequest> requests = CalculateBlocksAndUpdates();
+
+        Layer1YPosition = savedLayer1Y;
+        Layer2YPosition = savedLayer2Y;
+        Bg1HorizontalScroll = savedBg1Horizontal;
+        Bg1VerticalScroll = savedBg1Vertical;
+        Bg2HorizontalScroll = savedBg2Horizontal;
+        Bg2VerticalScroll = savedBg2Vertical;
+        return requests;
+    }
+
+    /// <summary>
+    /// Reconstructs the previous-block words left by the two vertical setup routines.
+    /// Down also returns frame zero's hidden row transfer; up carries frame counter one
+    /// from <c>FixDoorsMovingUp</c> and therefore performs no destination transfer yet.
+    /// </summary>
+    public IReadOnlyList<BackgroundUpdateRequest> PrimeVerticalDoorOpeningBlocks(
+        byte orientation,
+        ushort stagedLayer1Y,
+        ushort stagedLayer2Y)
+    {
+        int direction = orientation & 3;
+        if (direction is not 2 and not 3)
+            throw new ArgumentOutOfRangeException(
+                nameof(orientation), orientation, "Vertical door orientation must be 2 or 3.");
+
+        ushort actualLayer1Y = Layer1YPosition;
+        ushort actualLayer2Y = Layer2YPosition;
+        Layer1YPosition = stagedLayer1Y;
+        Layer2YPosition = stagedLayer2Y;
+        // Both `$80:AF24` (down) and `$80:AFAB` (up) calculate block coordinates before
+        // their temporary layer position is reflected into the PPU scroll mirrors. This
+        // mixed old-register/new-layer snapshot is intentional circular-buffer state.
+        CalculateBlockCoordinates();
+        CopyCurrentBlocksToPrevious();
+
+        if (direction == 3)
+        {
+            PreviousLayer1YBlock = unchecked((ushort)(PreviousLayer1YBlock + 1));
+            PreviousLayer2YBlock = unchecked((ushort)(PreviousLayer2YBlock + 1));
+            Layer1YPosition = actualLayer1Y;
+            Layer2YPosition = actualLayer2Y;
+            CalculateScrollRegisters();
+            return Array.Empty<BackgroundUpdateRequest>();
+        }
+
+        // DoorTransition_Down frame zero probes fifteen pixels above the staged viewport,
+        // publishes its newly exposed bottom row, and then restores the visible registers.
+        ushort savedBg1Horizontal = Bg1HorizontalScroll;
+        ushort savedBg1Vertical = Bg1VerticalScroll;
+        ushort savedBg2Horizontal = Bg2HorizontalScroll;
+        ushort savedBg2Vertical = Bg2VerticalScroll;
+        Layer1YPosition = unchecked((ushort)(stagedLayer1Y - 15));
+        Layer2YPosition = unchecked((ushort)(stagedLayer2Y - 15));
+        CalculateBlockCoordinates();
+        CopyCurrentBlocksToPrevious();
+        PreviousLayer1YBlock = unchecked((ushort)(PreviousLayer1YBlock - 1));
+        PreviousLayer2YBlock = unchecked((ushort)(PreviousLayer2YBlock - 1));
+        CalculateScrollRegisters();
+        IReadOnlyList<BackgroundUpdateRequest> requests = CalculateBlocksAndUpdates();
+        Layer1YPosition = actualLayer1Y;
+        Layer2YPosition = actualLayer2Y;
+        Bg1HorizontalScroll = savedBg1Horizontal;
+        Bg1VerticalScroll = savedBg1Vertical;
+        Bg2HorizontalScroll = savedBg2Horizontal;
+        Bg2VerticalScroll = savedBg2Vertical;
+        return requests;
     }
 
     /// <summary>
@@ -173,7 +354,23 @@ public sealed class BackgroundScrollState
         }
     }
 
-    private IReadOnlyList<BackgroundUpdateRequest> CalculateBlocksAndUpdates()
+    private void CalculateScrollRegisters()
+    {
+        Bg1HorizontalScroll = unchecked((ushort)(Layer1XPosition + Bg1XOffset));
+        Bg1VerticalScroll = unchecked((ushort)(Layer1YPosition + Bg1YOffset));
+        Bg2HorizontalScroll = unchecked((ushort)(Layer2XPosition + Bg2XOffset));
+        Bg2VerticalScroll = unchecked((ushort)(Layer2YPosition + Bg2YOffset));
+    }
+
+    private void CopyCurrentBlocksToPrevious()
+    {
+        PreviousLayer1XBlock = Layer1XBlock;
+        PreviousLayer1YBlock = Layer1YBlock;
+        PreviousLayer2XBlock = Layer2XBlock;
+        PreviousLayer2YBlock = Layer2YBlock;
+    }
+
+    private List<BackgroundUpdateRequest> CalculateBlocksAndUpdates()
     {
         CalculateBlockCoordinates();
         var requests = new List<BackgroundUpdateRequest>(capacity: 4);

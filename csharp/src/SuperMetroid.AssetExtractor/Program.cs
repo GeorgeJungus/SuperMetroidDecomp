@@ -1,10 +1,83 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.AssetExtraction;
 
 // The tool intentionally exposes two narrow commands instead of performing work implicitly.
 // That makes Visual Studio launch profiles deterministic and gives us clean breakpoint paths:
 // "room" exercises full room composition, while the two-argument form inventories everything.
+// Match the two debugger-facing console hosts: missing assets must be reported on stderr, not
+// handed to Windows Error Reporting as an interactive exception dialog.
+if (OperatingSystem.IsWindows())
+    NativeConsoleProcess.SetErrorMode(0x0001 | 0x0002 | 0x8000);
+
+try
+{
+if (args.Length is 2 or 3 && args[0].Equals("install", StringComparison.OrdinalIgnoreCase))
+{
+    GameInstallation installed = GameAssetInstaller.Install(args[1], args.Length == 3 ? args[2] : GameAssetInstaller.DesktopRoot);
+    Console.WriteLine($"ROM installed at {installed.RomPath}");
+    Console.WriteLine($"Runtime audio extracted at {installed.AudioDirectory}");
+    return 0;
+}
+
+if (args.Length == 3 && args[0].Equals("audio-rom", StringComparison.OrdinalIgnoreCase))
+{
+    using Stream source = File.OpenRead(args[1]);
+    byte[] rom = SupportedCartridge.Read(source);
+    AudioAssetManifest manifest = SpcAudioAssetExtractor.Extract(new SuperMetroid.Core.Hardware.SuperMetroidAddressSpace(rom), args[2]);
+    Console.WriteLine($"Extracted {manifest.Uploads.Count} streams and {manifest.CanonicalSamples.Count} PCM samples.");
+    return 0;
+}
+if (args.Length == 3 && args[0].Equals("maps", StringComparison.OrdinalIgnoreCase))
+{
+    string romPath = ResolveWorkspacePath(args[1], mustAlreadyExist: true);
+    string mapOutputDirectory = ResolveWorkspacePath(args[2], mustAlreadyExist: false);
+    string repositoryRoot = FindRepositoryRoot() ?? throw new DirectoryNotFoundException(
+        "Map extraction requires the repository's upstream-sm/assets/names.txt room catalog.");
+    string roomSymbolPath = Path.Combine(repositoryRoot, "upstream-sm", "assets", "names.txt");
+    MapAssetManifest manifest = MapAssetExtractor.Extract(
+        romPath,
+        mapOutputDirectory,
+        roomSymbolPath);
+    Console.WriteLine(
+        $"Extracted {manifest.Areas.Count} area maps and {manifest.RoomPlacementCount} " +
+        $"room placements into {mapOutputDirectory}");
+    return 0;
+}
+
+if (args.Length is 4 or 5 && args[0].Equals("audio-replace", StringComparison.OrdinalIgnoreCase))
+{
+    string audioDirectory = ResolveWorkspacePath(args[1], mustAlreadyExist: true);
+    string replacementPath = ResolveWorkspacePath(args[3], mustAlreadyExist: true);
+    PcmSampleLoopReplacement loop = args.Length == 4
+        ? PcmSampleLoopReplacement.PreserveTime
+        : ParseLoopReplacement(args[4]);
+    AudioCanonicalSampleMetadata installed = PcmSampleReplacementInstaller.Install(
+        audioDirectory,
+        args[2],
+        replacementPath,
+        loop);
+    Console.WriteLine(
+        $"Installed {installed.Id}: {installed.SampleRate} Hz, {installed.SampleCount} samples, " +
+        $"loop={installed.LoopSampleIndex?.ToString() ?? "none"}, SHA-256 {installed.Sha256}.");
+    return 0;
+}
+
+if (args.Length == 3 && args[0].Equals("audio", StringComparison.OrdinalIgnoreCase))
+{
+    string rawDirectory = ResolveWorkspacePath(args[1], mustAlreadyExist: true);
+    string audioDirectory = ResolveWorkspacePath(args[2], mustAlreadyExist: false);
+    AudioAssetManifest manifest = SpcAudioAssetExtractor.Extract(rawDirectory, audioDirectory);
+    Console.WriteLine(
+        $"Extracted {manifest.Uploads.Count} SPC streams and " +
+        $"{manifest.Banks.Sum(bank => bank.Samples.Count)} source aliases into " +
+        $"{manifest.CanonicalSamples.Count} canonical PCM WAV files at {audioDirectory}");
+    return 0;
+}
+
 if (args.Length == 3 && args[0].Equals("room", StringComparison.OrdinalIgnoreCase))
 {
     string rawDirectory = ResolveWorkspacePath(args[1], mustAlreadyExist: true);
@@ -19,7 +92,13 @@ if (args.Length == 3 && args[0].Equals("room", StringComparison.OrdinalIgnoreCas
 if (args.Length != 2)
 {
     Console.Error.WriteLine("Usage:");
+    Console.Error.WriteLine("  SuperMetroid.AssetExtractor install <rom-path> [app-data-directory]");
+    Console.Error.WriteLine("  SuperMetroid.AssetExtractor audio-rom <rom-path> <audio-output-directory>");
+    Console.Error.WriteLine("  SuperMetroid.AssetExtractor maps <rom-path> <map-output-directory>");
     Console.Error.WriteLine("  SuperMetroid.AssetExtractor <raw-assets-directory> <png-output-directory>");
+    Console.Error.WriteLine("  SuperMetroid.AssetExtractor audio <raw-assets-directory> <audio-output-directory>");
+    Console.Error.WriteLine(
+        "  SuperMetroid.AssetExtractor audio-replace <audio-directory> <sample-id> <wav> [preserve|none|loop-sample]");
     Console.Error.WriteLine("  SuperMetroid.AssetExtractor room <raw-assets-directory> <room.png>");
     return 2;
 }
@@ -91,6 +170,14 @@ var options = new JsonSerializerOptions { WriteIndented = true };
 File.WriteAllText(Path.Combine(outputDirectory, "manifest.json"), JsonSerializer.Serialize(records, options));
 Console.WriteLine($"Inventoried {records.Count} chunks; wrote {records.Count(r => r.Png is not null)} PNG previews to {outputDirectory}");
 return 0;
+}
+catch (Exception exception)
+{
+    // Preserve the full managed stack trace while guaranteeing a non-interactive failure.
+    // This specifically makes path and malformed-asset errors useful from CLI and VS output.
+    Console.Error.WriteLine(exception);
+    return 1;
+}
 
 static string ResolveWorkspacePath(string argument, bool mustAlreadyExist)
 {
@@ -128,6 +215,21 @@ static string ResolveWorkspacePath(string argument, bool mustAlreadyExist)
     // A non-asset relative path keeps conventional repository-root fallback semantics only
     // when its current-directory interpretation did not exist.
     return Path.GetFullPath(Path.Combine(repositoryRoot, argument));
+}
+
+static PcmSampleLoopReplacement ParseLoopReplacement(string value)
+{
+    if (value.Equals("preserve", StringComparison.OrdinalIgnoreCase))
+        return PcmSampleLoopReplacement.PreserveTime;
+    if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
+        return PcmSampleLoopReplacement.Disabled;
+    if (int.TryParse(value, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int sampleIndex) && sampleIndex >= 0)
+    {
+        return PcmSampleLoopReplacement.At(sampleIndex);
+    }
+    throw new ArgumentException(
+        $"Replacement loop '{value}' must be 'preserve', 'none', or a non-negative PCM sample index.");
 }
 
 static bool ContainsStandaloneAssetsSegment(string path)
@@ -230,3 +332,15 @@ internal sealed record AssetRecord(
     int StoredBytes,
     int DecodedBytes,
     string? Png);
+
+/// <summary>
+/// Configures Windows to leave process failures in the terminal. The three flags are
+/// SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, and SEM_NOOPENFILEERRORBOX respectively.
+/// The managed entry point also catches exceptions; this is a second line of defense for
+/// native/runtime faults that occur outside ordinary C# exception handling.
+/// </summary>
+static partial class NativeConsoleProcess
+{
+    [LibraryImport("kernel32.dll")]
+    internal static partial uint SetErrorMode(uint errorMode);
+}

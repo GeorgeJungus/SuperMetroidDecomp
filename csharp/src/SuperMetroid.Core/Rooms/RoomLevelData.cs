@@ -1,3 +1,6 @@
+using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Game;
+
 namespace SuperMetroid.Core.Rooms;
 
 /// <summary>
@@ -17,6 +20,9 @@ public sealed class RoomLevelData
     private readonly ushort[] _backgroundEntries;
     private readonly byte[] _blockDefinitions;
     private readonly ushort[] _streamingForegroundAllocation;
+    private readonly ushort[] _streamingBackgroundAllocation;
+    private readonly ushort[] _plmForegroundAllocation;
+    private readonly byte[] _plmBehaviorAllocation;
 
     public RoomLevelData(
         int widthInBlocks,
@@ -25,12 +31,13 @@ public sealed class RoomLevelData
         ReadOnlySpan<byte> behaviorBytes,
         ReadOnlySpan<ushort> backgroundEntries,
         ReadOnlySpan<byte> blockDefinitions,
-        ReadOnlySpan<ushort> streamingForegroundAllocation = default)
+        ReadOnlySpan<ushort> streamingForegroundAllocation = default,
+        ushort? doorListPointer = null,
+        ReadOnlySpan<ushort> streamingBackgroundAllocation = default)
     {
         if (widthInBlocks is <= 0 or > 0xff)
             throw new ArgumentOutOfRangeException(nameof(widthInBlocks));
-        if (heightInBlocks <= 0)
-            throw new ArgumentOutOfRangeException(nameof(heightInBlocks));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightInBlocks);
 
         int expectedBlocks = checked(widthInBlocks * heightInBlocks);
         if (foregroundEntries.Length != expectedBlocks)
@@ -44,6 +51,7 @@ public sealed class RoomLevelData
 
         WidthInBlocks = widthInBlocks;
         HeightInBlocks = heightInBlocks;
+        DoorListPointer = doorListPointer;
         _foregroundEntries = foregroundEntries.ToArray();
         _behaviorBytes = behaviorBytes.ToArray();
         _backgroundEntries = backgroundEntries.ToArray();
@@ -62,6 +70,36 @@ public sealed class RoomLevelData
                 "The streaming BG1 allocation cannot be shorter than logical BG1.",
                 nameof(streamingForegroundAllocation));
         }
+
+        // Room PLM coordinates are converted to a row-major native block index before
+        // their setup callback runs. Retail contains two deliberately off-room colored
+        // doors whose setup writes into the harmless prefilled tail of level_data. Keep a
+        // bounded image of that native allocation so those writes retain cartridge order
+        // without exposing adjacent host memory or weakening logical rendering/collision
+        // bounds. Copy the decompressed allocation because its tail is exactly what the
+        // cartridge would observe before the PLM population is constructed.
+        int plmAllocationLength = Math.Max(
+            RoomLevelMemoryLayout.PrefilledStreamingWordCount,
+            _streamingForegroundAllocation.Length);
+        _plmForegroundAllocation = new ushort[plmAllocationLength];
+        Array.Fill(_plmForegroundAllocation, RoomLevelMemoryLayout.PrefilledLevelWord);
+        _streamingForegroundAllocation.CopyTo(_plmForegroundAllocation, 0);
+        _plmBehaviorAllocation = new byte[plmAllocationLength];
+        _behaviorBytes.CopyTo(_plmBehaviorAllocation, 0);
+
+        // BG2 is copied to another region of the same pre-cleared WRAM allocation and can
+        // be overread by the same 17-column/row camera fill. Keep its logical plane exact
+        // for collision-independent inspection while giving bank $80 the native tail when
+        // a cartridge loader supplies it.
+        _streamingBackgroundAllocation = streamingBackgroundAllocation.IsEmpty
+            ? _backgroundEntries.ToArray()
+            : streamingBackgroundAllocation.ToArray();
+        if (_streamingBackgroundAllocation.Length < expectedBlocks)
+        {
+            throw new ArgumentException(
+                "The streaming BG2 allocation cannot be shorter than logical BG2.",
+                nameof(streamingBackgroundAllocation));
+        }
     }
 
     /// <summary>Native <c>room_width_in_blocks</c>, used as every row's index stride.</summary>
@@ -69,6 +107,25 @@ public sealed class RoomLevelData
 
     /// <summary>Logical room height from the room header, measured in 16-pixel blocks.</summary>
     public int HeightInBlocks { get; }
+
+    /// <summary>
+    /// Bank-$8F pointer to this room's native door-pointer table. Synthetic collision
+    /// fixtures deliberately leave it null; cartridge room loading always supplies it.
+    /// </summary>
+    public ushort? DoorListPointer { get; }
+
+    /// <summary>
+    /// Door definition selected by the most recent native type-$9 collision, mirroring
+    /// the side effect on WRAM <c>door_def_ptr</c> made by <c>$94:938B/$93CE</c>.
+    /// </summary>
+    public CartridgeDoorHeader? PendingDoorTransition { get; private set; }
+
+    /// <summary>
+    /// Bank-$94 sets WRAM <c>elevator_flags</c> when a type-$9 block resolves to the special
+    /// low-bank pseudo destination. EnemyMain runs before Samus collision, so the runtime
+    /// consumes this publication at the beginning of the following gameplay frame.
+    /// </summary>
+    public bool ElevatorDoorContactPending { get; private set; }
 
     /// <summary>Read-only logical BG1 words, including collision type in bits 12–15.</summary>
     public ReadOnlyMemory<ushort> ForegroundEntries => _foregroundEntries;
@@ -95,11 +152,142 @@ public sealed class RoomLevelData
         return blockY * WidthInBlocks + blockX;
     }
 
+    /// <summary>
+    /// Reproduces <c>Spawn_Room_PLM</c>'s unchecked byte-coordinate multiplication while
+    /// bounding the result to the translated image of bank-$7F level memory.
+    /// </summary>
+    /// <remarks>
+    /// This is intentionally distinct from <see cref="GetBlockIndex"/>. A PLM setup that
+    /// requires a logical room block must still use the strict API and fail at that actual
+    /// consumption point. Native-memory setup and draw operations may use the bounded PLM
+    /// allocation, matching the two shipped off-room colored-door records safely.
+    /// </remarks>
+    internal int GetPlmBlockIndex(int blockX, int blockY)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(blockX);
+        ArgumentOutOfRangeException.ThrowIfNegative(blockY);
+        int blockIndex = checked(blockY * WidthInBlocks + blockX);
+        if ((uint)blockIndex >= (uint)_plmForegroundAllocation.Length)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(blockY),
+                $"PLM block ({blockX},{blockY}) resolves to native index {blockIndex}, " +
+                $"outside the {_plmForegroundAllocation.Length}-word safe level allocation.");
+        }
+
+        return blockIndex;
+    }
+
+    /// <summary>Whether a native PLM block index belongs to the authored logical plane.</summary>
+    internal bool IsLogicalBlockIndex(int blockIndex) =>
+        (uint)blockIndex < (uint)_foregroundEntries.Length;
+
+    /// <summary>Reads a block through the bounded level/BTS allocation used by PLM code.</summary>
+    internal RoomCollisionBlock GetPlmCollisionBlockByIndex(int blockIndex)
+    {
+        if ((uint)blockIndex >= (uint)_plmForegroundAllocation.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+        return new RoomCollisionBlock(
+            blockIndex,
+            _plmForegroundAllocation[blockIndex],
+            _plmBehaviorAllocation[blockIndex]);
+    }
+
+    /// <summary>
+    /// Applies a bank-$84 level-data write inside the bounded native PLM allocation.
+    /// Logical writes remain visible to collision and streaming; tail writes remain safely
+    /// isolated just as their cartridge addresses remain outside the authored room.
+    /// </summary>
+    internal void SetPlmForegroundEntry(int blockIndex, ushort levelWord)
+    {
+        if ((uint)blockIndex >= (uint)_plmForegroundAllocation.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+
+        _plmForegroundAllocation[blockIndex] = levelWord;
+        if (!IsLogicalBlockIndex(blockIndex))
+            return;
+
+        _foregroundEntries[blockIndex] = levelWord;
+        if (blockIndex < _streamingForegroundAllocation.Length)
+            _streamingForegroundAllocation[blockIndex] = levelWord;
+    }
+
+    /// <summary>Applies a bank-$84 BTS write through the bounded native PLM allocation.</summary>
+    internal void SetPlmBehavior(int blockIndex, byte behavior)
+    {
+        if ((uint)blockIndex >= (uint)_plmBehaviorAllocation.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+
+        _plmBehaviorAllocation[blockIndex] = behavior;
+        if (IsLogicalBlockIndex(blockIndex))
+            _behaviorBytes[blockIndex] = behavior;
+    }
+
+    /// <summary>Typed overload for a bounded native PLM BTS write.</summary>
+    internal void SetPlmBehavior(int blockIndex, RoomBlockBehavior behavior) =>
+        SetPlmBehavior(blockIndex, behavior.Value);
+
     /// <summary>Returns both collision inputs consumed for one block by bank $94.</summary>
     public RoomCollisionBlock GetCollisionBlock(int blockX, int blockY)
     {
         int index = GetBlockIndex(blockX, blockY);
-        return new RoomCollisionBlock(index, _foregroundEntries[index], _behaviorBytes[index]);
+        return GetCollisionBlockByIndex(index);
+    }
+
+    /// <summary>
+    /// Reads the logical room block or reproduces bank <c>$82</c>'s prefilled collision
+    /// allocation when a bank-<c>$94</c> scan crosses the authored room boundary.
+    /// </summary>
+    /// <remarks>
+    /// <c>$82:EA73-$EA90</c> fills the complete <c>$6400</c>-byte level-data allocation
+    /// with <c>$8000</c> before decompressing the smaller logical room plane. Native
+    /// collision code indexes that allocation without a logical-width/height guard, so
+    /// nearby out-of-room probes encounter an unconditional type-eight solid. Rendering
+    /// and streaming remain logical-sized; collision callers share this seam instead of
+    /// independently fabricating wrapping or empty terrain.
+    /// </remarks>
+    internal RoomCollisionBlock GetCollisionBlockOrPrefilledSolid(int blockX, int blockY)
+    {
+        if ((uint)blockX >= (uint)WidthInBlocks ||
+            (uint)blockY >= (uint)HeightInBlocks)
+        {
+            return new RoomCollisionBlock(
+                Index: -1,
+                LevelWord: 0x8000,
+                Behavior: 0);
+        }
+
+        return GetCollisionBlock(blockX, blockY);
+    }
+
+    /// <summary>
+    /// Applies the same prefilled-allocation rule after a collision extension has already
+    /// reduced its target to a native row-major index.
+    /// </summary>
+    internal RoomCollisionBlock GetCollisionBlockByIndexOrPrefilledSolid(int blockIndex)
+    {
+        if ((uint)blockIndex >= (uint)_foregroundEntries.Length)
+        {
+            return new RoomCollisionBlock(
+                Index: -1,
+                LevelWord: 0x8000,
+                Behavior: 0);
+        }
+
+        return GetCollisionBlockByIndex(blockIndex);
+    }
+
+    /// <summary>
+    /// Reads a native row-major index after bank-$94 type-$5/$D extension arithmetic.
+    /// </summary>
+    public RoomCollisionBlock GetCollisionBlockByIndex(int blockIndex)
+    {
+        if ((uint)blockIndex >= (uint)_foregroundEntries.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+        return new RoomCollisionBlock(
+            blockIndex,
+            _foregroundEntries[blockIndex],
+            _behaviorBytes[blockIndex]);
     }
 
     /// <summary>
@@ -110,6 +298,153 @@ public sealed class RoomLevelData
         GetCollisionBlock(xPosition >> 4, yPosition >> 4);
 
     /// <summary>
+    /// Resolves a type-$9 BTS byte through the active room's door list exactly as bank $94
+    /// does, then publishes the normal-door transition request for the top-level dispatcher.
+    /// </summary>
+    public CartridgeDoorHeader ResolveDoorCollision(
+        ISnesAddressSpace bus,
+        byte behavior,
+        byte samusPose,
+        bool publishDoorSideEffects = true)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        if (DoorListPointer is not ushort doorListPointer)
+        {
+            // Every cartridge-backed room header supplies this pointer. Its nullable form
+            // exists only so focused synthetic collision fixtures need not fabricate bank-
+            // $8F metadata when they contain no type-$9 blocks. Reaching a door in such a
+            // fixture is therefore an invalid host composition, not missing door behavior.
+            throw new InvalidOperationException(
+                "Door collision requires cartridge room metadata; this level has no door list pointer.");
+        }
+
+        // Bit seven is not part of the list index. Native elevator/special-door BTS values
+        // share the same seven-bit table lookup before the destination-room high bit decides
+        // whether collision is solid or starts game state $09.
+        SnesAddress pointerAddress = new(0x8f, unchecked((ushort)(
+            doorListPointer + ((behavior & 0x7f) * 2))));
+        ushort doorPointer = unchecked((ushort)(
+            bus.ReadByte((int)pointerAddress) |
+            (bus.ReadByte((int)pointerAddress.AddWithinBank(1)) << 8)));
+        CartridgeDoorHeader door = CartridgeDoorHeader.Load(bus, doorPointer);
+        // The native door handler normally publishes either a real transition or the
+        // elevator-contact flag. The desktop runtime collapses the outer transition states
+        // into one room-load call, however, so destination-side elevator return scans must
+        // inspect the same type-$9 block without republishing either side effect. Keep the
+        // door lookup and solid/passable classification intact while gating only the writes.
+        if (publishDoorSideEffects &&
+            (door.DestinationRoomPointer & 0x8000) != 0)
+            PendingDoorTransition ??= door;
+        // `$94:938B/$94:93CE` treat the pseudo destination as solid for every pose, but
+        // publish elevator_flags only while samus_pose is below $09. This prevents running,
+        // aerial, morph, and damage poses that merely brush the block from arming the actor.
+        else if (publishDoorSideEffects &&
+                 samusPose < SamusPoseIds.MovingRightNormalPose)
+            ElevatorDoorContactPending = true;
+        return door;
+    }
+
+    /// <summary>Consumes the native-equivalent <c>door_def_ptr</c> publication once.</summary>
+    public CartridgeDoorHeader? ConsumePendingDoorTransition()
+    {
+        CartridgeDoorHeader? pending = PendingDoorTransition;
+        PendingDoorTransition = null;
+        return pending;
+    }
+
+    /// <summary>Consumes the one-frame elevator pseudo-door collision publication.</summary>
+    public bool ConsumeElevatorDoorContact()
+    {
+        bool pending = ElevatorDoorContactPending;
+        ElevatorDoorContactPending = false;
+        return pending;
+    }
+
+    /// <summary>
+    /// Applies bank-$84 bomb-block setup's immediate <c>level_data &amp;= $0FFF</c> write.
+    /// </summary>
+    /// <remarks>
+    /// Collision-triggered bomb blocks retain their low twelve visual/flip bits while the
+    /// high dispatcher nibble becomes air. The later PLM animation is a separate producer;
+    /// this method models only the synchronous mutation that bank $94 observes during the
+    /// same movement scan. The native streaming allocation aliases logical BG1, so keep our
+    /// retained streaming copy coherent as well.
+    /// </remarks>
+    public void ClearCollisionType(int blockIndex)
+    {
+        if ((uint)blockIndex >= (uint)_foregroundEntries.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+
+        ushort airWord = unchecked((ushort)(_foregroundEntries[blockIndex] & 0x0fff));
+        _foregroundEntries[blockIndex] = airWord;
+        _plmForegroundAllocation[blockIndex] = airWord;
+        if (blockIndex < _streamingForegroundAllocation.Length)
+            _streamingForegroundAllocation[blockIndex] = airWord;
+    }
+
+    /// <summary>
+    /// Replaces one complete native <c>level_data</c> word and keeps the bank-$80
+    /// streaming allocation coherent with the collision plane.
+    /// </summary>
+    /// <remarks>
+    /// Bank-$84 PLM draw instructions write the full word, including the collision nibble,
+    /// visual block number, and parent flip bits. A narrower "change the graphic" helper
+    /// would be incorrect here: breakable grapple frames intentionally alternate between
+    /// type-$E grapple terrain and type-$0 air.
+    /// </remarks>
+    public void SetForegroundEntry(int blockIndex, ushort levelWord)
+    {
+        if ((uint)blockIndex >= (uint)_foregroundEntries.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+
+        _foregroundEntries[blockIndex] = levelWord;
+        _plmForegroundAllocation[blockIndex] = levelWord;
+        if (blockIndex < _streamingForegroundAllocation.Length)
+            _streamingForegroundAllocation[blockIndex] = levelWord;
+    }
+
+    /// <summary>
+    /// Replaces the low BTS byte paired with one level-data block.
+    /// </summary>
+    /// <remarks>
+    /// The cartridge stores BTS bytes in a word-addressable allocation and preserves the
+    /// neighboring high byte with <c>AND #$FF00</c>. This model already exposes each logical
+    /// low byte separately, so assigning this element is the equivalent operation.
+    /// </remarks>
+    public void SetBehavior(int blockIndex, byte behavior)
+    {
+        if ((uint)blockIndex >= (uint)_behaviorBytes.Length)
+            throw new ArgumentOutOfRangeException(nameof(blockIndex));
+        _behaviorBytes[blockIndex] = behavior;
+        _plmBehaviorAllocation[blockIndex] = behavior;
+    }
+
+    /// <summary>Writes a typed BTS value while retaining the byte-exact room format.</summary>
+    public void SetBehavior(int blockIndex, RoomBlockBehavior behavior) =>
+        SetBehavior(blockIndex, behavior.Value);
+
+    /// <summary>
+    /// Replaces one 16-bit child tilemap word in the combined CRE/area block-definition
+    /// table. Item instruction <c>$84:8764</c> uses this exact mutable range to bind one of
+    /// four rotating item-GFX uploads to visual blocks <c>$08E-$095</c>.
+    /// </summary>
+    /// <remarks>
+    /// This is intentionally indexed in words, matching native <c>TileTable,X</c>. It is
+    /// not a general level-block replacement: the room's level words continue to select
+    /// the same block while its four 8x8 children acquire cartridge-defined tile and
+    /// palette attributes.
+    /// </remarks>
+    public void SetBlockDefinitionWord(int wordIndex, ushort tilemapWord)
+    {
+        int byteOffset = checked(wordIndex * 2);
+        if ((uint)byteOffset >= (uint)(_blockDefinitions.Length - 1))
+            throw new ArgumentOutOfRangeException(nameof(wordIndex));
+
+        _blockDefinitions[byteOffset] = unchecked((byte)tilemapWord);
+        _blockDefinitions[byteOffset + 1] = unchecked((byte)(tilemapWord >> 8));
+    }
+
+    /// <summary>
     /// Constructs bank $80's visual row/column producer over the exact same decompressed
     /// room allocation later consumed by collision.
     /// </summary>
@@ -117,7 +452,7 @@ public sealed class RoomLevelData
         new(
             WidthInBlocks,
             _streamingForegroundAllocation,
-            _backgroundEntries,
+            _streamingBackgroundAllocation,
             _blockDefinitions,
             sizeOfBg2);
 }
@@ -126,14 +461,35 @@ public sealed class RoomLevelData
 public readonly record struct RoomCollisionBlock(int Index, ushort LevelWord, byte Behavior)
 {
     /// <summary>
-    /// High-nibble dispatcher index used by <c>$94:9515</c>. Values are native categories,
-    /// not a simplified solid/air Boolean: 1 is slope, 8/C/E are solid-family, etc.
+    /// Lossless typed interpretation of <see cref="LevelWord"/>. The original property is
+    /// retained because ROM fixtures and diagnostic output intentionally expose raw words.
     /// </summary>
-    public byte CollisionType => unchecked((byte)(LevelWord >> 12));
+    public RoomLevelWord PackedWord => new(LevelWord);
+
+    /// <summary>Typed bank-$94 collision-dispatch nibble for this block.</summary>
+    public RoomCollisionType CollisionType => PackedWord.CollisionType;
+
+    /// <summary>
+    /// Raw collision nibble retained for diagnostics and lossless cartridge inspection.
+    /// Gameplay dispatch should use <see cref="CollisionType"/>.
+    /// </summary>
+    public byte CollisionTypeValue => PackedWord.CollisionTypeValue;
+
+    /// <summary>
+    /// Compatibility alias for code that explicitly describes the dispatcher category as
+    /// a collision kind.
+    /// </summary>
+    public RoomCollisionType CollisionKind => CollisionType;
+
+    /// <summary>
+    /// Context-aware, lossless view of the raw BTS byte. The collision type determines
+    /// which of its named interpretations is valid.
+    /// </summary>
+    public RoomBlockBehavior Bts => new(Behavior);
 
     /// <summary>Low ten bits selecting the visual 16×16 block definition.</summary>
-    public ushort VisualBlockIndex => unchecked((ushort)(LevelWord & 0x03ff));
+    public ushort VisualBlockIndex => PackedWord.VisualBlockIndex;
 
     /// <summary>Parent block horizontal/vertical flip flags in bits 10 and 11.</summary>
-    public ushort VisualFlipFlags => unchecked((ushort)(LevelWord & 0x0c00));
+    public LevelBlockFlipFlags VisualFlipFlags => PackedWord.VisualFlipFlags;
 }
