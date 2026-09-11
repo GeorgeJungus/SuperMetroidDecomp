@@ -25,6 +25,11 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--stock-attract-scenes"])
+{
+    VerifyStockAttractScenes();
+    return 0;
+}
 if (args is ["--native-boss-markers", var bossTrace])
 {
     VerifyNativeBossMarkers(bossTrace);
@@ -73,6 +78,11 @@ if (args is ["--crystal-flash"])
 if (args is ["--pcm-loop-entry"])
 {
     VerifyManagedDspUsesIndependentLoopEntry();
+    return 0;
+}
+if (args is ["--audio-bank-transition", var audioDirectory])
+{
+    VerifyAudioBankTransition(audioDirectory);
     return 0;
 }
 if (args is ["--wall-spread-trace", var wallTrace])
@@ -188,6 +198,16 @@ if (args is ["--projectile-contact-phase"] or ["--projectile-contact-damage"])
 if (args is ["--enemy-contact-phase"])
 {
     VerifyRipperEnemy(verifyDeferredContact: true);
+    return 0;
+}
+if (args is ["--x-plasma-timers"])
+{
+    VerifyRipperEnemy(verifyXrayTimers: true);
+    return 0;
+}
+if (args is ["--native-x-plasma-timers", var timerTrace])
+{
+    VerifyRipperEnemy(verifyXrayTimers: true, nativeXrayTimerTrace: timerTrace);
     return 0;
 }
 if (args is ["--window-pixels"])
@@ -780,6 +800,7 @@ VerifyEnemyProjectileCodePointerCatalog();
 VerifyRoomEnemyLoading();
 VerifyEnemyProjectileCollisionLifecycle();
 VerifyRipperEnemy();
+VerifyRipperEnemy(verifyXrayTimers: true);
 VerifyPostCeresGunshipLanding();
 VerifyCeresElevatorPlatformAnimation();
 VerifyCeresDoorBossBranch();
