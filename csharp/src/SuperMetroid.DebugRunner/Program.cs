@@ -22,8 +22,50 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args.Length == 2 && args[0] == "--diagonal-spark-input-audit")
+    return DiagonalSparkInputAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--diagonal-spark-native")
+    return DiagonalSparkInputAudit.CompareNative(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--suit-acquisition-audit")
+    return SuitAcquisitionAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--suit-pickup-audio-audit")
+    return SuitPickupAudioAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--magdollite-runtime-audit")
+    return MagdolliteRuntimeAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--shine-charge-audit")
+    return ShineChargeAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spark-aerial-window-audit")
+    return SparkAerialAudit.Run(args[1], args[2], window: true);
+if (args.Length == 3 && args[0] == "--spark-ground-restrictions-audit")
+    return SparkWindowAudit.Run(args[1], args[2], groundRestrictions: true);
+if (args.Length == 2 && args[0] == "--spark-invincibility-audit")
+    return SparkInvincibilityAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--spark-surface-audit")
+    return SparkSurfaceAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spark-sand-entry-audit")
+    return SparkSandAudit.Run(args[1], args[2], entry: true);
+if (args.Length == 3 && args[0] == "--spark-sand-audit")
+    return SparkSandAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spark-corrosive-audit")
+    return SparkCorrosiveAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spark-water-audit")
+    return SparkEnergyAudit.Run(args[1], args[2], water: true);
+if (args.Length == 3 && args[0] == "--spark-energy-audit")
+    return SparkEnergyAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spark-restrictions-audit")
+    return SparkAerialAudit.Run(args[1], args[2], restrictions: true);
+if (args.Length == 3 && args[0] == "--spark-aerial-audit")
+    return SparkAerialAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spark-tap-window-audit")
+    return SparkWindowAudit.Run(args[1], args[2], tap: true);
+if (args.Length == 3 && args[0] == "--spark-window-audit")
+    return SparkWindowAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--shine-storage-audit")
+    return ShineStorageAudit.Run(args[1], args[2]);
 if (args.Length > 0 && args[0] == "assets")
     return AssetCommands.Run(args[1..]);
+if (args.Length == 2 && args[0] == "--xray-stored-shine-audit")
+    return XrayStoredShineAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--spark-runtime-sequence-audit")
     return SparkSequenceAudit.Run(args[1], args[2], runtimeFrames: true);
 if (args.Length == 3 && args[0] == "--spark-sequence-audit")
@@ -188,6 +230,18 @@ if (args.Length == 3 && args[0] == "--moonwalk-comparison-audit")
     return MoonwalkComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--moonwalk-options-audit")
     return MoonwalkOptionsAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--options-heading-audit")
+    return OptionsHeadingAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--intro-text-capture-audit")
+    return IntroTextCaptureAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--xray-first-use-audit")
+    return XrayFirstUseAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--grapple-jump-aim-audit")
+    return GrappleJumpAimAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--crocomire-attack-entry-audit")
+    return CrocomireAudit.RunNaturalAttackEntry(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--crocomire-power-bomb-audit")
+    return CrocomireAudit.RunPowerBombTrajectory(args[1]);
 if (args.Length == 2 && args[0] == "--file-select-native-audit")
     return NativeAudioCorpusAudit.Run("standalone-assets/audio", args[1], "Super Metroid.smc", fileSelectOnly: true);
 if (args.Length == 4 && args[0] == "--recorded-native-audio-audit")
@@ -236,6 +290,18 @@ if (args.Length == 2 && args[0] == "--sand-room-audit")
     return SandRoomAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--native-audio-corpus-audit")
     return NativeAudioCorpusAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--dsp-source-transition-audit")
+    return DspSourceTransitionAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--health-warning-native-audio-audit")
+    return NativeAudioCorpusAudit.Run(args[1], args[2], healthWarningOnly: true);
+if (args.Length == 3 && args[0] == "--item-message-audio-audit")
+    return ItemMessageAudioAudit.Run(args[1], args[2]);
+if (args.Length == 5 && args[0] is "--sound-native-audio-audit" or "--sound-native-audio-survey")
+    return NativeAudioCorpusAudit.Run(args[1], args[2], survey: args[0] == "--sound-native-audio-survey", soundOnly: new SoundEffectId(
+        SoundEffectLibraries.FromCartridge(byte.Parse(args[3]), "diagnostic command line"),
+        byte.Parse(args[4], System.Globalization.NumberStyles.HexNumber)));
+if (args.Length == 4 && args[0] == "--missile-impact-native-audio-audit")
+    return NativeAudioCorpusAudit.Run(args[1], args[2], romPath: args[3], missileImpactOnly: true);
 if (args.Length == 5 && args[0] == "--ridley-death-native-audio-audit")
     return NativeAudioCorpusAudit.Run(args[1], args[2], romPath: args[3], ridleyTracePath: args[4]);
 if (args.Length == 5 && args[0] == "--dsp-sample-comparison-audit")
@@ -246,13 +312,18 @@ if (args.Length == 4 && args[0] == "--ridley-spc-tick-comparison-audit")
     return SpcTickComparisonAudit.Run(args[1], Convert.ToInt32(args[2], 16), args[3], expectedTicks: 6000);
 if (args.Length == 3 && args[0] == "--spc-cancellation-audit")
     return SpcCancellationAudit.Run(args[1], Convert.ToInt32(args[2], 16));
-if (args.Length is 6 or 9 or 10 && args[0] == "--door-exit-momentum-audit")
+if (args.Length == 3 && args[0] == "--spin-door-native-comparison")
+    return DoorExitMomentumAudit.Run(args[1], SpinDoorFixtureDefinitions.SourceRoom,
+        SpinDoorFixtureDefinitions.DestinationRoom, SpinDoorFixtureDefinitions.SourceX,
+        SpinDoorFixtureDefinitions.SourceY, spinJump: true, nativeTrace: args[2]);
+if (args.Length is 6 or 9 or 10 && args[0] is "--door-exit-momentum-audit" or "--spin-door-exit-momentum-audit")
     return DoorExitMomentumAudit.Run(args[1], Convert.ToUInt16(args[2], 16),
         Convert.ToUInt16(args[3], 16), Convert.ToUInt16(args[4], 16), Convert.ToUInt16(args[5], 16),
         args.Length >= 9 ? Convert.ToUInt16(args[6], 16) : (ushort)0,
         args.Length >= 9 ? Convert.ToUInt16(args[7], 16) : (ushort)0,
         args.Length >= 9 ? Convert.ToUInt16(args[8], 16) : (ushort)0,
-        args.Length == 10 ? args[9] : null);
+        args.Length == 10 ? args[9] : null,
+        spinJump: args[0] == "--spin-door-exit-momentum-audit");
 if (args.Length == 2 && args[0] == "--short-tap-audit")
     return ShortTapAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--short-tap-comparison-audit")
@@ -263,6 +334,60 @@ if (args.Length == 3 && args[0] == "--walljump-comparison-audit")
     return WallJumpComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--elevator-spinjump-audit")
     return ElevatorSpinjumpAudit.Run(args[1]);
+if (args.Length is 3 or 4 && args[0] == "--elevator-top-edge-audit")
+    return ElevatorTopEdgeAudit.Run(args[1], args[2], args.Length == 4 ? args[3] : null);
+if (args.Length == 2 && args[0] == "--elevator-charge-audit")
+    return ElevatorChargeAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--door-charge-audit")
+    return DoorChargeAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--missile-crawler-detach-audit")
+    return MissileCrawlerDetachmentAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--crawler-quake-native-audit")
+    return CrawlerQuakeNativeAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--yard-quake-native-audit")
+    return YardQuakeNativeAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--missile-yard-detach-audit")
+    return MissileYardDetachmentAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--spore-glow-audit")
+    return SporeSpawnGlowAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--floor-maw-contact-audit")
+    return YappingMawAudit.RunFloorContact(args[1]);
+if (args.Length == 2 && args[0] == "--samus-eater-audit")
+    return SamusEaterAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--samus-eater-audit")
+    return SamusEaterAudit.Run(args[1], args[2]);
+
+if (args.Length == 2 && args[0] == "--missile-impact-shake-audit")
+    return MissileImpactShakeAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--phantoon-materialization-audit")
+    return PhantoonMaterializationAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--phantoon-transparency-audit")
+    return PhantoonTransparencyAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--phantoon-fade-comparison-audit")
+    return PhantoonFadeComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--phantoon-death-visual-audit")
+    return PhantoonDeathVisualAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--phantoon-hit-fades-audit")
+    return PhantoonHitFadeAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--phantoon-flame-region-audit")
+    return PhantoonFlameRegionAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--phantoon-rain-timing-audit")
+    return PhantoonRainTimingAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--phantoon-attack-population-audit")
+    return PhantoonAttackPopulationAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--phantoon-flame-coordinate-audit")
+    return PhantoonFlameCoordinateAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--phantoon-rage-wave-audit")
+    return PhantoonRageWaveAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--phantoon-flame-collision-audit")
+    return PhantoonFlameCollisionAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--phantoon-wave-comparison-audit")
+    return PhantoonWaveComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--elevator-draw-native-comparison")
+    return ElevatorDrawNativeComparison.Run(args[1], args[2]);
+if (args.Length is 3 or 4 && args[0] == "--green-elevator-top-edge-audit")
+    return ElevatorTopEdgeAudit.Run(args[1], args[2], greenBrinstar: true,
+        nativeHandoffCsv: args.Length == 4 ? args[3] : null);
 if (args.Length == 2 && args[0] == "--elevator-frontend-handoff-audit")
     return ElevatorFrontendHandoffAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--elevator-spinjump-audit")
@@ -455,6 +580,27 @@ if (args.Length >= 3 && args[0] == "--frontend-skip-intro-capture")
     string skipIntroOutputPath = args[^1].Trim('"');
     return FrontendSkipIntroAudit.Run(skipIntroRomPath, skipIntroOutputPath);
 }
+
+if (args.Length == 3 && args[0] == "--ceres-explosion-timing-audit")
+    return CeresExplosionTimingAudit.Run(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--ceres-zoom-timing-audit")
+    return CeresZoomTimingAudit.Run(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--ceres-actor-native-audit")
+    return CeresActorNativeAudit.Run(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--ceres-scene-native-audit")
+    return CeresSceneNativeAudit.Run(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--zebes-ship-visibility-audit")
+    return ZebesShipVisibilityAudit.Run(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--intro-hurt-palette-audit")
+    return IntroHurtPaletteAudit.Run(args[1], args[2]);
+
+if (args.Length is 3 or 4 && args[0] == "--intro-return-jump-audit")
+    return IntroReturnJumpAudit.Run(args[1], args[2], args.Length == 4 ? args[3] : null);
 
 if (args.Length >= 3 && args[0] == "--ceres-destruction-audit")
 {
@@ -924,6 +1070,11 @@ if (args.Length >= 2 && args[0] == "--wrecked-ship-ghost-audit")
     return WreckedShipGhostAudit.Run(ghostRomPath);
 }
 
+if (args.Length >= 2 && args[0] == "--yapping-maw-runtime-contact-audit")
+    return YappingMawAudit.RunRuntimeContact(Path.GetFullPath(args[1]));
+if (args.Length == 2 && args[0] == "--yapping-maw-audio-audit")
+    return YappingMawAudit.RunAudio(Path.GetFullPath(args[1]));
+
 if (args.Length >= 2 && args[0] is "--yapping-maw-audit" or "--yapping-maw-history-audit")
 {
     string yappingMawRomPath = string.Join(' ', args[1..]).Trim('"');
@@ -1012,11 +1163,30 @@ if (args.Length >= 2 && args[0] == "--norfair-ridley-audit")
     return NorfairRidleyAudit.Run(ridleyRomPath);
 }
 
+if (args.Length is 2 or 3 && args[0] == "--kraid-lint-contact-audit")
+    return KraidLintContactAudit.Run(args[1], args.Length == 3 ? args[2] : null);
+
 if (args.Length >= 2 && args[0] == "--kraid-audit")
 {
     string kraidRomPath = string.Join(' ', args[1..]).Trim('"');
     return KraidAudit.Run(kraidRomPath);
 }
+
+if (args.Length is 3 or 4 && args[0] == "--kraid-death-capture")
+{
+    int result = KraidAudit.Run(args[1], args[2]);
+    if (result == 0 && args.Length == 4)
+        KraidDeathCapture.VerifyNativeArmTrace(args[2], args[3]);
+    return result;
+}
+if (args.Length == 3 && args[0] == "--kraid-floor-death-capture")
+    return KraidAudit.Run(args[1], args[2], observeFloor: true);
+
+if (args.Length is 3 or 4 && args[0] == "--fake-kraid-cadence")
+    return FakeKraidCadenceAudit.Run(args[1], args[2], args.Length == 4 ? args[3] : null);
+
+if (args.Length == 2 && args[0] == "--kraid-camera-audit")
+    return KraidCameraAudit.Run(args[1]);
 
 if (args.Length == 3 && args[0] == "--kraid-rise-capture")
 {
@@ -2040,8 +2210,12 @@ if (args.Length >= 2 && args[0] == "--frontend-parity-audit")
     var hazeAudit = new Rgba32[SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
     Array.Fill(hazeAudit, new Rgba32(0, 0, 0, 255));
     SnesGameplayFrameRenderer.ApplyCeresHaze(hazeAudit, ridleyIsDead: false);
+    // The retail HDMA table holds component zero for the first 64 scanlines.
+    // The first nonzero band starts below that, not immediately below the HUD.
     if (hazeAudit[0].B != 0 ||
-        hazeAudit[32 * SnesGameplayFrameRenderer.Width].B == 0 ||
+        hazeAudit[32 * SnesGameplayFrameRenderer.Width].B != 0 ||
+        hazeAudit[63 * SnesGameplayFrameRenderer.Width].B != 0 ||
+        hazeAudit[64 * SnesGameplayFrameRenderer.Width].B == 0 ||
         hazeAudit[223 * SnesGameplayFrameRenderer.Width].B <=
             hazeAudit[64 * SnesGameplayFrameRenderer.Width].B)
     {

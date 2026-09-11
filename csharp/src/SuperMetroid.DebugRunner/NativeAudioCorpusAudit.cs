@@ -14,7 +14,8 @@ using SuperMetroid.Core.Input;
 internal static class NativeAudioCorpusAudit
 {
     public static int Run(string audioDirectory, string dllPath, string? romPath = null, string? recordingPath = null, bool survey = false,
-        string? captureDirectory = null, bool fileSelectOnly = false, string? ridleyTracePath = null)
+        string? captureDirectory = null, bool fileSelectOnly = false, string? ridleyTracePath = null, bool missileImpactOnly = false,
+        bool healthWarningOnly = false, SoundEffectId? soundOnly = null)
     {
         var assets = ExtractedAudioAssetCatalog.Load(audioDirectory);
         nint library = NativeLibrary.Load(Path.GetFullPath(dllPath));
@@ -35,6 +36,80 @@ internal static class NativeAudioCorpusAudit
         int totalFrames = 0;
         try
         {
+            if (soundOnly is { } sound)
+            {
+                byte port = checked((byte)(SoundEffectLibraries.ToQueueIndex(sound.Library) + 1));
+                int audiblePeak = 0;
+                int differingSamples = 0, firstDifferenceFrame = -1, lastDifferenceFrame = -1, maximumDifference = 0;
+                long squaredDifference = 0;
+                Scenario($"standalone-{sound}", 180, frame => frame switch
+                {
+                    0 => [U(AudioUploadAddresses.SpcEngine), W(port, sound.Value)],
+                    1 => [W(port, 0)],
+                    _ => [],
+                }, observePcm: (frame, actual, expected) =>
+                {
+                    // Supplying an observer replaces Scenario's default PCM assertion.
+                    // Keep exact equality here as well as the non-silence coverage check.
+                    if (!survey && !actual.AsSpan().SequenceEqual(expected))
+                        throw new InvalidDataException($"{sound} PCM differs from native translation at frame {frame}.");
+                    for (int index = 0; index < actual.Length; index++)
+                    {
+                        int difference = Math.Abs((int)actual[index] - expected[index]);
+                        if (difference == 0) continue;
+                        differingSamples++;
+                        if (firstDifferenceFrame < 0) firstDifferenceFrame = frame;
+                        lastDifferenceFrame = frame;
+                        maximumDifference = Math.Max(maximumDifference, difference);
+                        squaredDifference += (long)difference * difference;
+                    }
+                    audiblePeak = Math.Max(audiblePeak, actual.Max(sample => Math.Abs((int)sample)));
+                });
+                if (audiblePeak == 0)
+                    throw new InvalidDataException($"Standalone {sound} produced no audible PCM.");
+                if (survey)
+                {
+                    Console.WriteLine($"{sound}: {differingSamples} differing stereo samples across frames {firstDifferenceFrame}..{lastDifferenceFrame}; maximum delta={maximumDifference}, whole-run RMS delta={Math.Sqrt(squaredDifference / (180.0 * 1600)):F4}, managed peak={audiblePeak}. All port acknowledgements match. This measures PCM differences, not perceptual audibility or gameplay triggering.");
+                    return differingSamples == 0 ? 0 : 1;
+                }
+                Console.WriteLine($"{sound}: 180 PCM/acknowledgement frames match native translation; peak={audiblePeak}. This does not verify endpoint playback or gameplay triggering.");
+                return 0;
+            }
+            if (healthWarningOnly)
+            {
+                int activePeak = 0, stoppedPeak = 0;
+                Scenario("critical-health-start-stop", 300, frame => frame switch
+                {
+                    0 => [U(AudioUploadAddresses.SpcEngine), W(3, SamusHealthWarningRomData.Start.Value)],
+                    1 => [W(3, 0)],
+                    180 => [W(3, SamusHealthWarningRomData.Stop.Value)],
+                    181 => [W(3, 0)],
+                    _ => [],
+                }, observePcm: (frame, actual, expected) =>
+                {
+                    if (!actual.AsSpan().SequenceEqual(expected))
+                        throw new InvalidDataException($"Low-health warning PCM differs from native translation at frame {frame}.");
+                    int peak = actual.Max(sample => Math.Abs((int)sample));
+                    if (frame is >= 60 and < 180) activePeak = Math.Max(activePeak, peak);
+                    if (frame >= 240) stoppedPeak = Math.Max(stoppedPeak, peak);
+                });
+                if (activePeak == 0 || stoppedPeak != 0)
+                    throw new InvalidDataException($"Warning PCM did not sustain then stop: active peak={activePeak}, stopped peak={stoppedPeak}.");
+                Console.WriteLine($"Warning PCM: 300 frames match native translation; active peak={activePeak}, post-stop peak={stoppedPeak}. This does not verify Windows/RDP endpoint playback.");
+                return 0;
+            }
+            if (missileImpactOnly)
+            {
+                MissileImpactAudioSequence.VerifyEnemyImpactAndCinematicSuppression(romPath ?? throw new ArgumentNullException(nameof(romPath)));
+                foreach (ushort selection in new ushort[] { 1, 2 })
+                {
+                    var sequence = new MissileImpactAudioSequence(romPath ?? throw new ArgumentNullException(nameof(romPath)), selection);
+                    Scenario($"missile-impact-{selection}", 240, sequence.Step, sequence.Acknowledge);
+                    sequence.Verify();
+                }
+                Console.WriteLine($"Missile impact audio: {totalFrames} complete PCM and acknowledgement frames matched native playback.");
+                return 0;
+            }
             if (ridleyTracePath != null)
             {
                 foreach (int warmup in new[] { 120, 600, 1800 })
@@ -182,6 +257,9 @@ internal static class NativeAudioCorpusAudit
             try
             {
                 var managed = new ManagedSpcPlayer();
+                var mutedImpactControl = missileImpactOnly ? new ManagedSpcPlayer() : null;
+                var mutedImpactPcm = missileImpactOnly ? new short[1600] : null;
+                bool impactChangedPcm = false;
                 var nativeRaw = new short[1068];
                 var nativeHost = new short[1600];
                 var actual = new short[1600];
@@ -201,11 +279,15 @@ internal static class NativeAudioCorpusAudit
                             if (upload(native, stream, stream.Length) != 1) throw new InvalidDataException("Native upload rejected.");
                             managed.Upload(stream);
                             managed.SetSampleBank(assets.GetSampleBank(command.UploadAddress));
+                            mutedImpactControl?.Upload(stream);
+                            mutedImpactControl?.SetSampleBank(assets.GetSampleBank(command.UploadAddress));
                         }
                         else
                         {
                             if (write(native, command.Port, command.Value) != 1) throw new InvalidDataException("Native port write rejected.");
                             managed.WritePort(command.Port, command.Value);
+                            if (command.Port != 2 || command.Value != SoundEffectLibrary2Sounds.MissileImpact.Value)
+                                mutedImpactControl?.WritePort(command.Port, command.Value);
                         }
                     }
                     // Read native samples at native rate, then use the independently tested
@@ -213,8 +295,12 @@ internal static class NativeAudioCorpusAudit
                     if (generate(native, nativeRaw, 534) != 534) throw new InvalidDataException("Native PCM frame incomplete.");
                     PcmFrameResampler.ResampleStereoLinear(nativeRaw, nativeHost);
                     managed.GenerateFrame(actual);
-                    observePcm?.Invoke(frame, actual, nativeHost);
-                    if (observePcm is null && !actual.AsSpan().SequenceEqual(nativeHost))
+                    if (mutedImpactControl is not null)
+                    {
+                        mutedImpactControl.GenerateFrame(mutedImpactPcm!);
+                        impactChangedPcm |= !actual.AsSpan().SequenceEqual(mutedImpactPcm);
+                    }
+                    if ((observePcm is null || (soundOnly is not null && !survey)) && !actual.AsSpan().SequenceEqual(nativeHost))
                     {
                         foreach (string recent in recentCommands) Console.WriteLine(recent);
                         for (int index = 0; index < writeCount(native); index++)
@@ -230,6 +316,7 @@ internal static class NativeAudioCorpusAudit
                         int first = Enumerable.Range(0, actual.Length).First(i => actual[i] != nativeHost[i]);
                         throw new InvalidDataException($"Native corpus {name} frame={frame} sample={first}: managed={actual[first]}, native={nativeHost[first]}.");
                     }
+                    observePcm?.Invoke(frame, actual, nativeHost);
                     for (int port = 0; port < 4; port++)
                     {
                         int expected = read(native, port);
@@ -243,6 +330,8 @@ internal static class NativeAudioCorpusAudit
                     acknowledge?.Invoke(ports);
                     totalFrames++;
                 }
+                if (missileImpactOnly && !impactChangedPcm)
+                    throw new InvalidDataException("Impact request did not change audible PCM against the impact-muted control.");
             }
             finally { destroy(native); }
         }

@@ -1,7 +1,7 @@
 namespace SuperMetroid.Core.Game;
 
 /// <summary>Lossless decoded view of one retail area map and station reveal plane.</summary>
-public sealed class AreaMapCartridgeData
+public sealed class AreaMapCartridgeData : IAreaMapView
 {
     private readonly MapTileWord[] tilemap;
 
@@ -46,5 +46,8 @@ public sealed class AreaMapCartridgeData
     /// Whether the cartridge tilemap defines a discoverable cell, including secret cells
     /// deliberately absent from the map-station reveal plane.
     /// </summary>
-    public bool IsDiscoverable(int mapX, int mapY) => !GetTile(mapX, mapY).IsBlank;
+    public bool IsDiscoverable(int mapX, int mapY) => AreaMapExplorationRules.IsDiscoverable(GetTile(mapX, mapY));
+
+    public bool RevealsCellAbove(int x, int y) =>
+        AreaMapExplorationRules.RevealsCellAbove(GetTile(x, y));
 }

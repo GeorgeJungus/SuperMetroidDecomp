@@ -25,6 +25,7 @@ internal sealed partial class CeresDestructionCinematicState
     private readonly SnesCgram cgram = new();
     private readonly byte[] ceresTilemaps;
     private readonly List<IntroDiscoverySprite> actors = [];
+    private readonly Dictionary<IntroDiscoverySprite, int> ceresActorSlots = [];
     private readonly SamusPowerBombExplosionState stationExplosion = new();
     private IntroDiscoverySprite? zebesPlanetActor;
     private IntroDiscoverySprite? zebesCompletionStarActor;
@@ -43,6 +44,7 @@ internal sealed partial class CeresDestructionCinematicState
     private int explosionSpawnerFrame;
     private int explosionOffsetIndex;
     private bool usesMode7 = true;
+    private SnesMainScreenLayers mainScreenLayers = SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj;
 
     public CeresDestructionCinematicState(
         ISnesAddressSpace bus,
@@ -108,6 +110,7 @@ internal sealed partial class CeresDestructionCinematicState
 
             case CeresDestructionPhase.FadeInAndDrift:
                 StepInitialDrift();
+                zoom++;
                 StepSlowFadeIn();
                 if (brightness == 15)
                     Phase = CeresDestructionPhase.ApproachExplosion;
@@ -213,6 +216,9 @@ internal sealed partial class CeresDestructionCinematicState
                 }
                 else
                 {
+                    // The cartridge disables the ship's BG1 plane before the hold, not
+                    // when the later pan starts. Planet and star OBJ remain enabled.
+                    mainScreenLayers = SnesMainScreenLayers.Obj;
                     phaseTimer = CeresDestructionRomData.Timing.ZebesHoldFrames;
                     Phase = CeresDestructionPhase.HoldCloseZebes;
                 }
@@ -288,6 +294,10 @@ internal sealed partial class CeresDestructionCinematicState
         actors.Add(CreateActor(CeresDestructionRomData.Sprites.InitialAsteroids));
         actors.Add(CreateActor(CeresDestructionRomData.Sprites.InitialSmallAsteroids));
         actors.Add(CreateActor(CeresDestructionRomData.Sprites.InitialVortex));
+        ceresActorSlots.Clear();
+        ceresActorSlots.Add(actors[0], CeresDestructionRomData.Sprites.AsteroidSlot);
+        ceresActorSlots.Add(actors[1], CeresDestructionRomData.Sprites.SmallAsteroidSlot);
+        ceresActorSlots.Add(actors[2], CeresDestructionRomData.Sprites.VortexSlot);
         Phase = CeresDestructionPhase.WaitForMusicQueue;
     }
 
@@ -366,7 +376,6 @@ internal sealed partial class CeresDestructionCinematicState
             CeresDestructionRomData.Motion.SixteenthPixel16Point16);
         AddSignedSixteenSixteen(ref backgroundX, ref backgroundXSubPosition,
             CeresDestructionRomData.Motion.NegativeQuarterPixel16Point16);
-        zoom++;
     }
 
     private void StepSlowFadeIn()

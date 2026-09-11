@@ -73,9 +73,8 @@ public sealed partial class RoomEnemySystem
                 break;
 
             case 2:
-                // Japan/USA uses +/-3; the PAL branch uses +/-2. This project targets the
-                // retail Japan/USA cartridge identified by the ROM audit.
-                flame.XVelocity = index >= 8 ? unchecked((ushort)-3) : (ushort)3;
+                flame.XVelocity = unchecked((ushort)(index >= 8
+                    ? -PhantoonFlameMotionRomData.RageAngleStep : PhantoonFlameMotionRomData.RageAngleStep));
                 flame.Variable0 = _bus!.ReadByte(
                     EnemyRomTablePointers.Phantoon.FlameAngleBytes + index);
                 flame.XPosition = body.XPosition;
@@ -235,7 +234,7 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        flame.YVelocity = unchecked((ushort)(flame.YVelocity + 5));
+        flame.YVelocity = unchecked((ushort)(flame.YVelocity + PhantoonFlameMotionRomData.RageRadiusStep));
         flame.Variable0 = unchecked((byte)(flame.Variable0 + (byte)flame.XVelocity));
         PositionPhantoonFlameAroundBody(
             flame,
@@ -252,7 +251,11 @@ public sealed partial class RoomEnemySystem
         if (flame.XVelocity != 0)
         {
             flame.XVelocity = unchecked((ushort)(flame.XVelocity - 1));
-            return;
+            if (flame.XVelocity != 0 && unchecked((short)flame.XVelocity) >= 0)
+                return;
+            // Expiry falls through to movement on this call, including signed
+            // underflow. Keep each actor's native queue call rather than a last-SFX latch.
+            QueueEnemySound(PhantoonFlameMotionRomData.RainFallSound, PhantoonFlameMotionRomData.RainSoundQueueCapacity);
         }
 
         flame.YVelocity = unchecked((ushort)(flame.YVelocity + 16));
@@ -262,6 +265,7 @@ public sealed partial class RoomEnemySystem
         flame.InstructionTimer = 1;
         flame.YPosition = unchecked((ushort)(flame.YPosition + 8));
         flame.PreInstruction = EnemyProjectileCodePointers.RTS_869A44;
+        QueueEnemySound(PhantoonFlameMotionRomData.RainFallSound, PhantoonFlameMotionRomData.RainSoundQueueCapacity);
     }
 
     private void RunPhantoonSpiralFlame(RoomEnemyProjectileSlot flame)
@@ -272,8 +276,8 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        flame.YVelocity = unchecked((ushort)(flame.YVelocity + 3));
-        flame.Variable0 = unchecked((byte)(flame.Variable0 + 3));
+        flame.YVelocity = unchecked((ushort)(flame.YVelocity + PhantoonFlameMotionRomData.SpiralRadiusStep));
+        flame.Variable0 = unchecked((byte)(flame.Variable0 + PhantoonFlameMotionRomData.SpiralAngleStep));
         PositionPhantoonFlameAroundBody(
             flame,
             state.Body,
@@ -288,12 +292,21 @@ public sealed partial class RoomEnemySystem
         ushort angle,
         ushort radius)
     {
-        // $86:9BA2 defines angle zero at the top and advances clockwise. These helpers read
-        // the same cartridge sine bytes and retain their negative-fraction truncation quirk.
-        int xOffset = ReadEightBitSineProduct(angle, radius);
-        int yOffset = -ReadEightBitCosineProduct(angle, radius);
+        // Unlike the common byte-table enemy sine routine, this callback uses a
+        // word sample. Its high byte preserves the exact full radius at cardinal angles.
+        int xOffset = ReadPhantoonFlameComponent(angle, radius);
+        int yOffset = ReadPhantoonFlameComponent(unchecked((byte)(angle - 64)), radius);
         flame.XPosition = unchecked((ushort)(body.XPosition + xOffset));
         flame.YPosition = unchecked((ushort)(body.YPosition + 16 + yOffset));
+    }
+
+    /// <summary>Ports $86:9BA2/$9BF3: unsigned half-wave multiplication followed by whole-result negation.</summary>
+    private int ReadPhantoonFlameComponent(ushort angle, ushort radius)
+    {
+        int byteAngle = angle & 255;
+        int sample = ReadWord(_bus!, EnemyRomTablePointers.Common.SignedSineCosineWords + (byteAngle & 127) * 2);
+        int magnitude = ((sample & 255) * (radius & 255) >> 8) + (sample >> 8) * (radius & 255);
+        return byteAngle < 128 ? magnitude : -magnitude;
     }
 
     private static void DeletePhantoonFlameOutsideRoom(RoomEnemyProjectileSlot flame)

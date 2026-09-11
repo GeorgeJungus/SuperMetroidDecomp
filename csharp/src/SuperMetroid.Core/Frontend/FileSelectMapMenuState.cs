@@ -33,9 +33,10 @@ public sealed partial class FileSelectMapMenuState
     private FileSelectMapWindow? returnWindow;
     private int pendingFrames;
     private byte brightness = 15;
+    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
 
     public FileSelectMapMenuState(ISnesAddressSpace bus, CartridgeAudioState audio,
-        SuperMetroidSaveSlot slot, ushort initialHeldInput)
+        SuperMetroidSaveSlot slot, ushort initialHeldInput, AreaMapPresentationCatalog? mapPresentation = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.audio = audio ?? throw new ArgumentNullException(nameof(audio));
@@ -53,21 +54,46 @@ public sealed partial class FileSelectMapMenuState
         var typedArea = (AreaId)area;
         LoadStationEntry station = LoadStationEntry.Load(bus, typedArea, checked((byte)slot.SaveStation));
         CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, station.RoomPointer);
-        areaGraphics = new FileSelectAreaMapGraphics(bus, area);
-        roomGraphics = new FileSelectRoomMapGraphics(bus, system, typedArea);
+        areaGraphics = new FileSelectAreaMapGraphics(bus, area, mapPresentation?.Tiles, mapPresentation?.Palettes);
+        roomGraphics = new FileSelectRoomMapGraphics(bus, system, typedArea, mapPresentation: mapPresentation);
         createScroll = () => new FileSelectMapScroll(bus, AreaMapRomData.Load(bus, typedArea), system,
             (ushort)(8 * (room.MapX + (station.SamusX >> 8))),
             (ushort)(8 * (room.MapY + (station.SamusY >> 8) + 1)));
-        scroll = createScroll();
+        this.mapPresentation = mapPresentation;
+        scroll = CreateScrollForCurrentContent();
         marker = new FileSelectStationMarker(bus, typedArea, slot.SaveStation);
         navigation = new FileSelectMapNavigation(bus, area, initialHeldInput);
         animations = new FileSelectMapAnimations(bus);
-        entry = new FileSelectMapEntry(bus);
+        animations.BindPalette(mapPresentation?.HighlightCycle);
+        entry = new FileSelectMapEntry(bus, mapPresentation?.Palettes);
     }
 
     public FileSelectMapNavigationPhase Phase => entry.IsComplete ? navigation.Phase : FileSelectMapNavigationPhase.EnteringArea;
     public bool LoadRequested { get; private set; }
     public bool OptionsRequested { get; private set; }
+
+    /// <summary>Rebinds host presentation after restoration without restarting navigation.</summary>
+    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    {
+        mapPresentation = catalog;
+        areaGraphics.BindPalettes(catalog?.Palettes);
+        entry.BindPalettes(catalog?.Palettes);
+        animations.BindPalette(catalog?.HighlightCycle);
+        roomGraphics.BindMapPresentation(catalog);
+    }
+
+    private FileSelectMapScroll CreateScrollForCurrentContent()
+    {
+        // Keep the old closure untouched for historical debugger graphs and explicit
+        // cartridge diagnostics. Installed sessions never invoke its ROM map loader.
+        if (mapPresentation is null) return createScroll();
+        var typedArea = (AreaId)area;
+        LoadStationEntry station = LoadStationEntry.Load(bus, typedArea, checked((byte)stationIndex));
+        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, station.RoomPointer);
+        return new FileSelectMapScroll(bus, mapPresentation.Get(typedArea), roomGraphics.MapSystem,
+            (ushort)(8 * (room.MapX + (station.SamusX >> 8))),
+            (ushort)(8 * (room.MapY + (station.SamusY >> 8) + 1)));
+    }
 
     public void Step(ushort input)
     {
@@ -100,7 +126,7 @@ public sealed partial class FileSelectMapMenuState
             if (Phase == FileSelectMapNavigationPhase.AreaReturnRequested) Queue(SoundEffectLibrary1Sounds.MapReturn);
             if (Phase == FileSelectMapNavigationPhase.Room)
             {
-                scroll = createScroll();
+                scroll = CreateScrollForCurrentContent();
                 marker = new FileSelectStationMarker(bus, (AreaId)area, stationIndex);
                 markerDrawn = false;
                 animations.ResetPalette();

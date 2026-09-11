@@ -25,6 +25,156 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--native-boss-markers", var bossTrace])
+{
+    VerifyNativeBossMarkers(bossTrace);
+    return 0;
+}
+if (args is ["--pause-boss-markers"])
+{
+    VerifyPauseBossMarkers();
+    return 0;
+}
+if (args is ["--crystal-palette-native", var paletteRom, var paletteTrace])
+{
+    VerifyCrystalPaletteNative(paletteRom, paletteTrace);
+    return 0;
+}
+if (args is ["--crystal-window-native", var windowRom, var windowTrace])
+{
+    VerifyCrystalWindowNative(windowRom, windowTrace);
+    return 0;
+}
+if (args is ["--crystal-flash-contact-native", var contactRom, var contactTrace])
+{
+    VerifyCrystalFlashContactNative(contactRom, contactTrace);
+    return 0;
+}
+if (args is ["--crystal-flash-runtime"])
+{
+    VerifyCrystalFlashRuntime();
+    return 0;
+}
+if (args is ["--crystal-flash-lifetime", var lifetimeRom, var lifetimeTrace])
+{
+    VerifyCrystalFlashLifetime(lifetimeRom, lifetimeTrace);
+    return 0;
+}
+if (args is ["--crystal-flash-native", var crystalRom, var crystalTrace])
+{
+    VerifyCrystalFlashCleanup(crystalRom, crystalTrace);
+    return 0;
+}
+if (args is ["--crystal-flash"])
+{
+    VerifySamusCrystalFlash();
+    return 0;
+}
+if (args is ["--pcm-loop-entry"])
+{
+    VerifyManagedDspUsesIndependentLoopEntry();
+    return 0;
+}
+if (args is ["--wall-spread-trace", var wallTrace])
+{
+    VerifyAerialSpreadTransitions(outputPath: wallTrace, wallRoute: true);
+    return 0;
+}
+if (args is ["--wall-spread-transition", var wallNative])
+{
+    VerifyAerialSpreadTransitions(tracePath: wallNative, wallRoute: true);
+    return 0;
+}
+if (args is ["--wall-spread-transition"])
+{
+    VerifyAerialSpreadTransitions(wallRoute: true);
+    return 0;
+}
+if (args is ["--aerial-spread-trace", var aerialTrace])
+{
+    VerifyAerialSpreadTransitions(outputPath: aerialTrace);
+    return 0;
+}
+if (args is ["--aerial-spread-transition"])
+{
+    VerifyAerialSpreadTransitions();
+    return 0;
+}
+if (args is ["--aerial-spread-transition", var nativeAerialTrace])
+{
+    VerifyAerialSpreadTransitions(nativeAerialTrace);
+    return 0;
+}
+if (args is ["--grounded-spread-transition"])
+{
+    VerifyGroundedSpreadTransition();
+    return 0;
+}
+if (args is ["--grounded-spread-transition", var transitionTrace])
+{
+    VerifyGroundedSpreadTransition(transitionTrace);
+    return 0;
+}
+if (args is ["--grounded-bomb-spread-native", var spreadTrace])
+{
+    VerifyGroundedBombSpreadNative(spreadTrace);
+    return 0;
+}
+if (args is ["--grounded-bomb-spread"])
+{
+    VerifyGroundedBombSpread();
+    return 0;
+}
+if (args is ["--map-installation", var installationRom])
+{
+    VerifyMapInstallation(installationRom);
+    return 0;
+}
+if (args is ["--map-presentation"])
+{
+    VerifyMapPresentation();
+    return 0;
+}
+if (args is ["--pause-reserve-hud"])
+{
+    VerifyPauseReserveHud();
+    return 0;
+}
+if (args is ["--reserve-auto-frontend"])
+{
+    VerifyReserveAutoFrontend();
+    return 0;
+}
+if (args is ["--health-warning"])
+{
+    VerifyHealthWarning();
+    return 0;
+}
+if (args is ["--health-warning-native", var healthWarningTrace])
+{
+    VerifyHealthWarningNative(healthWarningTrace);
+    return 0;
+}
+if (args is ["--reserve-native-trace", var reserveTrace])
+{
+    VerifyReserveNativeTrace(reserveTrace);
+    return 0;
+}
+if (args is ["--pause-reserve-manual"])
+{
+    VerifyPauseReserveManual();
+    return 0;
+}
+if (args is ["--pause-reserve-arrow"])
+{
+    VerifyPauseReserveArrow();
+    return 0;
+}
+if (args is ["--pause-reserve-tanks"])
+{
+    VerifyPauseReserveTanks();
+    return 0;
+}
 if (args is ["--projectile-runtime-phase"])
 {
     VerifyProjectileRuntimePhase();
@@ -220,6 +370,7 @@ VerifyAndroidHostPolicies();
 VerifyBoostFloorScroll();
 VerifyXrayControls();
 VerifyIntroPoseHistory();
+VerifyCinematicTextGlow();
 VerifyProjectileContactPhase(verifyPhase: true);
 VerifyProjectileRuntimePhase();
 VerifyMorphedSpikeRelease();
@@ -388,6 +539,7 @@ if (args is ["--grapple-sounds"])
 if (args is ["--grapple-doors"])
 {
     VerifyGrappleBlueDoors();
+    VerifyGrapplePoseRefire();
     return 0;
 }
 if (args is ["--phantoon-position"])
@@ -404,6 +556,7 @@ VerifyViewportTileRowParity();
 VerifyPpuMemorySnapshotOwnership();
 VerifyTitleRenderSnapshots();
 VerifyPauseRenderSnapshots();
+VerifyPauseBossMarkers();
 VerifyFileMenuRenderSnapshots();
 VerifyRenderFrameHandoff();
 VerifyRenderPresentationGate();
@@ -454,6 +607,12 @@ VerifyGameOverRomData();
 VerifyTitleSequenceRomData();
 VerifyStrictFailureBoundaries();
 VerifyReserveAutoRecovery();
+VerifyHealthWarning();
+VerifyReserveAutoFrontend();
+VerifyPauseReserveManual();
+VerifyPauseReserveArrow();
+VerifyPauseReserveTanks();
+VerifyPauseReserveHud();
 VerifyDoorOpeningTrajectories();
 VerifyCreditsObjectInterpreter();
 VerifyEndingCreditsState();
@@ -469,6 +628,8 @@ VerifyCartridgeAudioQueues();
 VerifyManagedSnesDsp();
 VerifyTypedNativeWords();
 VerifyProductionMagicNumberAudit();
+VerifyPhantoonWaveLifecycle();
+VerifyBackgroundMosaicSampling();
 VerifyOamSpritemapPacking();
 VerifyCeresElevatorArrivalGraphicsIndex();
 VerifySamusRenderingSlice();
@@ -488,6 +649,7 @@ VerifySamusHorizontalSpeed();
 VerifySamusExtraDisplacement();
 VerifySamusStoredShineAndShinespark();
 VerifySamusCrystalFlash();
+VerifyCrystalFlashRuntime();
 VerifySamusXray();
 VerifySamusDeathSequence();
 VerifyMotherBrainBeamWindow();
@@ -517,6 +679,7 @@ VerifySamusKnockbackAndDamageBoost();
 VerifySamusGrappleSwingAndRelease();
 VerifyGrappleBlueDoors();
 VerifyGrappleSounds();
+VerifyGrapplePoseRefire();
 VerifyGrappleSpinInput();
 VerifyGrappleGreenGateVisibility();
 VerifyGrappleEnemyDeath();
@@ -542,6 +705,10 @@ VerifySamusMorphBallMovement();
 VerifyCompactWalkOffCollision();
 VerifyPauseMomentumReconciliation();
 VerifyBombChargeRejection();
+VerifyGroundedBombSpread();
+VerifyGroundedSpreadTransition();
+VerifyAerialSpreadTransitions();
+VerifyAerialSpreadTransitions(wallRoute: true);
 VerifySamusStandingAimMovement();
 VerifySamusAimedAerialMovement();
 VerifySamusGunExtendedMovement();
@@ -577,6 +744,7 @@ VerifyRoomMainCodeCatalog();
 VerifyRoomSetupCodeCatalog();
 VerifyRoomAssetRomData();
 VerifyAreaMapAssets();
+VerifyMapPresentation();
 VerifyBackgroundTilemapStreamer();
 VerifyFourBitBackgroundRendering();
 VerifyLoRomCrossBankCompressedData();

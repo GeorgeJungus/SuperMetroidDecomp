@@ -16,9 +16,10 @@ public sealed partial class FileSelectRoomMapGraphics
     private readonly FileSelectMapIcons icons;
     public SnesVram Vram => ppu.Vram;
     public SnesCgram Cgram => ppu.Cgram;
+    internal Bank80SystemState MapSystem => icons.MapSystem;
 
     public FileSelectRoomMapGraphics(ISnesAddressSpace bus, Bank80SystemState system, AreaId area,
-        MapRevealMode revealMode = MapRevealMode.None)
+        MapRevealMode revealMode = MapRevealMode.None, AreaMapPresentationCatalog? mapPresentation = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(system);
@@ -27,11 +28,11 @@ public sealed partial class FileSelectRoomMapGraphics
         int index = AreaIds.ToIndex(area);
         if (index >= FileSelectMapRomData.AreaCount)
             throw new ArgumentOutOfRangeException(nameof(area));
-        ppu = new MenuPpuState(bus);
+        ppu = new MenuPpuState(bus, mapPresentation?.Tiles, mapPresentation?.Palettes);
         MapTileWord hidden = system.HasAreaMap(area)
             ? MapTileWords.PauseBlank : MapTileWords.FileSelectUndownloadedBlank;
         ppu.Vram.LoadBytes(MenuPpuState.Bg1TilemapWord * 2,
-            AreaMapTilemapBuilder.Build(AreaMapRomData.Load(bus, area), system, hidden, revealMode));
+            AreaMapTilemapBuilder.Build(mapPresentation?.Get(area) ?? AreaMapRomData.Load(bus, area), system, hidden, revealMode));
 
         var frame = new byte[FileSelectMapRomData.TilemapBytes];
         RomDataReader.ReadFixedBank(bus, FileSelectMapRomData.RoomFrame, 1600).CopyTo(frame, 0);
@@ -45,6 +46,24 @@ public sealed partial class FileSelectRoomMapGraphics
                 (ushort)(RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.MenuObjectBank | (label + word * 2))
                     & FileSelectMapRomData.RoomLabelMask));
         ppu.Vram.LoadBytes(MenuPpuState.Bg2TilemapWord * 2, frame);
+    }
+
+    /// <summary>Reprojects current host artwork without resetting menu animation or scroll state.</summary>
+    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    {
+        if (catalog is not null)
+            for (int color = 0; color < SnesCgram.ColorCount; color++)
+                if (color < MapAnimationRomData.PaletteDestination || color >= MapAnimationRomData.PaletteDestination + MapPaletteCycleFormat.ColorCount)
+                    Cgram.SetColor(color, catalog.Palettes.FileSelect[color]);
+        if (catalog is not null) catalog.Tiles.LoadTo(Vram, FileSelectMapRomData.RoomCharacters * 2);
+        else Vram.LoadBytes(FileSelectMapRomData.RoomCharacters * 2,
+            RomDataReader.ReadFixedBank(bus, MapTileAtlasFormat.SourceAddress, MapTileAtlasFormat.ByteCount));
+        var system = icons.MapSystem;
+        var area = icons.MapArea;
+        MapTileWord hidden = system.HasAreaMap(area)
+            ? MapTileWords.PauseBlank : MapTileWords.FileSelectUndownloadedBlank;
+        ppu.Vram.LoadBytes(MenuPpuState.Bg1TilemapWord * 2,
+            AreaMapTilemapBuilder.Build(catalog?.Get(area) ?? AreaMapRomData.Load(bus, area), system, hidden));
     }
 
     /// <summary>BG2-only endpoint of $81:AC2D; room-map cells are not installed until $81:AD17.</summary>

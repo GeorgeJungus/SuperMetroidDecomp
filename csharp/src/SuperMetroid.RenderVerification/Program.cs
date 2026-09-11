@@ -5,6 +5,26 @@ using SuperMetroid.Rendering.Direct3D11;
 NativeConsoleErrors.DisableDialogs();
 try
 {
+    if (args is ["--compare-sparse-sequence", var sparseDirectory])
+    {
+        SnapshotSequenceComparison.RunSparse(sparseDirectory);
+        return;
+    }
+    if (args is ["--compare-sequence", var directory])
+    {
+        SnapshotSequenceComparison.Run(directory);
+        return;
+    }
+    if (args is ["--background-mosaic"])
+    {
+        foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
+        {
+            using var device = new D3D11RenderDevice(kind);
+            using var renderer = new D3D11FrameRenderer(device);
+            BackgroundMosaicTests.Run(device, renderer);
+        }
+        return;
+    }
     if (args is ["--xray-window"])
     {
         foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())

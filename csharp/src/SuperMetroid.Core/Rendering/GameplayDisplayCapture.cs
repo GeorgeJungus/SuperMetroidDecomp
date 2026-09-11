@@ -20,6 +20,8 @@ public static partial class GameplayDisplayCapture
         GameplayPpuRenderSnapshot ppu = runtime.DisplayedGameplayPpu;
         bool doorOwnsDisplay = runtime.DoorTransitionMainScreenLayers is not null;
         if (!doorOwnsDisplay && CaptureXray(runtime, basis) is { } xray) return xray;
+        if (!doorOwnsDisplay && runtime.Enemies.Phantoon is not null)
+            layers[0] = CapturePhantoonBlending(runtime, basis);
         if (!doorOwnsDisplay && runtime.RoomLayer3Fx.Type == RoomFxType.Fireflea)
             layers[0] = CaptureFirefleaDarkness(runtime, basis);
         if (!doorOwnsDisplay)
@@ -103,11 +105,12 @@ public static partial class GameplayDisplayCapture
             runtime.DoorTransitionMainScreenLayers ??
                 (SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj |
                     (runtime.Enemies.MotherBrain?.DeathBg2Hidden == true ? 0 : SnesMainScreenLayers.Bg2)),
-            ppu.Bg2FirstScanline, ppu.Bg2EndScanline);
+            ppu.Bg2FirstScanline, ppu.Bg2EndScanline,
+            Bg2Mosaic: BackgroundMosaicSampling.ForBg2(runtime.Enemies.Phantoon?.Blending.DisplayedMosaic ?? 0));
         // Producers can return longer HDMA storage; the renderer consumes only the
         // gameplay region. Own exactly those visible register values in the packet.
         var layer = new OrdinaryGameplayRenderLayer(registers,
-            VisibleLines(lavaX ?? waterX ?? skyX),
+            VisibleLines(runtime.Enemies.Phantoon?.Wave.DisplayedScrolls ?? lavaX ?? waterX ?? skyX),
             VisibleLines(crocomireBg
                 ? runtime.Enemies.CrocomireDeath is { MeltingHdmaActive: true } melting
                     ? melting.Bg2ScrollByScanline : null

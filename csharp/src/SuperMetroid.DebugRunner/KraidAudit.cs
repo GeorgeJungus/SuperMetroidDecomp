@@ -162,7 +162,7 @@ internal static class KraidAudit
         return 0;
     }
 
-    public static int Run(string romPath)
+    public static int Run(string romPath, string? deathCaptureDirectory = null, bool observeFloor = false)
     {
         SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
         CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, RoomPointer);
@@ -198,6 +198,7 @@ internal static class KraidAudit
             level: assets.LevelData,
             samus: samus,
             isAreaBossDefeated: () => bossDefeated,
+            setRoomScrollState: assets.Scrolls.SetStorage,
             setAreaBossDefeated: () => bossDefeated = true,
             cameraX: CameraX,
             cameraY: CameraY);
@@ -522,6 +523,7 @@ internal static class KraidAudit
         var growthFunctions = new HashSet<KraidAiFunction>();
         var secondPhaseFootFunctions = new HashSet<KraidAiFunction>();
         var lintFunctions = new HashSet<KraidAiFunction>();
+        var lintFlight = new KraidLintFlightAudit();
         var growthCeilingPlms = new List<KraidPlmRequest>();
         ushort? secondPhaseStartY = null;
         for (int growthFrame = 0; growthFrame < 2600; growthFrame++)
@@ -532,12 +534,14 @@ internal static class KraidAudit
             secondPhaseFootFunctions.Add((KraidAiFunction)enemies.Slots[5].VariableA);
             for (int lintSlot = 2; lintSlot <= 4; lintSlot++)
                 lintFunctions.Add((KraidAiFunction)enemies.Slots[lintSlot].VariableA);
+            lintFlight.BeforeFrame(enemies);
             enemies.StepFrame(
                 CameraX,
                 CameraY,
                 timeIsFrozen: false,
                 samus,
                 level: assets.LevelData);
+            lintFlight.AfterFrame(enemies);
             growthCeilingPlms.AddRange(enemies.KraidPlmRequests);
             ProbeFirstUnauditedProjectileContact(
                 bus,
@@ -547,6 +551,7 @@ internal static class KraidAudit
                 contactedProjectileKinds);
             enemies.StepEnemyProjectiles(assets.LevelData, samus, cameraX: CameraX, cameraY: CameraY);
         }
+        lintFlight.VerifyCoverage();
         RoomEnemyProjectileKind[] requiredKraidProjectiles =
         [
             RoomEnemyProjectileKind.KraidSpitRock,
@@ -694,7 +699,9 @@ internal static class KraidAudit
                 $"{string.Join(',', deathFunctions)}.");
         }
 
-        VerifyRuntimeDefeatHandoff(bus);
+        VerifyRuntimeDefeatHandoff(bus, deathCaptureDirectory, observeFloor);
+        if (observeFloor)
+            Console.WriteLine("Floor scope: live spike words/cadence and visible removal verified; separate upper-body #268 pixel assertion excluded. Not a full native-video comparison.");
         VerifyDefeatedRoom(bus, room);
         Console.WriteLine(
             $"Kraid audit passed through repeating first-phase combat after {frame} rise frames: " +
@@ -779,7 +786,7 @@ internal static class KraidAudit
     /// multibox callback, and then proves NMI, PLMs, boss state, music, and the grey-door
     /// handoff continue advancing beyond the formerly failing sinking-table frame.
     /// </summary>
-    private static void VerifyRuntimeDefeatHandoff(SuperMetroidAddressSpace bus)
+    private static void VerifyRuntimeDefeatHandoff(SuperMetroidAddressSpace bus, string? deathCaptureDirectory, bool observeFloor)
     {
         CartridgeDoorHeader door = CartridgeDoorHeader.Load(bus, IncomingDoorPointer);
         if (door.DestinationRoomPointer != RoomPointer)
@@ -835,9 +842,51 @@ internal static class KraidAudit
             () => body.VariableA == (ushort)KraidAiFunction.SecondPhaseThinking,
             maximumFrames: 1600,
             "second-phase main loop");
-        VerifyKraidGrowthArtifactRegion(runtime);
+        if (!runtime.Camera!.Scrolls.Storage[..4].SequenceEqual(new byte[] { 2, 2, 1, 1 }))
+            throw new InvalidDataException("Kraid growth did not publish the cartridge scroll release.");
+        // #268's pixel rectangle is above the head in the upper viewport, not fixed
+        // to whatever camera the preceding fight happens to leave behind. After the
+        // real growth release, settle an explicit observer there through normal scrolling.
+        samus.XPosition = 48;
+        samus.YPosition = 100;
+        samus.InputLocked = true;
+        for (int settle = 0; settle < 256; settle++)
+        {
+            samus.YPosition = (ushort)(300 - settle);
+            runtime.StepFrame(0);
+        }
+        // The floor diagnostic must reach the reported death frames even when the
+        // separate upper-body composition assertion fails. Keep that assertion in
+        // the ordinary audit; this scoped capture makes no claim about issue #268.
+        bool backgroundVerified = observeFloor || VerifyKraidGrowthArtifactRegion(runtime, deathCaptureDirectory);
 
-        AdvanceRuntimeUntilOpenMouth(runtime, body, state);
+        if (deathCaptureDirectory is not null)
+        {
+            // The old handoff-only fixture can finish with its observer above the boss.
+            // Place an input-locked observer beside the upper body. This is a diagnostic
+            // viewpoint, not a controller-route claim; the enemy/death/render loop is live.
+            samus.InputLocked = true;
+            // Moving the observer in one large jump can itself make the camera cross
+            // several ring-buffer rows in one frame. Waiting afterward does not repair
+            // skipped rows. Advance the observer one pixel per frame instead.
+            int observerX = samus.XPosition, observerY = samus.YPosition;
+            int targetX = observeFloor ? 48 : 256, targetY = observeFloor ? 480 : 256;
+            while (observerX != targetX || observerY != targetY)
+            {
+                observerX += Math.Sign(targetX - observerX);
+                observerY += Math.Sign(targetY - observerY);
+                samus.XPosition = (ushort)observerX;
+                samus.YPosition = (ushort)observerY;
+                runtime.StepFrame(0);
+            }
+            for (int settle = 0; settle < 120; settle++)
+                runtime.StepFrame(0);
+        }
+        AdvanceRuntimeUntilOpenMouth(runtime, body, state,
+            triggerIdleReaction: deathCaptureDirectory is not null);
+        using var deathCapture = deathCaptureDirectory is null ? null :
+            new KraidDeathCapture(deathCaptureDirectory);
+        deathCapture?.Capture(runtime, -1);
         body.Health = 100;
         if (StrikeKraidMouth(bus, runtime.Enemies, body, state, projectileDamage: 100) != 1 ||
             body.Health != 0 ||
@@ -849,10 +898,13 @@ internal static class KraidAudit
         }
 
         bool sawRoomMusic = false;
+        var spikeAudit = new KraidLiveSpikeAudit(liveLevel);
         int deathFrames = 0;
         while (!state.DeathSequenceComplete && deathFrames < 1200)
         {
             runtime.StepFrame(controller1Input: 0);
+            spikeAudit.Step();
+            deathCapture?.Capture(runtime, deathFrames);
             sawRoomMusic |= runtime.Enemies.MusicRequests.Any(
                 request => request.Command.RawValue == 3);
             deathFrames++;
@@ -872,7 +924,8 @@ internal static class KraidAudit
         }
 
         VerifyStandardBg3Restored(bus, runtime);
-        VerifyLiveDefeatRetainsSpikes(
+        spikeAudit.VerifyComplete();
+        ReportLiveDefeatSpikeState(
             runtime,
             liveLevel,
             defeatedRoomSpikeClear,
@@ -894,15 +947,16 @@ internal static class KraidAudit
 
         VerifyBothDefeatedKraidExits(bus, runtime);
         VerifyDefeatedRoomReload(runtime);
+        if (!backgroundVerified)
+            throw new InvalidDataException("Kraid hand capture completed, but the separate #268 background assertion failed; see preserved growth comparison images. This run is not an audit pass.");
     }
 
     /// <summary>
-    /// Locks down the cartridge result behind issue #269's clarified observation. The live
-    /// death coroutine never calls <c>$A7:C171</c>; that spike-clear PLM belongs exclusively
-    /// to the already-defeated initialization branch. The authored floor therefore remains
-    /// through the completed fight and is removed only when the room is loaded again.
+    /// Records the current level/PLM outcome without treating an unchanged collision word
+    /// as proof of rendered cartridge behavior. The player has contradicted the prior
+    /// reload-only visual conclusion; that conclusion must not be enforced as a regression.
     /// </summary>
-    private static void VerifyLiveDefeatRetainsSpikes(
+    private static void ReportLiveDefeatSpikeState(
         SuperMetroidRuntime runtime,
         RoomLevelData level,
         KraidPlmRequest spikeClear,
@@ -911,16 +965,23 @@ internal static class KraidAudit
         ushort liveSpikesAfterDeath = level.GetCollisionBlock(
             spikeClear.BlockX,
             spikeClear.BlockY).LevelWord;
-        if (liveSpikesAfterDeath != authoredLiveSpikes ||
-            runtime.Plms.HasActiveHeader(RoomPlmHeaders.ClearKraidSpikes) ||
-            runtime.Enemies.KraidPlmRequests.Contains(spikeClear))
-        {
-            throw new InvalidDataException(
-                $"Kraid's live death incorrectly ran the reload-only spike clear: " +
+        Console.WriteLine(
+                $"Kraid live floor diagnostic (not a visual parity assertion): " +
                 $"block (${spikeClear.BlockX:X2},${spikeClear.BlockY:X2}) " +
                 $"${authoredLiveSpikes:X4}->${liveSpikesAfterDeath:X4}, " +
                 $"active={runtime.Plms.HasActiveHeader(RoomPlmHeaders.ClearKraidSpikes)}, " +
                 $"requested={runtime.Enemies.KraidPlmRequests.Contains(spikeClear)}.");
+        // The supplied native death-state has an active B7BF actor sweeping this
+        // strip, with completed pairs 0111/0110 behind it. ABB8/ABCA draw the
+        // same alternating pair eleven times; the reload-only B7BB is unrelated.
+        for (int offset = 0; offset < KraidSpikeAuditData.BlockCount; offset++)
+        {
+            ushort actual = level.GetCollisionBlock(spikeClear.BlockX + offset, spikeClear.BlockY).LevelWord;
+            ushort expected = KraidSpikeAuditData.ClearedWords[offset % 2];
+            if (actual != expected)
+                throw new InvalidDataException(
+                    $"Kraid live spike crumble missing at x={spikeClear.BlockX + offset}: " +
+                    $"expected ${expected:X4}, actual ${actual:X4}; room has not been reloaded.");
         }
     }
 
@@ -928,7 +989,7 @@ internal static class KraidAudit
     /// Reproduces issue #268 at the exact post-growth frame where Kraid's priority BG2 tail
     /// used to expose eight zero-filled rows over the now-visible room background.
     /// </summary>
-    private static void VerifyKraidGrowthArtifactRegion(SuperMetroidRuntime runtime)
+    private static bool VerifyKraidGrowthArtifactRegion(SuperMetroidRuntime runtime, string? diagnosticDirectory = null)
     {
         KraidEnemyState state = runtime.Enemies.Kraid ??
             throw new InvalidDataException("Kraid artifact audit lost encounter state.");
@@ -943,10 +1004,15 @@ internal static class KraidAudit
         }
 
         GameplayPpuRenderSnapshot ppu = runtime.DisplayedGameplayPpu;
+        if (runtime.Camera!.XPosition != 0 || runtime.Camera.YPosition != 0)
+            throw new InvalidDataException("The #268 visual fixture requires its upper-left reference viewport.");
         ushort bg1X = unchecked((ushort)(
             ppu.Bg1HorizontalScroll + ppu.RoomShake.Bg1X));
+        // The raw viewport helper samples its supplied source row literally. Gameplay
+        // starts BG sampling on physical scanline one, not output row zero; account
+        // for that here or ordinary tile edges falsely look like BG2 corruption.
         ushort bg1Y = unchecked((ushort)(
-            ppu.Bg1VerticalScroll + ppu.RoomShake.Bg1Y));
+            ppu.Bg1VerticalScroll + ppu.RoomShake.Bg1Y + SnesPpuLayout.FirstVisibleBackgroundScanline));
         Rgba32[] expectedBg1 = SnesBgTilemapRenderer.Render4BppViewport(
             runtime.Vram,
             runtime.Cgram,
@@ -980,11 +1046,24 @@ internal static class KraidAudit
         if (comparedOpaquePixels < KraidAuditDefinitions.MinimumArtifactRegionBg1Pixels ||
             differingOpaquePixels != 0)
         {
-            throw new InvalidDataException(
+            string failure =
                 $"Reproduced issue #268: Kraid's post-growth region retained " +
                 $"{differingOpaquePixels}/{comparedOpaquePixels} pixels over the " +
-                "cartridge-authored opaque BG1 background.");
+                "cartridge-authored opaque BG1 background.";
+            if (diagnosticDirectory is null)
+                throw new InvalidDataException(failure);
+            // A hand-only diagnostic must not lose its later evidence to a different
+            // pixel assertion. Preserve the failing comparison and announce it loudly;
+            // ordinary --kraid-audit still throws, and this is not a #268 pass.
+            Directory.CreateDirectory(diagnosticDirectory);
+            PngWriter.WriteRgba(Path.Combine(diagnosticDirectory, "growth-actual.png"),
+                FrontendFrame.Width, FrontendFrame.Height, actual);
+            PngWriter.WriteRgba(Path.Combine(diagnosticDirectory, "growth-bg1-reference.png"),
+                FrontendFrame.Width, FrontendFrame.Height, expectedBg1);
+            Console.Error.WriteLine($"SEPARATE BACKGROUND ASSERTION FAILED: {failure} Continuing the scoped hand capture only.");
+            return false;
         }
+        return true;
     }
 
     /// <summary>
@@ -1339,13 +1418,27 @@ internal static class KraidAudit
     private static void AdvanceRuntimeUntilOpenMouth(
         SuperMetroidRuntime runtime,
         RoomEnemySlot body,
-        KraidEnemyState state) =>
+        KraidEnemyState state,
+        bool triggerIdleReaction = false) =>
         AdvanceRuntimeUntil(
             runtime,
-            () => body.VariableA is (
+            () =>
+            {
+                // The death observer can consume the initial roar while settling.
+                // Native idle then requires a projectile hit. Exercise that contact
+                // path, rather than inventing another timer-driven mouth opening.
+                if (triggerIdleReaction && body.VariableA == (ushort)KraidAiFunction.MainloopThinking &&
+                    state.ThinkingTimer == 0)
+                {
+                    if (StrikeKraidOuterBody(runtime.AddressSpace, runtime.Enemies, body, 100) != 1 ||
+                        body.VariableA != (ushort)KraidAiFunction.InitializeEyeGlow)
+                        throw new InvalidDataException("Kraid death observer could not trigger the native eye reaction.");
+                }
+                return body.VariableA is (
                     (ushort)KraidAiFunction.MainAttackWithMouthOpen or
                     (ushort)KraidAiFunction.MouthOpenReaction) &&
-                state.InvulnerableMouthHitbox != ushort.MaxValue,
+                    state.InvulnerableMouthHitbox != ushort.MaxValue;
+            },
             maximumFrames: 1400,
             "open-mouth damage window");
 
@@ -1395,7 +1488,13 @@ internal static class KraidAudit
             runtime.StepFrame(controller1Input: 0);
         }
         throw new InvalidDataException(
-            $"Kraid runtime did not reach {checkpoint} within {maximumFrames} frames.");
+            $"Kraid runtime did not reach {checkpoint} within {maximumFrames} frames: " +
+            $"phase={runtime.Enemies.Slots[0].VariableA:X4}, " +
+            $"body=({runtime.Enemies.Slots[0].XPosition},{runtime.Enemies.Slots[0].YPosition}), " +
+            $"Samus=({runtime.Samus!.XPosition},{runtime.Samus.YPosition}), " +
+            $"camera=({runtime.Camera!.XPosition},{runtime.Camera.YPosition}), " +
+            $"thinking={runtime.Enemies.Kraid!.ThinkingTimer}, " +
+            $"headTimer={runtime.Enemies.Slots[0].VariableC}.");
     }
 
     /// <summary>
@@ -1983,6 +2082,7 @@ internal static class KraidAudit
             level: assets.LevelData,
             samus: samus,
             isAreaBossDefeated: () => false,
+            setRoomScrollState: assets.Scrolls.SetStorage,
             cameraX: CameraX,
             cameraY: CameraY);
 

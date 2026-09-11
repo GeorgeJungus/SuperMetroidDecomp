@@ -17,6 +17,58 @@ internal static class DebuggerStateFieldMigrations
     internal static FieldInfo[] SelectSerializedFields(Type type, FieldInfo[] current, int count)
     {
         if (count == current.Length) return current;
+        if (type == typeof(SuperMetroid.Core.Hardware.VramWriteEntry) && count == 3 && current.Length == 4)
+        {
+            // Old records only had bus sources. Default None retains their exact
+            // pending address/count/destination; no image payload or timing is invented.
+            return current.Where(field => field.Name != "<AssetId>k__BackingField").ToArray();
+        }
+        if (type == typeof(SamusState) && current.Any(field => field.Name == "_healthWarning"))
+        {
+            Console.Error.WriteLine("WARNING: Older Samus state lacks the low-health warning latch; it starts inactive until the next admitted native health check.");
+            return SelectSerializedFields(type, current.Where(field => field.Name != "_healthWarning").ToArray(), count);
+        }
+        if (type.FullName == "SuperMetroid.Core.Frontend.PauseMenuState" &&
+            current.Any(field => field.Name == "pauseNmiFrameCounter8") &&
+            (count == current.Length - 1 || count == current.Length - 2))
+        {
+            Console.Error.WriteLine("WARNING: Legacy pause state lacks reserve fill-flicker NMI phase; restores phase zero until the next accepted frame.");
+            return SelectSerializedFields(type, current.Where(field => field.Name != "pauseNmiFrameCounter8").ToArray(), count);
+        }
+        if (type.FullName == "SuperMetroid.Core.Frontend.PauseMenuState" && count == current.Length - 1 &&
+            current.Any(field => field.Name == "reserveTransferSoundDelay"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy pause state predates manual reserve transfer; restores with no transfer pending.");
+            return current.Where(field => field.Name != "reserveTransferSoundDelay").ToArray();
+        }
+        if (type == typeof(SamusGrappleState) && count == current.Length - 1)
+        {
+            Console.Error.WriteLine("WARNING: Legacy grapple state has no pose-change auto-fire timer; unavailable firing age restores expired until the next shot.");
+            return current.Where(field => field.Name != "<PoseChangeAutoFireTimer>k__BackingField").ToArray();
+        }
+        if (type.FullName == "SuperMetroid.Core.Frontend.IntroCinematicObjectSystem" && count == current.Length - 1)
+        {
+            Console.Error.WriteLine("WARNING: Legacy intro state has no text-glow history; existing glyph ages cannot be recovered. Newly drawn glyphs start native glow normally.");
+            return current.Where(field => field.Name != "textGlow").ToArray();
+        }
+        if (type == typeof(PhantoonBlendingState) && count == current.Length - 1)
+        {
+            Console.Error.WriteLine("WARNING: Legacy Phantoon display state lacks MOSAIC history; restores ungrouped until the next accepted NMI.");
+            return current.Where(field => field.Name != "<DisplayedMosaic>k__BackingField").ToArray();
+        }
+        if (type == typeof(SuperMetroid.Core.Rendering.OrdinaryGameplayRegisters) &&
+            current.Any(field => field.Name == "<Bg2Mosaic>k__BackingField") && count is 11 or 13 or 15)
+        {
+            Console.Error.WriteLine("WARNING: Legacy gameplay display registers lack BG2 mosaic; restoring original ungrouped sampling.");
+            return SelectSerializedFields(type, current.Where(field => field.Name != "<Bg2Mosaic>k__BackingField").ToArray(), count);
+        }
+        if (type == typeof(PhantoonEnemyState) &&
+            (count == current.Length - 1 || count == current.Length - 2))
+        {
+            Console.Error.WriteLine("WARNING: Legacy Phantoon state lacks blend HDMA history; setup restarts. Pre-wave states also restore missing wave history inactive until its next native spawn.");
+            return current.Where(field => field.Name != "_blending" &&
+                (count != current.Length - 2 || field.Name != "_wave")).ToArray();
+        }
         if (type == typeof(SamusState) && current.Any(field => field.Name == "_poseHistory") &&
             (count == current.Length - 1 || count == current.Length - 2 ||
              count == current.Length - 4 || count == current.Length - 5))

@@ -30,6 +30,7 @@ internal sealed partial class PauseMenuState
     private readonly byte roomMapX;
     private readonly byte roomMapY;
     private readonly MapRevealMode mapRevealMode;
+    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
     private readonly SnesVram vram = new();
     private readonly SnesCgram cgram = new();
     private readonly OamBuffer oam = new();
@@ -59,13 +60,16 @@ internal sealed partial class PauseMenuState
         byte roomMapY,
         CartridgeAudioState? audio = null,
         SnesVram? gameplayVram = null,
-        MapRevealMode mapRevealMode = MapRevealMode.None)
+        MapRevealMode mapRevealMode = MapRevealMode.None,
+        AreaMapPresentationCatalog? mapPresentation = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+        this.mapPresentation = mapPresentation;
         this.samus = samus ?? throw new ArgumentNullException(nameof(samus));
         this.system = system ?? throw new ArgumentNullException(nameof(system));
         this.audio = audio;
         paletteAnimation = new MapPaletteAnimation(bus);
+        paletteAnimation.Bind(mapPresentation?.HighlightCycle);
         area = areaIndex;
         _ = AreaIds.ToIndex(areaIndex);
         this.roomMapX = roomMapX;
@@ -76,9 +80,16 @@ internal sealed partial class PauseMenuState
 
         // GameState_13 copies exactly these three cartridge ranges. VMADD is a word
         // address, hence the doubled byte destinations below.
-        vram.LoadBytes(0x0000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.BackgroundTiles, 0x4000));
+        if (mapPresentation is null) vram.LoadBytes(0x0000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.BackgroundTiles, 0x4000));
+        else
+        {
+            mapPresentation.Tiles.LoadTo(vram, 0);
+            vram.LoadBytes(MapTileAtlasFormat.ByteCount, RomDataReader.ReadFixedBank(bus,
+                PauseMenuRomData.BackgroundTiles + MapTileAtlasFormat.ByteCount, 0x4000 - MapTileAtlasFormat.ByteCount));
+        }
         vram.LoadBytes(0x4000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.ObjectTiles, 0x2000));
-        vram.LoadBytes(0x8000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.SamusObjectTiles, 0x2000));
+        if (mapPresentation is null) vram.LoadBytes(0x8000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.SamusObjectTiles, 0x2000));
+        else mapPresentation.HudTiles.LoadTo(vram, HudTileAtlasFormat.DestinationWord * 2);
         vram.LoadBytes(
             PauseMenuLayout.Bg2TilemapWord * 2,
             RomDataReader.ReadFixedBank(bus, PauseMenuRomData.BackgroundTilemap, 0x0800));
@@ -108,7 +119,8 @@ internal sealed partial class PauseMenuState
             clearedFxTilemap,
             PauseMenuLayout.Bg3FxClearDestinationWord,
             wordIncrement: 1);
-        cgram.LoadFromBus(bus, PauseMenuRomData.Palette);
+        if (mapPresentation is null) cgram.LoadFromBus(bus, PauseMenuRomData.Palette);
+        else for (int color = 0; color < SnesCgram.ColorCount; color++) cgram.SetColor(color, mapPresentation.Palettes.Pause[color]);
 
         // LoadPauseScreenBaseTilemaps does *not* leave the bottom two button-label rows
         // solely in the $B6:E000 BG2 image. It keeps a mutable $B6:E400 copy at WRAM
@@ -200,12 +212,14 @@ internal sealed partial class PauseMenuState
     /// <summary>
     /// Runs state-$0F menu input after the caller has latched NMI input and invoked the
     /// bank-$80 delayed-held filter. Returns true when Start requests game state $10.
+    /// The runtime supplies its accepted-NMI byte counter for cartridge palette phase;
+    /// standalone diagnostic callers may leave that phase at zero.
     /// </summary>
-    public bool Step(ushort delayedHeldInput, ushort newlyPressedInput, ushort? heldInput = null)
+    public bool Step(ushort delayedHeldInput, ushort newlyPressedInput, ushort? heldInput = null, byte nmiFrameCounter8 = 0)
     {
         // Stable pause states draw and therefore advance one page-specific sprite animation
         // every frame. Fade states call AdvanceAnimations explicitly from the frontend.
-        AdvanceAnimations();
+        AdvanceAnimations(nmiFrameCounter8);
         SnesButton delayedPressed = (SnesButton)delayedHeldInput;
         SnesButton newlyPressed = (SnesButton)newlyPressedInput;
         if (transition != PauseMenuTransition.None)
@@ -251,7 +265,7 @@ internal sealed partial class PauseMenuState
 
         // EquipmentScreenMain consumes the ordinary $8F rising-edge word for D-pad/A;
         // only the shared L/R/Start chrome uses the delayed-held word at $05DF.
-        HandleEquipmentInput(newlyPressed);
+        HandleEquipmentInput(newlyPressed, nmiFrameCounter8);
         // EquipmentScreenMain refreshes the reserve amount independently of selected
         // label edits. Keep this per-frame write without rebuilding the whole tilemap,
         // which would erase the cartridge's same-frame VAR overrun.
@@ -269,8 +283,9 @@ internal sealed partial class PauseMenuState
     /// (for example, a debugger watch or PNG capture). The dispatcher calls this exactly
     /// once per emulated frame so inspection cannot change cartridge-visible timing.
     /// </remarks>
-    public void AdvanceAnimations()
+    public void AdvanceAnimations(byte nmiFrameCounter8 = 0)
     {
+        pauseNmiFrameCounter8 = nmiFrameCounter8;
         if (paletteAnimation.Step(cgram))
             audio?.QueueSound(SoundEffectLibrary3Sounds.MapPaletteLoop, maximumQueued: 6);
         if (ScreenMode == 0)
@@ -338,8 +353,18 @@ internal sealed partial class PauseMenuState
     private void PrepareRenderOam()
     {
         oam.BeginFrame();
-        if (ScreenMode == 0) DrawMapPositionIndicator();
-        else DrawEquipmentItemSelector();
+        if (ScreenMode == 0)
+        {
+            DrawMapPositionIndicator();
+            // Native pause draws the same boss lists and defeated overlays as
+            // file select, after the player marker. Use the live progression owner.
+            new FileSelectMapIcons(bus, system, area).DrawBossMarkers(oam, mapHorizontalScroll, mapVerticalScroll);
+        }
+        else
+        {
+            DrawEquipmentItemSelector();
+            DrawReserveTanks();
+        }
         oam.FinalizeFrame();
     }
 
@@ -403,6 +428,9 @@ internal sealed partial class PauseMenuState
                 if (transition == PauseMenuTransition.MapToEquipmentFadeOut)
                 {
                     ScreenMode = 1;
+                    // Equipment setup lights the arrow when reserves are nonempty;
+                    // subsequent tank dispatches own animation and selection changes.
+                    if (samus.ReserveEnergy != 0) SetReserveArrow(enabled: true);
                     UploadEquipmentTilemap();
                     ResetItemSelectorAnimation();
                     transition = PauseMenuTransition.MapToEquipmentFadeIn;
@@ -559,7 +587,7 @@ internal sealed partial class PauseMenuState
     private void LoadPauseMapTilemap()
     {
         int areaIndex = AreaIds.ToIndex(area);
-        AreaMapCartridgeData map = AreaMapRomData.Load(bus, area);
+        IAreaMapView map = mapPresentation?.Get(area) ?? (IAreaMapView)AreaMapRomData.Load(bus, area);
         byte[] mapTilemap = AreaMapTilemapBuilder.Build(
             map, system, MapTileWords.PauseBlank, mapRevealMode);
         vram.LoadBytes(PauseMenuLayout.Bg1TilemapWord * 2, mapTilemap);
@@ -578,7 +606,7 @@ internal sealed partial class PauseMenuState
         // or the persistent explored plane. Expressing the scan in coordinates is exactly
         // equivalent to its byte/bit loops and makes the two-page 64x32 layout explicit.
         bool hasAreaMap = system.HasAreaMap(areaIndex);
-        AreaMapCartridgeData map = AreaMapRomData.Load(bus, area);
+        IAreaMapView map = mapPresentation?.Get(area) ?? (IAreaMapView)AreaMapRomData.Load(bus, area);
         bool IsVisible(int x, int y)
         {
             bool explored = system.IsMapTileExplored(areaIndex, x, y);

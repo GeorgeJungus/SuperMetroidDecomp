@@ -124,6 +124,20 @@ public sealed class SamusShinesparkState
     private readonly ReleasedEchoSlot _secondReleasedCrashEcho = new();
 
     /// <summary>
+    /// Samus_HandleTransitionsB_5 ($91:EEA6) clears $0A6A and replaces the shared
+    /// special-palette handler with X-Ray. Relinquish this owner's palette state so
+    /// it cannot keep ticking or repaint over the newly installed visor palette.
+    /// </summary>
+    internal void RelinquishPaletteToXray()
+    {
+        ShineTimer = 0;
+        PaletteType = 0;
+        PaletteFrameOffset = 0;
+        if (Phase == ShinesparkPhase.Stored)
+            Phase = ShinesparkPhase.Inactive;
+    }
+
+    /// <summary>
     /// ResetProjectileData ($90:AD22) clears the complete speed-echo arrays and index.
     /// Keep the movement-handler phase and its unrelated timers unchanged.
     /// </summary>
@@ -305,7 +319,11 @@ public sealed class SamusShinesparkState
         if (Phase is ShinesparkPhase.Vertical or ShinesparkPhase.Diagonal)
             vertical = MoveY(bus, level, samus, nmiFrameCounter, plms);
 
-        bool collided = horizontal is { Collided: true } || vertical is { Collided: true };
+        // Native X and Y movement share one collision flag. Diagonal movement runs Y
+        // last, so a clear vertical probe replaces an earlier wall hit and allows the
+        // spark to slide upward. Combining both results would terminate a retail spark
+        // early; use the last executed axis, including when its result is clear.
+        bool collided = vertical?.Collided ?? horizontal?.Collided ?? false;
         // The host cheat bypasses only the energy exit. Terrain/enemy collision still
         // terminates all three launch directions through the ordinary crash handler.
         bool hasNativeEnergy = unchecked((short)(samus.Health -

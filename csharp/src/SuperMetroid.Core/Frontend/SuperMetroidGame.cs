@@ -244,6 +244,7 @@ public sealed partial class SuperMetroidGame
     /// <summary>Runs one dispatcher frame and returns the PPU-visible result.</summary>
     public FrontendFrame Step(ushort controllerInput)
     {
+        bool messageWasActive = runtime?.MessageBox.IsActive == true;
         var gameplayAudio = new GameplayAudioFramePublication(audio);
         FrameNumber++;
         switch (GameState)
@@ -386,7 +387,7 @@ public sealed partial class SuperMetroidGame
                 runtime!.StepFrame(
                     controllerInput,
                     allowCeresElevatorDeparture: false,
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 if (ceresDeparture.Phase == CeresDeparturePhase.HoldingOnElevator)
                 {
@@ -409,11 +410,13 @@ public sealed partial class SuperMetroidGame
                 // StepFrame consumes the acknowledgement; checking IsActive afterward alone
                 // misses that final suspended frame.
                 bool messageBoxOwnedFrame = runtime!.MessageBox.IsActive;
+                bool mapStationMessageOwnedFrame = messageBoxOwnedFrame &&
+                    runtime.MessageBox.MessageId == GameplayMessageIds.MapDataAccessCompleted;
                 // Station command six installs an inert new-state handler before this
                 // frame. Retraction can restore normal input later in StepFrame, after the
                 // cartridge's Samus-handler call site has already passed pause-check.
                 bool samusInputLockedAtFrameStart = runtime.Samus?.InputLocked == true;
-                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 HandleSaveStationPersistence();
                 PublishGameplay(runtime);
                 HandleGunshipLandingSave();
@@ -433,8 +436,12 @@ public sealed partial class SuperMetroidGame
                     runtime.GameplayTimeFrozen = true;
                     GameState = SuperMetroidGameState.SamusEscapesFromZebes;
                 }
-                else if (CanEnterPause(messageBoxOwnedFrame, samusInputLockedAtFrameStart))
+                else if ((mapStationMessageOwnedFrame && !runtime.MessageBox.IsActive) ||
+                    CanEnterPause(messageBoxOwnedFrame, samusInputLockedAtFrameStart))
                 {
+                    // Bank $85's message-close return explicitly selects state $0C
+                    // for map acquisition, independently of Start or station input lock.
+                    // Keep this separate from admission of a manual pause request.
                     // Samus_PauseCheck at `$90:EA45` executes during the already-completed
                     // state-eight frame. It initializes both fade counters and publishes
                     // state $0C; the following dispatcher call consumes the first delay.
@@ -471,16 +478,26 @@ public sealed partial class SuperMetroidGame
                         reserveStep = reserveRecovery.StepAfterNmi(
                             samus,
                             runtime.NmiFrameCounter);
+                        if (reserveStep.RefillSoundRequested)
+                            audio.QueueSoundAndGetAccumulator(SoundEffectLibrary3Sounds.ReserveRefill, 3,
+                                soundSuppressed: unchecked((short)runtime.PowerBombExplosionStatus) < 0);
+                        // $82:DC18-$DC24 clears the freeze and restores state eight
+                        // BEFORE calling gameplay. Unfreezing after StepFrame lets
+                        // Samus resume while projectiles/enemies remain a frame behind.
+                        if (reserveStep.Completed)
+                        {
+                            runtime.GameplayTimeFrozen = false;
+                            GameState = SuperMetroidGameState.MainGameplay;
+                        }
                     },
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
-                if (reserveStep.RefillSoundRequested)
-                    audio.QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x2d), maximumQueued: 3);
-                if (reserveStep.Completed)
-                {
-                    runtime.GameplayTimeFrozen = false;
-                    GameState = SuperMetroidGameState.MainGameplay;
-                }
+                // $82:DC2B invokes the external low-health check even while the
+                // locked Samus beta handler omits it. Publish prior gameplay sounds
+                // first; their native queue occupancy affects this final Max6 call.
+                CollectTranslatedAudioRequests(gameplayAudio);
+                runtime.Samus!.HealthWarning.Update(runtime.Samus.Health, audio,
+                    soundSuppressed: unchecked((short)runtime.PowerBombExplosionStatus) < 0);
                 break;
 
             case SuperMetroidGameState.DeathSequenceStart:
@@ -488,7 +505,7 @@ public sealed partial class SuperMetroidGame
                 // global freeze word, then snapshots the visible palette and makes every
                 // target row black except Samus's sixteen-color suit row.
                 runtime!.StepFrame(controllerInput, advanceGameTime: false,
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 PrepareDeathPaletteFade();
                 SamusState dyingSamus = runtime.Samus
@@ -503,7 +520,7 @@ public sealed partial class SuperMetroidGame
 
             case SuperMetroidGameState.DeathBlackOutSurroundings:
                 runtime!.StepFrame(controllerInput, advanceGameTime: false,
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 bool paletteBlackoutComplete = StepDeathPaletteFade();
                 PublishGameplay(runtime);
                 if (paletteBlackoutComplete)
@@ -603,7 +620,7 @@ public sealed partial class SuperMetroidGame
                         // Menu construction consumes only save/map data. A dead runtime
                         // must not keep publishing gameplay audio during map selection.
                         runtime = null;
-                        fileSelectMap = new FileSelectMapMenuState(bus, audio, mapSlot, controllerInput);
+                        fileSelectMap = new FileSelectMapMenuState(bus, audio, mapSlot, controllerInput, mapPresentation);
                     }
                     else fileSelectMap.Step(controllerInput);
                     PublishFileMap(fileSelectMap);
@@ -637,7 +654,7 @@ public sealed partial class SuperMetroidGame
                 // State $0C continues running ordinary gameplay while INIDISP darkens.
                 // This matters for moving enemies/projectiles and is why pause cannot be
                 // represented as a desktop-only frozen bitmap.
-                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 AdvancePauseFade(brightening: false);
                 ApplyDisplayBrightness(pauseBrightness);
@@ -668,7 +685,8 @@ public sealed partial class SuperMetroidGame
                     pauseRoom.MapY,
                     audio,
                     runtime.Vram,
-                    gameOptions.MapReveal);
+                    gameOptions.MapReveal,
+                    mapPresentation);
                 BeginPauseFade(0);
                 PublishMenu(pauseMenu);
                 ApplyDisplayBrightness(pauseBrightness);
@@ -678,7 +696,7 @@ public sealed partial class SuperMetroidGame
             case SuperMetroidGameState.PausedA:
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
                 AdvancePauseFade(brightening: true);
-                pauseMenu!.AdvanceAnimations();
+                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8);
                 PublishMenu(pauseMenu!);
                 ApplyDisplayBrightness(pauseBrightness);
                 if (pauseBrightness == PauseFadeTiming.FullyLit)
@@ -687,11 +705,21 @@ public sealed partial class SuperMetroidGame
 
             case SuperMetroidGameState.PausedB:
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
+                pauseMenu!.SynchronizeAcceptedHud(runtime.Vram);
                 runtime.UpdatePauseHeldInput();
+                ushort previousReserveMode = runtime.Samus!.ReserveTankMode;
                 bool unpauseRequested = pauseMenu!.Step(
                     runtime.System.TimedHeldInput,
                     runtime.Controller1.NewlyPressed,
-                    runtime.Controller1.Current);
+                    runtime.Controller1.Current,
+                    runtime.NmiFrameCounter8);
+                // State $0F runs the HUD writer after pause input. Its DMA is visible
+                // at the next accepted NMI, including the first unpause fade frame.
+                if (previousReserveMode == PauseReserveLabelRomData.AutoMode &&
+                    runtime.Samus.ReserveTankMode == PauseReserveTransferRomData.ManualMode)
+                    runtime.Hud.ClearAutoReserveIndicator();
+                runtime.Hud.UpdateGameplayCounters(bus, runtime.Samus, timeIsFrozen: true);
+                runtime.Hud.QueueUpload(bus, runtime.VramWrites);
                 PublishMenu(pauseMenu);
                 if (unpauseRequested)
                 {
@@ -702,7 +730,8 @@ public sealed partial class SuperMetroidGame
 
             case SuperMetroidGameState.UnpausingA:
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
-                pauseMenu!.AdvanceAnimations();
+                pauseMenu!.SynchronizeAcceptedHud(runtime.Vram);
+                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8);
                 PublishMenu(pauseMenu!);
                 AdvancePauseFade(brightening: false);
                 ApplyDisplayBrightness(pauseBrightness);
@@ -737,7 +766,7 @@ public sealed partial class SuperMetroidGame
 
             case SuperMetroidGameState.Unpausing:
                 // State $12 resumes the full state-eight loop behind an INIDISP fade.
-                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 AdvancePauseFade(brightening: true);
                 ApplyDisplayBrightness(pauseBrightness);
@@ -749,7 +778,7 @@ public sealed partial class SuperMetroidGame
                 runtime!.StepFrame(
                     controllerInput,
                     allowCeresElevatorDeparture: false,
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 bool ceresReachedForcedBlank = ceresDeparture.StepFadeAfterGameplay();
                 ApplyDisplayBrightness(ceresDeparture.Brightness);
@@ -811,7 +840,7 @@ public sealed partial class SuperMetroidGame
                 break;
 
             case SuperMetroidGameState.MainGameplayFadeIn:
-                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                runtime!.StepFrame(controllerInput, queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 ApplyDisplayBrightness(postCeresFadeBrightness);
                 HandleGunshipLandingSave();
@@ -870,7 +899,7 @@ public sealed partial class SuperMetroidGame
                 // HandleFadeOut. The fleeing gunship, room animations, and APU publishers
                 // therefore continue behind every darkening frame.
                 runtime!.StepFrame(controllerInput, advanceGameTime: false,
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
                 if (endingFadeCounter-- <= 0)
                 {
@@ -933,6 +962,13 @@ public sealed partial class SuperMetroidGame
         }
 
         CollectTranslatedAudioRequests(gameplayAudio);
+        // DisplayMessageBox ($85:8080) calls CancelSoundEffects before its first
+        // NMI wait. Publish earlier gameplay requests first, then cancel once at
+        // this entry boundary; repeating it during the wait would cancel the
+        // message's own cursor/saving sounds. A loaded active message is not an
+        // entry and must not inject a new command merely because the host resumed.
+        if (!messageWasActive && runtime?.MessageBox.IsActive == true)
+            audio.QueueCancelSoundEffects();
         lastAudioCommands = audio.AdvanceFrame(bus, audioAcknowledgements);
         return CurrentFrame;
     }
@@ -978,6 +1014,10 @@ public sealed partial class SuperMetroidGame
             audio.QueueSound(SoundEffectLibrary1Sounds.Saving, maximumQueued: 6);
         if (runtime?.ConsumeGunshipExitSoundRequest() == true)
             audio.QueueSound(SoundEffectLibrary3Sounds.GunshipEntrancePad, maximumQueued: 6);
+        // Suit setup resumes from the message close boundary, outside normal gameplay
+        // publication generations. Consume once so HDMA-only frames cannot repeat it.
+        if (runtime?.SuitPickup.ConsumeTransformationSoundRequest() == true)
+            audio.QueueSound(SoundEffectLibrary2Sounds.SuitTransformation, maximumQueued: 6);
 
         // Frontend states sometimes accept NMIs without running the state-eight owner list.
         // In particular, the door coroutine waits for all unread sound-ring entries to
@@ -1034,6 +1074,9 @@ public sealed partial class SuperMetroidGame
         {
             audio.QueueSound(request.SoundEffect, request.MaximumQueued);
         }
+
+        foreach (SamusSoundRequest request in runtime.Projectiles.ImpactSoundRequests)
+            audio.QueueSound(request.SoundEffect, request.MaximumQueued);
 
         foreach (SamusSoundRequest request in
             runtime.BombProjectiles.LastFrameResult.SoundRequests ?? [])
@@ -1186,6 +1229,7 @@ public sealed partial class SuperMetroidGame
             infiniteAmmoEnabled: gameOptions.InfiniteAmmo,
             mapRevealMode: gameOptions.MapReveal,
             preventEscapeTimeout: gameOptions.PreventEscapeTimeout);
+        runtime.MapPresentation = mapPresentation;
         runtime.JapaneseText = options?.JapaneseText ?? false;
         runtime.ControllerBindings = options?.ControllerBindings ?? ControllerBindings.Default;
         runtime.MoonwalkEnabled = options?.MoonwalkEnabled ?? false;
