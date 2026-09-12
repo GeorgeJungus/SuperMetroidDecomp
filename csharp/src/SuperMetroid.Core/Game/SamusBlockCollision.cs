@@ -14,18 +14,6 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public static partial class SamusBlockCollision
 {
-    // kTab948E54 at $94:8E54 describes the solid/empty 8x8 quadrants of square slope
-    // shapes zero through four. Each shape owns four bytes; BTS bits 6-7 rotate/mirror the
-    // selected quadrant before the leading-boundary half chooses its neighbor.
-    private static ReadOnlySpan<byte> SquareSlopeQuadrantSolidity =>
-    [
-        0x00, 0x00, 0x80, 0x80,
-        0x00, 0x80, 0x00, 0x80,
-        0x00, 0x00, 0x00, 0x80,
-        0x00, 0x80, 0x80, 0x80,
-        0x80, 0x80, 0x80, 0x80,
-    ];
-
     /// <summary>
     /// Ports the block-only observation made by <c>WallJumpBlockCollisionDetection</c> at
     /// <c>$94:967F</c>. The native routine publishes available distance in `$12` but does
@@ -378,6 +366,15 @@ public static partial class SamusBlockCollision
 
         state.SetXFixed(unchecked(state.XFixed + (uint)acceptedDisplacement));
 
+        // Only the live bank-$90 movement wrapper publishes inheritance. Copies used
+        // for prospective poses and wall probes must not replace the preceding move.
+        if (ReferenceEquals(state.SamusOwner?.Kinematics, state) &&
+            blockReactionDirection != SamusCollisionDirection.NonDirectionalProbe &&
+            alignToSlopeAfterMovement)
+            SamusProjectileInheritance.Record(bus,
+                displacement < 0 ? SamusCollisionDirection.Left : SamusCollisionDirection.Right,
+                acceptedDisplacement);
+
         // $90:9350/$90:93B1 call $94:87F4 after both collision and non-collision paths.
         // Direct bank-$94 callers (notably the prospective-running-pose probe)
         // omit that wrapper step and must retain the unaligned whole-pixel Y.
@@ -727,6 +724,11 @@ public static partial class SamusBlockCollision
         }
 
         state.SetYFixed(unchecked(state.YFixed + (uint)acceptedDisplacement));
+        if (ReferenceEquals(state.SamusOwner?.Kinematics, state) &&
+            blockReactionDirection != SamusCollisionDirection.NonDirectionalProbe)
+            SamusProjectileInheritance.Record(bus,
+                displacement < 0 ? SamusCollisionDirection.Up : SamusCollisionDirection.Down,
+                acceptedDisplacement);
         // $94:9763 publishes sand contact after either signed movement direction.
         // Pose probes instead consume only the block handler's carry result.
         if (publishQuicksandGrounding && sandContact)
@@ -849,7 +851,7 @@ public static partial class SamusBlockCollision
         // half; BTS orientation occupies the same two-bit quadrant coordinate. XOR is
         // literal native indexing, not a geometric simplification.
         int quadrant = 4 * shape + (orientation ^ ((leadingBoundary & 8) >> 3));
-        bool selectedSolid = SquareSlopeQuadrantSolidity[quadrant] != 0;
+        bool selectedSolid = SquareSlopeDefinitions.SamusQuadrants[quadrant] != 0;
         bool collide;
 
         if (remainingRows == 0)
@@ -863,7 +865,7 @@ public static partial class SamusBlockCollision
                 return false;
             }
 
-            collide = selectedSolid || SquareSlopeQuadrantSolidity[quadrant ^ 2] != 0;
+            collide = selectedSolid || SquareSlopeDefinitions.SamusQuadrants[quadrant ^ 2] != 0;
         }
         else
         {
@@ -879,7 +881,7 @@ public static partial class SamusBlockCollision
                 }
             }
 
-            collide = SquareSlopeQuadrantSolidity[quadrant ^ 2] != 0;
+            collide = SquareSlopeDefinitions.SamusQuadrants[quadrant ^ 2] != 0;
         }
 
         if (!collide)
@@ -915,7 +917,7 @@ public static partial class SamusBlockCollision
         // hence >>2 yields zero or two. The horizontal counter is the native number of
         // physical blocks left: LTR counts span..0 while RTL counts 0..span.
         int quadrant = 4 * shape + (orientation ^ ((leadingBoundary & 8) >> 2));
-        bool selectedSolid = SquareSlopeQuadrantSolidity[quadrant] != 0;
+        bool selectedSolid = SquareSlopeDefinitions.SamusQuadrants[quadrant] != 0;
         bool collide;
 
         // $1A=0 always denotes the physical rightmost block, independent of which of the
@@ -929,7 +931,7 @@ public static partial class SamusBlockCollision
                 return false;
             }
 
-            collide = selectedSolid || SquareSlopeQuadrantSolidity[quadrant ^ 1] != 0;
+            collide = selectedSolid || SquareSlopeDefinitions.SamusQuadrants[quadrant ^ 1] != 0;
         }
         else
         {
@@ -943,7 +945,7 @@ public static partial class SamusBlockCollision
                 }
             }
 
-            collide = SquareSlopeQuadrantSolidity[quadrant ^ 1] != 0;
+            collide = SquareSlopeDefinitions.SamusQuadrants[quadrant ^ 1] != 0;
         }
 
         if (!collide)

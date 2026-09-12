@@ -25,6 +25,133 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+VerifyDebuggerVersionCompatibility();
+if (args is ["--enemy-angle-division"])
+{
+    VerifyEnemyAngleDivision();
+    return 0;
+}
+if (args is ["--draygon-eye-effects"])
+{
+    VerifyDraygonEyeEffects();
+    return 0;
+}
+if (args is ["--spark-crash-alignment"])
+{
+    VerifySparkCrashAlignment();
+    return 0;
+}
+if (args is ["--gate-jump-traces"])
+{
+    VerifyGateJumpTraces();
+    return 0;
+}
+if (args is ["--gate-beam-collision"])
+{
+    VerifyKronicGateBeamCollision();
+    return 0;
+}
+if (args is ["--red-tower-hero"])
+{
+    VerifyControlledRedTowerHeroShot();
+    return 0;
+}
+if (args is ["--hero-shot-runtime"])
+{
+    VerifyHeroShotRuntimeCamera("csharp/test-fixtures/movement-release/hero-runtime-603.csv");
+    return 0;
+}
+if (args is ["--hero-shot-runtime", var nativeHeroRuntimeTrace])
+{
+    VerifyHeroShotRuntimeCamera(nativeHeroRuntimeTrace);
+    return 0;
+}
+if (args is ["--missile-edge", var missileEdgeTrace])
+{
+    VerifyMissileImpactCameraEdge(missileEdgeTrace);
+    return 0;
+}
+if (args is ["--wrap-shots", var nativeWrapTrace])
+{
+    VerifyWrapShotTrace(nativeWrapTrace);
+    return 0;
+}
+if (args is ["--ceiling-wrap", var nativeCeilingTrace])
+{
+    VerifyCeilingWrapPlmTrace(nativeCeilingTrace);
+    return 0;
+}
+if (args is ["--ceiling-wrap-room"])
+{
+    VerifyFrogSpeedwayPoolCollision();
+    return 0;
+}
+if (args is ["--ceiling-wrap-runtime", var nativeFrogTrace])
+{
+    VerifyFrogSpeedwayRuntimeTrace(nativeFrogTrace);
+    return 0;
+}
+if (args is ["--ceiling-wrap-success", var nativeFrogSuccess, var frogDash])
+{
+    VerifyFrogSpeedwayRuntimeTrace(nativeFrogSuccess, 11, bool.Parse(frogDash));
+    return 0;
+}
+if (args is ["--wrap-shot-rooms"])
+{
+    VerifyRetailWrapShotDoors();
+    return 0;
+}
+if (args is ["--wrap-shot-enemies"])
+{
+    VerifyWrapShotEnemySeparation();
+    return 0;
+}
+if (args is ["--wrap-shot-widths", var nativeWrapWidths])
+{
+    VerifyWrapShotWidths(nativeWrapWidths);
+    return 0;
+}
+if (args is ["--hero-shots"])
+{
+    VerifyHeroShotCameraLifetime();
+    return 0;
+}
+if (args is ["--hero-shots", var nativeHeroTrace])
+{
+    VerifyHeroShotCameraLifetime(nativeHeroTrace);
+    return 0;
+}
+if (args is ["--projectile-inheritance-probe"])
+{
+    ProbeProjectileVelocityInheritance();
+    return 0;
+}
+if (args is ["--samus-physics"])
+{
+    VerifySamusPhysicsBatch();
+    return 0;
+}
+if (args is ["--samus-projectiles"])
+{
+    VerifySamusPowerBeamProjectiles();
+    VerifyBeamSpeedRows();
+    VerifyProjectileCooldowns();
+    VerifyHeroShotCameraLifetime("csharp/test-fixtures/movement-release/hero-shot-411.csv");
+    VerifyHeroShotRuntimeCamera("csharp/test-fixtures/movement-release/hero-runtime-603.csv");
+    VerifyMissileImpactCameraEdge("csharp/test-fixtures/movement-release/missile-edge-602.csv");
+    VerifyControlledRedTowerHeroShot();
+    return 0;
+}
+if (args is ["--botwoon-plm-identity"])
+{
+    VerifyBotwoonPlmIdentity();
+    return 0;
+}
+if (args is ["--compiled-enemy-sine"])
+{
+    VerifyCompiledEnemyTrigonometry();
+    return 0;
+}
 if (args is ["--stock-attract-scenes"])
 {
     VerifyStockAttractScenes();
@@ -73,6 +200,11 @@ if (args is ["--crystal-flash-native", var crystalRom, var crystalTrace])
 if (args is ["--crystal-flash"])
 {
     VerifySamusCrystalFlash();
+    return 0;
+}
+if (args is ["--plasma-penetration"])
+{
+    VerifyPlasmaEnemyPenetration();
     return 0;
 }
 if (args is ["--pcm-loop-entry"])
@@ -719,6 +851,27 @@ VerifyPermanentCollectibles();
 VerifyEnemyDrops();
 VerifySamusPostureMovement();
 VerifySamusPowerBeamProjectiles();
+ProbeProjectileVelocityInheritance();
+VerifyProjectileCooldowns();
+VerifyWrapShotTrace("csharp/test-fixtures/movement-release/wrap-shot-409.csv");
+VerifyRetailWrapShotDoors();
+VerifyWrapShotEnemySeparation();
+VerifyWrapShotWidths("csharp/test-fixtures/movement-release/wrap-width-409.csv");
+VerifyCeilingWrapPlmTrace("csharp/test-fixtures/movement-release/ceiling-plm-410.csv");
+VerifyKronicGateBeamCollision();
+VerifyGateJumpTraces();
+VerifySparkCrashAlignment();
+VerifyEnemyAngleDivision();
+VerifyDraygonEyeEffects();
+VerifyFrogSpeedwayPoolCollision();
+VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-runtime-410.csv");
+VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-runtime-410.csv", 9);
+VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-success-run-410.csv", 11);
+VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-success-walk-410.csv", 11, false);
+VerifyHeroShotCameraLifetime("csharp/test-fixtures/movement-release/hero-shot-411.csv");
+VerifyHeroShotRuntimeCamera("csharp/test-fixtures/movement-release/hero-runtime-603.csv");
+VerifyMissileImpactCameraEdge("csharp/test-fixtures/movement-release/missile-edge-602.csv");
+VerifyControlledRedTowerHeroShot();
 VerifyBeamSpeedRows();
 VerifyBeamCallbackTables();
 VerifySamusMorphBallMovement();
@@ -798,6 +951,8 @@ VerifyPaletteFxInstructionCodeCatalogs();
 VerifyAnimatedTileInstructionCodeCatalog();
 VerifyEnemyProjectileCodePointerCatalog();
 VerifyRoomEnemyLoading();
+VerifyBotwoonPlmIdentity();
+VerifyCompiledEnemyTrigonometry();
 VerifyEnemyProjectileCollisionLifecycle();
 VerifyRipperEnemy();
 VerifyRipperEnemy(verifyXrayTimers: true);

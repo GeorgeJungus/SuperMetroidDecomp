@@ -3,6 +3,30 @@ namespace SuperMetroid.Core.Rooms;
 /// <summary>Named 16-bit room-header pointers within cartridge bank $8F.</summary>
 public static class RoomHeaderPointers
 {
+    /// <summary>RoomHeader_KronicBoost at $8F:AE74; Norfair room $22 with the reported blue gate.</summary>
+    public const ushort KronicBoost = 0xae74;
+    /// <summary>RoomHeader_FrogSpeedway at $8F:B106; Norfair room $30, eight screens wide.</summary>
+    public const ushort FrogSpeedway = 0xb106;
+    /// <summary>RoomHeader_Crocomire at $8F:A98D; includes the west Power Bomb route door.</summary>
+    public const ushort Crocomire = 0xa98d;
+    /// <summary>RoomHeader_RedTower at $8F:A253, Brinstar room $20.</summary>
+    public const ushort RedTower = 0xa253;
+
+    /// <summary>RoomHeader_Botwoon at $8F:D95E; both room states share the grey-door population.</summary>
+    public const ushort Botwoon = 0xd95e;
+
+    /// <summary>RoomHeader_Draygon at $8F:DA60; the four-record Maridia boss encounter.</summary>
+    public const ushort Draygon = 0xda60;
+
+    /// <summary>RoomHeader_Phantoon at $8F:CD13; the Wrecked Ship boss encounter.</summary>
+    public const ushort Phantoon = 0xcd13;
+
+    /// <summary>RoomHeader_Hellway at $8F:A2F7, Brinstar room $23.</summary>
+    public const ushort Hellway = 0xa2f7;
+
+    /// <summary>RoomHeader_Caterpillar at $8F:A322, Brinstar room $24.</summary>
+    public const ushort Caterpillar = 0xa322;
+
     /// <summary>Bank-$8F:9CB3, Brinstar room $08; includes the Dachora Speed Booster floor and shaft.</summary>
     public const ushort BrinstarRoom08 = 0x9cb3;
     /// <summary>Landing Site at $8F:91F8.</summary>

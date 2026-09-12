@@ -56,13 +56,14 @@ public sealed partial class RoomEnemySystem
 
     private void InitializeKraidNailFlight(RoomEnemySlot nail, KraidPartState part)
     {
+        // The pair coordinates its next launch through the other actor's previous
+        // velocity and spawn flag. Read that actor before overwriting this one's state.
+        int siblingIndex = nail.SlotIndex == 6 ? 7 : 6;
+        RoomEnemySlot sibling = _slots[siblingIndex];
+        KraidPartState siblingPart = RequireKraidState(nail).Parts[siblingIndex];
         ushort random = RequireRandomNumber();
-        int pointerTable = unchecked((short)nail.VariableE) < 0 ? 0xa7be3e : 0xa7be46;
-        ushort velocityPointer = ReadWord(_bus!, pointerTable + ((random & 6) >> 1) * 2);
-        nail.VariableB = ReadWord(_bus!, 0xa70000 | velocityPointer);
-        nail.VariableC = ReadWord(_bus!, 0xa70000 | unchecked((ushort)(velocityPointer + 2)));
-        nail.VariableD = ReadWord(_bus!, 0xa70000 | unchecked((ushort)(velocityPointer + 4)));
-        nail.VariableE = ReadWord(_bus!, 0xa70000 | unchecked((ushort)(velocityPointer + 6)));
+        (nail.VariableB, nail.VariableC, nail.VariableD, nail.VariableE) =
+            KraidNailLaunchDefinitions.FromSiblingVelocity(sibling.VariableE);
         nail.Parameter1 = 1;
         nail.Properties = nail.Properties.Without(
             EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
@@ -70,7 +71,7 @@ public sealed partial class RoomEnemySystem
         nail.CurrentInstruction = KraidNailInstruction;
         nail.VariableA = (ushort)KraidAiFunction.FingernailFire;
 
-        if ((random & 1) == 0 || part.AlternateSpawnFlag == 1)
+        if ((random & 1) == 0 || siblingPart.AlternateSpawnFlag == 1)
         {
             part.AlternateSpawnFlag = 0;
             RoomEnemySlot body = _slots[0];
@@ -99,12 +100,12 @@ public sealed partial class RoomEnemySystem
         if (MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, nail, horizontal))
         {
             (nail.VariableB, nail.VariableC) =
-                NegateKraidVelocity(nail.VariableB, nail.VariableC);
+                ReflectKraidNailHorizontalVelocity(nail.VariableB, nail.VariableC);
         }
         else if (KraidBodyContourReflectsNail(nail))
         {
             (nail.VariableB, nail.VariableC) =
-                NegateKraidVelocity(nail.VariableB, nail.VariableC);
+                ReflectKraidNailHorizontalVelocity(nail.VariableB, nail.VariableC);
         }
 
         int vertical = CombineKraidVelocity(nail.VariableD, nail.VariableE);
@@ -118,25 +119,23 @@ public sealed partial class RoomEnemySystem
     private bool KraidBodyContourReflectsNail(RoomEnemySlot nail)
     {
         RoomEnemySlot body = _slots[0];
-        int tableOffset = 0;
-        for (; tableOffset < 0x80; tableOffset += 4)
-        {
-            short yOffset = unchecked((short)ReadWord(
-                _bus!, EnemyRomTablePointers.Kraid.NailPositionOffsetWords + tableOffset + 2));
-            if (unchecked((short)(yOffset + body.YPosition - nail.YPosition)) < 0)
-                break;
-        }
-        if (tableOffset >= 0x80)
-            return false;
         ushort contourX = unchecked((ushort)(
-            body.XPosition + ReadWord(
-                _bus!, EnemyRomTablePointers.Kraid.NailPositionOffsetWords + tableOffset)));
+            body.XPosition + KraidNailContour.LeftOffset(
+                unchecked((ushort)(nail.YPosition - body.YPosition)))));
         return unchecked((short)(nail.XPosition + nail.XRadius - contourX)) >= 0 &&
             unchecked((short)nail.VariableC) >= 0;
     }
 
     private static int CombineKraidVelocity(ushort low, ushort high) =>
         unchecked((int)(((uint)high << 16) | low));
+
+    /// <summary>
+    /// Native horizontal wall/contour reflections at $A7:BE9E and BEE2 negate
+    /// each word independently. Do not propagate fractional borrow as a normal
+    /// fixed-point negation would; the resulting nonzero-fraction quirk is native.
+    /// </summary>
+    private static (ushort Low, ushort High) ReflectKraidNailHorizontalVelocity(ushort low, ushort high) =>
+        (unchecked((ushort)-low), unchecked((ushort)-high));
 
     private static (ushort Low, ushort High) NegateKraidVelocity(ushort low, ushort high)
     {

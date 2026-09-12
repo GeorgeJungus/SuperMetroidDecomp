@@ -147,7 +147,7 @@ public sealed class SamusHorizontalSpeedState
     /// <summary>
     /// Ports <c>Determine_Samus_X_Speed_Table_Entry_Pointer</c>'s environmental selection
     /// at <c>$90:9BD1</c>. The returned table still contains 12-byte records indexed later
-    /// by movement type; no acceleration or cap is copied into host constants.
+    /// by movement type; compiled definitions preserve that native address selection.
     /// </summary>
     public void SelectEnvironmentSpeedTable(ushort liquidMedium)
     {
@@ -199,13 +199,13 @@ public sealed class SamusHorizontalSpeedState
             ArgumentNullException.ThrowIfNull(bus);
             if (!HasRunningMomentum)
             {
-                // `$90:976C-$9780` initializes the counter's low byte from the live ROM
-                // table. Palette writes themselves remain renderer work, but their native
+                // `$90:976C-$9780` initializes the counter's authored low byte.
+                // Palette writes themselves remain renderer work, but their native
                 // frame/timer state is movement-visible and therefore retained here.
                 HasRunningMomentum = true;
                 SpecialPaletteTimer = 1;
                 SpecialPaletteFrame = 0;
-                SpeedBoostCounter = ReadWord(
+                SpeedBoostCounter = SamusRunningCadenceDefinitions.ReadWord(
                     bus,
                     SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes);
             }
@@ -303,17 +303,17 @@ public sealed class SamusHorizontalSpeedState
         }
 
         byte stage = unchecked((byte)(tableSelection >> 8));
-        ushort nextLowByte = ReadWord(
+        ushort nextLowByte = SamusRunningCadenceDefinitions.ReadWord(
             bus,
             SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes + stage * 2);
         SpeedBoostCounter = unchecked((ushort)((SpeedBoostCounter & 0xff00) | nextLowByte));
 
-        ushort delayList = ReadWord(
+        ushort delayList = SamusRunningCadenceDefinitions.ReadWord(
             bus,
             SamusMovementRomData.HorizontalMotion.SpeedBoostAnimationDelayListPointers + stage * 2);
         animationFrame = 0;
         animationFrameTimer = unchecked((ushort)(
-            animationFrameBuffer + bus.ReadByte((int)new SnesAddress(0x91, delayList))));
+            animationFrameBuffer + SamusRunningCadenceDefinitions.ReadByte(bus, (int)new SnesAddress(0x91, delayList))));
         PublishBoostContactDamage();
         return true;
     }
@@ -323,12 +323,12 @@ public sealed class SamusHorizontalSpeedState
     {
         ArgumentNullException.ThrowIfNull(bus);
         byte stage = unchecked((byte)(SpeedBoostCounter >> 8));
-        ushort delayList = ReadWord(
+        ushort delayList = SamusRunningCadenceDefinitions.ReadWord(
             bus,
             SamusMovementRomData.HorizontalMotion.SpeedBoostAnimationDelayListPointers + stage * 2);
         int address = SamusMovementRomData.Banks.Pose |
             unchecked((ushort)(delayList + byteIndex));
-        return bus.ReadByte(address);
+        return SamusRunningCadenceDefinitions.ReadByte(bus, address);
     }
 
     /// <summary>
@@ -656,7 +656,7 @@ public sealed class SamusHorizontalSpeedState
             {
                 SpecialPaletteTimer = 0;
                 SpecialPaletteFrame = 0;
-                SpeedBoostCounter = ReadWord(bus, SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes);
+                SpeedBoostCounter = SamusRunningCadenceDefinitions.ReadWord(bus, SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes);
             }
             return;
         }
@@ -805,13 +805,23 @@ public sealed class SamusHorizontalSpeedState
     }
 
     /// <summary>
-    /// Reads a speed entry directly from cartridge bank $90. Fields remain split into the
+    /// Resolves authored speed entries without ROM access. Fields remain split into the
     /// same high/low words as the original table instead of becoming floating-point values.
     /// </summary>
     public SpeedTableEntry ReadEntry(ISnesAddressSpace bus, SamusMovementType movementType)
     {
         ArgumentNullException.ThrowIfNull(bus);
         int address = ResolveEntryAddress(movementType);
+        return ReadEntryAtAddress(bus, address);
+    }
+
+    private static SpeedTableEntry ReadEntryAtAddress(ISnesAddressSpace bus, int address)
+    {
+        if (SamusHorizontalMotionDefinitions.TryResolveIndexed(address, out SpeedTableEntry compiled) ||
+            SamusHorizontalMotionDefinitions.TryResolveStandalone(address, out compiled))
+            return compiled;
+
+        // Non-catalog addresses may be mutable low-bank aliases or native overreads.
         return new SpeedTableEntry(
             ReadWord(bus, address + 0),
             ReadWord(bus, address + 2),
@@ -838,14 +848,7 @@ public sealed class SamusHorizontalSpeedState
     public uint CalculateBaseSpeedAtAddress(ISnesAddressSpace bus, int address)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        var entry = new SpeedTableEntry(
-            ReadWord(bus, address + 0),
-            ReadWord(bus, address + 2),
-            ReadWord(bus, address + 4),
-            ReadWord(bus, address + 6),
-            ReadWord(bus, address + 8),
-            ReadWord(bus, address + 10));
-        return CalculateBaseSpeed(entry);
+        return CalculateBaseSpeed(ReadEntryAtAddress(bus, address));
     }
 
     private uint CalculateBaseSpeed(SpeedTableEntry entry)

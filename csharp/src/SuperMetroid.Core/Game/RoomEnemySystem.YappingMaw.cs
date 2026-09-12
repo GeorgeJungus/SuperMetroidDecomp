@@ -131,8 +131,6 @@ public sealed partial class RoomEnemySystem
     private const ushort YappingMawGrabCooldownFrames = 48;
     private const ushort YappingMawRetractedDelayFrames = 64;
     private const ushort YappingMawAttackSound = 0x002f;
-    private const int YappingMawQuadraticSpeedTable = 0xa0838f;
-    private const int YappingMawSignedSineTable = 0xa0b1c3;
 
     // $A8:A097. The selector is already an even byte offset, so dividing by two yields the
     // eight 45-degree direction sectors in the exact ROM order.
@@ -280,7 +278,7 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>Ports $A8:A235, including the deliberately approximate distance helper.</summary>
-    private void WaitForSamusWithYappingMaw(
+    private static void WaitForSamusWithYappingMaw(
         RoomEnemySlot slot,
         YappingMawEnemyState state,
         SamusState samus)
@@ -313,7 +311,7 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>Ports the one-frame setup function at $A8:A28C.</summary>
-    private void BeginYappingMawExtension(RoomEnemySlot slot, YappingMawEnemyState state)
+    private static void BeginYappingMawExtension(RoomEnemySlot slot, YappingMawEnemyState state)
     {
         state.ExtensionWhole = 0;
         state.ExtensionFraction = 0;
@@ -434,12 +432,10 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>Ports $A8:A63E's split-word addition and eight-byte table advance.</summary>
-    private void AddYappingMawQuadraticSpeed(YappingMawEnemyState state)
+    private static void AddYappingMawQuadraticSpeed(YappingMawEnemyState state)
     {
-        int address = YappingMawQuadraticSpeedTable + state.QuadraticSpeedByteOffset;
         uint position = ((uint)state.ExtensionWhole << 16) | state.ExtensionFraction;
-        uint velocity = ((uint)ReadWord(_bus!, address + 2) << 16) |
-            ReadWord(_bus!, address);
+        uint velocity = unchecked((uint)EnemyQuadraticSpeedDefinitions.ReadDisplacement(state.QuadraticSpeedByteOffset));
         uint next = unchecked(position + velocity);
         state.ExtensionWhole = unchecked((ushort)(next >> 16));
         state.ExtensionFraction = unchecked((ushort)next);
@@ -625,7 +621,7 @@ public sealed partial class RoomEnemySystem
         unchecked((short)(cameraY + 256 - slot.YPosition)) < 0;
 
     /// <summary>Ports EnemyFunc_ACA8 at $A0:ACA8 for the one family that consumes it.</summary>
-    private (ushort Distance, ushort Angle) CalculateYappingMawTarget(
+    private static (ushort Distance, ushort Angle) CalculateYappingMawTarget(
         ushort originX,
         ushort originY,
         ushort samusX,
@@ -658,18 +654,17 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>$A8:A73E: X is the Y helper with a minus-64 angle adjustment.</summary>
-    private ushort CalculateYappingMawX(ushort angle, ushort length) =>
+    private static ushort CalculateYappingMawX(ushort angle, ushort length) =>
         CalculateYappingMawY(unchecked((ushort)(angle - 64)), length);
 
     /// <summary>
     /// Ports $A8:A742 exactly, including the high-byte sine approximation and the unusual
     /// negative-product construction. Only length's low byte reaches WRMPYB.
     /// </summary>
-    private ushort CalculateYappingMawY(ushort angle, ushort length)
+    private static ushort CalculateYappingMawY(ushort angle, ushort length)
     {
-        short signedSample = unchecked((short)ReadWord(
-            _bus!,
-            YappingMawSignedSineTable + unchecked((byte)-angle) * 2));
+        short signedSample = EnemyTrigonometryTables.SignedSixteenBitSine(
+            unchecked((byte)-angle));
         bool negative = signedSample < 0;
         ushort magnitude = unchecked((ushort)(negative ? -signedSample : signedSample));
         ushort product = unchecked((ushort)((magnitude >> 8) * unchecked((byte)length)));

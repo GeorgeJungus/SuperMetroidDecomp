@@ -448,13 +448,17 @@ public sealed partial class RoomEnemySystem
         }
 
         leaderState.DelayOrCounter = unchecked((ushort)(leaderState.DelayOrCounter + 1));
+        // $B3:8C19-$8C1F resets only the current (leader) slot. The following
+        // formation stores change every instruction pointer, but leave follower
+        // timers intact, including zero timers in cleared respawn placeholders.
+        leader.InstructionTimer = 1;
+        leader.Timer = 0;
         bool samusIsRight = unchecked((short)(samus.XPosition - leader.XPosition)) >= 0;
         RoomEnemySlot[] formation = RequireNorfairPipeBugFormation(leader);
         foreach (RoomEnemySlot member in formation)
         {
-            InstallPipeBugInstruction(
-                member,
-                samusIsRight ? NorfairPipeBugRightRiseInstruction : NorfairPipeBugLeftRiseInstruction);
+            member.CurrentInstruction = samusIsRight
+                ? NorfairPipeBugRightRiseInstruction : NorfairPipeBugLeftRiseInstruction;
             RequirePipeBugState(member).Function = PipeBugEnemyFunction.NorfairRise;
         }
 
@@ -475,7 +479,7 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void RunNorfairPipeBugRise(
+    private static void RunNorfairPipeBugRise(
         RoomEnemySlot slot,
         PipeBugEnemyState state,
         SamusState samus)
@@ -494,7 +498,7 @@ public sealed partial class RoomEnemySystem
                 : NorfairPipeBugLeftRiseInstruction);
     }
 
-    private void RunNorfairPipeBugVerticalStagger(
+    private static void RunNorfairPipeBugVerticalStagger(
         RoomEnemySlot slot,
         PipeBugEnemyState state,
         short signedOffset)
@@ -651,7 +655,7 @@ public sealed partial class RoomEnemySystem
             movingLeft ? YellowPipeBugLeftArcInstruction : YellowPipeBugRightArcInstruction);
     }
 
-    private void RunYellowPipeBugArc(
+    private static void RunYellowPipeBugArc(
         RoomEnemySlot slot,
         PipeBugEnemyState state,
         ushort cameraX,
@@ -731,7 +735,7 @@ public sealed partial class RoomEnemySystem
         AddPipeBugFixedVelocity(slot, horizontal: true, whole, fraction);
     }
 
-    private void AddPipeBugLinearVelocity(
+    private static void AddPipeBugLinearVelocity(
         RoomEnemySlot slot,
         bool horizontal,
         int byteOffset)

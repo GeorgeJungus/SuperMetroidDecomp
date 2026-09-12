@@ -19,8 +19,6 @@ public sealed partial class RoomEnemySystem
         PhantoonInstructionLists.InitialTentacles;
     private const ushort PhantoonInitialMouthInstruction = PhantoonInstructionLists.InitialMouth;
     private const int PhantoonHealthPaletteTable = 0xa7cb41;
-    private const int PhantoonEyeClosedTimerTable = 0xa7cd53;
-    private const int PhantoonMovementTable = 0xa7e3d2;
     private const ushort PhantoonIntroAmplitudeDelta = 0x0040;
     private const ushort PhantoonIntroMaximumAmplitude = 0x0c00;
     private const ushort PhantoonWavyPhaseDelta = 0x0008;
@@ -53,7 +51,7 @@ public sealed partial class RoomEnemySystem
         for (int color = 112; color < 128; color++)
             _cgram!.SetColor(color, 0);
 
-        body.VariableE = 0x0060; // Japan/USA regional constant at $A7:CE2B.
+        body.VariableE = PhantoonTimerDefinitions.InitialFlameDelayFrames;
         body.VariableA = 0;
         body.VariableB = 0;
         body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
@@ -322,9 +320,7 @@ public sealed partial class RoomEnemySystem
 
         RoomEnemySlot eye = state.Eye!;
         eye.Parameter1 = 0;
-        eye.VariableA = ReadWord(
-            _bus!,
-            PhantoonEyeClosedTimerTable + ((nmiFrameCounter8 >> 1) & 3) * 2);
+        eye.VariableA = PhantoonTimerDefinitions.EyeClosed[(nmiFrameCounter8 >> 1) & 3];
         body.VariableF = (ushort)PhantoonAiFunction.MoveInFigureEightThenOpenEye;
         body.VariableB = 0;
         body.VariableD = 0;
@@ -350,7 +346,9 @@ public sealed partial class RoomEnemySystem
         StepPhantoonCasualFlameSchedule(body, state.Mouth!);
 
         state.Eye!.VariableA = unchecked((ushort)(state.Eye.VariableA - 1));
-        if (unchecked((short)state.Eye.VariableA) >= 0)
+        // Native DEC/BEQ/BPL admits both zero and negative expiration. Waiting
+        // for underflow adds a movement/flame frame before the eye-opening handoff.
+        if (unchecked((short)state.Eye.VariableA) > 0)
             return;
 
         body.VariableF = (ushort)PhantoonAiFunction.NoOperation;
@@ -360,7 +358,7 @@ public sealed partial class RoomEnemySystem
         SpawnPhantoonSpiralFlames(body);
     }
 
-    private void StepPhantoonFigureEight(RoomEnemySlot body, RoomEnemySlot eye)
+    private static void StepPhantoonFigureEight(RoomEnemySlot body, RoomEnemySlot eye)
     {
         if (eye.VariableC != 0)
             AdjustPhantoonReverseFigureEightSpeed(body);
@@ -372,37 +370,33 @@ public sealed partial class RoomEnemySystem
             : body.VariableC;
         for (int step = 0; step < steps; step++)
         {
-            int address = PhantoonMovementTable + body.VariableA * 2;
-            sbyte dx = unchecked((sbyte)_bus!.ReadByte(address));
-            sbyte dy = unchecked((sbyte)_bus.ReadByte(address + 1));
+            var (dx, dy) = PhantoonPathDefinitions.Step(body.VariableA);
             if (eye.VariableC != 0)
             {
                 body.XPosition = unchecked((ushort)(body.XPosition - dx));
                 body.YPosition = unchecked((ushort)(body.YPosition - dy));
-                body.VariableA = body.VariableA == 0 ? (ushort)533 : unchecked((ushort)(body.VariableA - 1));
+                body.VariableA = body.VariableA == 0 ? (ushort)(PhantoonPathDefinitions.Length - 1) : unchecked((ushort)(body.VariableA - 1));
             }
             else
             {
                 body.XPosition = unchecked((ushort)(body.XPosition + dx));
                 body.YPosition = unchecked((ushort)(body.YPosition + dy));
-                body.VariableA = body.VariableA >= 533 ? (ushort)0 : unchecked((ushort)(body.VariableA + 1));
+                body.VariableA = body.VariableA >= PhantoonPathDefinitions.Length - 1 ? (ushort)0 : unchecked((ushort)(body.VariableA + 1));
             }
         }
     }
 
-    private void AdjustPhantoonForwardFigureEightSpeed(RoomEnemySlot body)
+    private static void AdjustPhantoonForwardFigureEightSpeed(RoomEnemySlot body)
     {
         if (body.VariableD == 0)
         {
             AddPhantoonSpeed(
                 body,
-                low: ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords),
-                high: ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 2));
-            if (unchecked((short)(body.VariableC - ReadWord(
-                    _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 8))) >= 0)
+                low: PhantoonMotionDefinitions.SlowFraction,
+                high: PhantoonMotionDefinitions.SlowWhole);
+            if (unchecked((short)(body.VariableC - PhantoonMotionDefinitions.ForwardSlowCap)) >= 0)
             {
-                body.VariableC = unchecked((ushort)(ReadWord(
-                    _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 8) - 1));
+                body.VariableC = unchecked((ushort)(PhantoonMotionDefinitions.ForwardSlowCap - 1));
                 body.VariableB = 0;
                 body.VariableD = 1;
             }
@@ -413,13 +407,11 @@ public sealed partial class RoomEnemySystem
         {
             AddPhantoonSpeed(
                 body,
-                ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 4),
-                ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 6));
-            if (unchecked((short)(body.VariableC - ReadWord(
-                    _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 10))) >= 0)
+                PhantoonMotionDefinitions.FastFraction,
+                PhantoonMotionDefinitions.FastWhole);
+            if (unchecked((short)(body.VariableC - PhantoonMotionDefinitions.ForwardFastCap)) >= 0)
             {
-                body.VariableC = ReadWord(
-                    _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 10);
+                body.VariableC = PhantoonMotionDefinitions.ForwardFastCap;
                 body.VariableB = 0;
                 body.VariableD++;
             }
@@ -428,10 +420,9 @@ public sealed partial class RoomEnemySystem
 
         SubtractPhantoonSpeed(
             body,
-            ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 4),
-            ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 6));
-        ushort minimum = ReadWord(
-            _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 12);
+            PhantoonMotionDefinitions.FastFraction,
+            PhantoonMotionDefinitions.FastWhole);
+        ushort minimum = PhantoonMotionDefinitions.ForwardMinimum;
         if (body.VariableC == minimum || unchecked((short)(body.VariableC - minimum)) < 0)
         {
             body.VariableC = unchecked((ushort)(minimum + 1));
@@ -440,16 +431,15 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void AdjustPhantoonReverseFigureEightSpeed(RoomEnemySlot body)
+    private static void AdjustPhantoonReverseFigureEightSpeed(RoomEnemySlot body)
     {
         if (body.VariableD == 0)
         {
             SubtractPhantoonSpeed(
                 body,
-                ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 14),
-                ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 16));
-            ushort cap = ReadWord(
-                _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 22);
+                PhantoonMotionDefinitions.SlowFraction,
+                PhantoonMotionDefinitions.SlowWhole);
+            ushort cap = PhantoonMotionDefinitions.ReverseSlowCap;
             if (body.VariableC == cap || unchecked((short)(body.VariableC - cap)) < 0)
             {
                 body.VariableC = unchecked((ushort)(cap + 2));
@@ -463,10 +453,9 @@ public sealed partial class RoomEnemySystem
         {
             SubtractPhantoonSpeed(
                 body,
-                ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 18),
-                ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 20));
-            ushort cap = ReadWord(
-                _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 24);
+                PhantoonMotionDefinitions.FastFraction,
+                PhantoonMotionDefinitions.FastWhole);
+            ushort cap = PhantoonMotionDefinitions.ReverseFastCap;
             if (body.VariableC == cap || unchecked((short)(body.VariableC - cap)) < 0)
             {
                 body.VariableC = unchecked((ushort)(cap + 1));
@@ -478,10 +467,9 @@ public sealed partial class RoomEnemySystem
 
         AddPhantoonSpeed(
             body,
-            ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 18),
-            ReadWord(_bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 20));
-        ushort maximum = ReadWord(
-            _bus!, EnemyRomTablePointers.Phantoon.FigureEightMotionWords + 26);
+            PhantoonMotionDefinitions.FastFraction,
+            PhantoonMotionDefinitions.FastWhole);
+        ushort maximum = PhantoonMotionDefinitions.ReverseMaximum;
         if (unchecked((short)(body.VariableC - maximum)) >= 0)
         {
             body.VariableC = maximum;
@@ -509,28 +497,28 @@ public sealed partial class RoomEnemySystem
     private void StepPhantoonCasualFlameSchedule(RoomEnemySlot body, RoomEnemySlot mouth)
     {
         mouth.VariableB = unchecked((ushort)(mouth.VariableB - 1));
-        if (unchecked((short)mouth.VariableB) >= 0)
+        if (unchecked((short)mouth.VariableB) > 0)
             return;
 
         if (unchecked((short)mouth.VariableC) >= 0)
         {
             mouth.VariableC = unchecked((ushort)(mouth.VariableC - 1));
-            int patternPointer = ReadWord(
-                _bus!, EnemyRomTablePointers.Phantoon.MouthPatternPointerWords + mouth.VariableA * 2);
-            int timerIndex = unchecked((short)mouth.VariableC) < 0 ? 0 : mouth.VariableC + 1;
-            mouth.VariableB = ReadWord(_bus!, 0xa70000 | unchecked((ushort)(patternPointer + timerIndex * 2)));
+            // Native zero and negative counts both terminate the pattern. The
+            // inter-pattern delay is word one; word zero is never a timer.
+            bool exhausted = unchecked((short)mouth.VariableC) <= 0;
+            if (exhausted)
+                mouth.VariableC = 0xffff;
+            int timerIndex = exhausted ? 1 : mouth.VariableC + 1;
+            mouth.VariableB = PhantoonCasualFlameDefinitions.Pattern(mouth.VariableA)[timerIndex];
             mouth.InstructionTimer = 1;
             mouth.CurrentInstruction = PhantoonInstructionLists.MouthFollowUp;
             return;
         }
 
         mouth.VariableA = unchecked((ushort)(_nextRandom!() & 3));
-        ushort pointer = ReadWord(
-            _bus!, EnemyRomTablePointers.Phantoon.MouthPatternPointerWords + mouth.VariableA * 2);
-        mouth.VariableC = ReadWord(_bus!, 0xa70000 | pointer);
-        mouth.VariableB = ReadWord(
-            _bus!,
-            0xa70000 | unchecked((ushort)(pointer + (mouth.VariableC + 1) * 2)));
+        ReadOnlySpan<ushort> pattern = PhantoonCasualFlameDefinitions.Pattern(mouth.VariableA);
+        mouth.VariableC = pattern[0];
+        mouth.VariableB = pattern[mouth.VariableC + 1];
     }
 
     private void AdvancePhantoonFadeIn(

@@ -37,12 +37,11 @@ public static partial class SamusGrappleMovement
     // Eight ten-byte records at $9B:C43E drive close-collision snapping. Keeping the
     // function words named lets us validate the ROM table instead of reducing its final
     // field to a guessed host boolean.
-    // $9B:C0DB-$C1C1 is the complete firing policy table. Values are deliberately read
-    // from ROM instead of copied into host arrays: a debugger can correlate every live
-    // word with the cartridge, and altered/revision ROMs retain their authored behavior.
+    // Firing velocity, angle and physical hand offsets are compiled mechanics. Flare
+    // offsets remain presentation data; changing them must not move the physical anchor.
     // HandleConnectingGrapple at $9B:B97C selects one of these three ten-record tables.
     // Every four-byte record is {next grapple-function word, connection-handler word}.
-    // Reading both words from ROM preserves the deliberately surprising crouching entries
+    // Compiled pairs preserve the deliberately surprising crouching entries
     // for horizontal fire, and validating the pair prevents a bad mapping from silently
     // turning a locked body into a pendulum (or vice versa).
 
@@ -79,27 +78,17 @@ public static partial class SamusGrappleMovement
         grapple.Phase = GrapplePhase.Firing;
         grapple.FireDirection = direction;
         grapple.PoseChangeAutoFireTimer = SamusGrappleRomData.Firing.PoseChangeAutoFireFrames;
-        grapple.ExtensionXVelocity = unchecked((short)ReadWord(
-            bus,
-            SamusGrappleRomData.Firing.XVelocities + tableOffset));
-        grapple.ExtensionYVelocity = unchecked((short)ReadWord(
-            bus,
-            SamusGrappleRomData.Firing.YVelocities + tableOffset));
-        grapple.Angle = SnesAngle.FromRaw(ReadWord(
-            bus,
-            SamusGrappleRomData.Firing.Angles + tableOffset));
+        var launch = GrappleFiringDefinitions.Launch(direction);
+        grapple.ExtensionXVelocity = launch.XVelocity;
+        grapple.ExtensionYVelocity = launch.YVelocity;
+        grapple.Angle = SnesAngle.FromRaw(launch.Angle);
         grapple.MirroredAngle = grapple.Angle;
 
         // `$9B:C4F0` selects run offsets solely for movement type one. Moonwalking is
         // distinct type `$10`, so every stable/aimed moonwalk pose naturally takes the
         // no-run origin and flare tables without a pose-number exception.
         bool useRunOffsets = samus.ReadMovementKind(bus) == SamusMovementType.Running;
-        int originXTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningOriginX
-            : SamusGrappleRomData.Firing.DefaultOriginX;
-        int originYTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningOriginY
-            : SamusGrappleRomData.Firing.DefaultOriginY;
+        var origin = ReadFiringOrigin(bus, direction, useRunOffsets);
         int flareXTable = useRunOffsets
             ? SamusGrappleRomData.Firing.RunningFlareX
             : SamusGrappleRomData.Firing.DefaultFlareX;
@@ -107,10 +96,11 @@ public static partial class SamusGrappleMovement
             ? SamusGrappleRomData.Firing.RunningFlareY
             : SamusGrappleRomData.Firing.DefaultFlareY;
         sbyte graphicsYOffset = movingHeld ? SamusGrappleRomData.Firing.DraygonMovingGraphicsYOffset : samus.ReadGraphicsYOffset(bus);
+        int physicalYOffset = movingHeld ? SamusGrappleRomData.Firing.DraygonMovingGraphicsYOffset :
+            SamusPoseProjectileOriginDefinitions.ReadYOffset(bus, samus.Pose);
 
-        grapple.OriginXOffset = unchecked((short)ReadWord(bus, originXTable + tableOffset));
-        grapple.OriginYOffset = unchecked((short)(
-            (short)ReadWord(bus, originYTable + tableOffset) - graphicsYOffset));
+        grapple.OriginXOffset = origin.X;
+        grapple.OriginYOffset = unchecked((short)(origin.Y - physicalYOffset));
         grapple.FlareXOffset = unchecked((short)ReadWord(bus, flareXTable + tableOffset));
         grapple.FlareYOffset = unchecked((short)(
             (short)ReadWord(bus, flareYTable + tableOffset) - graphicsYOffset));
@@ -516,7 +506,7 @@ public static partial class SamusGrappleMovement
                     DropQueued: true);
             }
 
-            PropelSamusFromSwing(bus, samus, grapple);
+            PropelSamusFromSwing(samus, grapple);
             // `$9B:C7C1` installs `$90:946E` immediately. The beam function remains in
             // its one-frame release-cleanup phase, but beta movement already uses the
             // independent release handler during this same gameplay frame.
@@ -581,7 +571,7 @@ public static partial class SamusGrappleMovement
                     DropQueued: true);
             }
 
-            PropelSamusFromSwing(bus, samus, grapple);
+            PropelSamusFromSwing(samus, grapple);
             grapple.ReleasedMovementActive = true;
             grapple.Phase = GrapplePhase.ReleaseFromSwing;
             return new GrappleMovementResult(
@@ -859,10 +849,7 @@ public static partial class SamusGrappleMovement
                 : facingLeft ? SamusPoseIds.CrouchingLeftPose : SamusPoseIds.CrouchingRightPose;
         }
 
-        int table = samus.Kinematics.YRadius >= 17
-            ? SamusGrappleRomData.Release.StandingPoseTable
-            : SamusGrappleRomData.Release.CrouchingPoseTable;
-        return bus.ReadByte(table + shotDirection);
+        return GrappleConnectionDefinitions.DroppedPose(shotDirection, compact: samus.Kinematics.YRadius < 17);
     }
 
     private static bool TryHandleSpecialAngle(
@@ -873,23 +860,16 @@ public static partial class SamusGrappleMovement
         ushort previousYPosition,
         out GrappleMovementResult result)
     {
-        // Native starts at record seven (`X=$46`) and walks backward by ten. Record order is
-        // semantically irrelevant for unique angles, but preserving it makes duplicate data
-        // in a modified ROM resolve exactly like the cartridge loop.
-        for (int record = 7; record >= 0; record--)
+        // Preserve the native reverse scan and exact angle equality, not a tolerance
+        // around a wall-grab angle. These records govern collision positioning.
+        var records = GrappleConnectionDefinitions.SpecialAngles;
+        for (int record = records.Length - 1; record >= 0; record--)
         {
-            int address = SamusGrappleRomData.Connections.SpecialAngleTable +
-                record * SamusGrappleRomData.Connections.SpecialAngleRecordByteCount;
-            if (ReadWord(bus, address) != grapple.Angle.RawValue)
+            var special = records[record];
+            if (special.Angle != grapple.Angle.RawValue)
                 continue;
 
-            ushort poseWord = ReadWord(bus, address + 2);
-            if ((poseWord & 0xff00) != 0)
-                throw new InvalidDataException($"Grapple special-angle pose word ${poseWord:X4} is not byte-sized.");
-
-            short xOffset = unchecked((short)ReadWord(bus, address + 4));
-            short yOffset = unchecked((short)ReadWord(bus, address + 6));
-            ushort function = ReadWord(bus, address + 8);
+            ushort function = special.Function;
             GrapplePhase phase = function switch
             {
                 SamusGrappleRomData.Connections.LockedInPlaceHandler => GrapplePhase.ConnectedLocked,
@@ -898,9 +878,9 @@ public static partial class SamusGrappleMovement
                     $"Grapple special-angle record {record} names unknown function ${function:X4}."),
             };
 
-            samus.Pose = unchecked((byte)poseWord);
-            samus.XPosition = unchecked((ushort)(grapple.AnchorX + xOffset));
-            samus.YPosition = unchecked((ushort)(grapple.AnchorY + yOffset));
+            samus.Pose = special.Pose;
+            samus.XPosition = unchecked((ushort)(grapple.AnchorX + special.X));
+            samus.YPosition = unchecked((ushort)(grapple.AnchorY + special.Y));
             samus.RefreshCollisionRadii(bus);
             samus.InitializeAnimation(bus, initialFrame: 0);
             grapple.Phase = phase;

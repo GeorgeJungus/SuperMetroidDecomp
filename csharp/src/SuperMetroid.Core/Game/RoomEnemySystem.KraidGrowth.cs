@@ -25,8 +25,7 @@ public sealed partial class RoomEnemySystem
             _ => 26,
         };
         body.VariableB = unchecked((ushort)(byteSelector - 0x6926));
-        body.VariableC = ReadWord(
-            _bus!, EnemyRomTablePointers.Kraid.InitialTimerWords + byteSelector);
+        body.VariableC = KraidHeadTimers.GrowthResume(byteSelector);
         EarthquakeType = 4;
         EarthquakeTimer = 340;
 
@@ -63,8 +62,7 @@ public sealed partial class RoomEnemySystem
                 if ((body.YPosition & 3) == 0 && body.VariableF < 18)
                 {
                     int ceilingIndex = body.VariableF / 2;
-                    ushort rockX = ReadWord(
-                        _bus!, EnemyRomTablePointers.Kraid.CeilingRockXWords + body.VariableF);
+                    ushort rockX = KraidCeilingRockPositions.AtByteOffset(body.VariableF);
                     if (SpawnKraidCeilingRock(rockX))
                         state.CeilingRockSpawnCount++;
                     _kraidPlmRequests.Add(KraidPlmDefinitions.GrowthCeiling[ceilingIndex]);

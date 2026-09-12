@@ -16,6 +16,9 @@ static void VerifySamusGrappleSwingAndRelease()
 {
     var bus = new TestAddressSpace();
 
+    // Engine trigonometry is compiled, not a synthetic presentation asset. Leave
+    // the sine region absent: geometry must use native vectors, not patched waves.
+
     // Pose definitions are literal eight-byte records. Only X direction, movement type,
     // graphics offset, and radii matter to this isolated route. $B2 is right-facing/type
     // $16; $B3 is its left-facing mirror. Release poses $51/$52 return to type two.
@@ -101,52 +104,16 @@ static void VerifySamusGrappleSwingAndRelease()
     WriteTestWord(bus, 0x909ed7, 0xa000);
 
     // Firing source pose $29 is a retail right-facing fall with shot direction two. The
-    // four bank-$9B table groups below are seeded with their literal direction-two values:
-    // +11.F4 X velocity, zero Y velocity, rightward angle $C000, and (+2,+2) origin.
+    // compiled mechanics supply +11.F4 X velocity, zero Y velocity, angle $C000,
+    // and (+2,+2) hand origin minus the native eight-pixel pose correction.
+    // Flare presentation is deliberately synthetic.
     WritePoseDefinition(bus, SamusPoseIds.FallingRightPose,
         [0x08, 0x06, 0xff, 0x02, 0x00, 0x00, 0x05, 0x15]);
-    WriteTestWord(bus, 0x9bc0db + 2 * 2, 0x0bf4);
-    WriteTestWord(bus, 0x9bc0ef + 2 * 2, 0x0000);
-    WriteTestWord(bus, 0x9bc104 + 2 * 2, 0xc000);
-    WriteTestWord(bus, 0x9bc122 + 2 * 2, 0x0002);
-    WriteTestWord(bus, 0x9bc136 + 2 * 2, 0x0002);
     WriteTestWord(bus, 0x9bc14a + 2 * 2, 0x0002);
     WriteTestWord(bus, 0x9bc15e + 2 * 2, 0x0002);
 
-    // The connection selector reads two literal words per direction. Seed all thirty ROM
-    // records, not just the one used by the first fixture, so exhaustive routing below can
-    // detect direction-order mistakes and the crouching table's intentional `$AB` entries.
-    (ushort Function, ushort Handler)[] defaultConnections =
-    [
-        (0xc79d, 0xb9d9), (0xc79d, 0xb9d9), (0xc77e, 0xb9ea), (0xc77e, 0xb9f3),
-        (0xc77e, 0xb9fc), (0xc77e, 0xb9fc), (0xc77e, 0xb9fc), (0xc77e, 0xba05),
-        (0xc79d, 0xb9e2), (0xc79d, 0xb9e2),
-    ];
-    (ushort Function, ushort Handler)[] verticalConnections =
-    [
-        (0xc79d, 0xb9d9), (0xc79d, 0xb9d9), (0xc79d, 0xb9d9), (0xc79d, 0xb9d9),
-        (0xc79d, 0xb9d9), (0xc79d, 0xb9e2), (0xc79d, 0xb9e2), (0xc79d, 0xb9e2),
-        (0xc79d, 0xb9e2), (0xc79d, 0xb9e2),
-    ];
-    (ushort Function, ushort Handler)[] crouchingConnections =
-    [
-        (0xc79d, 0xb9d9), (0xc79d, 0xb9d9), (0xc77e, 0xba0e), (0xc77e, 0xba17),
-        (0xc77e, 0xb9fc), (0xc77e, 0xb9fc), (0xc77e, 0xba20), (0xc77e, 0xba29),
-        (0xc79d, 0xb9e2), (0xc79d, 0xb9e2),
-    ];
-    foreach ((int table, (ushort Function, ushort Handler)[] records) in new[]
-    {
-        (0x9bc3c6, defaultConnections),
-        (0x9bc3ee, verticalConnections),
-        (0x9bc416, crouchingConnections),
-    })
-    {
-        for (int direction = 0; direction < records.Length; direction++)
-        {
-            WriteTestWord(bus, table + direction * 4, records[direction].Function);
-            WriteTestWord(bus, table + direction * 4 + 2, records[direction].Handler);
-        }
-    }
+    // Compiled native connection pairs include the crouching table's intentional
+    // standing `$AB` entries. Routing assertions below still cover all thirty records.
 
     // A type-$E/BTS-$00 block is persistent grapple PLM $D0D8 and returns flags $41.
     // Put it at (3,3): the first frame's four 16.16 substeps end at X=45, then frame two's
@@ -156,14 +123,11 @@ static void VerifySamusGrappleSwingAndRelease()
     RoomLevelData firingLevel = CreateRoom(
         8, 8, firingBlocks, new byte[firingBlocks.Length]);
 
-    // Samus minus anchor is (-24,-8), which $A0:C0B1 approximates as angle byte $CA.
-    // Give that byte deterministic sine/art data so connection publishes observable state.
-    WriteTestWord(bus, 0xa0b3c3 + 0xca * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + (0xca + 64) * 2, 0xff00);
-    bus.WriteByte(0x9bc1c2 + 0xca, 5);
-    bus.WriteBytes(0x9bc302 + 5 * 2, [0x00, 0x00]);
+    // Samus at Y=56 puts the corrected firing endpoint at Y=50 inside the target.
+    // Samus minus its centered anchor is (-24,0), exactly angle $C0.
+    bus.WriteByte(0x9bc1c2 + 0xc0, 5);
 
-    SamusState firingSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+    SamusState firingSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
     firingSamus.Kinematics.YSpeed = 1; // selects moving-vertically connection table $C3EE
     SamusGrappleMovement.BeginFiring(bus, firingSamus);
     AssertEqual(GrapplePhase.Firing, firingSamus.Grapple.Phase, "grapple firing phase");
@@ -188,8 +152,8 @@ static void VerifySamusGrappleSwingAndRelease()
         "block acquisition installs swinging function");
     AssertEqual(55, firingSamus.Grapple.AnchorX,
         "accepted grapple block centers X then applies negative-rope side bias");
-    AssertEqual(56, firingSamus.Grapple.AnchorY, "accepted grapple block centers Y");
-    AssertEqual(0xca00, firingSamus.Grapple.Angle.RawValue,
+    AssertEqual(56, firingSamus.Grapple.AnchorY, "accepted grapple block applies nonnegative Y side bias");
+    AssertEqual(0xc000, firingSamus.Grapple.Angle.RawValue,
         "connection angle uses bank-$A0 integer octant calculation");
     AssertEqual(SamusPoseIds.GrappleSwingRightPose, firingSamus.Pose,
         "right-half airborne shot selects clockwise grapple pose $B2");
@@ -203,10 +167,11 @@ static void VerifySamusGrappleSwingAndRelease()
         "swing command copies rope Start Y into flare/draw Y");
     AssertEqual(0, firingSamus.Kinematics.YSpeed,
         "connection common tail clears whole Y speed");
-    AssertEqual(32, connected.CameraPreviousX!.Value,
-        "connection common tail retains in-range camera previous X");
-    AssertEqual(48, connected.CameraPreviousY!.Value,
-        "connection common tail retains in-range camera previous Y");
+    AssertEqual(0, firingSamus.XPosition, "native frame $18 offsets body thirty-one pixels left of rope start");
+    AssertEqual(12, connected.CameraPreviousX!.Value,
+        "connection common tail clamps previous X to twelve pixels from native body");
+    AssertEqual(59, connected.CameraPreviousY!.Value,
+        "connection common tail clamps previous Y to twelve pixels from native body");
 
     // BTS one must use the same accepted-connection path, but setup CFB5 also creates an
     // independent bank-$84 object and clears BTS before returning flags $41. This direct
@@ -218,7 +183,7 @@ static void VerifySamusGrappleSwingAndRelease()
     breakableFiringBts[3 * 8 + 3] = 1;
     RoomLevelData breakableFiringLevel = CreateRoom(
         8, 8, breakableFiringBlocks, breakableFiringBts);
-    SamusState breakableFiringSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+    SamusState breakableFiringSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
     breakableFiringSamus.Kinematics.YSpeed = 1;
     var breakableFiringPlms = new RoomPlmSystem();
     SamusGrappleMovement.BeginFiring(bus, breakableFiringSamus);
@@ -254,7 +219,7 @@ static void VerifySamusGrappleSwingAndRelease()
     horizontalExtensionBlocks[3 * 8 + 4] = 0xe000;
     RoomLevelData horizontalExtensionLevel = CreateRoom(
         8, 8, horizontalExtensionBlocks, horizontalExtensionBts);
-    SamusState horizontalExtensionSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+    SamusState horizontalExtensionSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
     horizontalExtensionSamus.Kinematics.YSpeed = 1;
     SamusGrappleMovement.BeginFiring(bus, horizontalExtensionSamus);
     SamusGrappleMovement.StepFiring(
@@ -277,7 +242,7 @@ static void VerifySamusGrappleSwingAndRelease()
     verticalExtensionBlocks[4 * 8 + 3] = 0xe000;
     RoomLevelData verticalExtensionLevel = CreateRoom(
         8, 8, verticalExtensionBlocks, verticalExtensionBts);
-    SamusState verticalExtensionSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+    SamusState verticalExtensionSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
     verticalExtensionSamus.Kinematics.YSpeed = 1;
     SamusGrappleMovement.BeginFiring(bus, verticalExtensionSamus);
     SamusGrappleMovement.StepFiring(
@@ -295,7 +260,7 @@ static void VerifySamusGrappleSwingAndRelease()
     solidBlocks[3 * 8 + 3] = 0x8000;
     RoomLevelData solidLevel = CreateRoom(
         8, 8, solidBlocks, new byte[solidBlocks.Length]);
-    SamusState solidCollisionSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+    SamusState solidCollisionSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
     SamusGrappleMovement.BeginFiring(bus, solidCollisionSamus);
     SamusGrappleMovement.StepFiring(
         bus, solidLevel, solidCollisionSamus, (ushort)SnesButton.X);
@@ -320,7 +285,7 @@ static void VerifySamusGrappleSwingAndRelease()
         spikeBlocks[3 * 8 + 3] = 0xa000;
         spikeBts[3 * 8 + 3] = behavior;
         RoomLevelData spikeLevel = CreateRoom(8, 8, spikeBlocks, spikeBts);
-        SamusState spikeSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+        SamusState spikeSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
         spikeSamus.Kinematics.YSpeed = 1;
         SamusGrappleMovement.BeginFiring(bus, spikeSamus);
         SamusGrappleMovement.StepFiring(
@@ -358,7 +323,7 @@ static void VerifySamusGrappleSwingAndRelease()
         endpointBts[3 * 8 + 3] = 0x0c;
         RoomLevelData endpointLevel = CreateRoom(8, 8, endpointBlocks, endpointBts);
         var endpointPlms = new RoomPlmSystem();
-        SamusState endpointSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+        SamusState endpointSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
         SamusGrappleMovement.BeginFiring(bus, endpointSamus);
         SamusGrappleMovement.StepFiring(
             bus, endpointLevel, endpointSamus, (ushort)SnesButton.X, endpointPlms);
@@ -378,7 +343,7 @@ static void VerifySamusGrappleSwingAndRelease()
     var emptyWideBlocks = new ushort[16 * 8];
     RoomLevelData emptyWideLevel = CreateRoom(
         16, 8, emptyWideBlocks, new byte[emptyWideBlocks.Length]);
-    SamusState rangeLimitedSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 48);
+    SamusState rangeLimitedSamus = CreateSamus(SamusPoseIds.FallingRightPose, 32, 56);
     SamusGrappleMovement.BeginFiring(bus, rangeLimitedSamus);
     for (int firingFrame = 0; firingFrame < 10; firingFrame++)
     {
@@ -415,8 +380,8 @@ static void VerifySamusGrappleSwingAndRelease()
         "queued firing cancellation clears on following call");
 
     // Exercise all three native connection tables through the public BeginFiring/StepFiring
-    // route. Filling this isolated room with persistent type-$E blocks makes every zero-
-    // velocity endpoint connect on its first substep, while each authored direction still
+    // route. Filling this isolated room with persistent type-$E blocks makes every
+    // endpoint connect on its first substep, while each authored direction still
     // selects its own four-byte {function, handler} record and pose.
     var connectionBlocks = Enumerable.Repeat((ushort)0xe000, 8 * 8).ToArray();
     RoomLevelData connectionLevel = CreateRoom(
@@ -431,17 +396,13 @@ static void VerifySamusGrappleSwingAndRelease()
         [0xb2, 0xb2, 0xb2, 0xb2, 0xb2, 0xb3, 0xb3, 0xb3, 0xb3, 0xb3],
     ];
 
-    // Zero extension velocity means the endpoint is the pose-authored origin. Give the raw
-    // no-run Origin and Flare tables distinct values so locked command 10 cannot pass by
-    // accidentally treating the flare/draw coordinate as the physical rope Start pair.
+    // Native physical origins remain fixed. Give Flare distinct presentation values so
+    // command 10 cannot pass by confusing the visual flare with physical rope Start.
+    short[] nativeOriginX = [2, 10, 2, 10, 3, -4, -10, -2, -10, -2];
+    short[] nativeOriginY = [-16, -12, 2, 0, 6, 6, 0, 2, -12, -16];
     for (int direction = 0; direction < 10; direction++)
     {
         int tableOffset = direction * 2;
-        WriteTestWord(bus, 0x9bc0db + tableOffset, 0);
-        WriteTestWord(bus, 0x9bc0ef + tableOffset, 0);
-        WriteTestWord(bus, 0x9bc104 + tableOffset, unchecked((ushort)(direction << 8)));
-        WriteTestWord(bus, 0x9bc122 + tableOffset, unchecked((ushort)(direction + 1)));
-        WriteTestWord(bus, 0x9bc136 + tableOffset, unchecked((ushort)(direction + 2)));
         WriteTestWord(bus, 0x9bc14a + tableOffset, unchecked((ushort)(direction + 20)));
         WriteTestWord(bus, 0x9bc15e + tableOffset, unchecked((ushort)(direction + 30)));
     }
@@ -511,8 +472,8 @@ static void VerifySamusGrappleSwingAndRelease()
 
             if (expectedLocked)
             {
-                short rawOriginX = unchecked((short)(direction + 1));
-                short rawOriginY = unchecked((short)(direction + 2));
+                short rawOriginX = nativeOriginX[direction];
+                short rawOriginY = nativeOriginY[direction];
                 short rawFlareX = unchecked((short)(direction + 20));
                 short rawFlareY = unchecked((short)(direction + 30));
                 AssertEqual(
@@ -546,22 +507,14 @@ static void VerifySamusGrappleSwingAndRelease()
     WritePoseDefinition(bus, SamusPoseIds.FallingRightPose,
         [0x08, 0x06, 0xff, 0x02, 0x00, 0x00, 0x05, 0x15]);
 
-    // The production code follows $94's long loads into the signed sine table at $A0:B3C3.
-    // Seed only the entries
-    // touched by this fixture. At $8000 the rope points 50 pixels left; after one positive
-    // $010C step the next high-byte sample gives X=-49 and Y=+1 by magnitude truncation.
-    WriteTestWord(bus, 0xa0b3c3 + 128 * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 192 * 2, 0xff00);
-    WriteTestWord(bus, 0xa0b3c3 + 129 * 2, 0x0006);
-    WriteTestWord(bus, 0xa0b3c3 + 193 * 2, 0xff01);
-    WriteTestWord(bus, 0xa0b3c3 + 132 * 2, 0x0019);
+    // Native $80 points straight down (X=0,Y=256); $81 is (-6,+255).
+    // At length 50 those offsets become (0,50) and (-1,49). Negative X also
+    // changes the block-anchor low nibble from eight to seven.
 
-    // Angle bytes $80/$81 select art frames three/four. Right-pose origin corrections are
-    // (+2,+5) and (+4,-3), making the expected body centers easy to audit by inspection.
+    // Override displayed frames independently of the native physical body offsets.
+    // Both angles retain right-facing body offset (0,+46), despite art frames three/four.
     bus.WriteByte(0x9bc1c2 + 0x80, 3);
     bus.WriteByte(0x9bc1c2 + 0x81, 4);
-    bus.WriteBytes(0x9bc302 + 3 * 2, [0x02, 0x05]);
-    bus.WriteBytes(0x9bc302 + 4 * 2, [0x04, 0xfd]);
 
     // The already-connected pendulum fixture uses an intentionally empty 32x16 room. Its
     // six-point sweep must stay in bounds while proving that no invented terrain response
@@ -586,10 +539,10 @@ static void VerifySamusGrappleSwingAndRelease()
         SamusMovementType.Grappling,
         samus.ReadMovementType(bus),
         "grapple movement type from pose record");
-    AssertEqual(149, samus.Grapple.BeamStartX, "initial grapple beam-start X");
-    AssertEqual(104, samus.Grapple.BeamStartY, "initial grapple beam-start Y");
-    AssertEqual(151, samus.XPosition, "initial grapple art-corrected X");
-    AssertEqual(109, samus.YPosition, "initial grapple art-corrected Y");
+    AssertEqual(200, samus.Grapple.BeamStartX, "initial grapple beam-start X");
+    AssertEqual(154, samus.Grapple.BeamStartY, "initial grapple beam-start Y");
+    AssertEqual(200, samus.XPosition, "initial grapple native body X");
+    AssertEqual(200, samus.YPosition, "initial grapple native body Y");
     AssertEqual(3, samus.AnimationFrame, "initial grapple angle art frame");
 
     // Left held at exact $8000 first applies the native +$0100 kick, then +12 input.
@@ -603,10 +556,10 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(GrapplePhase.ConnectedSwinging, swung.Phase, "held-shot grapple phase");
     AssertEqual(0x010c, samus.Grapple.AngularVelocity, "bottom kick plus input acceleration");
     AssertEqual(0x810c, samus.Grapple.Angle.RawValue, "unobstructed angle integration");
-    AssertEqual(150, samus.Grapple.BeamStartX, "advanced grapple beam-start X");
-    AssertEqual(105, samus.Grapple.BeamStartY, "advanced grapple beam-start Y");
-    AssertEqual(154, samus.XPosition, "advanced grapple art-corrected X");
-    AssertEqual(102, samus.YPosition, "advanced grapple art-corrected Y");
+    AssertEqual(198, samus.Grapple.BeamStartX, "advanced grapple beam-start X");
+    AssertEqual(153, samus.Grapple.BeamStartY, "advanced grapple beam-start Y");
+    AssertEqual(198, samus.XPosition, "advanced grapple native body X");
+    AssertEqual(199, samus.YPosition, "advanced grapple native body Y");
     AssertEqual(4, samus.AnimationFrame, "advanced grapple angle art frame");
 
     // `$90:EB86` remains installed for every noninactive host phase, but its signed native
@@ -646,8 +599,8 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(4, grappleFlareOam.NextByteOffset,
         "grapple flare appends one ROM-authored OAM entry");
     OamEntry grappleFlare = grappleFlareOam.GetEntry(0);
-    AssertEqual(52, grappleFlare.X, "grapple flare spritemap X offset");
-    AssertEqual(52, grappleFlare.Y, "grapple flare signed Y offset");
+    AssertEqual(100, grappleFlare.X, "grapple flare spritemap X offset");
+    AssertEqual(100, grappleFlare.Y, "grapple flare signed Y offset");
     AssertEqual(0x56, grappleFlare.TileNumber, "grapple flare retains ROM tile bits");
     AssertEqual(2, grappleFlare.Palette, "grapple flare retains ROM palette bits");
     AssertEqual(3, grappleFlare.Priority, "grapple flare retains ROM priority bits");
@@ -660,12 +613,8 @@ static void VerifySamusGrappleSwingAndRelease()
     int foldedAngleOffset = (samus.Grapple.Angle.RawValue >> 9) & 0xfe;
     WriteTestWord(bus, 0x9bc346 + foldedAngleOffset, 0x5678);
 
-    // $94:AFBA recalculates its angle from endpoint minus flare. Here (49,-1) selects
-    // angle byte $40 after the native coarse division, so sine index $80 produces a
-    // visible +7 X step while negative-cosine index $40 leaves Y unchanged. Overwriting
-    // index $80 now is safe: it was consumed earlier by pendulum positioning.
-    WriteTestWord(bus, 0xa0b3c3 + 0x40 * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0x80 * 2, 0x00ff);
+    // $94:AFBA recalculates the angle from endpoint minus flare (1,-49).
+    // Coarse octant division selects angle zero, giving a (0,-8) segment step.
 
     var grappleOam = new OamBuffer();
     var grappleVramWrites = new VramWriteQueue();
@@ -696,8 +645,8 @@ static void VerifySamusGrappleSwingAndRelease()
         OamEntry entry = grappleOam.GetEntry(segment);
         AssertOamEntry(
             new OamEntry(
-                46 + segment * 7,
-                51,
+                94,
+                (byte)(99 - segment * 8),
                 expectedTiles[segment],
                 5,
                 3,
@@ -739,15 +688,16 @@ static void VerifySamusGrappleSwingAndRelease()
         "zero-length grapple emits no rope or endpoint OAM");
 
     // Releasing Shoot runs $9B:CA65 now but queues $9B:CB8B for the next call. With signed
-    // cosine -255 and doubled angular velocity 536, vertical magnitude is $000215E8.
+    // cosine -6 and doubled angular velocity 536, vertical magnitude is $00000C90.
+    // The phase-shifted horizontal sample is +254, giving $000213D0.
     GrappleMovementResult queued = SamusGrappleMovement.Step(bus, swingLevel, samus, 0, 0);
     AssertTrue(queued.ReleaseQueued && !queued.Released, "grapple release is one-frame queued");
     AssertEqual(GrapplePhase.ReleaseFromSwing, samus.Grapple.Phase, "release function pointer phase");
-    AssertEqual(2, samus.Kinematics.YSpeed, "grapple release whole Y speed");
-    AssertEqual(0x15e8, samus.Kinematics.YSubspeed, "grapple release fractional Y speed");
+    AssertEqual(0, samus.Kinematics.YSpeed, "grapple release whole Y speed");
+    AssertEqual(0x0c90, samus.Kinematics.YSubspeed, "grapple release fractional Y speed");
     AssertEqual(1, samus.Kinematics.YDirection, "positive swing with negative cosine launches up");
-    AssertEqual(0, samus.HorizontalSpeed.BaseSpeed, "grapple release whole X speed");
-    AssertEqual(0x3458, samus.HorizontalSpeed.BaseSubspeed, "grapple release fractional X speed");
+    AssertEqual(2, samus.HorizontalSpeed.BaseSpeed, "grapple release whole X speed");
+    AssertEqual(0x13d0, samus.HorizontalSpeed.BaseSubspeed, "grapple release fractional X speed");
     AssertEqual(2, samus.HorizontalSpeed.AccelerationMode, "release selects deceleration mode");
 
     GrappleMovementResult released = SamusGrappleMovement.Step(bus, swingLevel, samus, 0, 0);
@@ -755,8 +705,8 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(GrapplePhase.Inactive, samus.Grapple.Phase, "completed release clears grapple phase");
     AssertEqual(SamusPoseIds.NormalJumpForwardLeftPose, samus.Pose,
         "nonnegative angular velocity selects left-facing release pose $52");
-    AssertEqual(2, samus.Kinematics.YSpeed, "release pose preserves whole Y velocity");
-    AssertEqual(0x15e8, samus.Kinematics.YSubspeed, "release pose preserves fractional Y velocity");
+    AssertEqual(0, samus.Kinematics.YSpeed, "release pose preserves whole Y velocity");
+    AssertEqual(0x0c90, samus.Kinematics.YSubspeed, "release pose preserves fractional Y velocity");
     AssertEqual(0, samus.Grapple.FlareCounter,
         "completed grapple release clears shared flare counter");
     AssertEqual(0, samus.Grapple.FlareAnimationFrame,
@@ -764,23 +714,16 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(0, samus.Grapple.FlareAnimationTimer,
         "completed grapple release clears flare timer");
 
-    // Build a deliberately axis-aligned bank-$94 swing table around angle $40. At this
-    // angle the radial vector points right: sine is +256 and negative cosine is zero. The
-    // next whole angle byte ($41) is kept axis-aligned too, making all six probe coordinates
-    // auditable without relying on the production scaler's trigonometric approximation.
-    WriteTestWord(bus, 0xa0b3c3 + 0x40 * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0x80 * 2, 0x0100);
-    WriteTestWord(bus, 0xa0b3c3 + 0x41 * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0x81 * 2, 0x0100);
+    // Angle $40 is exactly rightward; the next sample $41 is (+255,+6).
+    // Keep those native values and place terrain at the actual nearest probe.
     bus.WriteByte(0x9bc1c2 + 0x40, 0);
-    bus.WriteBytes(0x9bc302, [0x00, 0x00]);
 
     // Anchor (128,128) is biased to (136,136). With length 32, candidate angle $41's
-    // nearest probe is 40 pixels from the anchor at (176,136), block (11,8). Gravity adds
+    // nearest probe is 40 pixels from the anchor at (175,136), block (10,8). Gravity adds
     // $18 to initial velocity $100, so collision must preserve last-safe angle $40.80 and
     // transform velocity $118 into -($118 >> 1) = -$8C while opening a 16-frame kick gate.
     var angularCollisionBlocks = new ushort[16 * 16];
-    angularCollisionBlocks[8 * 16 + 11] = 0x8000;
+    angularCollisionBlocks[8 * 16 + 10] = 0x8000;
     RoomLevelData angularCollisionLevel = CreateRoom(
         16, 16, angularCollisionBlocks, new byte[angularCollisionBlocks.Length]);
     var angularCollisionSamus = new SamusState();
@@ -823,8 +766,8 @@ static void VerifySamusGrappleSwingAndRelease()
     {
         var spikeBlockWords = new ushort[16 * 16];
         var spikeBlockBts = new byte[spikeBlockWords.Length];
-        spikeBlockWords[8 * 16 + 11] = 0xa000;
-        spikeBlockBts[8 * 16 + 11] = behavior;
+        spikeBlockWords[8 * 16 + 10] = 0xa000;
+        spikeBlockBts[8 * 16 + 10] = behavior;
         RoomLevelData spikeBlockLevel = CreateRoom(
             16, 16, spikeBlockWords, spikeBlockBts);
         var spikeBlockSamus = new SamusState();
@@ -857,7 +800,7 @@ static void VerifySamusGrappleSwingAndRelease()
     }
 
     // Spike-air never stops the pendulum. Only BTS two has nonzero damage; because the
-    // axis-aligned fixture samples block (11,8) more than once, an exact `$0010` result also
+    // near-horizontal sweep samples block (11,8) more than once, an exact `$0010` result also
     // proves the first sample's invincibility timer suppresses later samples in this frame.
     foreach ((byte behavior, ushort expectedDamage) in new[]
     {
@@ -988,28 +931,16 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertTrue(disconnectedAnchor.AnchorDisconnected && disconnectedAnchor.ReleaseQueued,
         "air replacing a validated grapple anchor queues moving release");
 
-    // Rebuild the small-angle neighborhood around retail special angle `$6A80`. Both the
-    // current `$6A` sample and candidate `$6B` point right, so the initial eight-pixel rope
-    // places Samus at (144,136), while the first body probe reaches solid block (9,8).
+    // Retail $6A has components (+131,+219), placing the eight-pixel rope at
+    // (140,142). Candidate $6B is (+126,+225): its first 16-pixel body probe
+    // reaches (143,150), solid block (8,9), rather than an invented horizontal wall.
     // Bank $94 must stop at `$6A80`; bank $9B must then consume record four's literal
     // `$B9`, (+24,+16), `$C814` tuple rather than inventing a host-side angle range.
-    WriteTestWord(bus, 0xa0b3c3 + 0x6a * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0xaa * 2, 0x0100);
-    WriteTestWord(bus, 0xa0b3c3 + 0x6b * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0xab * 2, 0x0100);
     bus.WriteByte(0x9bc1c2 + 0x6a, 0);
-    bus.WriteBytes(0x9bc302, [0x00, 0x00]);
-    int wallGrabRecord = 0x9bc43e + 4 * 10;
-    WriteTestWord(bus, wallGrabRecord, 0x6a80);
-    WriteTestWord(bus, wallGrabRecord + 2, SamusPoseIds.GrappleWallContactRightPose);
-    WriteTestWord(bus, wallGrabRecord + 4, 24);
-    WriteTestWord(bus, wallGrabRecord + 6, 16);
-    WriteTestWord(bus, wallGrabRecord + 8, 0xc814);
 
     var specialBlocks = new ushort[16 * 16];
-    specialBlocks[8 * 16 + 9] = 0x8000; // candidate `$6B`, nearest radial probe
     specialBlocks[8 * 16 + 8] = 0x8000; // `$B9`'s later 16-pixel left wall probe
-    specialBlocks[9 * 16 + 8] = 0x8000;
+    specialBlocks[9 * 16 + 8] = 0x8000; // candidate `$6B`, nearest radial probe
     specialBlocks[10 * 16 + 8] = 0x8000;
     RoomLevelData specialLevel = CreateRoom(
         16, 16, specialBlocks, new byte[specialBlocks.Length]);
@@ -1041,10 +972,10 @@ static void VerifySamusGrappleSwingAndRelease()
         "wall-grab snap applies anchor-relative +24 X");
     AssertEqual(152, wallGrabSamus.YPosition,
         "wall-grab snap applies anchor-relative +16 Y");
-    AssertEqual(148, wallGrab.CameraPreviousX,
-        "special snap clamps previous camera X to twelve pixels");
-    AssertEqual(140, wallGrab.CameraPreviousY,
-        "special snap clamps previous camera Y to twelve pixels");
+    AssertEqual(156, wallGrab.CameraPreviousX,
+        "special snap retains native pre-snap body X within twelve pixels");
+    AssertEqual(164, wallGrab.CameraPreviousY,
+        "special snap clamps native pre-snap body Y to twelve pixels");
 
     GrappleMovementResult heldWall = SamusGrappleMovement.Step(
         bus, specialLevel, wallGrabSamus, (ushort)SnesButton.X, newlyPressedInput: 0);
@@ -1135,7 +1066,6 @@ static void VerifySamusGrappleSwingAndRelease()
         bus, specialLevel, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
     AssertTrue(dropQueued.DropQueued && dropQueued.Phase == GrapplePhase.Dropped,
         "wall-grab grace underflow queues dropped function");
-    bus.WriteByte(0x9bc9c4 + 6, 0x74); // literal compact dropped-pose table entry
     GrappleMovementResult dropped = SamusGrappleMovement.Step(
         bus, specialLevel, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
     AssertTrue(dropped.Dropped && expiredWallGrabSamus.Grapple.Phase == GrapplePhase.Inactive,
@@ -1147,21 +1077,14 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(0, expiredWallGrabSamus.Kinematics.YSubspeed,
         "dropped handler clears fractional vertical speed");
 
-    // Record zero is the locked `$D680 -> $B6` route. Candidate `$D7` again points right
-    // into block (9,8); a two-byte angular step guarantees that sample is visited after
+    // Record zero is the locked `$D680 -> $B6` route. Candidate `$D7` points up-left
+    // into block (7,7); a two-byte angular step guarantees that sample is visited after
     // quadrant gravity. Releasing Shoot queues `$C856`, whose movement-type-$16` fallback
     // byte in the literal `$B6` definition selects stable crouch `$27` one call later.
-    WriteTestWord(bus, 0xa0b3c3 + 0xd6 * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0x16 * 2, 0x0100);
-    WriteTestWord(bus, 0xa0b3c3 + 0xd7 * 2, 0x0000);
-    WriteTestWord(bus, 0xa0b3c3 + 0x17 * 2, 0x0100);
     bus.WriteByte(0x9bc1c2 + 0xd6, 0);
-    int lockedRecord = 0x9bc43e;
-    WriteTestWord(bus, lockedRecord, 0xd680);
-    WriteTestWord(bus, lockedRecord + 2, SamusPoseIds.GrappleCrouchingDownRightPose);
-    WriteTestWord(bus, lockedRecord + 4, unchecked((ushort)-30));
-    WriteTestWord(bus, lockedRecord + 6, unchecked((ushort)-24));
-    WriteTestWord(bus, lockedRecord + 8, 0xc77e);
+    var lockedBlocks = new ushort[16 * 16];
+    lockedBlocks[7 * 16 + 7] = 0x8000;
+    RoomLevelData lockedLevel = CreateRoom(16, 16, lockedBlocks, new byte[lockedBlocks.Length]);
     var lockedSamus = new SamusState();
     SamusGrappleMovement.ConnectUnobstructedSwing(
         bus,
@@ -1173,27 +1096,27 @@ static void VerifySamusGrappleSwingAndRelease()
         angularVelocity: 0x0200,
         faceRight: true);
     GrappleMovementResult locked = SamusGrappleMovement.Step(
-        bus, specialLevel, lockedSamus, (ushort)SnesButton.X, newlyPressedInput: 0);
+        bus, lockedLevel, lockedSamus, (ushort)SnesButton.X, newlyPressedInput: 0);
     AssertTrue(locked.SpecialAngleHandled && locked.LockedInPlace,
         "close collision enters ROM-selected locked function");
     AssertEqual(GrapplePhase.ConnectedLocked, lockedSamus.Grapple.Phase,
         "special record installs `$C77E` locked phase");
     AssertEqual(SamusPoseIds.GrappleCrouchingDownRightPose, lockedSamus.Pose,
         "locked special record installs pose `$B6`");
-    AssertEqual(106, lockedSamus.XPosition,
+    AssertEqual(105, lockedSamus.XPosition,
         "locked snap applies signed -30 X offset");
-    AssertEqual(112, lockedSamus.YPosition,
+    AssertEqual(111, lockedSamus.YPosition,
         "locked snap applies signed -24 Y offset");
     GrappleMovementResult lockedHeld = SamusGrappleMovement.Step(
-        bus, specialLevel, lockedSamus, (ushort)SnesButton.X, newlyPressedInput: 0);
+        bus, lockedLevel, lockedSamus, (ushort)SnesButton.X, newlyPressedInput: 0);
     AssertTrue(lockedHeld.LockedInPlace,
         "held Shoot preserves special locked body without pendulum integration");
     GrappleMovementResult lockedCancelQueued = SamusGrappleMovement.Step(
-        bus, specialLevel, lockedSamus, controllerInput: 0, newlyPressedInput: 0);
+        bus, lockedLevel, lockedSamus, controllerInput: 0, newlyPressedInput: 0);
     AssertTrue(lockedCancelQueued.CancelQueued && lockedCancelQueued.OwnsMovement,
         "locked release queues connected-pose cancellation");
     GrappleMovementResult lockedCancelled =
-        SamusGrappleMovement.CompleteFiringCancellation(bus, specialLevel, lockedSamus);
+        SamusGrappleMovement.CompleteFiringCancellation(bus, lockedLevel, lockedSamus);
     AssertTrue(lockedCancelled.Cancelled && lockedCancelled.OwnsMovement,
         "connected cancellation owns pose-fallback frame");
     AssertEqual(SamusPoseIds.CrouchingRightPose, lockedSamus.Pose,

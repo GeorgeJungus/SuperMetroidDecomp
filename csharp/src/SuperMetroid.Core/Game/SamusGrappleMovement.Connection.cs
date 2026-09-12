@@ -259,12 +259,13 @@ public static partial class SamusGrappleMovement
                 ? SamusGrappleRomData.Connections.CrouchingTable
                 : SamusGrappleRomData.Connections.DefaultTable;
         int recordAddress = connectionTable + grapple.FireDirection * 4;
-        ushort nextFunction = ReadWord(bus, recordAddress);
-        ushort handler = ReadWord(bus, recordAddress + 2);
+        var connection = ReadConnectionRecord(bus, recordAddress);
+        ushort nextFunction = connection.Function;
+        ushort handler = connection.Handler;
 
         // Each tiny native handler installs one prospective type-$16 pose and then jumps
         // to either BA61 (swinging) or BA9B (stuck). Keep the handler addresses visible:
-        // pose alone is insufficient to distinguish malformed table data from retail data.
+        // pose alone is insufficient to distinguish malformed fallback data from native data.
         (byte pose, bool swinging) = handler switch
         {
             SamusGrappleRomData.Connections.SwingClockwiseHandler =>
@@ -317,7 +318,6 @@ public static partial class SamusGrappleMovement
         // angle, and possibly shortened rope. This is the hand attachment point, not the
         // independently authored Flare pair from the firing tables.
         GrappleCollisionPoint ropeStart = CalculateCollisionPoint(
-            bus,
             grapple,
             angle.TableIndex,
             grapple.RopeLength);
@@ -341,20 +341,15 @@ public static partial class SamusGrappleMovement
             // Start minus the raw NO-RUN origin table, then Flare is independently rebuilt
             // from the raw no-run flare table. Graphics-Y correction does not participate.
             int tableOffset = grapple.FireDirection * 2;
-            short originX = unchecked((short)ReadWord(
-                bus,
-                SamusGrappleRomData.Firing.DefaultOriginX + tableOffset));
-            short originY = unchecked((short)ReadWord(
-                bus,
-                SamusGrappleRomData.Firing.DefaultOriginY + tableOffset));
+            var origin = ReadFiringOrigin(bus, grapple.FireDirection, running: false);
             short flareX = unchecked((short)ReadWord(
                 bus,
                 SamusGrappleRomData.Firing.DefaultFlareX + tableOffset));
             short flareY = unchecked((short)ReadWord(
                 bus,
                 SamusGrappleRomData.Firing.DefaultFlareY + tableOffset));
-            samus.XPosition = unchecked((ushort)(grapple.RopeStartX - originX));
-            samus.YPosition = unchecked((ushort)(grapple.RopeStartY - originY));
+            samus.XPosition = unchecked((ushort)(grapple.RopeStartX - origin.X));
+            samus.YPosition = unchecked((ushort)(grapple.RopeStartY - origin.Y));
             grapple.BeamStartX = unchecked((ushort)(samus.XPosition + flareX));
             grapple.BeamStartY = unchecked((ushort)(samus.YPosition + flareY));
             grapple.Phase = GrapplePhase.ConnectedLocked;
@@ -472,12 +467,7 @@ public static partial class SamusGrappleMovement
     {
         int tableOffset = grapple.FireDirection * 2;
         bool useRunOffsets = samus.ReadMovementKind(bus) == SamusMovementType.Running;
-        int originXTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningOriginX
-            : SamusGrappleRomData.Firing.DefaultOriginX;
-        int originYTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningOriginY
-            : SamusGrappleRomData.Firing.DefaultOriginY;
+        var origin = ReadFiringOrigin(bus, grapple.FireDirection, useRunOffsets);
         int flareXTable = useRunOffsets
             ? SamusGrappleRomData.Firing.RunningFlareX
             : SamusGrappleRomData.Firing.DefaultFlareX;
@@ -485,20 +475,41 @@ public static partial class SamusGrappleMovement
             ? SamusGrappleRomData.Firing.RunningFlareY
             : SamusGrappleRomData.Firing.DefaultFlareY;
         sbyte graphicsYOffset = samus.ReadGraphicsYOffset(bus);
+        byte physicalYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(bus, samus.Pose);
 
-        // `$9B:BF1B` rereads ROM instead of trusting `$0D0A/$0D0C`, then publishes Start
-        // and previous-frame/Flare as separate coordinate pairs. Retain the same behavior
-        // so a debugger edit to the offset tables is visible immediately in presentation.
+        // Recompute from the final pose/position, not cached launch offsets. Physical
+        // Start and presentation Flare remain separate coordinate pairs.
         grapple.RopeStartX = unchecked((ushort)(
-            samus.XPosition + (short)ReadWord(bus, originXTable + tableOffset)));
+            samus.XPosition + origin.X));
         grapple.RopeStartY = unchecked((ushort)(
-            samus.YPosition + (short)ReadWord(bus, originYTable + tableOffset) -
-            graphicsYOffset));
+            samus.YPosition + origin.Y - physicalYOffset));
         grapple.BeamStartX = unchecked((ushort)(
             samus.XPosition + (short)ReadWord(bus, flareXTable + tableOffset)));
         grapple.BeamStartY = unchecked((ushort)(
             samus.YPosition + (short)ReadWord(bus, flareYTable + tableOffset) -
             graphicsYOffset));
+    }
+
+    private static (short X, short Y) ReadFiringOrigin(ISnesAddressSpace bus, byte direction, bool running)
+    {
+        if (GrappleFiringDefinitions.TryGetOrigin(direction, running, out var origin))
+            return origin;
+
+        // A restored out-of-domain direction previously indexed adjacent ROM data.
+        // Preserve that fallback; compiling authored mechanics is not a new clamp.
+        int xTable = running ? SamusGrappleRomData.Firing.RunningOriginX : SamusGrappleRomData.Firing.DefaultOriginX;
+        int yTable = running ? SamusGrappleRomData.Firing.RunningOriginY : SamusGrappleRomData.Firing.DefaultOriginY;
+        return (unchecked((short)ReadWord(bus, xTable + direction * 2)),
+            unchecked((short)ReadWord(bus, yTable + direction * 2)));
+    }
+
+    private static (ushort Function, ushort Handler) ReadConnectionRecord(ISnesAddressSpace bus, int address)
+    {
+        if (GrappleConnectionDefinitions.TryResolveConnection(address, out var connection))
+            return connection;
+        // Address selection occurs before classification so native cross-table indexes
+        // remain intact. Non-catalog and unaligned records keep their original reader.
+        return (ReadWord(bus, address), ReadWord(bus, address + 2));
     }
 
 }

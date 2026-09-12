@@ -14,6 +14,7 @@ internal static partial class Program
 /// <summary>Samus beam and missile projectile verification.</summary>
 static void VerifySamusPowerBeamProjectiles()
 {
+    VerifyPlasmaEnemyPenetration();
     var bus = new TestAddressSpace();
 
     // Construct the literal ROM records consumed by `$90:B887`, `$93:8000`, and
@@ -202,25 +203,17 @@ static void VerifySamusPowerBeamProjectiles()
         0x2f, 0x82,
     ]);
 
-    bus.WriteByte(0x90c254, 0x0f);
-    bus.WriteByte(0x90c264, 0x1e);
     WriteTestWord(bus, 0x90c28f, 0x000b);
     WriteTestWord(bus, 0x90c2a7, 0x0017);
     for (int beamType = 1; beamType < 12; beamType++)
     {
-        // Distinct fixture bytes/words make an accidental entry-zero read immediately
-        // observable. Charged cooldown indices begin at `$10`; auto-fire has its own twelve
-        // byte table even though retail happens to store `$19` in every entry.
-        bus.WriteByte(0x90c254 + beamType, unchecked((byte)(10 + beamType)));
-        bus.WriteByte(0x90c264 + beamType, unchecked((byte)(30 + beamType)));
-        bus.WriteByte(0x90c283 + beamType, unchecked((byte)(40 + beamType)));
+        // Distinct presentation sounds expose a wrong family index; firing delays
+        // are compiled mechanics and retain their native Plasma+Ice exception.
         WriteTestWord(bus, 0x90c28f + beamType * 2, unchecked((ushort)(0x0030 + beamType)));
         WriteTestWord(bus, 0x90c2a7 + beamType * 2, unchecked((ushort)(0x0050 + beamType)));
     }
     for (int beamType = 0; beamType < 12; beamType++)
     {
-        WriteTestWord(bus, 0x90c2d1 + beamType * 4, 0x0400);
-        WriteTestWord(bus, 0x90c2d3 + beamType * 4, 0x02ab);
         WriteTestWord(bus, SamusBeamPreInstructionCodes.UnchargedTable + beamType * 2,
             (beamType & 1) == 0 ? SamusBeamPreInstructionCodes.NoWave : beamType < 4
                 ? SamusBeamPreInstructionCodes.WaveThreeFrameTrail : SamusBeamPreInstructionCodes.WaveFourFrameTrail);
@@ -319,70 +312,7 @@ static void VerifySamusPowerBeamProjectiles()
     bus.WriteByte(0x90c4a8, 0xff);
     bus.WriteByte(0x90c4ae, 4);
     bus.WriteByte(0x90c4af, 0xff);
-    for (int direction = 0; direction < 10; direction++)
-    {
-        // These are the retail power-beam accelerations at `$90:C353/$C367`.
-        short xAcceleration = direction switch
-        {
-            1 or 2 or 3 => 0x0010,
-            6 or 7 or 8 => -0x0010,
-            _ => 0,
-        };
-        short yAcceleration = direction switch
-        {
-            0 or 1 or 8 or 9 => -0x0010,
-            3 or 4 or 5 or 6 => 0x0010,
-            _ => 0,
-        };
-        WriteTestWord(bus, 0x90c353 + direction * 2, unchecked((ushort)xAcceleration));
-        WriteTestWord(bus, 0x90c367 + direction * 2, unchecked((ushort)yAcceleration));
-        WriteTestWord(bus, 0x90c204 + direction * 2, 0);
-        WriteTestWord(bus, 0x90c218 + direction * 2, 0);
-        WriteTestWord(bus, 0x90c22c + direction * 2, 0);
-        WriteTestWord(bus, 0x90c240 + direction * 2, 0);
-
-        // Missiles do not borrow the beam's tiny per-frame acceleration table. The native
-        // initializer at `$90:B2F6` reads two signed words per direction from `$90:C303`:
-        // cardinal axes use `$0040`, diagonals use `$0036`, and the opposite half-plane is
-        // represented by two's-complement negatives. Keeping the literal ROM arrangement in
-        // this fixture catches both direction-index mistakes and accidental host-vector math.
-        short missileXAcceleration = direction switch
-        {
-            1 or 3 => 0x0036,
-            2 => 0x0040,
-            6 or 8 => -0x0036,
-            7 => -0x0040,
-            _ => 0,
-        };
-        short missileYAcceleration = direction switch
-        {
-            0 or 9 => -0x0040,
-            1 or 8 => -0x0036,
-            3 or 6 => 0x0036,
-            4 or 5 => 0x0040,
-            _ => 0,
-        };
-        WriteTestWord(bus, 0x90c303 + direction * 4, unchecked((ushort)missileXAcceleration));
-        WriteTestWord(bus, 0x90c305 + direction * 4, unchecked((ushort)missileYAcceleration));
-        short superXAcceleration = direction switch
-        {
-            1 or 3 => 0x00b6,
-            2 => 0x0100,
-            6 or 8 => -0x00b6,
-            7 => -0x0100,
-            _ => 0,
-        };
-        short superYAcceleration = direction switch
-        {
-            0 or 9 => -0x0100,
-            1 or 8 => -0x00b6,
-            3 or 6 => 0x00b6,
-            4 or 5 => 0x0100,
-            _ => 0,
-        };
-        WriteTestWord(bus, 0x90c32b + direction * 4, unchecked((ushort)superXAcceleration));
-        WriteTestWord(bus, 0x90c32d + direction * 4, unchecked((ushort)superYAcceleration));
-    }
+    // Motion definitions are compiled independently of the synthetic presentation bus.
 
     const int width = 32;
     const int height = 16;
@@ -505,7 +435,7 @@ static void VerifySamusPowerBeamProjectiles()
             $"beam combination {beamType} allocates one ordinary slot");
         AssertEqual(unchecked((ushort)(0x0020 + beamType)), combinedSlot.Damage,
             $"beam combination {beamType} indexes uncharged data pointer");
-        AssertEqual(unchecked((ushort)(10 + beamType)), combinedBombs.CooldownTimer,
+        AssertEqual(beamType == 10 ? (ushort)12 : (ushort)15, combinedBombs.CooldownTimer,
             $"beam combination {beamType} indexes uncharged cooldown");
         AssertEqual(
             (SoundEffectId?)SoundEffectId.FromCartridge(
@@ -964,7 +894,7 @@ static void VerifySamusPowerBeamProjectiles()
             combinedChargeProjectiles.Slots[combinedChargedRelease.FiredSlot!.Value];
         AssertEqual(unchecked((ushort)(0x0100 + beamType)), combinedChargedSlot.Damage,
             $"charged beam combination {beamType} indexes charged data pointer");
-        AssertEqual(unchecked((ushort)(30 + beamType)), combinedChargeBombs.CooldownTimer,
+        AssertEqual((ushort)30, combinedChargeBombs.CooldownTimer,
             $"charged beam combination {beamType} indexes charged cooldown");
         AssertEqual(
             (SoundEffectId?)SoundEffectId.FromCartridge(
@@ -1244,8 +1174,8 @@ static void VerifySamusPowerBeamProjectiles()
         0,
         0,
         wallBombs);
-    AssertEqual(68, wallProjectiles.Slots[0].XPosition,
-        "right beam first frame moves four whole pixels");
+    AssertEqual(79, wallProjectiles.Slots[0].XPosition,
+        "right beam starts eleven pixels beyond Samus then moves four whole pixels");
     AssertEqual(0x1000, wallProjectiles.Slots[0].XSubposition,
         "right beam first frame retains one-sixteenth pixel");
 
@@ -1432,7 +1362,7 @@ static void VerifySamusPowerBeamProjectiles()
         "first alpha pass crosses `$0100` ignition threshold");
     AssertEqual(0x0100, missile.XVelocity,
         "right missile begins at one pixel per frame after ignition");
-    AssertEqual(65, missile.XPosition,
+    AssertEqual(76, missile.XPosition,
         "right missile moves one whole pixel on its ignition frame");
     AssertEqual(0xa020, missile.SpritemapPointer,
         "missile instruction handler selects first bank-$93 art record");
@@ -1530,11 +1460,6 @@ static void VerifySamusPowerBeamProjectiles()
     // Put the muzzle directly inside one synthetic type-one block and compare points above
     // and inside the exact cartridge height. This locks `$94:A58F`'s shape-row indexing and
     // `height <= y` comparison independently of the Landing Site cartridge smoke test.
-    bus.WriteBytes(0x948b2b + 0x12 * 16, [
-        0x10, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a, 0x09,
-        0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
-    ]);
-    bus.WriteBytes(0x948e54, [0x00, 0x00, 0x80, 0x80]);
 
     RoomLevelData BuildPointSlopeRoom(byte behavior)
     {
@@ -1551,8 +1476,10 @@ static void VerifySamusPowerBeamProjectiles()
         var pointSamus = new SamusState
         {
             Pose = rightPose,
-            XPosition = 64,
-            YPosition = yPosition,
+            // Request muzzle (64,yPosition): default Right adds (11,1), then
+            // standing-pose mechanics subtract six from Y, regardless of artwork.
+            XPosition = 53,
+            YPosition = unchecked((ushort)(yPosition + 5)),
             SelectedHudItem = 1,
             Missiles = 1,
         };
@@ -2031,7 +1958,6 @@ static void VerifySamusPowerBeamProjectiles()
     var contactDoorBombs = new SamusBombProjectileSystem();
     var contactDoorProjectiles = new SamusProjectileSystem();
     var contactDoorPlms = new RoomPlmSystem();
-    WriteTestWord(bus, 0x90c204 + 2 * 2, 0x000b);
     contactDoorBombs.StepFrame(bus, contactDoor, contactDoorSamus, 0, 0);
     SamusProjectileFrameResult contactDoorImpact = contactDoorProjectiles.StepFrame(
         bus,
@@ -2043,7 +1969,6 @@ static void VerifySamusPowerBeamProjectiles()
         0,
         contactDoorBombs,
         roomPlms: contactDoorPlms);
-    WriteTestWord(bus, 0x90c204 + 2 * 2, 0x0000);
     AssertTrue(contactDoorImpact.CollisionStartedExplosion,
         "beam born inside a blue cap collides before first-frame movement");
     AssertEqual(1, contactDoorPlms.ActiveCount,

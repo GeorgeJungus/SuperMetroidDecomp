@@ -18,9 +18,6 @@ public sealed partial class RoomEnemySystem
     private const ushort PhantoonEyeCenteredInstruction = PhantoonInstructionLists.EyeCentered;
     private const int PhantoonEyeDirectionTable = 0xa7d40d;
     private const int PhantoonFadeOutPalette = 0xa7ca41;
-    private const int PhantoonFlameRainHidingTimerTable = 0xa7cd63;
-    private const int PhantoonFlameRainPositionTable = 0xa7cdad;
-    private const int PhantoonFlameRainFirstColumnTable = 0xa7cfc2;
 
     /// <summary>Ports the eye-open vulnerable window at $A7:D60D.</summary>
     private void RunPhantoonEyeTracking(
@@ -208,9 +205,7 @@ public sealed partial class RoomEnemySystem
             return;
 
         body.VariableF = (ushort)PhantoonAiFunction.SpawnFlameRain;
-        body.VariableE = ReadWord(
-            _bus!,
-            PhantoonFlameRainHidingTimerTable + (_nextRandom!() & 7) * 2);
+        body.VariableE = PhantoonTimerDefinitions.RainHiding[_nextRandom!() & 7];
     }
 
     private void RunPhantoonHiddenFlameRain(
@@ -221,10 +216,10 @@ public sealed partial class RoomEnemySystem
             return;
 
         ushort pattern = unchecked((ushort)(_nextRandom!() & 7));
-        int entry = PhantoonFlameRainPositionTable + pattern * 8;
-        body.VariableA = ReadWord(_bus!, entry);
-        body.XPosition = ReadWord(_bus!, entry + 2);
-        body.YPosition = ReadWord(_bus!, entry + 4);
+        var placement = PhantoonPatternDefinitions.RainPlacement(pattern);
+        body.VariableA = placement.Cursor;
+        body.XPosition = placement.X;
+        body.YPosition = placement.Y;
         state.Eye!.VariableC = 0;
         body.VariableF = (ushort)PhantoonAiFunction.BecomeSolidAfterFlameRain;
         SpawnPhantoonFlameRain(body, pattern);
@@ -371,7 +366,7 @@ public sealed partial class RoomEnemySystem
 
         if (unchecked((short)(targetX - body.XPosition)) < 0)
         {
-            if (unchecked((short)(tentacles.VariableC - 0xf671)) >= 0)
+            if (unchecked((short)(tentacles.VariableC - PhantoonMotionDefinitions.SwoopNegativeXThreshold)) >= 0)
                 tentacles.VariableC = unchecked((ushort)(tentacles.VariableC - 0x20));
         }
         else if (unchecked((short)(tentacles.VariableC - 0x0800)) < 0)
@@ -390,7 +385,7 @@ public sealed partial class RoomEnemySystem
         ushort targetY = fatal ? (ushort)112 : unchecked((ushort)(samus.YPosition - 48));
         if (unchecked((short)(targetY - body.YPosition)) < 0)
         {
-            if (unchecked((short)(tentacles.VariableD - 0xf8d1)) >= 0)
+            if (unchecked((short)(tentacles.VariableD - PhantoonMotionDefinitions.SwoopNegativeYThreshold)) >= 0)
                 tentacles.VariableD = unchecked((ushort)(tentacles.VariableD - 0x40));
         }
         else if (unchecked((short)(tentacles.VariableD - 0x0600)) < 0)
@@ -460,7 +455,7 @@ public sealed partial class RoomEnemySystem
 
     private void SpawnPhantoonFlameRain(RoomEnemySlot body, ushort pattern)
     {
-        byte column = _bus!.ReadByte(PhantoonFlameRainFirstColumnTable + pattern);
+        byte column = PhantoonPatternDefinitions.FirstRainColumns[pattern];
         ushort delay = 0x10;
         for (int flame = 0; flame < 8; flame++)
         {

@@ -87,14 +87,9 @@ public sealed partial class RoomEnemySystem
     private const int ShaktoolInitialAngleAndListTable = 0xaadeb1;
     private const int ShaktoolLayerTable = 0xaadecd;
     private const int ShaktoolPreInstructionTable = 0xaadedb;
-    private const int ShaktoolAngularVelocityTable = 0xaadee9;
-    private const int ShaktoolAngularVelocitySubtractTable = 0xaadef7;
     private const int ShaktoolCollisionListTable = 0xaadf13;
     private const int ShaktoolAttackListTable = 0xaadf21;
     private const int ShaktoolOrientationListTable = 0xaadd15;
-    private const int ShaktoolSineTable = 0xaae0bd;
-    private const int ShaktoolNegativeCosineTable = 0xaae03d;
-    private const int CommonSignedSineTable = 0xa0b443;
 
     private readonly ShaktoolSegmentState?[] _shaktoolSegments =
         new ShaktoolSegmentState?[MaximumEnemyCount];
@@ -131,9 +126,9 @@ public sealed partial class RoomEnemySystem
         state.PreInstruction = (ShaktoolPreInstruction)ReadWord(
             _bus!,
             ShaktoolPreInstructionTable + segmentIndex * 2);
-        state.AngularVelocity = unchecked((ushort)(
-            ReadWord(_bus!, ShaktoolAngularVelocityTable + segmentIndex * 2) -
-            ReadWord(_bus!, ShaktoolAngularVelocitySubtractTable + segmentIndex * 2)));
+        // Native initialization subtracts the parallel all-zero table; synchronization
+        // uses the same authored velocity directly.
+        state.AngularVelocity = ShaktoolAngularVelocityDefinitions.ForSegment(segmentIndex);
         state.OrbitAngle = ReadWord(
             _bus!,
             ShaktoolInitialAngleAndListTable + segmentIndex * 2);
@@ -203,11 +198,8 @@ public sealed partial class RoomEnemySystem
                 $"Shaktool slot {slot.SlotIndex} is not preceded by another Shaktool segment.");
         }
 
-        int angle = state.OrbitAngle >> 8;
-        int xDisplacement = unchecked((short)ReadWord(
-            _bus!, ShaktoolSineTable + angle * 2)) << 8;
-        int yDisplacement = unchecked((short)ReadWord(
-            _bus!, ShaktoolNegativeCosineTable + angle * 2)) << 8;
+        (int xDisplacement, int yDisplacement) = ShaktoolOrbitTables.Displacement(
+            unchecked((byte)(state.OrbitAngle >> 8)));
         (slot.XPosition, slot.XSubposition) = AddShaktoolFixed(
             previous.XPosition,
             previous.XSubposition,
@@ -434,9 +426,7 @@ public sealed partial class RoomEnemySystem
         {
             ShaktoolSegmentState state = RequireShaktoolState(group[index]);
             state.OrbitAngle = target;
-            state.AngularVelocity = ReadWord(
-                _bus!,
-                ShaktoolAngularVelocityTable + index * 2);
+            state.AngularVelocity = ShaktoolAngularVelocityDefinitions.ForSegment(index);
         }
     }
 
@@ -574,7 +564,7 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>Ports the one-frame sine movement helper at <c>$AA:D956</c>.</summary>
-    private void MoveShaktoolSegmentForAnimation(RoomEnemySlot slot, byte angle)
+    private static void MoveShaktoolSegmentForAnimation(RoomEnemySlot slot, byte angle)
     {
         // The decompilation names a 320-word view whose indices 64..319 are the cartridge's
         // 256-word table at $A0:B443. Convert those full-view indices explicitly: X reads
@@ -592,10 +582,8 @@ public sealed partial class RoomEnemySystem
             yVelocity);
     }
 
-    private ushort ReadShaktoolCommonSineSample(int fullTableIndex) =>
-        ReadWord(
-            _bus!,
-            CommonSignedSineTable + (((fullTableIndex - 64) & 0xff) * 2));
+    private static ushort ReadShaktoolCommonSineSample(int fullTableIndex) =>
+        unchecked((ushort)EnemyTrigonometryTables.SignedSine((byte)(fullTableIndex - 64)));
 
     /// <summary>
     /// Ports unused retail routine <c>$AA:DAE5</c>. No cartridge caller reaches it, so the
@@ -626,14 +614,23 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>
-    /// Implements Shaktool's fatal-shot tail at <c>$AA:DF34</c>: either vulnerable end dying
-    /// writes literal property $0200 to all seven records, deleting the complete chain.
+    /// Implements Shaktool's fatal-shot tail at <c>$AA:DF34</c>, including its read
+    /// of the owner index after common death has cleared the struck enemy's RAM.
     /// </summary>
     private void ResolveShaktoolShotAfterCommon(RoomEnemySlot struckSegment)
     {
         if (struckSegment.Health != 0)
             return;
-        foreach (RoomEnemySlot segment in GetShaktoolGroup(struckSegment))
-            segment.Properties = (ushort)EnemyProperties.Deleted;
+        // $A0:A3AF clears the entire common slot, including VariableE. $AA:DF40
+        // reads that now-zero owner and writes properties without checking headers.
+        // Do not recover the old group from cached state: native also targets slots
+        // 0..6 when Shaktool was placed later in a constructed population.
+        ushort ownerNativeIndex = struckSegment.VariableE;
+        int ownerSlotIndex = ownerNativeIndex / NativeSlotSize;
+        if (ownerNativeIndex % NativeSlotSize != 0 ||
+            ownerSlotIndex + ShaktoolSegmentCount > _slots.Length)
+            throw new InvalidDataException($"Shaktool post-shot owner ${ownerNativeIndex:X4} is invalid.");
+        for (int index = 0; index < ShaktoolSegmentCount; index++)
+            _slots[ownerSlotIndex + index].Properties = (ushort)EnemyProperties.Deleted;
     }
 }

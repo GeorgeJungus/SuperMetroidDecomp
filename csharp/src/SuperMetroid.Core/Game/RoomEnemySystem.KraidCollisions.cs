@@ -113,10 +113,18 @@ public sealed partial class RoomEnemySystem
         ushort hitboxPointer,
         SamusProjectileSlot shot)
     {
-        int address = 0xa70000 | hitboxPointer;
-        short left = unchecked((short)ReadWord(_bus!, address));
-        short top = unchecked((short)ReadWord(_bus!, address + 2));
-        short bottom = unchecked((short)ReadWord(_bus!, address + 6));
+        short left, top, bottom;
+        if (KraidMouthHitboxes.IsDefined(hitboxPointer))
+            (left, top, _, bottom) = KraidMouthHitboxes.Resolve(hitboxPointer);
+        else
+        {
+            // Non-catalog pointers can address mutable low-bank memory. Preserve
+            // that address-space behavior rather than coercing them to a fixed box.
+            int address = 0xa70000 | hitboxPointer;
+            left = unchecked((short)ReadWord(_bus!, address));
+            top = unchecked((short)ReadWord(_bus!, address + 2));
+            bottom = unchecked((short)ReadWord(_bus!, address + 6));
+        }
         int leftBoundary = body.XPosition + left;
         int topBoundary = body.YPosition + top;
         int bottomBoundary = body.YPosition + bottom;
@@ -136,22 +144,8 @@ public sealed partial class RoomEnemySystem
             return true;
         }
 
-        // `$B161` is a staircase contour: every record's first word is also the preceding
-        // band's top boundary, followed by its left edge. The final `$8000` sentinel makes
-        // the walk total for any signed Y offset without a host-side bounds guess.
         short relativeY = unchecked((short)(shot.YPosition - body.YPosition));
-        int offset = 0;
-        for (int record = 0; record < 7; record++, offset += 4)
-        {
-            short nextTop = unchecked((short)ReadWord(
-                _bus!, EnemyRomTablePointers.Kraid.HitboxTopWords + offset));
-            if (relativeY < nextTop)
-                continue;
-            short left = unchecked((short)ReadWord(
-                _bus!, EnemyRomTablePointers.Kraid.HitboxLeftWords + offset));
-            return shot.XPosition + shot.XRadius > body.XPosition + left;
-        }
-        return false;
+        return shot.XPosition + shot.XRadius > body.XPosition + KraidBodyContour.LeftEdge(relativeY);
     }
 
     private void BeginKraidDeath(RoomEnemySlot body, KraidEnemyState state)

@@ -92,32 +92,21 @@ static void VerifySamusMorphBallMovement()
     bus.WriteBytes(0x91c460, [0x10, 0xff]);
     bus.WriteBytes(0x91c470, [0x10, 0xff]);
 
-    // Normal-air movement type four receives visible acceleration and deceleration words;
-    // type eight remains zero horizontally for isolated bounce assertions.
-    bus.WriteBytes(0x909f85, [
-        0x00, 0x00, 0x00, 0x80, // acceleration 0.8000
-        0x01, 0x00, 0x00, 0x00, // maximum 1.0000
-        0x00, 0x00, 0x00, 0x40, // deceleration 0.4000
-    ]);
-    bus.WriteBytes(0x909f55 + 0x11 * 12, [
-        0x00, 0x00, 0x00, 0x80, // Spring-ground acceleration 0.8000
-        0x01, 0x00, 0x00, 0x00, // maximum 1.0000
-        0x00, 0x00, 0x00, 0x40, // deceleration 0.4000
-    ]);
+    // Horizontal motion uses compiled native rows; only pose/animation data is synthetic.
     bus.WriteBytes(0x909eb9, [0x04, 0x00]); // Dry-air jump whole speed 4.
     bus.WriteBytes(0x909ebf, [0x00, 0xe0]); // Dry-air jump subspeed E000.
     bus.WriteBytes(0x909ea1, [0x00, 0x28]); // Dry-air gravity subspeed 2800.
     bus.WriteBytes(0x909ea7, [0x00, 0x00]); // Dry-air gravity whole word.
     bus.WriteBytes(0x909eb5, [0x01, 0x00]); // Whole bounce speed.
-    bus.WriteBytes(0x909eb7, [0x00, 0x10]); // Fractional bounce speed.
+    bus.WriteBytes(0x909eb7, [0x00, 0x00]); // Pinned NTSC fractional bounce speed.
 
     // Bomb jumps do not use the normal movement-type speed table. `$90:8EF4` passes
     // the standalone `$90:9F25` record directly to `$90:9A7E`, while `$90:9A2C`
     // reads the dry-air bomb-jump magnitude from `$90:9EF5/$90:9EFB`.
     bus.WriteBytes(0x909f25, [
-        0x01, 0x00, 0x00, 0x00, // diagonal acceleration 1.0000
-        0x02, 0x00, 0x00, 0x00, // diagonal maximum 2.0000
-        0x00, 0x00, 0x00, 0x80, // post-apex deceleration 0.8000
+        0x00, 0x00, 0x00, 0x30, // native diagonal acceleration 0.3000
+        0x03, 0x00, 0x00, 0x00, // native diagonal maximum 3.0000
+        0x00, 0x00, 0x00, 0x08, // native post-apex deceleration 0.0800
     ]);
     bus.WriteBytes(0x909ef5, [0x02, 0x00]); // Bomb-jump whole speed 2.
     bus.WriteBytes(0x909efb, [0x00, 0xc0]); // Bomb-jump subspeed C000.
@@ -221,18 +210,18 @@ static void VerifySamusMorphBallMovement()
     AssertEqual(SamusPoseIds.MorphBallGroundRightPose, samus.Pose, "morph entry reaches stable ball");
 
     // Changing to the moving record preserves the shared rolling frame/timer. Movement
-    // type four then reads its literal 0.8000 acceleration and remains floor-constrained.
+    // type four uses native 0.C000 acceleration and remains floor-constrained.
     ushort timerBeforeRoll = samus.AnimationFrameTimer;
     samus.ApplyMorphBallPoseChange(bus, SamusPoseIds.MorphBallMovingRightPose);
     AssertEqual(timerBeforeRoll, samus.AnimationFrameTimer, "ball direction change preserves timer");
     MorphBallMovementResult rolling = SamusMorphBallMovement.StepGrounded(
         bus, floor, samus, nmiFrameCounter: 0);
     AssertTrue(rolling.Vertical.Collided, "rolling ball retains floor contact");
-    AssertEqual(0x8000, samus.HorizontalSpeed.BaseSubspeed, "type-four acceleration uses ROM table");
+    AssertEqual(0xc000, samus.HorizontalSpeed.BaseSubspeed, "type-four acceleration uses native definition");
 
     samus.ApplyMorphBallPoseChange(bus, SamusPoseIds.MorphBallMovingLeftPose);
     AssertEqual(1, samus.HorizontalSpeed.AccelerationMode, "ball reversal selects momentum mode one");
-    AssertEqual(0x8000, samus.HorizontalSpeed.BaseSubspeed, "ball reversal preserves base magnitude");
+    AssertEqual(0xc000, samus.HorizontalSpeed.BaseSubspeed, "ball reversal preserves base magnitude");
 
     // Remove the floor and execute the stable grounded handler. Its failed +1 probe drives
     // the explicit `$1D/$41 -> $31/$32` walk-off transition and starts downward gravity.
@@ -271,8 +260,8 @@ static void VerifySamusMorphBallMovement()
     boostedRoll.HorizontalSpeed.ExtraRunSubspeed = 0x8000;
     SamusMorphBallMovement.StepGrounded(bus, empty, boostedRoll, nmiFrameCounter: 0);
     AssertEqual(34, boostedRoll.XPosition,
-        "grounded moving ball adds inherited 1.8000 extra speed to 0.8000 base");
-    AssertEqual(0, boostedRoll.Kinematics.XSubposition,
+        "grounded moving ball adds inherited 1.8000 extra speed to native 0.C000 base");
+    AssertEqual(0x4000, boostedRoll.Kinematics.XSubposition,
         "grounded moving ball preserves exact fractional carry from total speed");
     AssertEqual(1, boostedRoll.HorizontalSpeed.ExtraRunSpeed,
         "moving ball retains inherited extra-run whole word");
@@ -295,9 +284,9 @@ static void VerifySamusMorphBallMovement()
         boostedFall,
         controllerInput: (ushort)SnesButton.Left,
         nmiFrameCounter: 0);
-    AssertEqual(30, boostedFall.XPosition,
+    AssertEqual(29, boostedFall.XPosition,
         "held-left falling ball subtracts inherited 1.8000 extra speed");
-    AssertEqual(0x8000, boostedFall.Kinematics.XSubposition,
+    AssertEqual(0xc000, boostedFall.Kinematics.XSubposition,
         "falling-left subtraction retains fractional position");
     AssertEqual(1, boostedFall.HorizontalSpeed.ExtraRunSpeed,
         "direction-held falling ball retains extra-run momentum");
@@ -318,9 +307,9 @@ static void VerifySamusMorphBallMovement()
         boostedSpring,
         controllerInput: (ushort)SnesButton.Right,
         nmiFrameCounter: 0);
-    AssertEqual(33, boostedSpring.XPosition,
+    AssertEqual(34, boostedSpring.XPosition,
         "Spring-Ball air handler adds inherited extra-run speed through shared jump movement");
-    AssertEqual(0x8000, boostedSpring.Kinematics.XSubposition,
+    AssertEqual(0x4000, boostedSpring.Kinematics.XSubposition,
         "Spring-Ball air handler retains inherited fractional displacement");
 
     var boostedTransition = new SamusState
@@ -430,7 +419,7 @@ static void VerifySamusMorphBallMovement()
     AssertEqual(0x00028000u, samus.HorizontalSpeed.BaseFixed, "first rebound retains horizontal momentum");
     AssertEqual(1, samus.MorphBallBounceState, "first rebound state");
     AssertEqual(1, samus.Kinematics.YSpeed, "first rebound whole speed from ROM");
-    AssertEqual(0x1000, samus.Kinematics.YSubspeed, "first rebound subspeed from ROM");
+    AssertEqual(0, samus.Kinematics.YSubspeed, "first rebound subspeed matches pinned NTSC ROM");
     AssertEqual(1, samus.Kinematics.YDirection, "first rebound moves upward");
 
     // Isolate the two later collision handlers at the exact floor boundary. State one
@@ -578,7 +567,7 @@ static void VerifySamusMorphBallMovement()
     MorphBallMovementResult springRoll = SamusMorphBallMovement.StepGrounded(
         bus, floor, spring, nmiFrameCounter: 0);
     AssertTrue(springRoll.Vertical.Collided, "Spring Ball roll retains floor contact");
-    AssertEqual(0x8000, spring.HorizontalSpeed.BaseSubspeed,
+    AssertEqual(0xc000, spring.HorizontalSpeed.BaseSubspeed,
         "type-$11 acceleration uses its ROM record");
 
     // `$79 -> $7F` initializes the literal dry-air 4.E000 jump. Releasing Jump on its
@@ -1196,11 +1185,11 @@ static void VerifySamusMorphBallMovement()
         powerBombFuse = powerBombs.StepFrame(bus, floor, powerBombSamus, 0, 0);
     AssertEqual(0, powerBombs.Slots[0].BombTimer,
         "$FFFF fuse sentinel is consumed by first mode-three collision call");
-    AssertEqual(PowerBombExplosionPhase.PreExplosionWhite,
+    AssertEqual(PowerBombExplosionPhase.PendingPreExplosionSetup,
         powerBombs.PowerBombExplosion.Phase,
-        "fuse expiry executes $88:8B14 setup");
-    AssertEqual(0x0400, powerBombs.PowerBombExplosion.PreExplosionRadius,
-        "pre-explosion begins at retail 4.00-pixel radius");
+        "fuse expiry allocates HDMA list without executing setup");
+    AssertEqual(0, powerBombs.PowerBombExplosion.PreExplosionRadius,
+        "pre-explosion radius is not initialized during allocation");
     AssertEqual(0x8000, powerBombs.PowerBombExplosion.Status,
         "normal explosion publishes active status $8000");
     AssertEqual(0, powerBombFuse.BlockReactions!.Count,
@@ -1215,7 +1204,13 @@ static void VerifySamusMorphBallMovement()
     AssertEqual(0, detonatedPowerBombOam.NextByteOffset,
         "detonation-frame zero variable suppresses the placed Power Bomb sprite");
 
-    // HDMA executes before the next projectile pass. White pre-flash grows 4.00 by 48.00,
+    powerBombs.StepFrame(bus, floor, powerBombSamus, 0, 0);
+    AssertEqual(0x0400, powerBombs.PowerBombExplosion.PreExplosionRadius,
+        "first HDMA pass initializes the 4.00-pixel radius without expanding it");
+    AssertEqual(PowerBombExplosionPhase.Inactive, powerBombs.PowerBombExplosion.RenderedPhase,
+        "setup pass has not generated an explosion window");
+
+    // The following HDMA pass runs the new pre-instruction. White pre-flash grows 4.00 by 48.00,
     // then the still-zero damaging radius scans the one-block rectangle's four duplicated
     // corners in bank-$94 top/left/bottom/right order.
     BombProjectileFrameResult firstPowerBombRadius = powerBombs.StepFrame(
@@ -2014,13 +2009,14 @@ static void VerifySamusMorphBallMovement()
     AssertEqual(0xc000, bombJump.Kinematics.YSubspeed, "bomb-jump subspeed comes from $90:9EFB");
     AssertEqual(1, bombJump.Kinematics.YDirection, "bomb jump starts upward");
 
-    // The first diagonal handler frame accelerates by exactly the literal 1.0000 record,
-    // moves right one pixel, moves upward by the pre-gravity 2.C000 magnitude, then stores
+    // The first diagonal handler frame accelerates by the native 0.3000 record,
+    // moves right fractionally, moves upward by the pre-gravity 2.C000 magnitude, then stores
     // the reduced 2.8000 magnitude for the following frame.
     BombJumpMovementResult diagonal = SamusBombJumpMovement.Step(
         bus, empty, bombJump, nmiFrameCounter: 0, new RoomPlmSystem());
     AssertTrue(!diagonal.Ended, "unobstructed diagonal bomb jump remains active");
-    AssertEqual((startX + 1), bombJump.XPosition, "right bomb jump uses $90:9F25 displacement");
+    AssertEqual(startX, bombJump.XPosition, "right bomb jump retains whole X on first fractional step");
+    AssertEqual(0x3000, bombJump.Kinematics.XSubposition, "right bomb jump uses native $90:9F25 fractional displacement");
     AssertEqual(2, bombJump.Kinematics.YSpeed, "bomb-jump gravity stores next whole speed");
     AssertEqual(0x8000, bombJump.Kinematics.YSubspeed, "bomb-jump gravity stores next subspeed");
 

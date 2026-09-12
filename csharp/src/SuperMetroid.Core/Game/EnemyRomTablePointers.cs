@@ -32,8 +32,8 @@ internal static class EnemyRomTablePointers
         public const int WakeXRadii = 0xaac96f;
         /// <summary>Two Bomb Torizo wake Y radii at $AA:C973 (4 bytes).</summary>
         public const int WakeYRadii = 0xaac973;
-        /// <summary>Golden Torizo jump horizontal velocities at $AA:D59A (8 bytes).</summary>
-        public const int JumpHorizontalVelocityWords = 0xaad59a;
+        /// <summary>Twenty Golden Torizo walking displacement words at $AA:D59A (40 bytes).</summary>
+        public const int WalkHorizontalVelocityWords = 0xaad59a;
         /// <summary>Bomb Torizo palette-FX color words at $84:8032.</summary>
         public const int BodyPaletteFxColors = 0x848032;
         /// <summary>Bomb Torizo belly palette-FX color words at $84:8132.</summary>
@@ -45,12 +45,12 @@ internal static class EnemyRomTablePointers
     {
         /// <summary>Sixteen statue palette words at $AA:E2DD (32 bytes).</summary>
         public const int PaletteWords = 0xaae2dd;
-        /// <summary>Thirty-two signed projectile velocity words at $AA:E630 (64 bytes).</summary>
-        public const int ProjectileVelocityWords = 0xaae630;
-        /// <summary>Thirty-two signed projectile X offsets at $AA:E670 (64 bytes).</summary>
-        public const int ProjectileXOffsetWords = 0xaae670;
-        /// <summary>Thirty-two signed projectile Y offsets at $AA:E6B0 (64 bytes).</summary>
-        public const int ProjectileYOffsetWords = 0xaae6b0;
+        /// <summary>Thirty-two signed statue movement velocities at $AA:E630 (64 bytes).</summary>
+        public const int CarryVelocityWords = 0xaae630;
+        /// <summary>Thirty-two carried-Samus X offsets at $AA:E670 (64 bytes).</summary>
+        public const int CarriedSamusXOffsetWords = 0xaae670;
+        /// <summary>Thirty-two carried-Samus Y offsets at $AA:E6B0 (64 bytes).</summary>
+        public const int CarriedSamusYOffsetWords = 0xaae6b0;
     }
 
     /// <summary>Ceres Ridley, destruction, and door animation data.</summary>
@@ -62,10 +62,6 @@ internal static class EnemyRomTablePointers
         public const int TailTipSpritemapPointers = 0xa6dcba;
         /// <summary>Ridley wing spritemap pointers at $A6:DB02.</summary>
         public const int WingSpritemapPointers = 0xa6db02;
-        /// <summary>Six Ceres debris X-offset words at $86:A2D6 (12 bytes).</summary>
-        public const int FallingDebrisXOffsetWords = 0x86a2d6;
-        /// <summary>Six Ceres debris instruction-list pointers at $86:A2E2 (12 bytes).</summary>
-        public const int FallingDebrisInstructionPointers = 0x86a2e2;
         /// <summary>Ridley rotation divisors at $A6:D712.</summary>
         public const int RidleyRotationDivisorBytes = 0xa6d712;
         /// <summary>Ceres Ridley fade component steps at $A6:E269.</summary>
@@ -93,6 +89,10 @@ internal static class EnemyRomTablePointers
     /// <summary>Landing Site gunship graphics-transfer tables.</summary>
     public static class Gunship
     {
+        /// <summary>Six signed liftoff dust X-offset words at $86:A2D6 (12 bytes).</summary>
+        public const int DustXOffsetWords = 0x86a2d6;
+        /// <summary>Six liftoff dust instruction-list pointers at $86:A2E2 (12 bytes).</summary>
+        public const int DustInstructionPointers = 0x86a2e2;
         /// <summary>Five graphics source pointers at $A2:AC07 (10 bytes).</summary>
         public const int LiftoffGraphicsSourceWords = 0xa2ac07;
         /// <summary>Five VRAM destination words at $A2:AC11 (10 bytes).</summary>
@@ -102,10 +102,10 @@ internal static class EnemyRomTablePointers
     /// <summary>Bank-$86 falling-spark randomization data.</summary>
     public static class FallingSpark
     {
-        /// <summary>Two interleaved initial-Y words at $86:F3D4.</summary>
-        public const int InitialYWords = 0x86f3d4;
-        /// <summary>Two interleaved initial-X words at $86:F3D6.</summary>
-        public const int InitialXWords = 0x86f3d6;
+        /// <summary>Falling-spark horizontal whole-velocity words at $86:F3D4, four-byte stride; seven authored records plus an eighth native overread.</summary>
+        public const int HorizontalWholeWords = 0x86f3d4;
+        /// <summary>Falling-spark horizontal fractional-velocity words at $86:F3D6, four-byte stride.</summary>
+        public const int HorizontalFractionWords = 0x86f3d6;
     }
 
     /// <summary>KiHunter distance and orbit-radius data.</summary>
@@ -113,17 +113,23 @@ internal static class EnemyRomTablePointers
     {
         /// <summary>Attack trigger distance word at $A8:F180.</summary>
         public const int TriggerDistanceWord = 0xa8f180;
-        /// <summary>Attack ellipse Y-radius word at $A8:F182.</summary>
-        public const int AttackYRadiusWord = 0xa8f182;
-        /// <summary>Attack ellipse X-radius word at $A8:F184.</summary>
-        public const int AttackXRadiusWord = 0xa8f184;
-        /// <summary>Wingless hop radius byte at $A8:F186.</summary>
-        public const int WinglessHopRadiusByte = 0xa8f186;
+        /// <summary>Fractional falling/hopping acceleration word at $A8:F182.</summary>
+        public const int GravityFractionWord = 0xa8f182;
+        /// <summary>Whole falling/hopping acceleration word at $A8:F184.</summary>
+        public const int GravityWholeWord = 0xa8f184;
+        /// <summary>Detached-wing orbit radius low byte at $A8:F186.</summary>
+        public const int DetachedWingRadiusByte = 0xa8f186;
     }
 
     /// <summary>Kraid palettes, hitboxes, growth, and projectile motion data.</summary>
     public static class Kraid
     {
+        /// <summary>$A7:BE3E, Function_KraidNail_Initialize.upwardsVelocityPointers; selected when the sibling's Y velocity is negative.</summary>
+        public const int NailUpwardVelocityPointers = 0xa7be3e;
+
+        /// <summary>$A7:BE46, Function_KraidNail_Initialize.downwardsVelocityPointers; selected when the sibling's Y velocity is nonnegative.</summary>
+        public const int NailDownwardVelocityPointers = 0xa7be46;
+
         /// <summary>Initial nail spritemap pointer word at $A7:8B0C.</summary>
         public const int InitialNailSpritemapWord = 0xa78b0c;
         /// <summary>Kraid roar/growth initial timer words at $A7:96D2.</summary>
@@ -210,8 +216,8 @@ internal static class EnemyRomTablePointers
         public const int CarryReleaseXWords = 0xa6bc62;
         /// <summary>Tail rotation divisor bytes at $A6:D61F.</summary>
         public const int TailRotationDivisorBytes = 0xa6d61f;
-        /// <summary>Four health-stage tail instruction words at $A6:B439.</summary>
-        public const int TailInstructionWords = 0xa6b439;
+        /// <summary>Four hover/pogo health-stage acceleration-divisor indexes at $A6:B439.</summary>
+        public const int HoverMovementDivisorIndexWords = 0xa6b439;
         /// <summary>Three fourteen-color health-palette records at $A6:E46A (84 bytes).</summary>
         public const int HealthPaletteWords = 0xa6e46a;
     }

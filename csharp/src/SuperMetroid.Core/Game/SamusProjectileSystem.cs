@@ -390,17 +390,16 @@ public sealed partial class SamusProjectileSystem
         // nothing: held/released Shoot must leave the charge word untouched.
         // Existing projectiles still advance below. Pose input can leave spin
         // first, making the normal producer eligible on the following alpha.
+        ushort hudHandler = SamusHudDefinitions.MovementHandler(samus.ReadMovementType(bus));
         bool preservesJumpHandlerCharge = samus.Grapple.Phase == GrapplePhase.Inactive &&
-            samus.ReadMovementType(bus) is SamusMovementType.SpinJumping or SamusMovementType.WallJumping or
-                SamusMovementType.Knockback or SamusMovementType.DamageBoost or SamusMovementType.Unused0D or SamusMovementType.Special;
+            hudHandler == SamusHudRomData.JumpHandler;
         // Turning HUD dispatch waits for an explicit pose-initializer muzzle handoff.
         // With no handoff it neither increments charge nor releases it on a Shoot edge.
-        bool preservesTurnCharge = samus.ReadMovementType(bus) is
-            SamusMovementType.TurningOnGround or SamusMovementType.TurningWhileJumping or SamusMovementType.TurningWhileFalling &&
+        bool preservesTurnCharge = hudHandler == SamusHudRomData.TurningHandler &&
             samus.PoseTransitionShotDirection == 0;
         // Posture-transition dispatch preserves the carried charge during morph art;
         // ordinary crouch/stand transitions still run their native beam producer.
-        bool preservesPostureCharge = samus.ReadMovementType(bus) == SamusMovementType.PostureTransition &&
+        bool preservesPostureCharge = hudHandler == SamusHudRomData.TransitionHandler &&
             !SamusHudInput.PostureTransitionAdmitsWeapons(bus, samus.Pose,
                 grappleActive: samus.Grapple.Phase != GrapplePhase.Inactive);
         if (projectileProducerEnabled && !preservesJumpHandlerCharge && !preservesTurnCharge && !preservesPostureCharge && !SamusState.IsForwardFacingPose(samus.Pose) &&
@@ -458,7 +457,9 @@ public sealed partial class SamusProjectileSystem
         // `$90:AECE` walks the complete ten-slot arrays from byte index $12 down to zero.
         // Bombs were handled by the companion class first; preserve the ordinary half's
         // descending $08->$00 order here because instruction deletion changes the counter.
-        for (int slotIndex = SlotCount - 1; slotIndex >= 0; slotIndex--)
+        // The HUD producer can activate X-ray during this alpha pass. Native checks
+        // the newly published freeze flag before HandleProjectile, not only at entry.
+        for (int slotIndex = SlotCount - 1; !samus.Xray.TimeIsFrozen && slotIndex >= 0; slotIndex--)
         {
             SamusProjectileSlot slot = _slots[slotIndex];
             if (slot.InstructionPointer == 0)

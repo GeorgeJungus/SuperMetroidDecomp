@@ -35,11 +35,11 @@ public sealed partial class SamusProjectileSystem
 
         int directionOffset = slot.PackedDirection.DirectionIndex * 2;
         slot.XVelocity = unchecked((short)(slot.XVelocity +
-            unchecked((short)ReadWord(
+            unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
                 bus,
                 SamusProjectileRomData.Beams.XAccelerations + directionOffset))));
         slot.YVelocity = unchecked((short)(slot.YVelocity +
-            unchecked((short)ReadWord(
+            unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
                 bus,
                 SamusProjectileRomData.Beams.YAccelerations + directionOffset))));
 
@@ -63,14 +63,15 @@ public sealed partial class SamusProjectileSystem
         };
 
         if (collided)
-        {
             KillBeam(bus, slot);
-            return true;
-        }
 
+        // $90:AF00 checks the movement window after the direction handler even
+        // when collision changed the beam into an explosion. KillBeam moves its
+        // origin to the contact edge, which can put an otherwise retained shot
+        // outside that window on this very frame.
         DeleteIfOutsideMovementWindow(slot, layer1X, layer1Y);
 
-        return false;
+        return collided;
     }
 
     private void RunWaveBeamPreInstruction(
@@ -134,11 +135,11 @@ public sealed partial class SamusProjectileSystem
     {
         int direction = slot.PackedDirection.DirectionIndex;
         slot.XVelocity = unchecked((short)(slot.XVelocity +
-            unchecked((short)ReadWord(
+            unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
                 bus,
                 SamusProjectileRomData.Beams.XAccelerations + direction * 2))));
         slot.YVelocity = unchecked((short)(slot.YVelocity +
-            unchecked((short)ReadWord(
+            unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
                 bus,
                 SamusProjectileRomData.Beams.YAccelerations + direction * 2))));
 
@@ -153,7 +154,7 @@ public sealed partial class SamusProjectileSystem
                 slot.XPosition,
                 slot.XSubposition,
                 slot.XVelocity);
-            ScanHorizontalShotReactions(level, slot, roomPlms);
+            ScanHorizontalWaveShotReactions(level, slot, roomPlms);
         }
         if (direction is 0 or 4 or 5 or 9 or 1 or 3 or 6 or 8)
         {
@@ -161,7 +162,7 @@ public sealed partial class SamusProjectileSystem
                 slot.YPosition,
                 slot.YSubposition,
                 slot.YVelocity);
-            ScanVerticalShotReactions(level, slot, roomPlms);
+            ScanVerticalWaveShotReactions(level, slot, roomPlms);
         }
 
         DeleteIfOutsideMovementWindow(slot, layer1X, layer1Y);
@@ -195,11 +196,11 @@ public sealed partial class SamusProjectileSystem
         // acceleration as beams. On the ignition frame Missile_Func1 below replaces velocity,
         // so this addition is intentionally overwritten; subsequent frames retain it.
         slot.XVelocity = unchecked((short)(slot.XVelocity +
-            unchecked((short)ReadWord(
+            unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
                 bus,
                 SamusProjectileRomData.Beams.XAccelerations + direction * 2))));
         slot.YVelocity = unchecked((short)(slot.YVelocity +
-            unchecked((short)ReadWord(
+            unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
                 bus,
                 SamusProjectileRomData.Beams.YAccelerations + direction * 2))));
 
@@ -207,18 +208,18 @@ public sealed partial class SamusProjectileSystem
         {
             // `$90:C301` is the literal `$0100` ignition increment. Crossing into a nonzero
             // high byte re-runs `$90:B1F3` with that word as base 8.8 speed. A normal missile
-            // crosses on its first alpha pass and therefore begins at exactly one pixel/frame.
+            // crosses on its first alpha pass: one pixel/frame plus native inheritance.
             slot.Variable = unchecked((ushort)(slot.Variable + 0x0100));
             if ((slot.Variable & 0xff00) != 0)
-                InitializeDirectionalVelocity(slot, unchecked((short)slot.Variable));
+                InitializeDirectionalVelocity(bus, slot, unchecked((short)slot.Variable));
         }
         else
         {
             int acceleration = SamusProjectileRomData.NonBeam.MissileAccelerations + direction * 4;
             slot.XVelocity = unchecked((short)(slot.XVelocity +
-                unchecked((short)ReadWord(bus, acceleration))));
+                unchecked((short)SamusProjectileMotionDefinitions.ReadWord(bus, acceleration))));
             slot.YVelocity = unchecked((short)(slot.YVelocity +
-                unchecked((short)ReadWord(bus, acceleration + 2))));
+                unchecked((short)SamusProjectileMotionDefinitions.ReadWord(bus, acceleration + 2))));
         }
 
         bool collided = direction switch
@@ -232,13 +233,13 @@ public sealed partial class SamusProjectileSystem
                 $"Missile slot contains invalid direction ${direction:X2}."),
         };
         if (collided)
-        {
             KillMissile(bus, slot, sharedProjectiles);
-            return true;
-        }
 
+        // The native missile direction handler may create an explosion just
+        // beyond the retention boundary. Its caller still runs the offscreen
+        // check on that same frame, after impact sound/cooldown side effects.
         DeleteIfOutsideMovementWindow(slot, layer1X, layer1Y);
-        return false;
+        return collided;
     }
 
     private bool RunSuperMissilePreInstruction(
@@ -277,7 +278,7 @@ public sealed partial class SamusProjectileSystem
             slot.Variable = unchecked((ushort)(slot.Variable + 0x0100));
             if ((slot.Variable & 0xff00) != 0)
             {
-                InitializeDirectionalVelocity(slot, unchecked((short)slot.Variable));
+                InitializeDirectionalVelocity(bus, slot, unchecked((short)slot.Variable));
                 SpawnSuperMissileLink(bus, samus, slot);
             }
         }
@@ -286,9 +287,9 @@ public sealed partial class SamusProjectileSystem
             int acceleration =
                 SamusProjectileRomData.NonBeam.SuperMissileAccelerations + direction * 4;
             slot.XVelocity = unchecked((short)(slot.XVelocity +
-                unchecked((short)ReadWord(bus, acceleration))));
+                unchecked((short)SamusProjectileMotionDefinitions.ReadWord(bus, acceleration))));
             slot.YVelocity = unchecked((short)(slot.YVelocity +
-                unchecked((short)ReadWord(bus, acceleration + 2))));
+                unchecked((short)SamusProjectileMotionDefinitions.ReadWord(bus, acceleration + 2))));
         }
 
         bool collided = false;
@@ -587,9 +588,7 @@ public sealed partial class SamusProjectileSystem
             if (block.Bts.SlopeFlipsVertically)
                 yInBlock ^= 0x000f;
 
-            int height = bus.ReadByte(
-                SamusProjectileRomData.Collision.NonSquareSlopeDefinitions +
-                    slopeShape * 16 + xInBlock) & 0x1f;
+            int height = SlopeHeightDefinitions.Read(slopeShape, xInBlock);
             return height <= yInBlock;
         }
 
@@ -611,7 +610,7 @@ public sealed partial class SamusProjectileSystem
                 quadrant ^= 1;
         }
 
-        return bus.ReadByte(SamusProjectileRomData.Collision.SquareSlopeDefinitions + quadrant) != 0;
+        return SquareSlopeDefinitions.SamusQuadrants[quadrant] != 0;
     }
 
 }

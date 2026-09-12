@@ -27,7 +27,10 @@ public sealed partial class RoomEnemySystem
 
             case PhantoonInstructionCodes.SetupEyeOpenPhantoonState:
                 BeginPhantoonEyeTracking(state);
-                return true;
+                // A0:808A resumes its local instruction cursor after the callback.
+                // The following Sleep overwrites this eye's callback-installed list;
+                // the body-owned list change still survives on its separate actor.
+                return false;
 
             case PhantoonInstructionCodes.PickNewPhantoonPattern:
                 PickPhantoonSecondRoundPattern(state, nmiFrameCounter8);
@@ -51,10 +54,7 @@ public sealed partial class RoomEnemySystem
         body.InstructionTimer = 1;
         body.CurrentInstruction = PhantoonInstructionLists.EyeHitboxBody;
         body.Properties = body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-        body.VariableE = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Phantoon.FirstRoundHidingTimerWords +
-                (_nextRandom!() & 7) * 2);
+        body.VariableE = PhantoonTimerDefinitions.VulnerableWindow[_nextRandom!() & 7];
         body.VariableF = (ushort)PhantoonAiFunction.EyeTracksSamus;
         state.Eye!.InstructionTimer = 1;
         state.Eye.CurrentInstruction = PhantoonInstructionLists.EyeCentered;
@@ -67,10 +67,7 @@ public sealed partial class RoomEnemySystem
         RoomEnemySlot body = state.Body;
         RoomEnemySlot eye = state.Eye!;
         body.VariableE = 60;
-        eye.VariableA = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Phantoon.EyeClosedTimerWords +
-                (_nextRandom!() & 7) * 2);
+        eye.VariableA = PhantoonTimerDefinitions.EyeClosed[_nextRandom!() & 7];
         if ((nmiFrameCounter8 & 1) != 0)
         {
             if (eye.VariableC == 0)

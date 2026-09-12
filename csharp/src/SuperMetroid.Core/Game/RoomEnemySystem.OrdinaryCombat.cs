@@ -651,11 +651,13 @@ public sealed partial class RoomEnemySystem
     /// Runs common normal-enemy shot AI for ordinary radius-based translated actors. One
     /// projectile may resolve per enemy per pass, matching the native collision-handler exit.
     /// </summary>
+    /// <param name="onlyNativeEnemyIndex">Current EnemyMain slot, or null for a standalone whole-population audit.</param>
     public int ResolveOrdinaryProjectileHits(
         ISnesAddressSpace bus,
         SamusProjectileSystem projectiles,
         SamusBombProjectileSystem sharedProjectiles,
-        SamusState? samus = null)
+        SamusState? samus = null,
+        ushort? onlyNativeEnemyIndex = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(projectiles);
@@ -665,6 +667,8 @@ public sealed partial class RoomEnemySystem
         int hitCount = 0;
         foreach (ushort nativeIndex in _interactiveEnemyIndexes)
         {
+            if (onlyNativeEnemyIndex.HasValue && nativeIndex != onlyNativeEnemyIndex.Value)
+                continue;
             RoomEnemySlot enemy = SlotFromNativeIndex(nativeIndex);
             bool isYard = enemy.EnemyDefinitionPointer == YardDefinition &&
                 enemy.Definition.ShotAiPointer == YardShotAi;
@@ -1554,7 +1558,7 @@ public sealed partial class RoomEnemySystem
                     // The packed beam type uses bit three for Plasma; other families do not
                     // set that low bit in their ordinary projectile words.
                     if ((projectileType & 0x0008) != 0)
-                        enemy.InvincibilityTimer = 16;
+                        enemy.InvincibilityTimer = EnemyShotTiming.PlasmaInvincibilityFrames;
 
                     bool lethal = damage >= enemy.Health;
                     bool freezeInsteadOfKilling = lethal &&
@@ -2200,8 +2204,8 @@ public sealed partial class RoomEnemySystem
         return hitCount;
     }
 
-    private bool IsLiteralNoOpEnemyAi(byte bank, ushort pointer) =>
-        pointer != 0 && _bus!.ReadByte((bank << 16) | pointer) == 0x6b;
+    private static bool IsLiteralNoOpEnemyAi(byte bank, ushort pointer) =>
+        EnemyShotCallbackDefinitions.IsLiteralNoOp(bank, pointer);
 
     /// <summary>
     /// Tests the two engine-owned no-op callback addresses checked directly by
@@ -2418,13 +2422,10 @@ public sealed partial class RoomEnemySystem
                 reactionPointer == BotwoonPowerBombAi;
             bool isCrocomire = enemy.EnemyDefinitionPointer == CrocomireDefinition &&
                 reactionPointer == CrocomirePowerBombAi;
-            // Several banks install a one-byte `RTL` callback when an enemy must receive
-            // the native power-bomb collision prelude but deliberately take no damage.
-            // Recognize the executable contract itself instead of maintaining a bespoke
-            // definition list: Etecoon and the growing shutter both use bank-local $804C,
-            // and any future retail header pointing at a literal RTL has identical meaning.
-            bool isLiteralNoOpReaction = reactionPointer != 0 &&
-                bus.ReadByte((enemy.Definition.Bank << 16) | reactionPointer) == 0x6b;
+            // Literal no-ops still receive the native collision prelude. Classify their
+            // compiled bank-qualified identities without fetching executable ROM bytes.
+            bool isLiteralNoOpReaction = EnemyPowerBombCallbackDefinitions.IsLiteralNoOp(
+                enemy.Definition.Bank, reactionPointer);
             bool isVerticalShutterReaction =
                 IsVerticalShutterDefinition(enemy.EnemyDefinitionPointer) &&
                 reactionPointer == VerticalShutterPowerBombAi;

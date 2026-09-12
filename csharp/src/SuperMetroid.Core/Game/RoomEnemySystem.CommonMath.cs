@@ -8,11 +8,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const int LinearEnemySpeedTable = 0xa08187;
-    private const int QuadraticEnemySpeedTable = 0xa0838f;
-    private const int SharedEightBitSineTable = 0xa0b143;
-    private const int SharedUnsignedSineTable = 0xa0b7ee;
-
     /// <summary>
     /// Ports <c>CalculateAngleOf_12_14_Offset</c> at $A0:C0AF. Zero points upward and the
     /// result advances clockwise in 256 units per turn, matching bank-$A0 enemy callers.
@@ -35,7 +30,11 @@ public sealed partial class RoomEnemySystem
 
         if (absoluteY < absoluteX)
         {
-            int divided = absoluteX == 0 ? 0 : (absoluteY << 8) / absoluteX;
+            // The routine chooses its octant using words, then writes only bytes
+            // to the hardware divider. Preserve overflow rather than extending
+            // its intended +/-255 range with a more accurate host calculation.
+            int divided = SnesUnsignedDivision.Quotient(
+                unchecked((ushort)(absoluteY << 8)), unchecked((byte)absoluteX));
             return quadrant switch
             {
                 0 => unchecked((byte)((divided >> 3) + SnesAngle.QuarterTurn.TableIndex)),
@@ -45,7 +44,8 @@ public sealed partial class RoomEnemySystem
             };
         }
 
-        int inverseDivided = absoluteY == 0 ? 0 : (absoluteX << 8) / absoluteY;
+        int inverseDivided = SnesUnsignedDivision.Quotient(
+            unchecked((ushort)(absoluteX << 8)), unchecked((byte)absoluteY));
         return quadrant switch
         {
             0 => unchecked((byte)(SnesAngle.HalfTurn.TableIndex - (inverseDivided >> 3))),
@@ -99,10 +99,8 @@ public sealed partial class RoomEnemySystem
     /// <paramref name="byteOffset"/> is the native byte index, including the four-byte
     /// positive/negative half selector used by several enemy parameter formats.
     /// </summary>
-    private (short Whole, ushort Fraction) ReadLinearEnemySpeed(ushort byteOffset) =>
-        (
-            unchecked((short)ReadWord(_bus!, LinearEnemySpeedTable + byteOffset)),
-            ReadWord(_bus!, LinearEnemySpeedTable + byteOffset + 2));
+    private static (short Whole, ushort Fraction) ReadLinearEnemySpeed(ushort byteOffset) =>
+        EnemyLinearSpeedDefinitions.Read(byteOffset);
 
     /// <summary>
     /// Reads one signed 16.16 entry from <c>CommonEnemySpeeds_QuadraticallyIncreasing</c>.
@@ -110,16 +108,9 @@ public sealed partial class RoomEnemySystem
     /// negative half uses the separately stored, bug-compatible ROM negation rather than
     /// negating the positive host integer.
     /// </summary>
-    private int ReadQuadraticEnemySpeed(ushort tableIndex, bool negative)
-    {
-        int entryAddress = QuadraticEnemySpeedTable + tableIndex * 8;
-        int componentOffset = negative ? 4 : 0;
-        ushort subvelocity = ReadWord(_bus!, entryAddress + componentOffset);
-        short wholeVelocity = unchecked((short)ReadWord(
-            _bus!,
-            entryAddress + componentOffset + 2));
-        return unchecked((wholeVelocity << 16) | subvelocity);
-    }
+    private static int ReadQuadraticEnemySpeed(ushort tableIndex, bool negative) =>
+        EnemyQuadraticSpeedDefinitions.ReadDisplacement(
+            tableIndex * EnemyQuadraticSpeedDefinitions.RecordSize + (negative ? 4 : 0));
 
     /// <summary>
     /// Ports the integer result of <c>EightBitSineMultiplication</c> at $A0:B0DA. The SNES
@@ -128,22 +119,22 @@ public sealed partial class RoomEnemySystem
     /// <c>-floor(product / 256)</c> therefore preserves its documented negative-fraction bug;
     /// <c>Math.Sin</c> or a normal fixed-point negation would disagree by one pixel.
     /// </summary>
-    private int ReadEightBitSineProduct(ushort angle, ushort radius)
+    private static int ReadEightBitSineProduct(ushort angle, ushort radius)
     {
         int byteAngle = angle & 0xff;
-        int sample = _bus!.ReadByte(SharedEightBitSineTable + (byteAngle & 0x7f));
+        int sample = EnemyTrigonometryTables.EightBitHalfWave[byteAngle & 0x7f];
         int magnitude = sample * (radius & 0xff) >> 8;
         return byteAngle < 0x80 ? magnitude : -magnitude;
     }
 
     /// <summary>Ports <c>EightBitCosineMultiplication</c> at $A0:B0B2.</summary>
-    private int ReadEightBitCosineProduct(ushort angle, ushort radius) =>
+    private static int ReadEightBitCosineProduct(ushort angle, ushort radius) =>
         ReadEightBitSineProduct(
             unchecked((ushort)(angle + SnesAngle.QuarterTurn.TableIndex)),
             radius);
 
     /// <summary>Ports <c>EightBitNegativeSineMultiplication</c> at $A0:B0C6.</summary>
-    private int ReadEightBitNegativeSineProduct(ushort angle, ushort radius) =>
+    private static int ReadEightBitNegativeSineProduct(ushort angle, ushort radius) =>
         ReadEightBitSineProduct(
             unchecked((ushort)(angle + SnesAngle.HalfTurn.TableIndex)),
             radius);
@@ -153,12 +144,12 @@ public sealed partial class RoomEnemySystem
     /// multiplier, including its independent whole/fraction negation bug. Evir needs both
     /// words for projectile motion; callers that only need pixels use the helpers above.
     /// </summary>
-    private (short Whole, ushort Fraction) ReadEightBitSineFixedProduct(
+    private static (short Whole, ushort Fraction) ReadEightBitSineFixedProduct(
         ushort angle,
         ushort radius)
     {
         int byteAngle = angle & 0xff;
-        int sample = _bus!.ReadByte(SharedEightBitSineTable + (byteAngle & 0x7f));
+        int sample = EnemyTrigonometryTables.EightBitHalfWave[byteAngle & 0x7f];
         ushort product = unchecked((ushort)(sample * (radius & 0xff)));
         ushort whole = unchecked((ushort)(product >> 8));
         ushort fraction = unchecked((ushort)(product << 8));
@@ -172,14 +163,14 @@ public sealed partial class RoomEnemySystem
         return (unchecked((short)whole), fraction);
     }
 
-    private (short Whole, ushort Fraction) ReadEightBitCosineFixedProduct(
+    private static (short Whole, ushort Fraction) ReadEightBitCosineFixedProduct(
         ushort angle,
         ushort radius) =>
         ReadEightBitSineFixedProduct(
             unchecked((ushort)(angle + SnesAngle.QuarterTurn.TableIndex)),
             radius);
 
-    private (short Whole, ushort Fraction) ReadEightBitNegativeSineFixedProduct(
+    private static (short Whole, ushort Fraction) ReadEightBitNegativeSineFixedProduct(
         ushort angle,
         ushort radius) =>
         ReadEightBitSineFixedProduct(
@@ -194,13 +185,13 @@ public sealed partial class RoomEnemySystem
     /// Keeping this table-backed avoids host floating-point rounding and makes the raw
     /// velocity words directly comparable with the SNES multiplication result.
     /// </summary>
-    private int ReadUnsignedSineMagnitudeProduct(
+    private static int ReadUnsignedSineMagnitudeProduct(
         ushort angle,
         ushort magnitude,
         ushort angleOffset)
     {
         int tableIndex = unchecked((ushort)(angle + angleOffset)) & 0x007f;
-        ushort sample = ReadWord(_bus!, SharedUnsignedSineTable + tableIndex * 2);
+        ushort sample = EnemyTrigonometryTables.UnsignedHalfWave[tableIndex];
         uint product = (uint)sample * magnitude;
         return unchecked((int)product);
     }

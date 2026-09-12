@@ -18,10 +18,6 @@ static void VerifySamusSlopePhysics()
 
     // Shape $12 selects multiplier-table word index 2*$12+1 = $25. Retail ROM stores
     // $00C0 there, causing a grounded 1.0 displacement to become 0.C000.
-    WriteTestWord(
-        bus,
-        SamusMovementRomData.Slopes.HorizontalMultipliers + (2 * 0x12 + 1) * 2,
-        0x00c0);
     AssertEqual(
         0x0000c000,
         SamusSlopePhysics.ScaleGroundedHorizontalDisplacement(bus, 0x12, 0x00010000, verticalSpeed: 0),
@@ -41,13 +37,10 @@ static void VerifySamusSlopePhysics()
         SamusSlopePhysics.ScaleGroundedHorizontalDisplacement(bus, 0x12, 0x00010000, verticalSpeed: 1),
         "airborne Samus does not receive grounded slope scaling");
 
-    // Seed two explicit samples in shape $12's 16-byte row. BTS bit $40 mirrors X=0 to
-    // sample 15, proving the profile selection comes from ROM rather than a line formula.
-    int shapeTwelveRow = SamusMovementRomData.Slopes.AlignmentHeights + 16 * 0x12;
-    bus.WriteByte(shapeTwelveRow + 0, 8);
-    bus.WriteByte(shapeTwelveRow + 15, 3);
-    AssertEqual(8, SamusSlopePhysics.ReadAlignmentHeight(bus, 0x12, 0), "slope unmirrored height sample");
-    AssertEqual(3, SamusSlopePhysics.ReadAlignmentHeight(bus, 0x52, 0), "slope mirrored height sample");
+    // Authored shape $12 runs from height 16 to 1. BTS bit $40 mirrors X=0 to
+    // sample 15; use the actual compiled geometry rather than replacing ROM samples.
+    AssertEqual(16, SamusSlopePhysics.ReadAlignmentHeight(bus, 0x12, 0), "slope unmirrored height sample");
+    AssertEqual(1, SamusSlopePhysics.ReadAlignmentHeight(bus, 0x52, 0), "slope mirrored height sample");
 
     // A type-1/BTS-$12 block occupies (0,1). At center Y=21 with radius 5, Samus's bottom
     // is Y=25 (low nibble 9). Height 8 yields correction 8-9-1 = -2, so $94:87F4 moves
@@ -60,7 +53,7 @@ static void VerifySamusSlopePhysics()
     SlopeAlignmentResult aligned = SamusSlopePhysics.AlignYPosition(
         bus,
         level,
-        xPosition: 0,
+        xPosition: 8,
         yPosition: 21,
         yRadius: 5);
     AssertEqual(19, aligned.YPosition, "non-square floor slope whole-pixel Y correction");
@@ -70,14 +63,14 @@ static void VerifySamusSlopePhysics()
     SlopeAlignmentResult disabled = SamusSlopePhysics.AlignYPosition(
         bus,
         level,
-        xPosition: 0,
+        xPosition: 8,
         yPosition: 21,
         yRadius: 5,
         horizontalSlopeCollisionEnabled: false);
     AssertEqual(21, disabled.YPosition, "disabled horizontal slope collision preserves Y");
     AssertTrue(!disabled.Adjusted, "disabled horizontal slope collision preserves adjusted flag");
 
-    Console.WriteLine("  Samus slopes: ROM multiplier, mirrored height samples, and non-square Y alignment agree.");
+    Console.WriteLine("  Samus slopes: compiled native multiplier, mirrored height samples, and non-square Y alignment agree.");
 }
 
 /// <summary>
@@ -87,11 +80,6 @@ static void VerifySamusSlopePhysics()
 static void VerifySamusBlockCollision()
 {
     var bus = new TestAddressSpace();
-    WriteTestWord(
-        bus,
-        SamusMovementRomData.Slopes.HorizontalMultipliers + (2 * 0x12 + 1) * 2,
-        0x00c0);
-    bus.WriteByte(SamusMovementRomData.Slopes.AlignmentHeights + 16 * 0x12, 8);
 
     const int width = 4;
     const int height = 4;
@@ -109,7 +97,7 @@ static void VerifySamusBlockCollision()
     // Horizontal type-1 processing first scales 1.0 to 0.C000, then $94:87F4 raises Y.
     var slopeBody = new SamusKinematicsState
     {
-        XPosition = 16,
+        XPosition = 24,
         YPosition = 21,
         XRadius = 5,
         YRadius = 5,
@@ -120,7 +108,7 @@ static void VerifySamusBlockCollision()
         slopeBody,
         displacement: 0x00010000);
     AssertEqual(0x0000c000, slopeMove.AcceptedDisplacement, "horizontal scan applies BTS $12 multiplier");
-    AssertEqual(16, slopeBody.XPosition, "subpixel slope move preserves whole X");
+    AssertEqual(24, slopeBody.XPosition, "subpixel slope move preserves whole X");
     AssertEqual(0xc000, slopeBody.XSubposition, "subpixel slope move updates X fraction");
     AssertEqual(19, slopeBody.YPosition, "post-horizontal scan aligns non-square floor Y");
     AssertTrue(slopeMove.PositionAdjustedBySlope, "horizontal scan reports slope adjustment");
@@ -129,7 +117,7 @@ static void VerifySamusBlockCollision()
     // targets bottom 24; height 8 yields correction -1 and clips the accepted move to zero.
     var groundedBody = new SamusKinematicsState
     {
-        XPosition = 16,
+        XPosition = 24,
         YPosition = 19,
         XRadius = 5,
         YRadius = 5,
@@ -580,13 +568,8 @@ static void VerifySamusGroundedMovement()
     WriteTestWord(bus, 0x909f6b, 0x8000); // deceleration fraction
 
     // Shape $12 scales grounded horizontal displacement by $00C0/256 = 3/4 and exposes an
-    // eight-pixel surface at X nibble zero. Row one is an uninterrupted two-block floor so
+    // eight-pixel surface at X nibble eight. Row one is an uninterrupted two-block floor so
     // the radius scan can visit either column without introducing another dispatcher type.
-    WriteTestWord(
-        bus,
-        SamusMovementRomData.Slopes.HorizontalMultipliers + (2 * 0x12 + 1) * 2,
-        0x00c0);
-    bus.WriteByte(SamusMovementRomData.Slopes.AlignmentHeights + 16 * 0x12, 8);
     RoomLevelData level = CreateRoom(
         2,
         3,
@@ -594,7 +577,7 @@ static void VerifySamusGroundedMovement()
         [0, 0, 0x12, 0x12, 0, 0]);
 
     var running = new SamusState { Pose = SamusPoseIds.MovingRightNormalPose };
-    running.Kinematics.XPosition = 16;
+    running.Kinematics.XPosition = 24;
     running.Kinematics.YPosition = 19;
     running.Kinematics.XRadius = 5;
     running.Kinematics.YRadius = 5;
@@ -640,7 +623,7 @@ static void VerifySamusGroundedMovement()
     // Standing executes its zero-base MoveX/grounding calls before clearing momentum. Base
     // speed itself is not included in Move_NoBaseSpeed_X, so the body remains on the same X.
     var standing = new SamusState { Pose = SamusPoseIds.FacingRightNormalPose };
-    standing.Kinematics.XPosition = 16;
+    standing.Kinematics.XPosition = 24;
     standing.Kinematics.YPosition = 19;
     standing.Kinematics.XRadius = 5;
     standing.Kinematics.YRadius = 5;
@@ -756,21 +739,8 @@ static void VerifySamusGroundedReversal()
 {
     var bus = new TestAddressSpace();
 
-    // Both ordinary running directions use movement type one's $90:9F61 record. The turn
-    // handler uses movement type $0E and therefore reads $90:9FFD. These fixture words are
-    // shaped like the retail records but deliberately simple enough to audit by inspection.
-    WriteTestWord(bus, 0x909f61, 0x0000);
-    WriteTestWord(bus, 0x909f63, 0x3000);
-    WriteTestWord(bus, 0x909f65, 0x0002);
-    WriteTestWord(bus, 0x909f67, 0xc000);
-    WriteTestWord(bus, 0x909f69, 0x0000);
-    WriteTestWord(bus, 0x909f6b, 0x8000);
-    WriteTestWord(bus, 0x909ffd, 0x0000);
-    WriteTestWord(bus, 0x909fff, 0x3000);
-    WriteTestWord(bus, 0x90a001, 0x0002);
-    WriteTestWord(bus, 0x90a003, 0xc000);
-    WriteTestWord(bus, 0x90a005, 0x0000);
-    WriteTestWord(bus, 0x90a007, 0x4000);
+    // Running and turning resolve their compiled native rows independently. Both have
+    // 0.8000 deceleration, while only running has the 2.C000 maximum.
 
     // A broad row of ordinary type-$8 solids removes slope scaling from this test. Center
     // Y=11 with radius 5 rests exactly on the row-one top edge at physical Y=16.
@@ -849,8 +819,8 @@ static void VerifySamusGroundedReversal()
         level,
         turnTowardLeft,
         nmiFrameCounter: 0);
-    AssertEqual(0xc000, turnTowardLeft.HorizontalSpeed.BaseSubspeed, "left-turn deceleration amount");
-    AssertEqual(0x0000c000, carriedRight.Horizontal.AcceptedDisplacement, "left-turn carries rightward momentum");
+    AssertEqual(0x8000, turnTowardLeft.HorizontalSpeed.BaseSubspeed, "left-turn native deceleration amount");
+    AssertEqual(0x00008000, carriedRight.Horizontal.AcceptedDisplacement, "left-turn carries rightward momentum");
 
     // Pose $26 is the mirror: it displays a right-facing turn but carries old momentum to
     // the left. This is not a host sign choice; it is the other branch of $90:8EA9.
@@ -866,7 +836,7 @@ static void VerifySamusGroundedReversal()
         level,
         turnTowardRight,
         nmiFrameCounter: 1);
-    AssertEqual(-0x0000c000, carriedLeft.Horizontal.AcceptedDisplacement, "right-turn carries leftward momentum");
+    AssertEqual(-0x00008000, carriedLeft.Horizontal.AcceptedDisplacement, "right-turn carries leftward momentum");
 
     // Underflow clears speed and mode inside $90:9A7E before direction dispatch. The last
     // turn frame consequently requests exactly zero rather than crossing into new motion.
@@ -1214,24 +1184,8 @@ static void VerifySamusMoonwalking()
 {
     var bus = new TestAddressSpace();
 
-    // `$90:9F55 + 10h * 0Ch = $90:A015`. Use an unmistakable quarter-pixel acceleration
-    // with a two-pixel cap and eighth-pixel deceleration; all stable moonwalk records must
-    // select this entry instead of borrowing running's type-one record.
-    WriteTestWord(bus, 0x90a015, 0x0000);
-    WriteTestWord(bus, 0x90a017, 0x4000);
-    WriteTestWord(bus, 0x90a019, 0x0002);
-    WriteTestWord(bus, 0x90a01b, 0x0000);
-    WriteTestWord(bus, 0x90a01d, 0x0000);
-    WriteTestWord(bus, 0x90a01f, 0x2000);
-
-    // `$BF-$C4` dispatch through ordinary grounded-turn movement type `$0E`, whose own
-    // deceleration record remains independently visible during their three art frames.
-    WriteTestWord(bus, 0x909ffd, 0x0000);
-    WriteTestWord(bus, 0x909fff, 0x4000);
-    WriteTestWord(bus, 0x90a001, 0x0002);
-    WriteTestWord(bus, 0x90a003, 0x0000);
-    WriteTestWord(bus, 0x90a005, 0x0000);
-    WriteTestWord(bus, 0x90a007, 0x2000);
+    // Moonwalk's native row accelerates at 0.C000 and caps at 0.8000; it must not
+    // borrow running's faster cap. Turn-art poses still dispatch their own native row.
 
     (byte Pose, byte[] Definition, byte Fallback, int Direction)[] stable =
     [
@@ -1381,7 +1335,7 @@ static void VerifySamusMoonwalking()
         walker.Kinematics.YRadius = 5;
         GroundedMovementResult movement = SamusGroundedMovement.StepMoonwalking(
             bus, floor, walker, nmiFrameCounter: 0);
-        AssertEqual(direction * 0x4000, movement.Horizontal.AcceptedDisplacement,
+        AssertEqual(direction * 0x8000, movement.Horizontal.AcceptedDisplacement,
             $"moonwalk ${pose:X2} uses literal reversed direction");
         AssertTrue(movement.Vertical.Collided, $"moonwalk ${pose:X2} probes floor");
     }
@@ -1404,7 +1358,7 @@ static void VerifySamusMoonwalking()
         floor,
         momentumMoonwalk,
         nmiFrameCounter: 0);
-    AssertEqual(0x00014000, momentumMoonwalkFrame.Horizontal.AcceptedDisplacement,
+    AssertEqual(0x00018000, momentumMoonwalkFrame.Horizontal.AcceptedDisplacement,
         "moonwalk preserves owned extra run speed");
 
     var unownedMoonwalk = new SamusState
@@ -1421,7 +1375,7 @@ static void VerifySamusMoonwalking()
         floor,
         unownedMoonwalk,
         nmiFrameCounter: 0);
-    AssertEqual(0x00004000, unownedMoonwalkFrame.Horizontal.AcceptedDisplacement,
+    AssertEqual(0x00008000, unownedMoonwalkFrame.Horizontal.AcceptedDisplacement,
         "moonwalk clears unowned extra run speed");
     AssertEqual(0, unownedMoonwalk.HorizontalSpeed.ExtraRunSpeed,
         "moonwalk publishes native unowned-speed zero write");

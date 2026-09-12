@@ -9,20 +9,8 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    // $A0:C435. Bit seven of an entry is the carry result returned by the native square-
-    // slope reactor. The low two bits are unused by this host translation but are retained
-    // literally so a debugger can compare the lookup with the ROM table.
-    private static readonly byte[] SquareSlopeCollisionTable =
-    [
-        0x00, 0x01, 0x82, 0x83,
-        0x00, 0x81, 0x02, 0x83,
-        0x00, 0x01, 0x02, 0x83,
-        0x00, 0x81, 0x82, 0x83,
-        0x80, 0x81, 0x82, 0x83,
-    ];
-
     /// <summary>Ports <c>MoveEnemyRightBy_14_12_IgnoreSlopes</c> at $A0:C6AB.</summary>
-    private static bool MoveEnemyHorizontallyIgnoringNonSquareSlopes(
+    private bool MoveEnemyHorizontallyIgnoringNonSquareSlopes(
         RoomLevelData level,
         RoomEnemySlot slot,
         int displacement) =>
@@ -37,7 +25,7 @@ public sealed partial class RoomEnemySystem
     /// retain their native half-tile geometry; only non-square slopes consume direct-page
     /// flag $4000 and become solid walls.
     /// </summary>
-    private static bool MoveEnemyHorizontallyTreatingSlopesAsWalls(
+    private bool MoveEnemyHorizontallyTreatingSlopesAsWalls(
         RoomLevelData level,
         RoomEnemySlot slot,
         int displacement) =>
@@ -51,7 +39,7 @@ public sealed partial class RoomEnemySystem
     /// Shared body of the three native horizontal enemy movers. The remaining $8000
     /// process-slopes mode will reuse this seam when its first retail caller is translated.
     /// </summary>
-    private static bool MoveEnemyHorizontally(
+    private bool MoveEnemyHorizontally(
         RoomLevelData level,
         RoomEnemySlot slot,
         int displacement,
@@ -278,7 +266,7 @@ public sealed partial class RoomEnemySystem
         return false;
     }
 
-    private static bool EnemyHorizontalProbeIsSolid(
+    private bool EnemyHorizontalProbeIsSolid(
         RoomLevelData level,
         RoomEnemySlot slot,
         int blockX,
@@ -311,9 +299,9 @@ public sealed partial class RoomEnemySystem
                 spanMinusOne),
             RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension =>
                 false, // A zero-offset extension resolves to air.
+            RoomCollisionType.SpikeBlock => ReactToEnemySpikeBlock(level, blockIndex, block),
             RoomCollisionType.SolidBlock or
             RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpikeBlock or
             RoomCollisionType.SpecialBlock or
             RoomCollisionType.ShootableBlock or
             RoomCollisionType.GrappleBlock or
@@ -361,9 +349,9 @@ public sealed partial class RoomEnemySystem
                 remaining,
                 spanMinusOne),
             RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension => false,
+            RoomCollisionType.SpikeBlock => ReactToEnemySpikeBlock(level, blockIndex, block),
             RoomCollisionType.SolidBlock or
             RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpikeBlock or
             RoomCollisionType.SpecialBlock or
             RoomCollisionType.ShootableBlock or
             RoomCollisionType.GrappleBlock or
@@ -426,17 +414,17 @@ public sealed partial class RoomEnemySystem
         if (remaining == 0)
         {
             if (((slot.YRadius + slot.YPosition - 1) & 8) == 0)
-                return (SquareSlopeCollisionTable[tableIndex] & 0x80) != 0;
+                return (SquareSlopeDefinitions.EnemyQuadrants[tableIndex] & 0x80) != 0;
         }
         else if (remaining == spanMinusOne &&
                  ((slot.YPosition - slot.YRadius) & 8) != 0)
         {
-            return (SquareSlopeCollisionTable[tableIndex ^ 2] & 0x80) != 0;
+            return (SquareSlopeDefinitions.EnemyQuadrants[tableIndex ^ 2] & 0x80) != 0;
         }
 
-        if ((SquareSlopeCollisionTable[tableIndex] & 0x80) != 0)
+        if ((SquareSlopeDefinitions.EnemyQuadrants[tableIndex] & 0x80) != 0)
             return true;
-        return (SquareSlopeCollisionTable[tableIndex ^ 2] & 0x80) != 0;
+        return (SquareSlopeDefinitions.EnemyQuadrants[tableIndex ^ 2] & 0x80) != 0;
     }
 
     private static bool SquareVerticalSlopeIsSolid(
@@ -451,17 +439,17 @@ public sealed partial class RoomEnemySystem
         if (remaining == 0)
         {
             if (((slot.XRadius + slot.XPosition - 1) & 8) == 0)
-                return (SquareSlopeCollisionTable[tableIndex] & 0x80) != 0;
+                return (SquareSlopeDefinitions.EnemyQuadrants[tableIndex] & 0x80) != 0;
         }
         else if (remaining == spanMinusOne &&
                  ((slot.XPosition - slot.XRadius) & 8) != 0)
         {
-            return (SquareSlopeCollisionTable[tableIndex ^ 1] & 0x80) != 0;
+            return (SquareSlopeDefinitions.EnemyQuadrants[tableIndex ^ 1] & 0x80) != 0;
         }
 
-        if ((SquareSlopeCollisionTable[tableIndex] & 0x80) != 0)
+        if ((SquareSlopeDefinitions.EnemyQuadrants[tableIndex] & 0x80) != 0)
             return true;
-        return (SquareSlopeCollisionTable[tableIndex ^ 1] & 0x80) != 0;
+        return (SquareSlopeDefinitions.EnemyQuadrants[tableIndex ^ 1] & 0x80) != 0;
     }
 
     private bool NonSquareVerticalSlopeIsSolid(
@@ -565,8 +553,8 @@ public sealed partial class RoomEnemySystem
         return true;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static",
+        Justification = "Keep this table-only migration from changing the reflection-visible instance signatures of its many transitive diagnostic entry points.")]
     private int ReadNonSquareSlopeHeight(RoomBlockBehavior bts, int xWithinBlock) =>
-        _bus!.ReadByte(
-            EnemyRomTablePointers.Common.SlopeHeightBytes +
-                16 * bts.SlopeShape + xWithinBlock) & 0x1f;
+        SlopeHeightDefinitions.Read(bts.SlopeShape, xWithinBlock);
 }

@@ -6,10 +6,17 @@ using SuperMetroid.Core.Input;
 /// <summary>Charge acquisition through launch, without seeding stored shine or a launch pose.</summary>
 internal static class DiagonalSparkInputAudit
 {
-    public static int CompareNative(string rom, string path)
+    public static int CompareNative(string rom, string path, bool complete = false, int direction = -1)
     {
-        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) !=
-            "782C3EAD92A3FD7D20F526FF7BD55A5FE31A522B2466C05135212727711A34CF")
+        if (direction is < -1 or > 1 || (complete && direction != -1))
+            throw new ArgumentOutOfRangeException(nameof(direction));
+        string expectedHash = direction == 0
+            ? "891F74968F7697787B286CD07D0145E4AC03CDAC26EFAA449351945D865CBDA6"
+            : direction == 1 ? "108E4C1DB58315D1EA70D969B81CAC8A552CA24BB845582371087315B8CF3A9C"
+            : complete
+            ? "CDA780C3FB58C08A0DF557AB3338608F19E0B5D8AD1A40B5C674409C6B370056"
+            : "782C3EAD92A3FD7D20F526FF7BD55A5FE31A522B2466C05135212727711A34CF";
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) != expectedHash)
             throw new InvalidDataException("Use the accepted original-CPU diagonal input trace.");
         var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
         int compared = 0;
@@ -18,6 +25,9 @@ internal static class DiagonalSparkInputAudit
         {
             bool left = group.First()[0] == "1";
             var runtime = FlatFloorMovementFixture.Create(bus, water: false, wideRunway: true);
+            if (complete)
+                for (int x = 0; x < runtime.LevelData!.WidthInBlocks; x++)
+                    runtime.LevelData.SetForegroundEntry(x, 0x8000);
             var samus = runtime.Samus!;
             samus.XPosition = (ushort)(left ? 1200 : 128);
             samus.YPosition = 235;
@@ -36,8 +46,14 @@ internal static class DiagonalSparkInputAudit
                     throw new InvalidDataException($"Native diagonal {group.Key}, frame {row[2]}: expected {string.Join(',', row[4..])}; actual {actual}.");
                 compared++;
             }
+            if (direction >= 0 && int.Parse(group.First()[1]) >= 3)
+            {
+                ShinesparkPhase expected = direction == 0 ? ShinesparkPhase.Vertical : ShinesparkPhase.Horizontal;
+                if (samus.Shinespark.Phase != expected)
+                    throw new InvalidDataException($"Direction control did not launch {expected}.");
+            }
         }
-        if (compared != 3578) throw new InvalidDataException("Incomplete diagonal input matrix.");
+        if (compared != (complete ? 6448 : 3578)) throw new InvalidDataException("Incomplete diagonal input matrix.");
         Console.WriteLine($"Native charge-to-diagonal: {compared} frame records match.");
         return 0;
     }

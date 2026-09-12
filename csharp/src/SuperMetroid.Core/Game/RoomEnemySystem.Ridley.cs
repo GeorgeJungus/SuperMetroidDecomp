@@ -280,7 +280,7 @@ public sealed partial class RoomEnemySystem
 
             case RidleyAiFunction.NorfairPogoSetup:
                 state.Function = RidleyAiFunction.NorfairPogoDescending;
-                state.FunctionTimer = unchecked((ushort)((_nextRandom!() & 0x1f) + 32));
+                state.FunctionTimer = unchecked((ushort)((RequireRandomNumber() & 0x1f) + 32));
                 TickNorfairRidleyPogo(slot, state, samus, descending: true);
                 return;
 
@@ -340,10 +340,7 @@ public sealed partial class RoomEnemySystem
                 return;
 
             case RidleyAiFunction.NorfairCarryRelease:
-                ushort releaseX = ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.Ridley.CarryReleaseXWords +
-                    Math.Min(state.FacingDirection, (ushort)2) * 2);
+                ushort releaseX = RidleyMovementTargets.CarryReleaseX[Math.Min(state.FacingDirection, (ushort)2)];
                 MoveNorfairRidleyToward(slot, state, releaseX, 224, 0);
                 if (TickRidleyFunctionTimer(state))
                     state.Function = RidleyAiFunction.NorfairSelectAttack;
@@ -428,36 +425,35 @@ public sealed partial class RoomEnemySystem
         ushort controllerInput,
         RoomLevelData? level)
     {
-        ushort tablePointer;
+        ReadOnlySpan<RidleyAiFunction> choices;
         if (samus?.ReadMovementType(_bus!) == SamusMovementType.SpinJumping)
         {
-            tablePointer = 0xb3cc;
+            choices = RidleyAttackChoices.SpinJumping;
         }
         else if (slot.Health == 0)
         {
-            tablePointer = 0xb3dc;
+            choices = RidleyAttackChoices.ZeroHealth;
             state.ZeroHealthLungeCount = unchecked((ushort)(state.ZeroHealthLungeCount + 1));
         }
         else if (slot.Health < 14400)
         {
-            tablePointer = 0xb38c;
+            choices = RidleyAttackChoices.BelowHalfHealth;
         }
         else if (samus is not null && samus.YPosition >= 352)
         {
-            tablePointer = 0xb3bc;
+            choices = RidleyAttackChoices.PogoZone;
         }
         else if (SamusMovementUsesRidleyGrab(samus))
         {
-            tablePointer = 0xb3ac;
+            choices = RidleyAttackChoices.DamageBoosting;
         }
         else
         {
-            tablePointer = slot.Health < 9000 ? (ushort)0xb39c : (ushort)0xb38c;
+            choices = slot.Health < 9000 ? RidleyAttackChoices.AboveHalfHealth : RidleyAttackChoices.BelowHalfHealth;
         }
 
         int choice = _nextRandom!() & 7;
-        ushort functionPointer = ReadWord(_bus!, 0xa60000 | unchecked((ushort)(tablePointer + choice * 2)));
-        state.Function = (RidleyAiFunction)functionPointer;
+        state.Function = choices[choice];
 
         // The native selector tail-calls the chosen routine. Retain that same-frame setup
         // so timers, instruction changes, and velocity all begin on the selected frame.
@@ -485,7 +481,7 @@ public sealed partial class RoomEnemySystem
             state.Function = RidleyAiFunction.NorfairSelectAttack;
     }
 
-    private void TickNorfairRidleySwoopMoveToStart(RoomEnemySlot slot, RidleyEnemyState state)
+    private static void TickNorfairRidleySwoopMoveToStart(RoomEnemySlot slot, RidleyEnemyState state)
     {
         ushort targetX = state.FacingDirection != 0 ? (ushort)64 : (ushort)192;
         MoveNorfairRidleyToward(slot, state, targetX, 128, divisorIndex: 1);
@@ -527,12 +523,9 @@ public sealed partial class RoomEnemySystem
         SamusState? samus,
         bool descending)
     {
-        int tableAddress = descending
-            ? EnemyRomTablePointers.Ridley.DescendingPogoTargetXWords
-            : EnemyRomTablePointers.Ridley.AscendingPogoTargetXWords;
-        ushort targetX = ReadWord(
-            _bus!,
-            tableAddress + Math.Min(state.FacingDirection, (ushort)2) * 2);
+        ReadOnlySpan<ushort> targets = descending
+            ? RidleyMovementTargets.DescendingPogoX : RidleyMovementTargets.AscendingPogoX;
+        ushort targetX = targets[Math.Min(state.FacingDirection, (ushort)2)];
         ushort targetY = samus is null ? (ushort)352 : Math.Min(samus.YPosition, (ushort)352);
         MoveNorfairRidleyToward(
             slot,
@@ -576,10 +569,7 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        ushort targetX = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.GroundAttackTargetXWords +
-            Math.Min(state.FacingDirection, (ushort)2) * 2);
+        ushort targetX = RidleyMovementTargets.GroundAttackX[Math.Min(state.FacingDirection, (ushort)2)];
         MoveNorfairRidleyToward(slot, state, targetX, 288, divisorIndex: 0);
     }
 
@@ -593,7 +583,7 @@ public sealed partial class RoomEnemySystem
 
         InitializeNorfairRidleyPogoVelocity(state);
         state.Function = RidleyAiFunction.NorfairFireballAttack;
-        state.FunctionTimer = unchecked((ushort)((_nextRandom!() & 0x3f) + 128));
+        state.FunctionTimer = unchecked((ushort)((RequireRandomNumber() & 0x3f) + 128));
     }
 
     private void TickNorfairRidleyGroundAttack(
@@ -659,31 +649,17 @@ public sealed partial class RoomEnemySystem
     /// <summary>
     /// Ports the four ROM-selected velocity tables consumed by $A6:B90F. The signedness
     /// of the previous horizontal velocity chooses direction; magnitudes and both vertical
-    /// accelerations remain cartridge data indexed by Ridley's current health stage.
+    /// accelerations are compiled cartridge definitions indexed by Ridley's health stage.
     /// </summary>
     private void InitializeNorfairRidleyPogoVelocity(RidleyEnemyState state)
     {
-        int randomIndex = _nextRandom!() & 3;
-        ushort horizontalTable = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.PogoHorizontalPathPointers + randomIndex * 2);
-        ushort verticalTable = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.PogoVerticalPathPointers + randomIndex * 2);
-        int healthOffset = (Math.Min(state.HealthStage, (ushort)3) + 2) * 2;
-
-        state.PogoUpwardAcceleration = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.PogoUpwardAccelerationWords + healthOffset);
-        state.PogoDownwardAcceleration = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.PogoDownwardAccelerationWords + healthOffset);
-        state.VerticalVelocity = ReadWord(
-            _bus!,
-            0xa60000 | unchecked((ushort)(verticalTable + healthOffset)));
-        ushort horizontalMagnitude = ReadWord(
-            _bus!,
-            0xa60000 | unchecked((ushort)(horizontalTable + healthOffset)));
+        // The native routine samples the current word; it does not advance shared RNG.
+        int randomIndex = RequireRandomNumber() & 3;
+        var definition = RidleyPogoDefinitions.Read(randomIndex, Math.Min(state.HealthStage, (ushort)3) + 2);
+        state.PogoUpwardAcceleration = definition.UpwardAcceleration;
+        state.PogoDownwardAcceleration = definition.DownwardAcceleration;
+        state.VerticalVelocity = definition.Y;
+        ushort horizontalMagnitude = definition.X;
         state.HorizontalVelocity = unchecked((short)state.HorizontalVelocity < 0)
             ? unchecked((ushort)-(short)horizontalMagnitude)
             : horizontalMagnitude;
@@ -725,10 +701,7 @@ public sealed partial class RoomEnemySystem
 
         int sideOffset = state.FacingDirection != 0 ? 16 : -16;
         ushort targetY = unchecked((ushort)(samus.YPosition - 4));
-        int divisorIndex = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.HealthMovementDivisorIndexWords +
-            Math.Min(state.HealthStage, (ushort)3) * 2);
+        int divisorIndex = RidleyMovementTargets.GrabDivisorIndexes[Math.Min(state.HealthStage, (ushort)3)];
         MoveNorfairRidleyToward(
             slot,
             state,
@@ -740,7 +713,7 @@ public sealed partial class RoomEnemySystem
             BeginNorfairRidleyGrab(slot, state, samus);
     }
 
-    private void BeginNorfairRidleyGrab(
+    private static void BeginNorfairRidleyGrab(
         RoomEnemySlot slot,
         RidleyEnemyState state,
         SamusState samus)
@@ -759,12 +732,9 @@ public sealed partial class RoomEnemySystem
         state.Function = RidleyAiFunction.NorfairCarrySetup;
     }
 
-    private void BeginNorfairRidleyCarry(RoomEnemySlot slot, RidleyEnemyState state)
+    private static void BeginNorfairRidleyCarry(RoomEnemySlot slot, RidleyEnemyState state)
     {
-        state.TargetX = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.CarryAnchorXWords +
-            Math.Min(state.FacingDirection, (ushort)2) * 2);
+        state.TargetX = RidleyMovementTargets.CarryAnchorX[Math.Min(state.FacingDirection, (ushort)2)];
         state.TargetY = unchecked((short)(slot.YPosition - 320)) < 0
             ? (ushort)256
             : unchecked((ushort)(slot.YPosition - 64));
@@ -784,7 +754,7 @@ public sealed partial class RoomEnemySystem
         state.IntangibilityTimer = shortRelease ? (ushort)6 : (ushort)10;
     }
 
-    private void UpdateNorfairRidleyGrabbedSamus(
+    private static void UpdateNorfairRidleyGrabbedSamus(
         RoomEnemySlot slot,
         RidleyEnemyState state,
         SamusState samus)
@@ -807,7 +777,7 @@ public sealed partial class RoomEnemySystem
         return unchecked((ushort)offset);
     }
 
-    private bool RidleyClawOverlapsSamus(
+    private static bool RidleyClawOverlapsSamus(
         RoomEnemySlot slot,
         RidleyEnemyState state,
         SamusState samus,
@@ -818,19 +788,11 @@ public sealed partial class RoomEnemySystem
         Math.Abs(unchecked((short)(samus.YPosition - GetNorfairRidleyClawY(slot, state)))) <
             samus.Kinematics.YRadius + radiusY;
 
-    private ushort GetNorfairRidleyClawX(RoomEnemySlot slot, RidleyEnemyState state) =>
-        unchecked((ushort)(slot.XPosition + unchecked((short)ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.ClawXOffsetWords +
-            Math.Min(state.FacingDirection, (ushort)2) * 2))));
+    private static ushort GetNorfairRidleyClawX(RoomEnemySlot slot, RidleyEnemyState state) =>
+        unchecked((ushort)(slot.XPosition + RidleyClawOffsets.ReadX(state.FacingDirection)));
 
-    private ushort GetNorfairRidleyClawY(RoomEnemySlot slot, RidleyEnemyState state)
-    {
-        int index = Math.Min(state.FeetDistanceIndex >> 1, (ushort)8);
-        return unchecked((ushort)(slot.YPosition + unchecked((short)ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.ClawYOffsetWords + index * 2))));
-    }
+    private static ushort GetNorfairRidleyClawY(RoomEnemySlot slot, RidleyEnemyState state) =>
+        unchecked((ushort)(slot.YPosition + RidleyClawOffsets.ReadY(state.FeetDistanceIndex)));
 
     private static bool TickRidleyFunctionTimer(RidleyEnemyState state)
     {
@@ -864,11 +826,10 @@ public sealed partial class RoomEnemySystem
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static",
+        Justification = "Preserve the transitive diagnostic instance entry points during this table-only migration.")]
     private int ReadRidleyHealthMovementDivisorIndex(RidleyEnemyState state) =>
-        ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.TailInstructionWords +
-            Math.Min(state.HealthStage, (ushort)3) * 2);
+        RidleyMovementTargets.HoverDivisorIndexes[Math.Min(state.HealthStage, (ushort)3)];
 
     private bool SamusMovementUsesRidleyGrab(SamusState? samus)
     {
@@ -879,7 +840,7 @@ public sealed partial class RoomEnemySystem
             (RidleySamusMovementFlags[(byte)movement] & 0x80) != 0;
     }
 
-    private void MoveNorfairRidleyToward(
+    private static void MoveNorfairRidleyToward(
         RoomEnemySlot slot,
         RidleyEnemyState state,
         ushort targetX,
@@ -887,10 +848,7 @@ public sealed partial class RoomEnemySystem
         int divisorIndex,
         ushort reversalBoost = 0)
     {
-        ushort divisor = _bus!.ReadByte(
-            EnemyRomTablePointers.Ridley.TailRotationDivisorBytes + divisorIndex);
-        if (divisor == 0)
-            throw new InvalidDataException($"Ridley combat divisor {divisorIndex} is zero.");
+        ushort divisor = RidleyInertiaDefinitions.Divisor(divisorIndex);
 
         state.HorizontalVelocity = AccelerateNorfairRidleyAxis(
             state.HorizontalVelocity,

@@ -146,7 +146,9 @@ public sealed class SamusBombProjectileSystem
 
         // HandleProjectile starts at projectile byte index $12 and walks downward. Those
         // are bomb slots four through zero after removing the ordinary-projectile half.
-        for (int slotIndex = SlotCount - 1; slotIndex >= 0; slotIndex--)
+        // X-ray may have frozen time in this same HUD pass. Cooldown above still
+        // runs, but native skips HandleProjectile for all ten slots after admission.
+        for (int slotIndex = SlotCount - 1; !samus.Xray.TimeIsFrozen && slotIndex >= 0; slotIndex--)
         {
             SamusBombProjectileSlot slot = _slots[slotIndex];
             if (slot.InstructionPointer == 0)
@@ -740,10 +742,7 @@ public sealed class SamusBombProjectileSystem
         int yWithinBlock = slot.YPosition & 0x000f;
         if (block.Bts.SlopeFlipsVertically)
             yWithinBlock ^= 0x000f;
-        int height = bus.ReadByte(
-            SamusBombSpreadRomData.NonSquareSlopeHeights +
-            block.Bts.SlopeShape * 16 + xWithinBlock) &
-            SamusBombSpreadRomData.NonSquareSlopeHeightMask;
+        int height = SlopeHeightDefinitions.Read(block.Bts.SlopeShape, xWithinBlock);
         return height <= yWithinBlock;
     }
 

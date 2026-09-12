@@ -282,14 +282,14 @@ public sealed partial class SamusProjectileSystem
         slot.InstructionTimer = 1;
 
         // A fresh press takes the ordinary table path. Held auto-fire without a new edge
-        // uses $19 instead, preserving the native distinction even though both read ROM.
+        // uses $19 instead, preserving the native distinction between the compiled rows.
         byte cooldown = charged
-            ? bus.ReadByte(
+            ? SamusProjectileCooldownDefinitions.ReadByte(bus,
                 SamusProjectileRomData.Beams.UnchargedCooldowns +
-                SamusProjectileRomData.Beams.CooldownCancelRowOffset + beamType)
+                SamusProjectileRomData.Beams.ChargedRowOffset + beamType)
             : (controllerNewInput & shoot) != 0
-                ? bus.ReadByte(SamusProjectileRomData.Beams.UnchargedCooldowns + beamType)
-                : bus.ReadByte(SamusProjectileRomData.Beams.AutoFireCooldowns + beamType);
+                ? SamusProjectileCooldownDefinitions.ReadByte(bus, SamusProjectileRomData.Beams.UnchargedCooldowns + beamType)
+                : SamusProjectileCooldownDefinitions.ReadByte(bus, SamusProjectileRomData.Beams.AutoFireCooldowns + beamType);
         sharedProjectiles.SetSharedCooldown(cooldown);
 
         ushort sound = ReadWord(
@@ -429,9 +429,10 @@ public sealed partial class SamusProjectileSystem
         const ushort shoot = (ushort)SnesButton.X;
 
         // `$90:BE65-$BE72` accepts either the current new-press word or the previous filtered
-        // drawing word. Ordinary live input normally makes the second word zero; bank-$91
-        // demo playback intentionally republishes its prior edge there. Cooldown still owns
-        // admission, so the delayed copy cannot manufacture desktop auto-fire.
+        // drawing word. Live gameplay retains that edge through the next alpha, allowing
+        // a press one frame before cooldown expires to fire on the following frame.
+        // Bank-$91 demo playback supplies the analogous scripted edge. Cooldown still
+        // owns admission, so the delayed copy cannot manufacture held-button auto-fire.
         if (((controllerNewInput | controllerPreviousNewInput) & shoot) == 0)
             return (null, 0);
 
@@ -474,7 +475,7 @@ public sealed partial class SamusProjectileSystem
         // The producer first calls the generic velocity initializer with base speed zero.
         // Missile_Func1 replaces that zero with `$0100` during this same frame's alpha pass;
         // keeping both calls makes the one-frame ignition transition directly inspectable.
-        InitializeDirectionalVelocity(slot, baseSpeed: 0);
+        InitializeDirectionalVelocity(bus, slot, baseSpeed: 0);
 
         ushort dataPointer = ReadWord(
             bus,
@@ -510,25 +511,16 @@ public sealed partial class SamusProjectileSystem
         SamusState samus,
         SamusProjectileSlot slot)
     {
-        int directionOffset = (slot.Direction & 0x0f) * 2;
-        byte poseYOffset = ReadPoseByte(bus, samus.Pose, PoseYOffsetOffset);
+        byte poseYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(bus, samus.Pose);
         SamusMovementType movementType = samus.ReadMovementType(bus);
 
         // `$90:BA94` uses the running/moonwalk origin table for movement type one and for
         // the two diagonally-up moonwalk poses $75/$76. Every other pose uses the default.
         bool runningOrigin = movementType == SamusMovementType.Running ||
             samus.Pose is SamusPoseIds.MoonwalkAimUpLeftPose or SamusPoseIds.MoonwalkAimUpRightPose;
-        int xTable = runningOrigin
-            ? SamusProjectileRomData.Origins.RunningX
-            : SamusProjectileRomData.Origins.DefaultX;
-        int yTable = runningOrigin
-            ? SamusProjectileRomData.Origins.RunningY
-            : SamusProjectileRomData.Origins.DefaultY;
-
-        short xOffset = unchecked((short)ReadWord(bus, xTable + directionOffset));
-        short yOffset = unchecked((short)ReadWord(bus, yTable + directionOffset));
-        slot.XPosition = unchecked((ushort)(samus.XPosition + xOffset));
-        slot.YPosition = unchecked((ushort)(samus.YPosition + yOffset - poseYOffset));
+        var origin = SamusProjectileOriginDefinitions.Read(bus, runningOrigin, slot.Direction);
+        slot.XPosition = unchecked((ushort)(samus.XPosition + origin.X));
+        slot.YPosition = unchecked((ushort)(samus.YPosition + origin.Y - poseYOffset));
     }
 
     private static void InitializePowerBeamVelocity(
@@ -538,43 +530,23 @@ public sealed partial class SamusProjectileSystem
         byte direction = unchecked((byte)(slot.Direction & 0x0f));
         bool diagonal = direction is 1 or 3 or 6 or 8;
         int rowOffset = slot.PackedType.BeamCombinationIndex * SamusProjectileRomData.Beams.InitialSpeedRowBytes;
-        short speed = unchecked((short)ReadWord(
+        short speed = unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
             bus,
             (diagonal
                 ? SamusProjectileRomData.Beams.DiagonalSpeeds
                 : SamusProjectileRomData.Beams.HorizontalVerticalSpeeds) + rowOffset));
 
-        InitializeDirectionalVelocity(slot, speed);
+        InitializeDirectionalVelocity(bus, slot, speed);
     }
 
     private static void InitializeDirectionalVelocity(
+        ISnesAddressSpace bus,
         SamusProjectileSlot slot,
         short baseSpeed)
     {
-        byte direction = unchecked((byte)(slot.Direction & 0x0f));
-
-        // Projectile inheritance in `$90:B1F3` samples the PREVIOUS frame's four signed
-        // displacement words. The translated movement owners reset those words at the end
-        // of beta and do not yet expose their byte-overlap garbage. Zero is therefore the
-        // exact initialized/debug-standing value, not a fabricated running multiplier.
         slot.XSubposition = 0;
         slot.YSubposition = 0;
-        slot.XVelocity = direction switch
-        {
-            1 or 2 or 3 => baseSpeed,
-            6 or 7 or 8 => unchecked((short)-baseSpeed),
-            0 or 4 or 5 or 9 => 0,
-            _ => throw new InvalidDataException(
-                $"Projectile velocity initialization received invalid direction ${direction:X2}."),
-        };
-        slot.YVelocity = direction switch
-        {
-            0 or 1 or 8 or 9 => unchecked((short)-baseSpeed),
-            3 or 4 or 5 or 6 => baseSpeed,
-            2 or 7 => 0,
-            _ => throw new InvalidDataException(
-                $"Projectile velocity initialization received invalid direction ${direction:X2}."),
-        };
+        (slot.XVelocity, slot.YVelocity) = SamusProjectileInheritance.ReadVelocity(bus, slot.Direction, baseSpeed);
     }
 
 }

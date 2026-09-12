@@ -39,21 +39,14 @@ static void VerifySamusAerialMovement()
     bus.WriteBytes(0x91c120, [0x04, 0x02, 0xf8, 0x01]);
     bus.WriteBytes(0x91c130, [0x0a]);
 
-    // Dry-air physics constants come from the same bank-$90 words used by production.
+    // Reference words use the pinned NTSC revision; production now compiles these definitions.
     WriteTestWord(bus, 0x909eb9, 0x0004);
     WriteTestWord(bus, 0x909ebf, 0xe000);
-    WriteTestWord(bus, 0x909ea1, 0x2800);
+    WriteTestWord(bus, 0x909ea1, 0x1c00);
     WriteTestWord(bus, 0x909ea7, 0x0000);
 
-    // Type two reads normal-air base $9F55 + 2*12 = $9F6D. With no direction input the
-    // native handler clears the tentative acceleration again, but seed all six words so
-    // the pointer and arithmetic remain real rather than relying on sparse-bus zeroes.
-    WriteTestWord(bus, 0x909f6d, 0x0000);
-    WriteTestWord(bus, 0x909f6f, 0x1000);
-    WriteTestWord(bus, 0x909f71, 0x0001);
-    WriteTestWord(bus, 0x909f73, 0x0000);
-    WriteTestWord(bus, 0x909f75, 0x0000);
-    WriteTestWord(bus, 0x909f77, 0x1000);
+    // Type two resolves the compiled native $9F6D entry. With no direction input the
+    // movement handler still clears its tentative acceleration after the calculation.
 
     const int width = 8;
     const int height = 8;
@@ -84,24 +77,24 @@ static void VerifySamusAerialMovement()
     AssertTrue(samus.ApplyPendingVerifiedAnimationTransition(bus), "FD installs neutral jump pose");
     AssertEqual(0x4d, samus.Pose, "FD target pose");
 
-    // The first real airborne frame moves by OLD 4.E000, then stores 4.B800 after gravity.
+    // The first real airborne frame moves by OLD 4.E000, then stores 4.C400 after gravity.
     AerialMovementResult firstRise = SamusAerialMovement.StepNormalJump(
         bus, level, samus, (ushort)SnesButton.A, nmiFrameCounter: 1);
     AssertTrue(firstRise.Vertical is { Collided: false }, "first rise remains in air");
     AssertEqual(72, samus.YPosition, "first rise old-speed whole displacement");
     AssertEqual(0x2000, samus.Kinematics.YSubposition, "first rise old-speed fraction");
     AssertEqual(0x0004, samus.Kinematics.YSpeed, "first rise stored whole speed");
-    AssertEqual(0xb800, samus.Kinematics.YSubspeed, "first rise subtracts gravity afterward");
+    AssertEqual(0xc400, samus.Kinematics.YSubspeed, "first rise subtracts gravity afterward");
 
     // Releasing jump cuts velocity before the common routine copies it. The frame has no
-    // displacement, changes direction to down, and only primes 0.2800 for the next frame.
+    // displacement, changes direction to down, and only primes 0.1C00 for the next frame.
     ushort releaseY = samus.YPosition;
     ushort releaseSubY = samus.Kinematics.YSubposition;
     SamusAerialMovement.StepNormalJump(bus, level, samus, controllerInput: 0, nmiFrameCounter: 2);
     AssertEqual(2, samus.Kinematics.YDirection, "jump release starts falling");
     AssertEqual(releaseY, samus.YPosition, "jump release stationary whole Y frame");
     AssertEqual(releaseSubY, samus.Kinematics.YSubposition, "jump release stationary fractional Y frame");
-    AssertEqual(0x2800, samus.Kinematics.YSubspeed, "jump release primes falling gravity");
+    AssertEqual(0x1c00, samus.Kinematics.YSubspeed, "jump release primes falling gravity");
 
     // Continue the native recurrence until the solid floor clips a downward displacement.
     // This is bounded well above the roughly 50 frames needed by the synthetic room.
@@ -132,7 +125,7 @@ static void VerifySamusAerialMovement()
     aerialSpeed.SelectNormalAirSpeedTable();
     AerialBaseSpeedResult accelerated =
         aerialSpeed.CalculateBaseSpeedDecelerationDisallowed(bus, movementType: SamusMovementType.NormalJumping);
-    AssertEqual(0x00001000u, accelerated.Speed, "aerial mode two accelerates");
+    AssertEqual(0x0000c000u, accelerated.Speed, "aerial mode two uses native normal-jump acceleration");
     AssertTrue(!accelerated.ReachedMaximum, "aerial sub-cap call clears carry");
 
     // Mirror the launch through the left-facing spin-jump route. This checks that mode two
@@ -144,12 +137,6 @@ static void VerifySamusAerialMovement()
     WriteTestWord(bus, 0x91b044, 0xc140);
     bus.WriteBytes(0x91c138, [0x03, 0x03, 0x02, 0x03, 0x02, 0x03, 0x02, 0x03]);
     bus.WriteBytes(0x91c140, [0x03, 0x03, 0x02, 0x03, 0x02, 0x03, 0x02, 0x03, 0x02, 0xfe, 0x08]);
-    WriteTestWord(bus, 0x909f79, 0x0000);
-    WriteTestWord(bus, 0x909f7b, 0x2000);
-    WriteTestWord(bus, 0x909f7d, 0x0001);
-    WriteTestWord(bus, 0x909f7f, 0x6000);
-    WriteTestWord(bus, 0x909f81, 0x0000);
-    WriteTestWord(bus, 0x909f83, 0x1000);
     var spinLeft = new SamusState
     {
         Pose = SamusPoseIds.MovingLeftNormalPose,
@@ -164,10 +151,10 @@ static void VerifySamusAerialMovement()
         spinLeft,
         (ushort)(SnesButton.Left | SnesButton.A),
         nmiFrameCounter: 0);
-    AssertEqual(-0x00012000, spinFrame.Horizontal.AcceptedDisplacement, "left spin jump displacement");
+    AssertEqual(-0x00016000, spinFrame.Horizontal.AcceptedDisplacement, "left spin jump reaches native cap");
     AssertEqual(2, spinLeft.HorizontalSpeed.AccelerationMode, "spin jump selects aerial mode two");
     AssertEqual(46, spinLeft.XPosition, "left spin jump whole X");
-    AssertEqual(0xe000, spinLeft.Kinematics.XSubposition, "left spin jump fractional X");
+    AssertEqual(0xa000, spinLeft.Kinematics.XSubposition, "left spin jump fractional X");
 
     // Turning input handler `$91:8142` uses the ordinary transition table. The reported
     // retail match `$26 -> $19` is therefore a real spin-jump launch, not an unsupported
@@ -275,7 +262,7 @@ static void VerifySamusAerialMovement()
     AerialMovementResult firstFall = SamusAerialMovement.StepFalling(
         bus, level, fallLeft, controllerInput: 0, nmiFrameCounter: 0);
     AssertEqual(0, firstFall.Vertical!.Value.AcceptedDisplacement, "walk-off starts with stationary fall frame");
-    AssertEqual(0x2800, fallLeft.Kinematics.YSubspeed, "first fall frame primes gravity");
+    AssertEqual(0x1c00, fallLeft.Kinematics.YSubspeed, "first fall frame primes gravity");
     AerialMovementResult fallResult = default;
     StepUntil(
         () => fallResult.Landed,
@@ -687,7 +674,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
     };
 
     // `$0280` is inclusive. A fresh edge restarts at 4.E000, moves upward by that OLD
-    // magnitude, then stores 4.B800 after the shared spin routine subtracts gravity.
+    // magnitude, then stores 4.C400 after jump setup refreshes native NTSC gravity.
     SamusState minimum = CreateFallingSpin(
         SamusPoseIds.SpaceJumpRightPose, 0x0200, speed: 2, subspeed: 0x8000);
     SamusAerialMovement.StepSpinJump(
@@ -699,7 +686,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         controllerNewInput: (ushort)SnesButton.A);
     AssertEqual(1, minimum.Kinematics.YDirection, "Space Jump minimum velocity restarts upward");
     AssertEqual(4, minimum.Kinematics.YSpeed, "Space Jump restart whole speed");
-    AssertEqual(0xb800, minimum.Kinematics.YSubspeed, "Space Jump restart applies gravity after movement");
+    AssertEqual(0xc400, minimum.Kinematics.YSubspeed, "Space Jump restart applies refreshed native gravity after movement");
     AssertEqual(123, minimum.YPosition, "Space Jump restart moves by old 4.E000 magnitude");
 
     SamusState below = CreateFallingSpin(
@@ -1025,10 +1012,10 @@ static void VerifySamusLiquidPhysics()
     SamusGrappleMovement.RefreshLiquidPhysicsFlag(sample);
     AssertTrue(!sample.Grapple.Submerged, "grapple release function clears liquid flag");
 
-    // Seed three distinguishable standalone `$90:9F31/$9F3D/$9F49` records. Mode two makes
-    // the release handler subtract the selected fractional deceleration from 2.0000.
+    // All three native standalone release records are identical. Mode two subtracts
+    // the pinned fractional deceleration from 2.0000 regardless of the medium.
     int[] grappleReleaseRecords = [0x909f31, 0x909f3d, 0x909f49];
-    ushort[] grappleReleaseDeceleration = [0x1000, 0x2000, 0x3000];
+    ushort[] grappleReleaseDeceleration = [0x1000, 0x1000, 0x1000];
     for (int medium = 0; medium < grappleReleaseRecords.Length; medium++)
     {
         int address = grappleReleaseRecords[medium];

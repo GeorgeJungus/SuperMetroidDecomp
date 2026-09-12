@@ -5,8 +5,8 @@ namespace SuperMetroid.Core.Runtime;
 
 public sealed partial class SuperMetroidRuntime
 {
-    // Retain the existing beam/boss hit publication after EnemyMain. Ordinary
-    // bombs now have their own per-enemy pre-AI dispatch; they must not run here.
+    // Only the remaining dedicated Ceres/Kraid adapters publish here. Ordinary
+    // shots, Phantoon beams and bombs dispatch per enemy before AI, never again here.
     private void ResolveUpdatedBeamHits()
     {
         Enemies.ResolveCeresRidleyProjectileHits(
@@ -17,15 +17,6 @@ public sealed partial class SuperMetroidRuntime
             _addressSpace,
             Projectiles,
             BombProjectiles);
-        Enemies.ResolvePhantoonProjectileHits(
-            _addressSpace,
-            Projectiles,
-            BombProjectiles);
-        Enemies.ResolveOrdinaryProjectileHits(
-            _addressSpace,
-            Projectiles,
-            BombProjectiles,
-            Samus);
     }
 
     // Terrain preparation owns the external movement words before alpha. Enemy
@@ -84,7 +75,8 @@ public sealed partial class SuperMetroidRuntime
                 ActiveSamusMode7Transform,
                 BombProjectiles,
                 VramWrites,
-                resolveSamusContactBeforeAi: true);
+                resolveSamusContactBeforeAi: true,
+                collisionPlms: Plms);
             if (Enemies.LastElevatorEvent == ElevatorFrameEvent.DepartureStarted)
             {
                 // MakeSamusFaceForward clears all pending pose requests after alpha

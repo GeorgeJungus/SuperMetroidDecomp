@@ -323,11 +323,8 @@ public sealed partial class RoomEnemySystem
     /// </summary>
     private void SpawnGunshipLiftoffDustCloud(ushort parameter, SamusState samus)
     {
-        if (parameter > 0x000a || (parameter & 1) != 0)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(parameter), parameter, "Gunship dust parameter must be 0,2,4,6,8,A.");
-        }
+        // Validate before allocation, including when the native projectile pool is full.
+        var definition = GunshipDustDefinitions.ForParameter(parameter);
 
         RoomEnemyProjectileSlot? projectile = AllocateEnemyProjectile();
         if (projectile is null)
@@ -337,18 +334,12 @@ public sealed partial class RoomEnemySystem
             projectile,
             RoomEnemyProjectileKind.GunshipLiftoffDustCloud,
             graphicsIndex: 0);
-        int tableIndex = parameter >> 1;
-        projectile.XPosition = unchecked((ushort)(samus.XPosition +
-            unchecked((short)ReadWord(
-                _bus!,
-                EnemyRomTablePointers.Ceres.FallingDebrisXOffsetWords + tableIndex * 2))));
-        projectile.YPosition = unchecked((ushort)(samus.YPosition + 0x0050));
+        projectile.XPosition = unchecked((ushort)(samus.XPosition + definition.XOffset));
+        projectile.YPosition = unchecked((ushort)(samus.YPosition + GunshipDustDefinitions.YOffset));
         projectile.XVelocity = 0;
         projectile.YVelocity = 0;
         projectile.Variable0 = parameter;
-        projectile.InstructionPointer = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ceres.FallingDebrisInstructionPointers + tableIndex * 2);
+        projectile.InstructionPointer = definition.Instruction;
         projectile.InstructionTimer = 1;
     }
 
@@ -681,12 +672,9 @@ public sealed partial class RoomEnemySystem
         state.FireballYVelocity = MultiplyCartridgeSinCos(0x0500, unchecked((byte)(angle + 64)));
     }
 
-    private ushort MultiplyCartridgeSinCos(ushort speed, byte angle)
+    private static ushort MultiplyCartridgeSinCos(ushort speed, byte angle)
     {
-        short tableValue = unchecked((short)ReadWord(
-            _bus!, EnemyRomTablePointers.Common.SignedSineCosineWords + angle * 2));
-        int magnitude = speed * Math.Abs((int)tableValue) >> 8;
-        return unchecked((ushort)(tableValue < 0 ? -magnitude : magnitude));
+        return EnemyTrigonometryTables.MultiplySignedSine(speed, angle);
     }
 
     /// <summary>Allocates and initializes enemy projectile $86:9642.</summary>
@@ -1596,14 +1584,8 @@ public sealed partial class RoomEnemySystem
                         unchecked((short)(samus.XPosition - projectile.XPosition)),
                         unchecked((short)(samus.YPosition - projectile.YPosition)))));
                     int eyeDoorAngle = projectile.Variable0 >> 1;
-                    projectile.XVelocity = unchecked((ushort)ReadWord(
-                        _bus!,
-                        EnemyRomTablePointers.Common.SignedSineCosineWords +
-                        ((eyeDoorAngle & 0xff) * 2)));
-                    projectile.YVelocity = unchecked((ushort)ReadWord(
-                        _bus!,
-                        EnemyRomTablePointers.Common.SignedSineCosineWords +
-                        (((eyeDoorAngle - 64) & 0xff) * 2)));
+                    projectile.XVelocity = unchecked((ushort)EnemyTrigonometryTables.SignedSine((byte)eyeDoorAngle));
+                    projectile.YVelocity = unchecked((ushort)EnemyTrigonometryTables.SignedSine((byte)(eyeDoorAngle - 64)));
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_ClearPreInstruction:
@@ -1837,6 +1819,12 @@ public sealed partial class RoomEnemySystem
                     // The native callback allocates the pickup before its caller's goto/
                     // delete tail releases this projectile, preserving shared slot order.
                     SpawnEnemyDropFromEnemyHeader(projectile.XPosition, projectile.YPosition, DraygonEyeDefinition);
+                    cursor = unchecked((ushort)(cursor + 2));
+                    break;
+                case EnemyProjectileCodePointers.Instruction_SpawnEnemyDropsWithCrocomireChances:
+                    // Allocate before the following goto/delete frees the impact actor.
+                    // There is no inline operand; the next word remains an instruction.
+                    SpawnEnemyDropFromEnemyHeader(projectile.XPosition, projectile.YPosition, CrocomireDefinition);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case KagoBugStartJumpInstruction:

@@ -22,10 +22,56 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--enemy-breakable-native", var breakRom, var breakTrace])
+    return EnemyBreakableTerrainAudit.Run(breakRom, breakTrace);
+if (args is ["--shaktool-dig-state", var digRom, var digState])
+    return ShaktoolDigStateAudit.Run(digRom, digState);
+if (args.Length == 2 && args[0] == "--gate-glitch-room-audit")
+    return GateGlitchRoomAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--gate-glitch-room-audit")
+    return GateGlitchRoomAudit.Run(args[1], byte.Parse(args[2]));
+if (args.Length == 4 && args[0] == "--gate-glitch-room-audit")
+    return GateGlitchRoomAudit.Run(args[1], byte.Parse(args[2]), args[3]);
+if (args.Length == 3 && args[0] == "--gate-glitch-jump-audit")
+    return GateGlitchRoomAudit.RunJump(args[1], int.Parse(args[2]));
+if (args.Length == 4 && args[0] == "--gate-glitch-jump-audit")
+    return GateGlitchRoomAudit.RunJump(args[1], int.Parse(args[2]), int.Parse(args[3]));
+if (args.Length == 5 && args[0] == "--gate-glitch-jump-audit")
+    return GateGlitchRoomAudit.RunJump(args[1], int.Parse(args[2]), int.Parse(args[3]), bool.Parse(args[4]));
+if (args.Length == 6 && args[0] == "--gate-glitch-jump-audit")
+    return GateGlitchRoomAudit.RunJump(args[1], int.Parse(args[2]), int.Parse(args[3]), bool.Parse(args[4]), bool.Parse(args[5]));
+if (args.Length == 2 && args[0] == "--ceiling-wrap-runtime")
+    return CeilingWrapRoomAudit.RunRuntime(args[1]);
+if (args.Length == 2 && args[0] == "--ceiling-wrap-room-audit")
+    return CeilingWrapRoomAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--ceiling-wrap-room-audit")
+    return CeilingWrapRoomAudit.Run(args[1], ushort.Parse(args[2]));
+if (args.Length == 2 && args[0] == "--wrap-shot-room-audit")
+    return WrapShotRoomAudit.Run(args[1]);
+if (args.Length == 4 && args[0] == "--bomb-traversal-boundary-search")
+    return BombTraversalBoundarySearch.Run(args[1], args[2], args[3]);
+if (args.Length == 3 && args[0] == "--diagonal-bomb-traversal-search")
+    return DiagonalBombTraversalSearch.Run(args[1], args[2]);
+if (args.Length == 4 && args[0] == "--diagonal-bomb-traversal-comparison")
+    return BombTraversalComparison.Run(args[1], args[2], args[3], diagonal: true);
+if (args.Length == 3 && args[0] == "--diagonal-bomb-traversal-adjacent-input")
+    return DiagonalBombTraversalSearch.WriteAdjacentMiss(args[1], args[2]);
+if (args.Length == 4 && args[0] == "--diagonal-bomb-traversal-miss-comparison")
+    return BombTraversalComparison.Run(args[1], args[2], args[3], expectTraversal: false, diagonal: true);
+if (args.Length == 3 && args[0] == "--bomb-traversal-search")
+    return BombTraversalSearch.Run(args[1], args[2]);
+if (args.Length == 4 && args[0] == "--bomb-traversal-comparison")
+    return BombTraversalComparison.Run(args[1], args[2], args[3]);
+if (args.Length == 4 && args[0] == "--bomb-traversal-miss-comparison")
+    return BombTraversalComparison.Run(args[1], args[2], args[3], expectTraversal: false);
 if (args.Length == 2 && args[0] == "--diagonal-spark-input-audit")
     return DiagonalSparkInputAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--diagonal-spark-native")
     return DiagonalSparkInputAudit.CompareNative(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--diagonal-spark-native-complete")
+    return DiagonalSparkInputAudit.CompareNative(args[1], args[2], true);
+if (args.Length == 4 && args[0] == "--spark-direction-native")
+    return DiagonalSparkInputAudit.CompareNative(args[1], args[2], false, int.Parse(args[3]));
 if (args.Length == 3 && args[0] == "--suit-acquisition-audit")
     return SuitAcquisitionAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--suit-pickup-audio-audit")
@@ -88,6 +134,46 @@ if (args.Length == 3 && args[0] == "--spazer-contact-audit")
     return ComboContactAudit.Run(args[1], args[2], spazerAges: true);
 if (args.Length == 3 && args[0] == "--wave-patterns-audit")
     return ComboMotionAudit.Run(args[1], args[2], SamusBeamFlags.Wave, wavePatterns: true);
+if (args.Length is 2 or 3 or 4 && args[0] == "--noob-tube-control-audit")
+    return NoobTubeControlAudit.Run(args[1], args.Length >= 3 ? args[2] : null, args.Length == 4 ? int.Parse(args[3]) : 124);
+if (args.Length == 2 && args[0] == "--phantoon-plasma-audit")
+    return PhantoonPlasmaAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--phantoon-enrage-audit")
+    return PhantoonEnrageAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--phantoon-finisher-audit")
+    return PhantoonEnrageAudit.Run(args[1], args[2], barrageFinisher: true);
+if (args.Length is 2 or 3 && args[0] == "--phantoon-doppler-search")
+    return PhantoonDopplerAudit.Run(args[1], args.Length == 3 ? args[2] : null);
+if (args.Length == 2 && args[0] == "--phantoon-doppler-expanded-search")
+    return PhantoonDopplerAudit.Run(args[1], expandedSearch: true);
+if (args.Length is 2 or 3 && args[0] == "--phantoon-doppler-pattern-search")
+    return PhantoonDopplerAudit.Run(args[1], args.Length == 3 ? args[2] : null, patternSearch: true);
+if (args.Length == 3 && args[0] == "--phantoon-doppler-moving-audit")
+    return PhantoonDopplerAudit.Run(args[1], args[2], movingControls: true);
+if (args.Length is 2 or 3 && args[0] == "--phantoon-return-position-audit")
+    return PhantoonDopplerAudit.Run(args[1], args.Length == 3 ? args[2] : null, returnPositionControls: true);
+if (args.Length == 3 && args[0] == "--phantoon-doppler-window-audit")
+    return PhantoonDopplerAudit.Run(args[1], args[2], windowControls: true);
+if (args.Length == 2 && args[0] == "--missile-input-carry-audit")
+    return MissileInputCarryAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--spark-player-recording-audit")
+    return SparkPlayerRecordingAudit.Run(args[1], args[2]);
+if (args.Length is 4 or 5 && args[0] == "--phantoon-fired-plasma-search")
+    return PhantoonFiredPlasmaAudit.Run(args[1], int.Parse(args[2]), int.Parse(args[3]), args.Length == 5 ? ushort.Parse(args[4]) : (ushort)128);
+if (args.Length is 2 or 3 && args[0] == "--phantoon-fired-plasma-audit")
+    return PhantoonFiredPlasmaAudit.RunControls(args[1], args.Length == 3 ? args[2] : null);
+if (args.Length == 2 && args[0] == "--phantoon-plasma-release")
+    return PhantoonPlasmaAudit.RunRelease(args[1]);
+if (args.Length == 2 && args[0] == "--draygon-plasma-release")
+    return DraygonPlasmaAudit.Run(args[1]);
+if (args.Length == 4 && args[0] == "--draygon-fired-plasma-search")
+    return DraygonFiredPlasmaAudit.Run(args[1], int.Parse(args[2]), bool.Parse(args[3]));
+if (args.Length is 2 or 3 && args[0] == "--draygon-fired-plasma-audit")
+    return DraygonFiredPlasmaAudit.RunControls(args[1], args.Length == 3 ? args[2] : null);
+if (args.Length == 2 && args[0] == "--native-enemy-angle-audit")
+    return EnemyAngleNativeAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--native-phantoon-plasma-audit")
+    return PhantoonPlasmaAudit.RunNative(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--wave-phantoon-audit")
     return WavePhantoonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--ice-thaw-audit")
@@ -230,6 +316,10 @@ if (args.Length == 3 && args[0] == "--moonwalk-comparison-audit")
     return MoonwalkComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--moonwalk-options-audit")
     return MoonwalkOptionsAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--ceres-engine-glow-audit")
+    return CeresEngineGlowAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--options-cursor-audit")
+    return OptionsCursorAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--options-heading-audit")
     return OptionsHeadingAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--intro-text-capture-audit")
@@ -324,6 +414,8 @@ if (args.Length is 6 or 9 or 10 && args[0] is "--door-exit-momentum-audit" or "-
         args.Length >= 9 ? Convert.ToUInt16(args[8], 16) : (ushort)0,
         args.Length == 10 ? args[9] : null,
         spinJump: args[0] == "--spin-door-exit-momentum-audit");
+if (args.Length == 2 && args[0] == "--map-door-exploration-audit")
+    return MapDoorExplorationAudit.Run(args[1]);
 if (args.Length == 2 && args[0] == "--short-tap-audit")
     return ShortTapAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--short-tap-comparison-audit")
@@ -628,10 +720,12 @@ if (args.Length >= 2 && args[0] == "--pause-message-gate-audit")
     return PauseMessageGateAudit.Run(pauseMessageRomPath);
 }
 
-if (args.Length >= 2 && args[0] == "--map-station-pause-gate-audit")
+if (args.Length >= 2 && args[0] is "--map-station-pause-gate-audit" or "--map-station-controls-audit")
 {
     string mapStationRomPath = string.Join(' ', args[1..]).Trim('"');
-    return MapStationPauseGateAudit.Run(mapStationRomPath);
+    return args[0] == "--map-station-controls-audit"
+        ? MapStationPauseGateAudit.RunLockedControls(mapStationRomPath)
+        : MapStationPauseGateAudit.Run(mapStationRomPath);
 }
 
 if (args.Length >= 3 && args[0] == "--save-station-audit")
@@ -1131,6 +1225,14 @@ if (args.Length >= 2 && args[0] == "--pipe-bug-audit")
     return PipeBugAudit.Run(pipeBugRomPath);
 }
 
+if (args.Length >= 2 && args[0] == "--botwoon-x-plasma-controls")
+    return BotwoonAudit.RunXPlasmaControls(string.Join(' ', args[1..]).Trim('"'));
+if (args.Length >= 2 && args[0] == "--botwoon-x-plasma-fired")
+    return BotwoonAudit.RunFiredXPlasma(args[1], args.Length > 2 ? args[2] : null);
+if (args.Length >= 2 && args[0] == "--botwoon-hyper-audit")
+    return BotwoonAudit.RunHyper(args[1], args.Length > 2 ? args[2] : null);
+if (args.Length >= 2 && args[0] == "--botwoon-x-plasma")
+    return BotwoonAudit.RunXPlasma(string.Join(' ', args[1..]).Trim('"'));
 if (args.Length >= 2 && args[0] == "--botwoon-audit")
 {
     string botwoonRomPath = string.Join(' ', args[1..]).Trim('"');
@@ -1267,6 +1369,12 @@ if (args.Length >= 2 && args[0] == "--escape-animals-audit")
     string escapeAnimalsRomPath = string.Join(' ', args[1..]).Trim('"');
     return EscapeAnimalsAudit.Run(escapeAnimalsRomPath);
 }
+
+if (args.Length >= 2 && args[0] == "--crocomire-projectile-drop")
+    return CrocomireAudit.RunProjectileDrop(args[1]);
+
+if (args.Length >= 2 && args[0] == "--crocomire-impact-lifetime")
+    return CrocomireAudit.RunImpactLifetime(args[1]);
 
 if (args.Length >= 2 && args[0] == "--crocomire-audit")
 {
@@ -1410,6 +1518,12 @@ if (args.Length >= 2 && args[0] == "--crateria-wall-pirate-audit")
 
 // The Metal Pirates room contains exactly two untouched gold ninja Pirates facing inward,
 // making both directions and all post-relative branches independently reproducible.
+if (args.Length >= 2 && args[0] == "--ninja-x-plasma-audit")
+    return NinjaSpacePirateAudit.RunXPlasma(args[1], args.Length >= 3 ? args[2] : null);
+
+if (args.Length >= 2 && args[0] == "--ninja-fired-plasma-audit")
+    return NinjaSpacePirateAudit.RunFiredPlasma(args[1], args.Length >= 3 ? args[2] : null);
+
 if (args.Length >= 2 && args[0] == "--norfair-ninja-pirate-audit")
 {
     string ninjaPirateRomPath = string.Join(' ', args[1..]).Trim('"');
@@ -1609,13 +1723,31 @@ if (args.Length >= 2 && args[0] == "--climb-sbug-audit")
     climbSamus.YPosition = auditedSbug.YPosition;
     climbSamus.Health = 99;
     climbSamus.InvincibilityTimer = 0;
+    byte sbugContactPose = climbSamus.Pose;
+    ushort sbugContactX = climbSamus.XPosition, sbugContactY = climbSamus.YPosition;
+    // EnemyMain publishes the request; the post-animation bank-$90 handler owns
+    // admission. Requiring an active mover at this earlier boundary hid that ordering.
     if (!climbEnemies.ResolveOrdinarySamusContact(climbSamus, 0) ||
-        climbSamus.Health != 59 || !climbSamus.KnockbackActive)
+        climbSamus.Health != 59 || climbSamus.InvincibilityTimer != 96 ||
+        climbSamus.KnockbackTimer != 5 || climbSamus.KnockbackXDirection != 1 ||
+        climbSamus.KnockbackDirection != 0 || climbSamus.KnockbackActive ||
+        climbSamus.Pose != sbugContactPose || climbSamus.XPosition != sbugContactX ||
+        climbSamus.YPosition != sbugContactY)
     {
         throw new InvalidDataException(
             $"Sbug common contact failed: health={climbSamus.Health}, " +
             $"knockback={climbSamus.KnockbackActive}.");
     }
+    if (SamusKnockbackMovement.TryStartPendingHitInterruption(climbBus, climbSamus, 0, timeIsFrozen: true) ||
+        climbSamus.KnockbackActive || climbSamus.Pose != sbugContactPose || climbSamus.KnockbackTimer != 5)
+        throw new InvalidDataException("Sbug pending hit was admitted while time was frozen.");
+    if (!SamusKnockbackMovement.TryStartPendingHitInterruption(climbBus, climbSamus, 0, timeIsFrozen: false) ||
+        !climbSamus.KnockbackActive || climbSamus.Pose != SamusPoseIds.KnockbackRightPose ||
+        climbSamus.KnockbackDirection != 2 || climbSamus.HurtFlashCounter != 1 ||
+        climbSamus.Kinematics.YSpeed != 5 || climbSamus.Kinematics.YSubspeed != 0 ||
+        climbSamus.Kinematics.YDirection != 1 || climbSamus.Health != 59 ||
+        SamusKnockbackMovement.TryStartPendingHitInterruption(climbBus, climbSamus, 0, timeIsFrozen: false))
+        throw new InvalidDataException("Sbug pending hit did not install exactly one native up-right knockback.");
 
     var sbugProjectiles = new SamusProjectileSystem();
     var sbugBombs = new SamusBombProjectileSystem();
@@ -2241,6 +2373,9 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
     string ridleyRomPath = string.Join(' ', args[1..]).Trim('"');
     SuperMetroidAddressSpace ridleyBus = SuperMetroidAddressSpace.LoadRetailRom(ridleyRomPath);
     CartridgeRoomHeader ridleyRoom = CartridgeRoomHeader.Load(ridleyBus, 0xe0b5);
+    // Fresh Ceres encounter: retain the same mutable boss flag for door bytecode
+    // reads and any subsequent native setter, rather than omitting the service.
+    bool ridleyAreaBossDefeated = false;
     var ridleyEnemies = new RoomEnemySystem();
     var ridleyVram = new SnesVram();
     var ridleyCgram = new SnesCgram();
@@ -2257,7 +2392,9 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
         ridleyCgram,
         // Low nibble zero selects the first literal $A6:A743 fireball route after hover.
         () => 0x1230,
-        readRandomNumber: () => 0x1230);
+        readRandomNumber: () => 0x1230,
+        isAreaBossDefeated: () => ridleyAreaBossDefeated,
+        setAreaBossDefeated: () => ridleyAreaBossDefeated = true);
 
     RoomEnemySlot ridleySlot = ridleyEnemies.Slots[0];
     RidleyEnemyState ridleyState = ridleyEnemies.CeresRidley
@@ -2413,9 +2550,12 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
             $"live={string.Join(';', ridleyEnemies.EnemyProjectiles.Where(p => p.IsActive).Select(p => $"{p.Kind}@{p.XPosition},{p.YPosition}"))}.");
     }
 
-    // A projectile hit must enter the shared bank-$90 hurt state, not merely subtract
-    // energy and set invincibility. The old partial translation made the OBJ flicker hide
-    // an unchanged normal pose, which looked like Samus vanished on contact.
+    // Enemy-projectile collision publishes a pending request; bank $90 admits it
+    // later in the player scheduler. This isolated enemy loop must run that boundary.
+    if (auditSamus.KnockbackActive || auditSamus.KnockbackTimer != 5 ||
+        auditSamus.Pose != SamusPoseIds.FacingRightNormalPose ||
+        !SamusKnockbackMovement.TryStartPendingHitInterruption(ridleyBus, auditSamus, 0, timeIsFrozen: false))
+        throw new InvalidDataException("Ceres fireball did not publish a deferred, admissible hurt request.");
     if (!auditSamus.KnockbackActive ||
         auditSamus.Pose is not (SamusPoseIds.KnockbackRightPose or SamusPoseIds.KnockbackLeftPose) ||
         auditSamus.HurtFlashCounter == 0 ||
@@ -2453,14 +2593,15 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
     auditSamus.Health = 999;
     auditSamus.XPosition = ridleySlot.XPosition;
     auditSamus.YPosition = ridleySlot.YPosition;
+    var bodyBefore = EnemyContactAuditAssertions.Capture(auditSamus);
     if (!ridleyEnemies.ResolveCeresRidleySamusContact(auditSamus, controllerInput: 0) ||
-        auditSamus.Health != 994 || !auditSamus.KnockbackActive ||
-        auditSamus.Kinematics.YSpeed != 5 || auditSamus.Kinematics.YSubspeed != 0)
+        auditSamus.Health != 994)
     {
         throw new InvalidDataException(
             $"Ceres Ridley extended body contact failed: health={auditSamus.Health}, " +
             $"hurt={auditSamus.KnockbackActive}, pose=${auditSamus.Pose:X2}.");
     }
+    EnemyContactAuditAssertions.VerifyStandingAirHit(ridleyBus, auditSamus, bodyBefore, 5, 1, "Ceres Ridley body");
     ResetRidleyAuditSamusAfterHurt(ridleyBus, auditSamus);
 
     // Ridley_Func_127 at $A6:DFD9 gives the final tail entry its own 14-by-14
@@ -2471,14 +2612,17 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
     auditSamus.Health = 999;
     auditSamus.XPosition = tailTip.XPosition;
     auditSamus.YPosition = tailTip.YPosition;
+    var tailBefore = EnemyContactAuditAssertions.Capture(auditSamus);
     if (!ridleyEnemies.ResolveCeresRidleySamusContact(auditSamus, controllerInput: 0) ||
-        auditSamus.Health != 984 || !auditSamus.KnockbackActive)
+        auditSamus.Health != 984)
     {
         throw new InvalidDataException(
             $"Ceres Ridley tail-tip contact failed: health={auditSamus.Health}, " +
             $"hurt={auditSamus.KnockbackActive}, pose=${auditSamus.Pose:X2}, " +
             $"tip=({tailTip.XPosition},{tailTip.YPosition}).");
     }
+    EnemyContactAuditAssertions.VerifyStandingAirHit(ridleyBus, auditSamus, tailBefore, 15,
+        (ushort)(tailTip.XPosition < ridleySlot.XPosition ? 0 : 1), "Ceres Ridley tail");
     ResetRidleyAuditSamusAfterHurt(ridleyBus, auditSamus);
 
     // Repeat body contact through SuperMetroidRuntime itself. The isolated checks above
@@ -2765,11 +2909,18 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
     int mode7Frames = 0;
     while (ridleyState.Mode7Active && mode7Frames < 512)
     {
+        // Room-main requests ejection after the player phase. Admit that request
+        // on the following frame, as the runtime does, without simulating movement here.
+        auditSamus.CeresRidleyEjection.BeginFrame(auditSamus);
         ridleyEnemies.StepFrame(0, 0, timeIsFrozen: false, auditSamus);
         ridleyEnemies.StepEnemyProjectiles(retailRidleyLevel, auditSamus);
         sawRotatedMatrix |= ridleyState.Mode7MatrixB != 0 &&
             ridleyState.Mode7MatrixC != 0;
-        sawSamusPushOwnership |= auditSamus.InputLocked;
+        sawSamusPushOwnership |= auditSamus.CeresRidleyEjection.IsActive;
+        if (mode7Frames == 104 && (!auditSamus.CeresRidleyEjection.IsPending || auditSamus.CeresRidleyEjection.IsActive))
+            throw new InvalidDataException("Ceres ejection did not remain pending on the request frame.");
+        if (mode7Frames == 105 && (auditSamus.CeresRidleyEjection.IsPending || !auditSamus.CeresRidleyEjection.IsActive || auditSamus.InputLocked))
+            throw new InvalidDataException("Ceres ejection admission altered the native next-frame ownership boundary.");
         sawAnimatedMode7Map |= !ridleyVram.Bytes.SequenceEqual(vramBeforeMode7Animation);
         if (!sawVisibleMode7Getaway)
         {
@@ -2807,7 +2958,7 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
         ridleyState.Mode7MatrixA != 0 || ridleyState.Mode7HorizontalOffset != 0 ||
         !sawRotatedMatrix || !sawSamusPushOwnership || !sawAnimatedMode7Map ||
         !sawVisibleMode7Getaway || !sawBothMode7WallsDrawn ||
-        !auditSamus.InputLocked)
+        !auditSamus.CeresRidleyEjection.IsActive || auditSamus.InputLocked)
     {
         throw new InvalidDataException(
             $"Retail Mode-7 getaway failed to restore mode nine after {mode7Frames} frames: " +
@@ -2821,7 +2972,8 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
 
     // The direct enemy audit intentionally does not run bank-$90 Samus movement, so its
     // push handler remains latched here. Continue the actor-owned $A6:C04E sequence with
-    // the same native queue the runtime supplies and prove all fifteen retail DMA records,
+    // the same native queue the runtime supplies and prove all fifteen retail DMA records
+    // plus the separate EMERGENCY tilemap write,
     // the 128-frame English warning hold, and the status-two publication.
     var ceresEscapeWrites = new VramWriteQueue();
     int warningSetupFrames = 0;
@@ -2835,13 +2987,14 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
             vramWriteQueue: ceresEscapeWrites);
         warningSetupFrames++;
     }
-    if (ceresEscapeWrites.Entries.Count != 15 ||
+    if (ceresEscapeWrites.Entries.Count != 16 ||
+        ceresEscapeWrites.Entries[^1] != new VramWriteEntry(0x12, 0xa6c164, 0x50cb) ||
         warningSetupFrames != 14 ||
         ridleyState.FunctionTimer != 6 ||
         ridleyState.CeresEscapeTextDelayTimer != 128)
     {
         throw new InvalidDataException(
-            $"Retail Ceres warning setup queued {ceresEscapeWrites.Entries.Count}/15 records, " +
+            $"Retail Ceres warning setup queued {ceresEscapeWrites.Entries.Count}/16 records, " +
             $"frames={warningSetupFrames}/14, phase=${ridleyState.FunctionTimer:X4}, " +
             $"hold={ridleyState.CeresEscapeTextDelayTimer}/128.");
     }
@@ -2862,6 +3015,14 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
         timeIsFrozen: false,
         auditSamus,
         vramWriteQueue: ceresEscapeWrites);
+    if (ridleyEnemies.CeresEscapeStartedThisFrame || ridleyState.FunctionTimer != 10)
+        throw new InvalidDataException("Ceres English warning did not enter typewriter phase after its 128-frame hold.");
+    int typewriterFrames = 0;
+    while (!ridleyEnemies.CeresEscapeStartedThisFrame && typewriterFrames < 2048)
+    {
+        ridleyEnemies.StepFrame(0, 0, timeIsFrozen: false, auditSamus, vramWriteQueue: ceresEscapeWrites);
+        typewriterFrames++;
+    }
     if (!ridleyEnemies.CeresEscapeStartedThisFrame ||
         ridleyEnemies.CeresStatus != 2 ||
         ridleyState.Function != RidleyAiFunction.CeresSelfDestructPaletteOnly)
@@ -2888,7 +3049,7 @@ if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
         $"{fireballAuditFrames} frames, runtime hurt OAM {liveContactOamCount}/128, " +
         $"one retail normal-bomb plus 99 beam hits and shared power-bomb damage, " +
         $"escape handoff in {retreatFrames} frames, Mode 7 restored in {mode7Frames} frames, " +
-        $"fifteen warning DMAs over {warningSetupFrames} frames and 128-frame self-destruct hold verified.");
+        $"sixteen warning writes over {warningSetupFrames} frames, 128-frame hold and {typewriterFrames}-frame typewriter verified.");
     return 0;
 }
 

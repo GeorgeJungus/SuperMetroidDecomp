@@ -142,11 +142,6 @@ public sealed partial class RoomEnemySystem
 {
     internal const ushort BullDefinition = 0xe97f;
 
-    private const int BullMaxSpeedTable = 0xa8d885;
-    private const int BullAccelerationIntervalTable = 0xa8d895;
-    // The label spans four contiguous 64-word quadrants at $B1C3-$B3C2. It is the full
-    // signed 16-bit sine table, not the similarly named sign-extended table at $B443.
-    private const int BullSignedSineTable = 0xa0b1c3;
     private const ushort BullNormalInstruction = 0xd841;
     private const ushort BullShotInstruction = 0xd855;
     private const ushort BullAccelerationDelta = 0x0018;
@@ -193,20 +188,19 @@ public sealed partial class RoomEnemySystem
         slot.Timer = 0;
         slot.CurrentInstruction = BullNormalInstruction;
 
-        // There are thirteen acceleration/deceleration records and eight max speeds. Native
-        // code performs unchecked table reads; using the ROM address directly retains that
-        // behavior for debug-edited parameters instead of imposing host-only validation.
-        int intervalAddress = BullAccelerationIntervalTable + slot.Parameter1 * 4;
-        state.AccelerationIntervalTimerReset = ReadWord(_bus!, intervalAddress);
+        // These are definition selectors, not live timers or editable presentation data.
+        // Unsupported debug-edited selectors fail explicitly instead of reading adjacent code.
+        var intervals = BullMovementDefinitions.Intervals(slot.Parameter1);
+        state.AccelerationIntervalTimerReset = intervals.Acceleration;
         state.AccelerationIntervalTimer = state.AccelerationIntervalTimerReset;
-        state.DecelerationIntervalTimerReset = ReadWord(_bus!, intervalAddress + 2);
+        state.DecelerationIntervalTimerReset = intervals.Deceleration;
         state.ActivationTimer = BullMovementDelayFrames;
         state.Function = BullEnemyFunction.MovementDelay;
-        state.MaxSpeed = ReadWord(_bus!, BullMaxSpeedTable + slot.Parameter2 * 2);
+        state.MaxSpeed = BullMovementDefinitions.MaximumSpeed(slot.Parameter2);
     }
 
     /// <summary>Ports <c>MainAI_Bull</c> and all four indirect function targets.</summary>
-    private void RunBullMain(RoomEnemySlot slot, BullEnemyState state, SamusState? samus)
+    private static void RunBullMain(RoomEnemySlot slot, BullEnemyState state, SamusState? samus)
     {
         state.ShotReactionDisableTimer = unchecked((ushort)(
             state.ShotReactionDisableTimer - 1));
@@ -316,7 +310,7 @@ public sealed partial class RoomEnemySystem
         state.AccelerationDelta = BullAccelerationDelta;
     }
 
-    private void MoveBull(RoomEnemySlot slot, BullEnemyState state)
+    private static void MoveBull(RoomEnemySlot slot, BullEnemyState state)
     {
         (slot.XPosition, slot.XSubposition) = AddBullComponent(
             slot.XPosition,
@@ -330,8 +324,8 @@ public sealed partial class RoomEnemySystem
             state.Speed);
     }
 
-    private short ReadBullSignedSine(byte angle) =>
-        unchecked((short)ReadWord(_bus!, BullSignedSineTable + angle * 2));
+    private static short ReadBullSignedSine(byte angle) =>
+        EnemyTrigonometryTables.SignedSixteenBitSine(angle);
 
     private static (ushort Position, ushort Subposition) AddBullComponent(
         ushort position,

@@ -139,6 +139,9 @@ public sealed partial class RoomPlmSystem
             slot.Active = true;
             slot.BlockIndex = blockIndex;
             slot.RestoreLevelWord = 0;
+            // SpawnHardcodedPlm stores the header before setup. Keep identity intact
+            // for owner queries and mixed populations, not just instruction dispatch.
+            slot.HeaderPointer = header;
             slot.LoopTimer = 0;
             slot.InstructionPointer = header == RoomPlmHeaders.ClearBotwoonWall
                 ? RoomPlmInstructionLists.ClearBotwoonWall
@@ -613,7 +616,7 @@ public sealed partial class RoomPlmSystem
     /// PLM handler draws the first crumble frame. Rejected contact deletes the temporary
     /// slot synchronously and remains solid in the caller.
     /// </remarks>
-    /// <returns>True only when the block was accepted and made non-solid.</returns>
+    /// <returns>True when contact passes: accepted setup, or an exhausted native pool.</returns>
     public bool TrySpawnSamusSpeedBoosterBlock(
         RoomLevelData level,
         int blockIndex,
@@ -629,6 +632,13 @@ public sealed partial class RoomPlmSystem
         {
             return false;
         }
+
+        // Bank $94's special-block dispatcher clears carry while indexing BTS.
+        // Spawn_PLM returns that carry unchanged when every slot is occupied:
+        // setup never runs, so its no-Speed-Booster rejection cannot make this
+        // contact solid. Preserve the block word; this is not a break animation.
+        if (_slots.All(slot => slot.Active))
+            return true;
 
         bool activeSpeedBooster = samus.HorizontalSpeed.IsActivelySpeedBoosting;
         bool activeShinespark = samus.Pose is >= SamusPoseIds.ShinesparkHorizontalRightPose
@@ -985,10 +995,9 @@ public sealed partial class RoomPlmSystem
 
             if (bts.IsShootableCollisionProbe)
             {
-                // `$94:9EA6[10]` is `$84:B974`: its setup is intentionally empty and its
-                // `$AAE3` instruction list deletes on the next PLM handler pass. The
-                // collision-result sentinel is owned by the calling bank-$94 dispatcher;
-                // the PLM itself performs no terrain mutation.
+                // Setup ends the projectile scan and forces its collision counter;
+                // the caller publishes those scratch effects only after successful
+                // allocation. This actor does not mutate terrain and deletes next pass.
                 slot.InstructionPointer = RoomPlmInstructionLists.Delete;
                 return true;
             }

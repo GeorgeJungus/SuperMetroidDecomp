@@ -1525,7 +1525,7 @@ public sealed partial class SuperMetroidRuntime
         // prevents rain/fog from advancing behind a station or item message.
         if (Enemies.Phantoon is { } waveBoss)
         {
-            waveBoss.Wave.Step(_addressSpace, waveBoss);
+            waveBoss.Wave.Step(waveBoss);
             waveBoss.Blending.Step(waveBoss, LayerBlendingDefaultConfig);
         }
         if (Camera is not null)
@@ -1633,6 +1633,9 @@ public sealed partial class SuperMetroidRuntime
             // match selected for the old pose to the newly installed one.
             BeginAttractSamusInput();
             byte poseAtFrameStart = Samus.Pose;
+            // Native Samus beta precedes PLMs. A lock/unlock issued by a PLM
+            // affects the next beta, not the animation already owned this frame.
+            bool stationaryScriptControlAtFrameStart = Samus.StationaryScriptControlLocked;
             SamusMovementType movementTypeAtFrameStart = Samus.ReadMovementType(_addressSpace);
 
             // Direction bits already use the transition table's canonical layout. Input
@@ -1926,16 +1929,21 @@ public sealed partial class SuperMetroidRuntime
                         Camera.XPosition,
                         Camera.YPosition,
                         BombProjectiles,
-                        projectileProducerEnabled: !DebugGrappleItemSelected,
-                        roomPlms: Plms);
+                        // Locked alpha advances existing shots without dispatching the
+                        // HUD weapon producer (including station command six).
+                        projectileProducerEnabled: !Samus.InputLocked && !DebugGrappleItemSelected,
+                        roomPlms: Plms,
+                        controllerPreviousNewInput: Samus.PreviousDrawNewInput);
 
-                    BombProjectiles.ResolveSamusOverlap(Samus, Projectiles.ProjectileInvincibilityTimer);
+                    if (!TimeIsFrozen)
+                        BombProjectiles.ResolveSamusOverlap(Samus, Projectiles.ProjectileInvincibilityTimer);
 
                     // `$90:E6C0` dispatches the selected HUD producer and `$90:EB20`
                     // immediately clears `$0B5E`. Pose initialization occurs later in the
                     // new-state handler, so a bridge published below survives precisely
                     // until this point in the following gameplay frame.
                     Samus.ClearPoseTransitionShotDirection();
+                    SamusProjectileInheritance.ClearMovement(_addressSpace);
 
                     // `$0CD0` is one shared WRAM word, not independent projectile/movement
                     // state. Samus's spin/wall-jump contact-damage handlers run in beta and
@@ -2749,7 +2757,7 @@ public sealed partial class SuperMetroidRuntime
                     Cgram,
                     VramWrites);
             }
-            else
+            else if (!stationaryScriptControlAtFrameStart)
             {
                 Samus.AnimateNoFx(
                     _addressSpace,
@@ -3841,6 +3849,7 @@ public sealed partial class SuperMetroidRuntime
 
                 ActiveRoomGeometry roomGeometry = GetActiveRoomGeometry();
 
+                previousCameraPoint = Samus.ApplyPoseCollisionCameraCheckpoint(previousCameraPoint);
                 var currentCameraPoint = new SamusCameraPoint(
                     Samus.XPosition,
                     Samus.Kinematics.XSubposition,
@@ -3874,6 +3883,7 @@ public sealed partial class SuperMetroidRuntime
                         YDirection: Samus.Kinematics.YDirection,
                         UpScroller: roomGeometry.UpScroller,
                         DownScroller: roomGeometry.DownScroller));
+                SamusProjectileInheritance.PublishCameraYSubspeed(_addressSpace, Camera.CameraYSubspeed);
 
                 // MainScrollingRoutine `$90:9563` invokes the mutable global
                 // scrolling-finished hook after both axes have tracked Samus. Live Spore

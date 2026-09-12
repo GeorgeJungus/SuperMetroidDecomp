@@ -467,8 +467,10 @@ public sealed partial class RoomEnemySystem
         SamusMode7Transform? mode7Transform = null,
         SamusBombProjectileSystem? sharedProjectiles = null,
         VramWriteQueue? vramWriteQueue = null,
-        bool resolveSamusContactBeforeAi = false)
+        bool resolveSamusContactBeforeAi = false,
+        RoomPlmSystem? collisionPlms = null)
     {
+        using var terrainScope = new EnemyTerrainScope(this, collisionPlms);
         EnsureLoaded();
         _samusForEnemyDrops = samus;
         _samusProjectilesForEnemyFrame = samusProjectiles;
@@ -570,6 +572,15 @@ public sealed partial class RoomEnemySystem
             // bank $90 consumes the carry; a late touch pass would retrigger that support.
             if (!timeIsFrozen && !invincibleAtEntry && resolveSamusContactBeforeAi && samus is not null)
             {
+                // Native extended collision runs projectiles before bombs/touch and
+                // before selecting hurt/main AI. In particular, a retained Plasma
+                // hit must publish Phantoon's hurt clock before this frame ticks it.
+                if (slot.EnemyDefinitionPointer == PhantoonBodyDefinition &&
+                    samusProjectiles is not null && sharedProjectiles is not null)
+                    ResolvePhantoonProjectileHits(_bus!, samusProjectiles, sharedProjectiles);
+                if (samusProjectiles is not null && sharedProjectiles is not null)
+                    ResolveOrdinaryProjectileHits(_bus!, samusProjectiles, sharedProjectiles,
+                        samus, nativeIndex);
                 // Alpha already updated the bomb slots. Native EnemyMain checks
                 // them before this actor's touch and AI, so escape starts now.
                 if (sharedProjectiles is not null && samusProjectiles is not null)
