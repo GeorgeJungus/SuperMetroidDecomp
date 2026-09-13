@@ -22,6 +22,8 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--shaktool-reentry-audit", var reentryRom])
+    return ShaktoolReentryAudit.Run(reentryRom);
 if (args is ["--enemy-breakable-native", var breakRom, var breakTrace])
     return EnemyBreakableTerrainAudit.Run(breakRom, breakTrace);
 if (args is ["--shaktool-dig-state", var digRom, var digState])
@@ -1155,6 +1157,8 @@ if (args.Length == 2 && args[0] == "--door-sound-wait-audit")
     return DoorSoundWaitAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--door-sound-queue-compare")
     return DoorSoundQueueComparison.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--reflected-super-trail-audit")
+    return ReflectedSuperTrailAudit.Run(args[1]);
 if (args.Length == 2 && args[0] == "--power-bomb-sound-suppression-audit")
     return PowerBombSoundSuppressionAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--climb-missile-playback-audit")
