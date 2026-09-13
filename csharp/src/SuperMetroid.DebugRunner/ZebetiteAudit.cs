@@ -23,6 +23,99 @@ internal static class ZebetiteAudit
     private const ushort UpperHealthInstructionTable = 0xfd4a;
     private const ushort LowerHealthInstructionTable = 0xfd54;
 
+    public static int RunDoubleTrace(string romPath, string tracePath)
+    {
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(tracePath))) !=
+            "E6EC8D2C87120784ACAF6EF2AF5C7F1B30663D26507E833D31C8E0CD731ED99F")
+            throw new InvalidDataException("Use the accepted original-CPU double-kill trace.");
+        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        var room = CartridgeRoomHeader.Load(bus, MotherBrainRoom);
+        var assets = CartridgeRoomAssets.Load(bus, room);
+        var rows = File.ReadLines(tracePath).Skip(1).Select(line => line.Split(',').Select(int.Parse).ToArray()).ToArray();
+        if (rows.Length != 108 || rows.Any(row => row.Length != 9))
+            throw new InvalidDataException("Incomplete double-kill CPU trace.");
+        for (int delay = 0; delay <= 8; delay++)
+        {
+            var loaded = Load(bus, room, assets, generation: 1);
+            Activate(loaded, assets);
+            loaded.Samus.XPosition = loaded.Samus.YPosition = 3000;
+            var primary = loaded.Enemies.Slots[0]; var secondary = loaded.Enemies.Slots[1];
+            ushort camera = (ushort)(primary.XPosition - 128);
+            primary.Health = secondary.Health = 100;
+            var shots = new SamusProjectileSystem();
+            ArmProjectile(shots.Slots[0], secondary, type: 0x100, damage: 100);
+            loaded.Enemies.ResolveOrdinaryProjectileHits(bus, shots, new SamusBombProjectileSystem(), loaded.Samus);
+            for (int frame = 0; frame < 12; frame++)
+            {
+                if (frame == 8) camera = (ushort)(primary.XPosition - 128);
+                if (frame == delay && secondary.EnemyDefinitionPointer == ZebetiteDefinition)
+                {
+                    shots = new SamusProjectileSystem();
+                    ArmProjectile(shots.Slots[0], secondary, type: 0, damage: 20);
+                    loaded.Enemies.ResolveOrdinaryProjectileHits(bus, shots, new SamusBombProjectileSystem(), loaded.Samus);
+                }
+                loaded.Enemies.StepFrame(camera, 0, false, loaded.Samus, level: assets.LevelData);
+                int events = (loaded.System.HasEvent(EventNumber.ZebetiteDestroyedBit0) ? 8 : 0) |
+                    (loaded.System.HasEvent(EventNumber.ZebetiteDestroyedBit1) ? 16 : 0) |
+                    (loaded.System.HasEvent(EventNumber.ZebetiteDestroyedBit2) ? 32 : 0);
+                int[] actual = [delay, frame, primary.EnemyDefinitionPointer, primary.Health, primary.VariableD,
+                    secondary.EnemyDefinitionPointer, secondary.Health, secondary.FlashTimer, events];
+                if (!actual.SequenceEqual(rows[delay * 12 + frame]))
+                    throw new InvalidDataException($"Double-kill CPU mismatch: {string.Join(',', actual)} != {string.Join(',', rows[delay * 12 + frame])}");
+            }
+        }
+        Console.WriteLine("Zebetite double-kill: 9 delays / 108 full enemy frames match original CPU.");
+        return 0;
+    }
+
+    public static int RunTenTrace(string romPath, string tracePath)
+    {
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(tracePath))) !=
+            "35963B1F6E0D69B2CC2FC647AE969BEE27D2551A00D3B278E41AEAEF00E44C0E")
+            throw new InvalidDataException("Use the accepted original-CPU ten-missile trace.");
+        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        var room = CartridgeRoomHeader.Load(bus, MotherBrainRoom);
+        var assets = CartridgeRoomAssets.Load(bus, room);
+        var rows = File.ReadLines(tracePath).Skip(1).Select(line => line.Split(',').Select(int.Parse).ToArray()).ToArray();
+        if (rows.Length != 2968 || rows.Any(row => row.Length != 7))
+            throw new InvalidDataException("Incomplete ten-missile CPU trace.");
+        int rowIndex = 0;
+        foreach (ushort generation in new ushort[] { 1, 3 })
+        foreach (int exposure in new[] { 1, 2, 3, 4, 5, 6, 20 })
+        {
+            var loaded = Load(bus, room, assets, generation);
+            Activate(loaded, assets);
+            loaded.Samus.XPosition = loaded.Samus.YPosition = 3000;
+            var primary = loaded.Enemies.Slots[0];
+            ushort camera = (ushort)(primary.XPosition - 128);
+            ushort offCamera = (ushort)(primary.XPosition + primary.XRadius + 1);
+            for (int frame = 0; frame < 212; frame++)
+            {
+                if (frame < 200 && frame % 20 == 0)
+                {
+                    // Refresh the processing list at the hit location, just as
+                    // the native probe dispatches a shot against this live actor.
+                    var determine = typeof(RoomEnemySystem).GetMethod("DetermineWhichEnemiesToProcess",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                    determine.Invoke(loaded.Enemies, [camera, (ushort)0]);
+                    var shots = new SamusProjectileSystem();
+                    ArmProjectile(shots.Slots[0], primary, type: 0x100, damage: 100);
+                    loaded.Enemies.ResolveOrdinaryProjectileHits(bus, shots, new SamusBombProjectileSystem(), loaded.Samus);
+                }
+                loaded.Enemies.StepFrame(frame >= 200 || frame % 20 < exposure ? camera : offCamera,
+                    0, false, loaded.Samus, level: assets.LevelData);
+                int events = (loaded.System.HasEvent(EventNumber.ZebetiteDestroyedBit0) ? 8 : 0) |
+                    (loaded.System.HasEvent(EventNumber.ZebetiteDestroyedBit1) ? 16 : 0) |
+                    (loaded.System.HasEvent(EventNumber.ZebetiteDestroyedBit2) ? 32 : 0);
+                int[] actual = [generation, exposure, frame, primary.EnemyDefinitionPointer, primary.Health, primary.FlashTimer, events];
+                if (!actual.SequenceEqual(rows[rowIndex++]))
+                    throw new InvalidDataException($"Ten-missile CPU mismatch: {string.Join(',', actual)} != {string.Join(',', rows[rowIndex - 1])}");
+            }
+        }
+        Console.WriteLine("Zebetite ten missiles: 14 cases / 2968 full enemy frames match original CPU.");
+        return 0;
+    }
+
     public static int Run(string romPath)
     {
         SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
@@ -30,6 +123,11 @@ internal static class ZebetiteAudit
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
 
         VerifyDefinitionAndPopulation(bus, room);
+        VerifyRetailCameraBounds(bus, room, assets);
+        VerifyVacatedSlotReuse(bus, room, assets);
+        VerifyFrozenOffscreenProcessing(bus, room, assets);
+        VerifySurvivingHalfShot(bus, room, assets);
+        VerifyCameraGatedRegeneration(bus, room, assets);
         VerifyEveryGenerationInitialization(bus, room, assets);
         VerifyLinkedShotAndContact(bus, room, assets);
         VerifyFourGenerationProgression(bus, room, assets);
@@ -41,6 +139,121 @@ internal static class ZebetiteAudit
             "and normal-bomb damage, death explosions, embedded respawns, and final event " +
             "state were verified.");
         return 0;
+    }
+
+    private static void VerifyRetailCameraBounds(SuperMetroidAddressSpace bus,
+        CartridgeRoomHeader room, CartridgeRoomAssets assets)
+    {
+        // Mother Brain's untouched header is four screens wide. This checks
+        // only the right-side off-screen bound; it does not simulate reaching
+        // the other side of a live solid barrier or a player camera trajectory.
+        if (room.WidthInScreens != 4 || room.HeightInScreens != 1)
+            throw new InvalidDataException("Unexpected Mother Brain room dimensions.");
+        int maximumCameraX = (room.WidthInScreens - 1) * 256;
+        for (ushort generation = 0; generation < 4; generation++)
+        {
+            var loaded = Load(bus, room, assets, generation);
+            var actor = loaded.Enemies.Slots[0];
+            int firstOffscreenCamera = actor.XPosition + actor.XRadius + 1;
+            if ((firstOffscreenCamera > maximumCameraX) != (generation == 0))
+                throw new InvalidDataException("Retail right-side Zebetite camera exclusion differs.");
+            Console.WriteLine($"Zebetite {generation + 1}: first right-side offscreen camera={firstOffscreenCamera}, room maximum={maximumCameraX}.");
+        }
+    }
+
+    private static void VerifyCameraGatedRegeneration(SuperMetroidAddressSpace bus,
+        CartridgeRoomHeader room, CartridgeRoomAssets assets)
+    {
+        // Original CPU matrix: expose both halves for 1..20 frames after a
+        // missile callback, then move them off screen. Compare every frame.
+        for (int visible = 1; visible <= 20; visible++)
+        {
+            var loaded = Load(bus, room, assets, generation: 1);
+            Activate(loaded, assets);
+            loaded.Samus.XPosition = loaded.Samus.YPosition = 3000;
+            var primary = loaded.Enemies.Slots[0];
+            var secondary = loaded.Enemies.Slots[1];
+            var shots = new SamusProjectileSystem();
+            ArmProjectile(shots.Slots[0], primary, type: 0x100, damage: 100);
+            loaded.Enemies.ResolveOrdinaryProjectileHits(bus, shots,
+                new SamusBombProjectileSystem(), loaded.Samus);
+            for (int frame = 0; frame < 20; frame++)
+            {
+                loaded.Enemies.StepFrame(frame < visible ? (ushort)(primary.XPosition - 128) : (ushort)0,
+                    0, false, loaded.Samus, level: assets.LevelData);
+                int ticks = Math.Min(frame + 1, visible);
+                int flash = Math.Max(12 - ticks, 0);
+                if (primary.Health != 900 + Math.Max(ticks - 5, 0) ||
+                    secondary.Health != 900 + ticks || primary.FlashTimer != flash ||
+                    secondary.FlashTimer != flash || primary.AiHandlerBits != (ticks < 5 ? 2 : 0))
+                    throw new InvalidDataException($"Native camera-gated regeneration differs: exposure={visible}, frame={frame}, health={primary.Health}/{secondary.Health}, flash={primary.FlashTimer}/{secondary.FlashTimer}, handler={primary.AiHandlerBits}.");
+            }
+        }
+    }
+
+    private static void VerifyFrozenOffscreenProcessing(SuperMetroidAddressSpace bus,
+        CartridgeRoomHeader room, CartridgeRoomAssets assets)
+    {
+        for (int frozen = 0; frozen < 2; frozen++)
+        {
+            var loaded = Load(bus, room, assets, generation: 0);
+            var actor = loaded.Enemies.Slots[0];
+            actor.XPosition = 1024; actor.YPosition = 128;
+            actor.AiHandlerBits = (ushort)(frozen == 0 ? 0 : 4);
+            var determine = typeof(RoomEnemySystem).GetMethod("DetermineWhichEnemiesToProcess",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            determine.Invoke(loaded.Enemies, [(ushort)0, (ushort)0]);
+            if (loaded.Enemies.ActiveEnemyIndexes.Contains((ushort)0) != (frozen != 0) ||
+                loaded.Enemies.InteractiveEnemyIndexes.Contains((ushort)0) != (frozen != 0))
+                throw new InvalidDataException($"Native off-screen frozen processing differs: frozen={frozen}.");
+        }
+    }
+
+    private static void VerifySurvivingHalfShot(SuperMetroidAddressSpace bus,
+        CartridgeRoomHeader room, CartridgeRoomAssets assets)
+    {
+        var loaded = Load(bus, room, assets, generation: 1);
+        Activate(loaded, assets);
+        var primary = loaded.Enemies.Slots[0];
+        var secondary = loaded.Enemies.Slots[1];
+        primary.Health = secondary.Health = 0;
+        // Isolate the original main-call boundary: the dead linked half has
+        // not run its own death AI yet. This is not a complete camera sequence.
+        var main = typeof(RoomEnemySystem).GetMethod("RunZebetiteMain",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        main.Invoke(loaded.Enemies, [primary, RequireState(loaded.Enemies, primary)]);
+        if (primary.Health != 1000 || RequireState(loaded.Enemies, primary).Generation != 2 || secondary.Health != 0)
+            throw new InvalidDataException("Zebetite linked-half native respawn boundary differs.");
+        var shots = new SamusProjectileSystem();
+        ArmProjectile(shots.Slots[0], secondary, type: 0, damage: 20);
+        int hits = loaded.Enemies.ResolveOrdinaryProjectileHits(bus, shots,
+            new SamusBombProjectileSystem(), loaded.Samus);
+        if (hits != 1 || primary.Health != 0 || secondary.Health != 0 || primary.FlashTimer != 0 || secondary.FlashTimer != 0)
+            throw new InvalidDataException($"Native linked-half follow-up killed respawn; C# hits={hits}, health={primary.Health}/{secondary.Health}, flash={primary.FlashTimer}/{secondary.FlashTimer}.");
+    }
+
+    private static void VerifyVacatedSlotReuse(SuperMetroidAddressSpace bus,
+        CartridgeRoomHeader room, CartridgeRoomAssets assets)
+    {
+        // Original CPU A6:FCD9 selects each hole 0..3, not the population's
+        // allocation high-water mark. See native-zebetite-slot-probe.h.
+        for (int hole = 0; hole < 4; hole++)
+        {
+            var loaded = Load(bus, room, assets, generation: 0);
+            for (int i = 0; i < 4; i++)
+            {
+                loaded.Enemies.Slots[i].Clear();
+                if (i != hole) loaded.Enemies.Slots[i].EnemyDefinitionPointer = 0xd47f;
+            }
+            var spawn = typeof(RoomEnemySystem).GetMethod("SpawnZebetiteFromRecord",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            var actor = (RoomEnemySlot)spawn.Invoke(loaded.Enemies, [(ushort)0xfce1])!;
+            if (actor.SlotIndex != hole || actor.Health != 1000 || actor.XPosition != 824 || actor.YPosition != 111)
+                throw new InvalidDataException($"Native Zebetite spawn chose hole {hole}; C# chose {actor.SlotIndex}.");
+            for (int i = 0; i < 4; i++)
+                if (i != hole && loaded.Enemies.Slots[i].EnemyDefinitionPointer != 0xd47f)
+                    throw new InvalidDataException("Zebetite spawn overwrote an occupied native slot.");
+        }
     }
 
     private static void VerifyDefinitionAndPopulation(
@@ -275,7 +488,6 @@ internal static class ZebetiteAudit
     {
         LoadedZebetites loaded = Load(bus, room, assets, generation: 0);
         int expectedDeaths = 0;
-        int expectedAllocatedSlots = 1;
 
         for (ushort generation = 0; generation < 4; generation++)
         {
@@ -297,7 +509,6 @@ internal static class ZebetiteAudit
             RoomEnemySlot? linked = hasLinkedHalf
                 ? loaded.Enemies.Slots[state.LinkedNativeIndex / RoomEnemySystem.NativeSlotSize]
                 : null;
-            expectedAllocatedSlots += hasLinkedHalf ? 1 : 0;
 
             // A lethal private shot would set both linked health words to zero. Assign that
             // post-callback state directly here so every generation can be advanced even if
@@ -331,8 +542,7 @@ internal static class ZebetiteAudit
 
             if (next < 4)
             {
-                expectedAllocatedSlots++;
-                RoomEnemySlot spawned = loaded.Enemies.Slots[expectedAllocatedSlots - 1];
+                RoomEnemySlot spawned = loaded.Enemies.Slots[primary.SlotIndex];
                 ZebetiteEnemyState spawnedState = RequireState(loaded.Enemies, spawned);
                 if (spawned.EnemyDefinitionPointer != ZebetiteDefinition ||
                     spawnedState.Generation != next || spawnedState.IsSecondaryHalf)

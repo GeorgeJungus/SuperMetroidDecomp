@@ -569,20 +569,25 @@ public sealed class SamusShinesparkState
         ShineTimer = 1;
         VerticalAccelerationSpeed = 0;
         VerticalAccelerationSubspeed = 0;
+        Phase = ShinesparkPhase.Inactive;
+        return new ShinesparkMovementResult(
+            phaseAtStart, null, null, false, false, false, false,
+            CrashSequenceFinished: true);
+    }
+
+    /// <summary>Commits the crash's transitional standing pose after this frame's animation.</summary>
+    public static void ApplyCrashFinishPose(ISnesAddressSpace bus, SamusState samus)
+    {
         byte standingPose = samus.IsFacingLeft(bus)
             ? SamusPoseIds.FacingLeftNormalPose
             : SamusPoseIds.FacingRightNormalPose;
         ushort previousRadius = samus.Kinematics.YRadius;
         samus.Pose = standingPose;
-        samus.RefreshCollisionRadii(bus);
         // The native transitional-pose handler restores normal movement and
-        // aligns the standing body's bottom with the old crash body.
-        samus.AlignBottomAfterPoseChange(previousRadius);
+        // aligns the standing body's bottom with the old crash body. Alpha alone
+        // publishes the new live radius on the following frame.
+        samus.AlignBottomAfterPoseChange(previousRadius, SamusState.ReadPoseYRadius(bus, standingPose));
         samus.InitializeAnimation(bus, initialFrame: 0);
-        Phase = ShinesparkPhase.Inactive;
-        return new ShinesparkMovementResult(
-            phaseAtStart, null, null, false, false, false, false,
-            CrashSequenceFinished: true);
     }
 
     /// <summary>
@@ -773,6 +778,16 @@ public sealed class SamusShinesparkState
                 (15u << 16) | (ushort)collisionMagnitude));
             upwardDisplacement = unchecked(-collisionMagnitude);
         }
+        // Shinespark's native solid-enemy branch sets collision and returns without
+        // adding the clipped distance to Y. The ordinary upward mover instead advances
+        // to the enemy boundary; using it here shifts the entire crash/recovery anchor.
+        SolidEnemyCollisionResult enemy = SamusSolidEnemyCollision.Probe(
+            samus.Kinematics, samus.Kinematics.InteractiveEnemies, SamusCollisionDirection.Up,
+            unchecked((ushort)(collisionMagnitude >> 16)), unchecked((ushort)collisionMagnitude));
+        samus.Kinematics.RecordSolidEnemyCollision(SamusCollisionDirection.Up, enemy.EnemyIndex);
+        if (enemy.Collided)
+            return new BlockMoveResult(0, true, null, false, null, null, EnemyCollision: enemy);
+
         return SamusBlockCollision.MoveVertical(
             bus,
             level,
@@ -780,6 +795,7 @@ public sealed class SamusShinesparkState
             upwardDisplacement,
             scanLeftToRight: (nmiFrameCounter & 1) == 0,
             canBreakBombBlocks: true,
+            includeSolidEnemies: false,
             plms: plms);
     }
 

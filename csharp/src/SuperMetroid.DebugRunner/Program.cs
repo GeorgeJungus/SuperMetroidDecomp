@@ -142,6 +142,12 @@ if (args.Length == 3 && args[0] == "--phantoon-enrage-audit")
     return PhantoonEnrageAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--phantoon-finisher-audit")
     return PhantoonEnrageAudit.Run(args[1], args[2], barrageFinisher: true);
+if (args.Length == 2 && args[0] == "--phantoon-opening-search")
+    return PhantoonOpeningSearch.Run(args[1]);
+if (args.Length == 2 && args[0] == "--phantoon-spaced-search")
+    return PhantoonOpeningSearch.Run(args[1], barrage: true);
+if (args.Length == 3 && args[0] == "--phantoon-spaced-audit")
+    return PhantoonOpeningSearch.Run(args[1], barrage: true, nativePath: args[2]);
 if (args.Length is 2 or 3 && args[0] == "--phantoon-doppler-search")
     return PhantoonDopplerAudit.Run(args[1], args.Length == 3 ? args[2] : null);
 if (args.Length == 2 && args[0] == "--phantoon-doppler-expanded-search")
@@ -226,6 +232,8 @@ if (args.Length == 3 && args[0] == "--soft-unmorph-charge-comparison-audit")
     return SoftUnmorphChargeComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--continuous-walljump-comparison-audit")
     return ContinuousWalljumpComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--ceiling-walljump-comparison-audit")
+    return CeilingWalljumpComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--xray-charge-comparison-audit")
     return XrayChargeComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--charge-equipment-comparison-audit")
@@ -434,6 +442,10 @@ if (args.Length == 2 && args[0] == "--door-charge-audit")
     return DoorChargeAudit.Run(args[1]);
 if (args.Length == 2 && args[0] == "--missile-crawler-detach-audit")
     return MissileCrawlerDetachmentAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--frozen-crawler-climb-search")
+    return FrozenCrawlerClimbAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--frozen-crawler-climb-audit")
+    return FrozenCrawlerClimbAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--crawler-quake-native-audit")
     return CrawlerQuakeNativeAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--yard-quake-native-audit")
@@ -1113,6 +1125,12 @@ if (args.Length == 3 && args[0] == "--metroid-controller-comparison-audit")
     return MetroidAudit.CompareControllerBombs(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--metroid-runtime-bomb-audit")
     return MetroidAudit.VerifyRuntimePlacedBomb(args[1]);
+if (args.Length == 3 && args[0] == "--metroid-power-bomb-farming-capture")
+    return MetroidAudit.CapturePowerBombFarming(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--metroid-farming-compare")
+    return MetroidFarmingComparison.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--save-load-rng-audit")
+    return SaveLoadRandomAudit.Run(args[1]);
 if (args.Length >= 2 && args[0] == "--metroid-audit")
 {
     string metroidRomPath = string.Join(' ', args[1..]).Trim('"');
@@ -1125,6 +1143,90 @@ if (args.Length >= 2 && args[0] == "--boulder-audit")
     return BoulderAudit.Run(boulderRomPath);
 }
 
+if (args.Length == 3 && args[0] == "--zebetite-double-audit")
+    return ZebetiteAudit.RunDoubleTrace(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--zebetite-skip-audit")
+    return ZebetiteSkipAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-spark-audit")
+    return ZebetiteSparkAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--climb-missile-audio-audit")
+    return ClimbMissileAudioAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--door-sound-wait-audit")
+    return DoorSoundWaitAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--door-sound-queue-compare")
+    return DoorSoundQueueComparison.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--power-bomb-sound-suppression-audit")
+    return PowerBombSoundSuppressionAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--climb-missile-playback-audit")
+    return ClimbMissileAudioAudit.Run(args[1], args[2]);
+if (args.Length == 4 && args[0] == "--climb-missile-native-audio-audit")
+    return ClimbMissileAudioAudit.Run(args[1], args[2], args[3]);
+if (args.Length == 2 && args[0] == "--zebetite-spark-scan-cadence")
+    return ZebetiteSparkAudit.ScanCadence(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-spark-scan-held-cadence")
+    return ZebetiteSparkAudit.ScanHeldCadence(args[1]);
+if (args.Length == 3 && args[0] == "--zebetite-spark-export")
+    return ZebetiteSparkAudit.Export(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--zebetite-spark-export-recovery")
+    return ZebetiteSparkAudit.Export(args[1], args[2], 179);
+if (args.Length == 3 && args[0] == "--zebetite-skip-export")
+    return ZebetiteSkipAudit.Export(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--zebetite-skip-export-aligned")
+    return ZebetiteSkipAudit.ExportAligned(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--zebetite-skip-export-approach")
+    return ZebetiteSkipAudit.ExportApproach(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--zebetite-skip-export-long-approach")
+    return ZebetiteSkipAudit.ExportApproach(args[1], args[2], 360);
+if (args.Length == 2 && args[0] == "--zebetite-skip-repeat-jumps")
+    return ZebetiteSkipAudit.ExploreRepeatedJumps(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-skip-scan-jumps")
+    return ZebetiteSkipAudit.ScanJumpTiming(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-skip-scan-turns")
+    return ZebetiteSkipAudit.ScanTurnBeforeJump(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-skip-scan-neutral")
+    return ZebetiteSkipAudit.ScanAlignedNeutralJump(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-skip-scan-recovery")
+    return ZebetiteSkipAudit.ScanInvulnerableReapproach(args[1]);
+if (args.Length == 4 && args[0] == "--zebetite-skip-trace-jump")
+    return ZebetiteSkipAudit.TraceJumpTiming(args[1], int.Parse(args[2]), int.Parse(args[3]));
+if (args.Length == 3 && args[0] == "--zebetite-skip-compare")
+    return ZebetiteSkipComparison.Run(args[1], args[2]);
+if (args.Length == 4 && args[0] == "--zebetite-skip-compare")
+    return ZebetiteSkipComparison.Run(args[1], args[2], int.Parse(args[3]));
+if (args.Length == 3 && args[0] == "--zebetite-ten-audit")
+    return ZebetiteAudit.RunTenTrace(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--zebetite-player-repeat-audit")
+    return ZebetiteRepeatedPlayerAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-player-second-search")
+    return ZebetiteRepeatedPlayerAudit.SearchSecondShot(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-player-return-search")
+    return ZebetiteReturnHopAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-player-second-hit-search")
+    return ZebetiteSecondHitAudit.Search(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-player-second-hit-audit")
+    return ZebetiteSecondHitAudit.Search(args[1], focused: true);
+if (args.Length == 3 && args[0] == "--zebetite-player-second-hit-export")
+    return ZebetiteSecondHitAudit.Search(args[1], focused: true, exportDirectory: args[2]);
+if (args.Length == 2 && args[0] == "--zebetite-player-third-hit-search")
+    return ZebetiteThirdHitAudit.Search(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-player-third-hit-audit")
+    return ZebetiteThirdHitAudit.Search(args[1], focused: true);
+if (args.Length == 3 && args[0] == "--zebetite-player-third-hit-export")
+    return ZebetiteThirdHitAudit.Search(args[1], focused: true, exportDirectory: args[2]);
+if (args.Length == 3 && args[0] == "--zebetite-player-ten-search")
+    return ZebetiteTenHitSearch.Run(args[1], args[2]);
+if (args.Length == 4 && args[0] == "--zebetite-player-ten-audit")
+    return ZebetiteTenHitSearch.Verify(args[1], args[2], args[3]);
+if (args.Length == 4 && args[0] == "--zebetite-player-double-search")
+    return ZebetiteDoubleControllerAudit.Search(args[1], args[2], args[3]);
+if (args.Length == 4 && args[0] == "--zebetite-player-double-audit")
+    return ZebetiteDoubleControllerAudit.Verify(args[1], args[2], args[3]);
+if (args.Length == 2 && args[0] == "--zebetite-player-setup-audit")
+    return ZebetitePlayerSetupAudit.Run(args[1]);
+if (args.Length == 2 && args[0] == "--zebetite-player-search")
+    return ZebetitePlayerSetupAudit.Search(args[1]);
+if (args.Length == 3 && args[0] == "--zebetite-player-export")
+    return ZebetitePlayerSetupAudit.Export(args[1], args[2]);
 if (args.Length >= 2 && args[0] == "--zebetite-audit")
 {
     string zebetiteRomPath = string.Join(' ', args[1..]).Trim('"');

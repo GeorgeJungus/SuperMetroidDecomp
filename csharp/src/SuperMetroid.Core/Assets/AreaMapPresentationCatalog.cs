@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Assets;
 public sealed class AreaMapPresentationCatalog : IVramAssetProvider
 {
     private readonly IAreaMapView[] areas;
-    private AreaMapPresentationCatalog(IAreaMapView[] areas, string contentIdentity, MapTileAtlas tiles, HudTileAtlas hudTiles, MapPaletteCycle highlightCycle, MapStaticPalettes palettes)
+    private AreaMapPresentationCatalog(IAreaMapView[] areas, string contentIdentity, MapTileAtlas tiles, HudTileAtlas hudTiles, MapPaletteCycle highlightCycle, MapStaticPalettes palettes, WorldMapLabelLayout labels, MapStationLayout stations, MapLandmarkLayout landmarks, MapSaveMarkerLayout saveMarkers, MapArrowPresentation arrows, MapScreenPresentation screens, WorldMapArtwork worldArtwork, MapSpriteCatalog sprites, MapTileAtlas pauseTiles, PauseBackdropPresentation pauseBackdrops, PauseWireframePresentation pauseWireframes, PauseSelectorPresentation pauseSelectors, PauseReserveTankPresentation pauseReserveTanks)
     {
         this.areas = areas;
         ContentIdentity = contentIdentity;
@@ -18,6 +18,19 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         HudTiles = hudTiles;
         HighlightCycle = highlightCycle;
         Palettes = palettes;
+        Labels = labels;
+        Stations = stations;
+        Landmarks = landmarks;
+        SaveMarkers = saveMarkers;
+        Arrows = arrows;
+        Screens = screens;
+        WorldArtwork = worldArtwork;
+        Sprites = sprites;
+        PauseTiles = pauseTiles;
+        PauseBackdrops = pauseBackdrops;
+        PauseWireframes = pauseWireframes;
+        PauseSelectors = pauseSelectors;
+        PauseReserveTanks = pauseReserveTanks;
     }
 
     public string ContentIdentity { get; }
@@ -25,6 +38,19 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
     public HudTileAtlas HudTiles { get; }
     public MapPaletteCycle HighlightCycle { get; }
     public MapStaticPalettes Palettes { get; }
+    public WorldMapLabelLayout Labels { get; }
+    public MapStationLayout Stations { get; }
+    public MapLandmarkLayout Landmarks { get; }
+    public MapSaveMarkerLayout SaveMarkers { get; }
+    public MapArrowPresentation Arrows { get; }
+    public MapScreenPresentation Screens { get; }
+    public WorldMapArtwork WorldArtwork { get; }
+    public MapSpriteCatalog Sprites { get; }
+    public MapTileAtlas PauseTiles { get; }
+    public PauseBackdropPresentation PauseBackdrops { get; }
+    public PauseWireframePresentation PauseWireframes { get; }
+    public PauseSelectorPresentation PauseSelectors { get; }
+    public PauseReserveTankPresentation PauseReserveTanks { get; }
     public ReadOnlyMemory<byte> Resolve(VramAssetId asset) => asset == VramAssetId.StandardHudTiles
         ? HudTiles.Transfer : throw new InvalidDataException($"Map catalog cannot resolve VRAM asset {asset}.");
     public IAreaMapView Get(AreaId area) => areas[AreaIds.ToIndex(area)];
@@ -86,7 +112,73 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         try { palettes = MapStaticPalettes.Load(new MemoryStream(paletteBytes, writable: false)); }
         catch (InvalidDataException error) { throw new InvalidDataException($"Invalid map palettes ({paletteOverride ?? stockDirectory}): {error.Message}", error); }
         AppendFramed(paletteBytes);
-        return new(areas, Convert.ToHexString(identity.GetHashAndReset()), tiles, hudTiles, cycle, palettes);
+        string? labelOverride = overrideDirectory is null ? null : Path.Combine(overrideDirectory, WorldMapLabelFormat.FileName);
+        byte[] labelBytes = labelOverride is not null && File.Exists(labelOverride) ? File.ReadAllBytes(labelOverride) : stock.Labels;
+        WorldMapLabelLayout labels;
+        try { labels = WorldMapLabelLayout.Load(new MemoryStream(labelBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid world-map labels ({labelOverride ?? stockDirectory}): {error.Message}", error); }
+        AppendFramed(labelBytes);
+        string? stationOverride = overrideDirectory is null ? null : Path.Combine(overrideDirectory, MapStationLayoutFormat.FileName);
+        byte[] stationBytes = stationOverride is not null && File.Exists(stationOverride) ? File.ReadAllBytes(stationOverride) : stock.Stations;
+        MapStationLayout stations;
+        try { stations = MapStationLayout.Load(new MemoryStream(stationBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid map station labels ({stationOverride ?? stockDirectory}): {error.Message}", error); }
+        AppendFramed(stationBytes);
+        string? landmarkOverride = overrideDirectory is null ? null : Path.Combine(overrideDirectory, MapLandmarkFormat.FileName);
+        byte[] landmarkBytes = landmarkOverride is not null && File.Exists(landmarkOverride) ? File.ReadAllBytes(landmarkOverride) : stock.Landmarks;
+        MapLandmarkLayout landmarks;
+        try { landmarks = MapLandmarkLayout.Load(new MemoryStream(landmarkBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid map landmarks ({landmarkOverride ?? stockDirectory}): {error.Message}", error); }
+        AppendFramed(landmarkBytes);
+        string? saveMarkerOverride = overrideDirectory is null ? null : Path.Combine(overrideDirectory, MapSaveMarkerFormat.FileName);
+        byte[] saveMarkerBytes = saveMarkerOverride is not null && File.Exists(saveMarkerOverride) ? File.ReadAllBytes(saveMarkerOverride) : stock.SaveMarkers;
+        MapSaveMarkerLayout saveMarkers;
+        try { saveMarkers = MapSaveMarkerLayout.Load(new MemoryStream(saveMarkerBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid save markers ({saveMarkerOverride ?? stockDirectory}): {error.Message}", error); }
+        AppendFramed(saveMarkerBytes);
+        string? arrowOverride = overrideDirectory is null ? null : Path.Combine(overrideDirectory, MapArrowFormat.FileName);
+        byte[] arrowBytes = arrowOverride is not null && File.Exists(arrowOverride) ? File.ReadAllBytes(arrowOverride) : stock.Arrows;
+        MapArrowPresentation arrows;
+        try { arrows = MapArrowPresentation.Load(new MemoryStream(arrowBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid map arrows ({arrowOverride ?? stockDirectory}): {error.Message}", error); }
+        AppendFramed(arrowBytes);
+        byte[] screenBytes = Select(MapScreenDefinitions.FileName, stock.Screens);
+        byte[] worldFrontBytes = Select(WorldMapArtworkFormat.ForegroundFile, stock.WorldFront);
+        byte[] worldBackBytes = Select(WorldMapArtworkFormat.BackgroundFile, stock.WorldBack);
+        MapScreenPresentation screens;
+        WorldMapArtwork artwork;
+        try { screens = MapScreenPresentation.Load(new MemoryStream(screenBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid map screens ({overrideDirectory ?? stockDirectory}/{MapScreenDefinitions.FileName}): {error.Message}", error); }
+        try { artwork = WorldMapArtwork.Load(new MemoryStream(worldFrontBytes, writable: false), new MemoryStream(worldBackBytes, writable: false)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid world-map PNG artwork in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        byte[] spriteJson = Select(MapSpriteFormat.JsonFile, stock.SpriteJson), spritePng = Select(MapSpriteFormat.PngFile, stock.SpritePng);
+        MapSpriteCatalog sprites;
+        try { sprites = MapSpriteCatalog.Load(new MemoryStream(spriteJson), new MemoryStream(spritePng)); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid map sprites in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        MapTileAtlas pauseTiles;
+        try { pauseTiles = MapTileAtlas.Load(new MemoryStream(Select(PauseTileAtlasFormat.FileName, stock.PauseTiles))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid pause artwork in {overrideDirectory ?? stockDirectory}/{PauseTileAtlasFormat.FileName}: {error.Message}", error); }
+        PauseBackdropPresentation pauseBackdrops;
+        try { pauseBackdrops = PauseBackdropPresentation.Load(new MemoryStream(Select(PauseBackdropDefinitions.FileName, stock.PauseBackdrops))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid pause backdrop in {overrideDirectory ?? stockDirectory}/{PauseBackdropDefinitions.FileName}: {error.Message}", error); }
+        PauseSelectorPresentation pauseSelectors;
+        try { pauseSelectors = PauseSelectorPresentation.Load(new MemoryStream(Select(PauseSelectorDefinitions.FileName, stock.PauseSelectors))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid pause selectors in {overrideDirectory ?? stockDirectory}/{PauseSelectorDefinitions.FileName}: {error.Message}", error); }
+        PauseWireframePresentation pauseWireframes;
+        try { pauseWireframes = PauseWireframePresentation.Load(new MemoryStream(Select(PauseWireframeDefinitions.FileName, stock.PauseWireframes))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid pause wireframes in {overrideDirectory ?? stockDirectory}/{PauseWireframeDefinitions.FileName}: {error.Message}", error); }
+        PauseReserveTankPresentation pauseReserveTanks;
+        try { pauseReserveTanks = PauseReserveTankPresentation.Load(new MemoryStream(Select(PauseReserveTankDefinitions.FileName, stock.PauseReserveTanks))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid reserve tank presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        return new(areas, Convert.ToHexString(identity.GetHashAndReset()), tiles, hudTiles, cycle, palettes, labels, stations, landmarks, saveMarkers, arrows, screens, artwork, sprites, pauseTiles, pauseBackdrops, pauseWireframes, pauseSelectors, pauseReserveTanks);
+
+        byte[] Select(string name, byte[] baseline)
+        {
+            string? path = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
+            byte[] bytes = path is not null && File.Exists(path) ? File.ReadAllBytes(path) : baseline;
+            AppendFramed(bytes);
+            return bytes;
+        }
 
         void AppendFramed(byte[] bytes)
         {
@@ -100,7 +192,7 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
     /// <summary>Installer integrity check; never repairs files or touches the override directory.</summary>
     public static void ValidateStock(string directory) => _ = ReadVerifiedStock(directory);
 
-    private static (Dictionary<AreaId, byte[]> Maps, Dictionary<AreaId, HashSet<int>> StationCells, byte[] Atlas, byte[] HudAtlas, byte[] HighlightCycle, byte[] Palettes) ReadVerifiedStock(string directory)
+    private static (Dictionary<AreaId, byte[]> Maps, Dictionary<AreaId, HashSet<int>> StationCells, byte[] Atlas, byte[] HudAtlas, byte[] HighlightCycle, byte[] Palettes, byte[] Labels, byte[] Stations, byte[] Landmarks, byte[] SaveMarkers, byte[] Arrows, byte[] Screens, byte[] WorldFront, byte[] WorldBack, byte[] SpriteJson, byte[] SpritePng, byte[] PauseTiles, byte[] PauseBackdrops, byte[] PauseWireframes, byte[] PauseSelectors, byte[] PauseReserveTanks) ReadVerifiedStock(string directory)
     {
         AreaMapCatalogManifest manifest;
         try
@@ -110,8 +202,8 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
                 ?? throw new InvalidDataException("Map catalog manifest is null.");
         }
         catch (JsonException error) { throw new InvalidDataException($"Invalid map catalog manifest in {directory}.", error); }
-        if (manifest.Version != AreaMapCatalogFormat.Version || manifest.Sha256 is null || manifest.Sha256.Count != AreaIds.RetailCount + 5)
-            throw new InvalidDataException("Map catalog manifest must contain the supported version, seven maps, station-reveal, both tile atlases, highlight-cycle and static palette hashes.");
+        if (manifest.Version != AreaMapCatalogFormat.Version || manifest.Sha256 is null || manifest.Sha256.Count != AreaIds.RetailCount + 20)
+            throw new InvalidDataException("Map catalog manifest must contain the supported version, seven maps and all twenty shared presentation resource hashes.");
         var result = new Dictionary<AreaId, byte[]>();
         foreach (AreaId area in Enum.GetValues<AreaId>())
         {
@@ -143,7 +235,33 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         _ = MapPaletteCycle.Load(new MemoryStream(highlightCycle, writable: false));
         byte[] palettes = ReadChecked(MapStaticPalettesFormat.FileName);
         _ = MapStaticPalettes.Load(new MemoryStream(palettes, writable: false));
-        return (result, stationCells, atlas, hudAtlas, highlightCycle, palettes);
+        byte[] labels = ReadChecked(WorldMapLabelFormat.FileName);
+        _ = WorldMapLabelLayout.Load(new MemoryStream(labels, writable: false));
+        byte[] stations = ReadChecked(MapStationLayoutFormat.FileName);
+        _ = MapStationLayout.Load(new MemoryStream(stations, writable: false));
+        byte[] landmarks = ReadChecked(MapLandmarkFormat.FileName);
+        _ = MapLandmarkLayout.Load(new MemoryStream(landmarks, writable: false));
+        byte[] saveMarkers = ReadChecked(MapSaveMarkerFormat.FileName);
+        _ = MapSaveMarkerLayout.Load(new MemoryStream(saveMarkers, writable: false));
+        byte[] arrows = ReadChecked(MapArrowFormat.FileName);
+        _ = MapArrowPresentation.Load(new MemoryStream(arrows, writable: false));
+        byte[] screens = ReadChecked(MapScreenDefinitions.FileName);
+        _ = MapScreenPresentation.Load(new MemoryStream(screens, writable: false));
+        byte[] front = ReadChecked(WorldMapArtworkFormat.ForegroundFile), back = ReadChecked(WorldMapArtworkFormat.BackgroundFile);
+        _ = WorldMapArtwork.Load(new MemoryStream(front, writable: false), new MemoryStream(back, writable: false));
+        byte[] spriteJson = ReadChecked(MapSpriteFormat.JsonFile), spritePng = ReadChecked(MapSpriteFormat.PngFile);
+        _ = MapSpriteCatalog.Load(new MemoryStream(spriteJson), new MemoryStream(spritePng));
+        byte[] pauseTiles = ReadChecked(PauseTileAtlasFormat.FileName);
+        _ = MapTileAtlas.Load(new MemoryStream(pauseTiles));
+        byte[] pauseBackdrops = ReadChecked(PauseBackdropDefinitions.FileName);
+        _ = PauseBackdropPresentation.Load(new MemoryStream(pauseBackdrops));
+        byte[] pauseWireframes = ReadChecked(PauseWireframeDefinitions.FileName);
+        _ = PauseWireframePresentation.Load(new MemoryStream(pauseWireframes));
+        byte[] pauseSelectors = ReadChecked(PauseSelectorDefinitions.FileName);
+        _ = PauseSelectorPresentation.Load(new MemoryStream(pauseSelectors));
+        byte[] pauseReserveTanks = ReadChecked(PauseReserveTankDefinitions.FileName);
+        _ = PauseReserveTankPresentation.Load(new MemoryStream(pauseReserveTanks));
+        return (result, stationCells, atlas, hudAtlas, highlightCycle, palettes, labels, stations, landmarks, saveMarkers, arrows, screens, front, back, spriteJson, spritePng, pauseTiles, pauseBackdrops, pauseWireframes, pauseSelectors, pauseReserveTanks);
 
         byte[] ReadChecked(string file)
         {
@@ -167,7 +285,7 @@ public sealed record AreaMapCatalogManifest
 
 public static class AreaMapCatalogFormat
 {
-    public const int Version = 6;
+    public const int Version = 18;
     /// <summary>Bundled authored reveal mask: logical row-major cell indexes, not SRAM offsets or editable engine code.</summary>
     public const string StationRevealFile = "station-reveal.json";
     public const string ManifestFile = "manifest.json";

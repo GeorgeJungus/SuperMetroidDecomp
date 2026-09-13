@@ -317,6 +317,11 @@ if (args is ["--pause-reserve-tanks"])
     VerifyPauseReserveTanks();
     return 0;
 }
+if (args is ["--draygon-tilemap-production"])
+{
+    VerifyDraygonTilemapProduction();
+    return 0;
+}
 if (args is ["--projectile-runtime-phase"])
 {
     VerifyProjectileRuntimePhase();
@@ -737,6 +742,7 @@ if (args.Length == 1)
 }
 
 VerifyRandomNumberGeneratorExhaustively();
+SaveLoadRandomAudit.Run(Path.GetFullPath("Super Metroid.smc"));
         VerifySandAnimatedTiles();
         VerifyQuicksand();
         VerifyTreadmillPhysics();
@@ -817,6 +823,9 @@ VerifyMotherBrainEscapeDoorParticles();
 VerifyBabyMetroidCutsceneEntrance();
 VerifySamusSolidEnemyCollision();
 VerifySamusAerialMovement();
+VerifyZeroDistanceJumpContact();
+VerifyShinesparkEnemyStop();
+VerifyKnockbackHorizontalStop();
 VerifyRetailFallingSpeedRecurrence();
 VerifyCrampedAerialLandingPoseCollision();
 VerifySamusSpaceJumpAndScrewAttack();
@@ -863,6 +872,7 @@ VerifyGateJumpTraces();
 VerifySparkCrashAlignment();
 VerifyEnemyAngleDivision();
 VerifyDraygonEyeEffects();
+VerifyDraygonTilemapProduction();
 VerifyFrogSpeedwayPoolCollision();
 VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-runtime-410.csv");
 VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-runtime-410.csv", 9);

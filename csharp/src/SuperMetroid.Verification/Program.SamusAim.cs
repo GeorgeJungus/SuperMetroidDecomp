@@ -262,7 +262,9 @@ static void VerifySamusAimedAerialMovement()
     samus.InitializeAnimation(bus);
     samus.ApplyOrdinaryJumpTransition(
         bus, SamusPoseIds.NormalJumpTransitionAimDiagonalUpRightPose);
-    AssertEqual(19, samus.Kinematics.YRadius, "aimed jump transition radius");
+    AssertEqual(21, samus.Kinematics.YRadius, "aimed jump commit retains standing radius");
+    samus.RefreshCollisionRadii(bus);
+    AssertEqual(19, samus.Kinematics.YRadius, "next alpha publishes aimed jump radius");
     ushort launchY = samus.YPosition;
     AerialMovementResult transitionFrame = SamusAerialMovement.StepNormalJump(
         bus, level, samus, (ushort)SnesButton.A, nmiFrameCounter: 0);
@@ -295,6 +297,8 @@ static void VerifySamusAimedAerialMovement()
             bus, level, SamusPoseIds.NormalJumpAimDownRightPose, nmiFrameCounter: 4),
         "jump enters compact down-right pose");
     AssertEqual(0x17, samus.Pose, "compact jump pose");
+    AssertEqual(19, samus.Kinematics.YRadius, "compact jump commit retains old live radius");
+    samus.RefreshCollisionRadii(bus); // Next alpha publishes compact geometry.
     AssertEqual(10, samus.Kinematics.YRadius, "compact jump radius");
     AssertEqual(compactCenterY, samus.YPosition, "shrinking compact jump preserves center");
     AssertEqual(compactVelocity, samus.Kinematics.VerticalSpeedFixed, "compact entry preserves 16.16 velocity");
@@ -303,6 +307,8 @@ static void VerifySamusAimedAerialMovement()
         samus.TryApplyCompactAerialTransition(
             bus, level, SamusPoseIds.NormalJumpAimDiagonalDownRightPose, nmiFrameCounter: 5),
         "jump exits compact down-right pose");
+    AssertEqual(10, samus.Kinematics.YRadius, "compact expansion commit retains old live radius");
+    samus.RefreshCollisionRadii(bus); // Next alpha publishes expanded geometry.
     AssertEqual(19, samus.Kinematics.YRadius, "compact jump exit radius");
     AssertEqual(compactCenterY, samus.YPosition, "open-air compact expansion preserves center");
     AssertEqual(compactVelocity, samus.Kinematics.VerticalSpeedFixed, "compact exit preserves 16.16 velocity");
@@ -411,6 +417,8 @@ static void VerifySamusAimedAerialMovement()
             bus, level, SamusPoseIds.NormalJumpAimDiagonalDownLeftPose, nmiFrameCounter: 1),
         "mirrored compact jump expands");
     AssertEqual(0x6c, compactLeft.Pose, "mirrored compact jump target");
+    AssertEqual(10, compactLeft.Kinematics.YRadius, "mirrored expansion retains old radius until alpha");
+    compactLeft.RefreshCollisionRadii(bus);
     AssertEqual(19, compactLeft.Kinematics.YRadius, "mirrored compact jump radius");
 
     var compactLeftLanding = new SamusState
@@ -468,8 +476,11 @@ static void VerifySamusAimedAerialMovement()
             bus, boxedLevel, SamusPoseIds.NormalJumpAimDiagonalDownRightPose, nmiFrameCounter: 0),
         "boxed compact expansion is rejected");
     AssertEqual(0x27, boxedCompact.Pose, "boxed compact expansion selects crouch");
-    AssertEqual(16, boxedCompact.Kinematics.YRadius, "boxed compact fallback radius");
+    AssertEqual(10, boxedCompact.Kinematics.YRadius, "boxed compact fallback retains live radius until alpha");
     AssertEqual(170, boxedCompact.YPosition, "boxed compact fallback applies FFD4 offset");
+    boxedCompact.RefreshCollisionRadii(bus);
+    AssertEqual(16, boxedCompact.Kinematics.YRadius, "next alpha publishes compact fallback crouch radius");
+    AssertEqual(170, boxedCompact.YPosition, "radius publication does not repeat center correction");
 
     // PSP_Falling chooses ordinary falling from the physics-facing byte. Aim is
     // reconsidered on the next input pass, rather than being preserved by the walk-off.
@@ -479,6 +490,7 @@ static void VerifySamusAimedAerialMovement()
     AssertEqual(SamusPoseIds.FallingRightPose, samus.SelectFallingPoseForCurrentAim(bus), "up-right walk-off target");
     samus.ApplyWalkedOffFloorTransition(bus, level, SamusPoseIds.FallingRightPose);
     AssertEqual(2, samus.Kinematics.YDirection, "aimed walk-off starts downward");
+    samus.RefreshCollisionRadii(bus); // Next alpha precedes the airborne input/aim transition.
     samus.ApplyAerialAimTransition(bus, SamusPoseIds.FallingAimDiagonalUpRightPose);
 
     // `$90:8324-$8345` leaves both the command index and zero timer untouched when `$F0`
@@ -801,22 +813,30 @@ static void VerifySamusGunExtendedMovement()
     // the real initializer so this verifies radius, animation, and vertical launch state in
     // addition to the family predicate used by the runtime switch.
     var firingLandingJumpRight = new SamusState { Pose = SamusPoseIds.FiringLandingRightPose };
+    firingLandingJumpRight.RefreshCollisionRadii(bus);
     firingLandingJumpRight.ApplyOrdinaryJumpTransition(
         bus, SamusPoseIds.NeutralJumpTransitionRightPose);
     AssertEqual(SamusPoseIds.NeutralJumpTransitionRightPose, firingLandingJumpRight.Pose,
         "right firing landing installs neutral jump $4B");
+    AssertEqual(21, firingLandingJumpRight.Kinematics.YRadius,
+        "right firing-landing jump retains landing radius");
+    firingLandingJumpRight.RefreshCollisionRadii(bus);
     AssertEqual(19, firingLandingJumpRight.Kinematics.YRadius,
-        "right firing-landing jump installs normal-jump radius");
+        "right firing-landing next alpha installs normal-jump radius");
     AssertEqual(1, firingLandingJumpRight.Kinematics.YDirection,
         "right firing-landing jump launches upward");
 
     var firingLandingJumpLeft = new SamusState { Pose = SamusPoseIds.FiringLandingLeftPose };
+    firingLandingJumpLeft.RefreshCollisionRadii(bus);
     firingLandingJumpLeft.ApplyOrdinaryJumpTransition(
         bus, SamusPoseIds.NeutralJumpTransitionLeftPose);
     AssertEqual(SamusPoseIds.NeutralJumpTransitionLeftPose, firingLandingJumpLeft.Pose,
         "left firing landing installs neutral jump $4C");
+    AssertEqual(21, firingLandingJumpLeft.Kinematics.YRadius,
+        "left firing-landing jump retains landing radius");
+    firingLandingJumpLeft.RefreshCollisionRadii(bus);
     AssertEqual(19, firingLandingJumpLeft.Kinematics.YRadius,
-        "left firing-landing jump installs normal-jump radius");
+        "left firing-landing next alpha installs normal-jump radius");
     AssertEqual(1, firingLandingJumpLeft.Kinematics.YDirection,
         "left firing-landing jump launches upward");
 

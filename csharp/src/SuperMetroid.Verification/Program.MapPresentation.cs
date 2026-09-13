@@ -139,6 +139,24 @@ internal static partial class Program
         VerifyHudAtlasIntegration(bus, stock, Path.Combine(root, "hud-overrides"), original, rules.Values.ToArray());
         VerifyMapPaletteCycleIntegration(bus, stock, Path.Combine(root, "cycle-overrides"), original, rules.Values.ToArray());
         VerifyMapStaticPaletteIntegration(bus, stock, Path.Combine(root, "palette-overrides"), original, rules.Values.ToArray());
+        VerifyWorldMapLabels(bus, stock, Path.Combine(root, "label-overrides"), original);
+        VerifyMapStationLayout(bus, stock, Path.Combine(root, "station-overrides"), original);
+        VerifyMapLandmarks(bus, stock, Path.Combine(root, "landmark-overrides"), original);
+        VerifyMapSaveMarkers(bus, stock, Path.Combine(root, "save-marker-overrides"), original);
+        VerifyMapArrows(bus, stock, Path.Combine(root, "arrow-overrides"), original);
+        VerifyMapScreens(bus, stock, Path.Combine(root, "screen-overrides"), original);
+        VerifyMapSprites(bus, stock, Path.Combine(root, "sprite-overrides"), original);
+        VerifyPauseTileAtlas(bus, stock, Path.Combine(root, "pause-art-overrides"), original);
+        VerifyCompiledPauseEquipmentRules(bus, original);
+        VerifyPauseBackdrops(bus, stock, Path.Combine(root, "pause-backdrop-overrides"), original);
+        VerifyPauseWireframes(bus, stock, Path.Combine(root, "pause-wireframe-overrides"), original);
+        VerifyPauseSelectors(bus, stock, Path.Combine(root, "pause-selector-overrides"), original);
+        VerifyPauseReserveTankAssets(bus, stock, Path.Combine(root, "pause-reserve-tank-overrides"), original);
+        // Stronger than composing individual range guards: no bus read or write
+        // is permitted anywhere in this complete installed saved-map lifecycle.
+        VerifyInstalledFileSelectMenu(bus, new ForbiddenMapBus(), original, original, verifyCapturedRendering: true);
+        VerifyMapLoadAnchors(bus, original);
+        VerifyCompiledMapScrollControls(bus, original);
         AssertThrows<IOException>(() => SuperMetroid.AssetExtraction.MapPresentationExtractor.Extract(bus, stock, "test-provenance"), "stock importer refuses overwrite");
         File.WriteAllText(replacement, "{ broken JSON");
         AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "corrupt override fails instead of selecting stock");

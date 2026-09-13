@@ -47,6 +47,15 @@ public static class MapPresentationExtractor
         using (var file = new FileStream(Path.Combine(directory, MapTileAtlasFormat.FileName), FileMode.CreateNew, FileAccess.Write))
             file.Write(atlasBytes);
         hashes.Add(MapTileAtlasFormat.FileName, Convert.ToHexString(SHA256.HashData(atlasBytes)));
+        byte[] pausePixels = SnesGraphics.DecodePlanarTiles(
+            RomDataReader.ReadFixedBank(bus, PauseTileAtlasFormat.SourceAddress, PauseTileAtlasFormat.ByteCount),
+            4, MapTileAtlasFormat.TileColumns, out int pauseWidth, out int pauseHeight);
+        using var pauseAtlas = new MemoryStream();
+        IndexedPng.Write(pauseAtlas, pauseWidth, pauseHeight, pausePixels, SnesGraphics.DiagnosticPalette(MapTileAtlasFormat.ColorCount));
+        byte[] pauseBytes = pauseAtlas.ToArray();
+        using (var file = new FileStream(Path.Combine(directory, PauseTileAtlasFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(pauseBytes);
+        hashes.Add(PauseTileAtlasFormat.FileName, Convert.ToHexString(SHA256.HashData(pauseBytes)));
         byte[] hudPixels = SnesGraphics.DecodePlanarTiles(
             RomDataReader.ReadFixedBank(bus, HudTileAtlasFormat.SourceAddress, HudTileAtlasFormat.CharacterByteCount),
             2, MapTileAtlasFormat.TileColumns, out int hudWidth, out int hudHeight);
@@ -64,6 +73,63 @@ public static class MapPresentationExtractor
         using (var file = new FileStream(Path.Combine(directory, MapStaticPalettesFormat.FileName), FileMode.CreateNew, FileAccess.Write))
             file.Write(paletteBytes);
         hashes.Add(MapStaticPalettesFormat.FileName, Convert.ToHexString(SHA256.HashData(paletteBytes)));
+        var labelPoints = new Dictionary<string, MapLabelPoint>();
+        for (int area = 0; area < SuperMetroid.Core.Frontend.FileSelectMapRomData.AreaCount; area++)
+        {
+            int address = SuperMetroid.Core.Frontend.FileSelectMapRomData.LabelPositions + area * 4;
+            labelPoints.Add(((AreaId)area).ToString(), new(RomDataReader.ReadWordFixedBank(bus, address),
+                RomDataReader.ReadWordFixedBank(bus, address + 2)));
+        }
+        using var labels = new MemoryStream();
+        WorldMapLabelLayout.Write(labels, new() { Version = WorldMapLabelFormat.Version, Areas = labelPoints });
+        byte[] labelBytes = labels.ToArray();
+        using (var file = new FileStream(Path.Combine(directory, WorldMapLabelFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(labelBytes);
+        hashes.Add(WorldMapLabelFormat.FileName, Convert.ToHexString(SHA256.HashData(labelBytes)));
+        byte[] stationLabelBytes = MapStationLayoutExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MapStationLayoutFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(stationLabelBytes);
+        hashes.Add(MapStationLayoutFormat.FileName, Convert.ToHexString(SHA256.HashData(stationLabelBytes)));
+        byte[] landmarkBytes = MapLandmarkExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MapLandmarkFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(landmarkBytes);
+        hashes.Add(MapLandmarkFormat.FileName, Convert.ToHexString(SHA256.HashData(landmarkBytes)));
+        byte[] saveMarkerBytes = MapSaveMarkerExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MapSaveMarkerFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(saveMarkerBytes);
+        hashes.Add(MapSaveMarkerFormat.FileName, Convert.ToHexString(SHA256.HashData(saveMarkerBytes)));
+        byte[] arrowBytes = MapArrowExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MapArrowFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(arrowBytes);
+        hashes.Add(MapArrowFormat.FileName, Convert.ToHexString(SHA256.HashData(arrowBytes)));
+        foreach (var resource in MapScreenExtractor.Extract(bus))
+        {
+            using var file = new FileStream(Path.Combine(directory, resource.Key), FileMode.CreateNew, FileAccess.Write);
+            file.Write(resource.Value);
+            hashes.Add(resource.Key, Convert.ToHexString(SHA256.HashData(resource.Value)));
+        }
+        foreach (var resource in MapSpriteExtractor.Extract(bus))
+        {
+            using var file = new FileStream(Path.Combine(directory, resource.Key), FileMode.CreateNew, FileAccess.Write);
+            file.Write(resource.Value);
+            hashes.Add(resource.Key, Convert.ToHexString(SHA256.HashData(resource.Value)));
+        }
+        byte[] backdropBytes = PauseBackdropExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseBackdropDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(backdropBytes);
+        hashes.Add(PauseBackdropDefinitions.FileName, Convert.ToHexString(SHA256.HashData(backdropBytes)));
+        byte[] wireframeBytes = PauseWireframeExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseWireframeDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(wireframeBytes);
+        hashes.Add(PauseWireframeDefinitions.FileName, Convert.ToHexString(SHA256.HashData(wireframeBytes)));
+        byte[] selectorBytes = PauseSelectorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseSelectorDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(selectorBytes);
+        hashes.Add(PauseSelectorDefinitions.FileName, Convert.ToHexString(SHA256.HashData(selectorBytes)));
+        byte[] reserveTankBytes = PauseReserveTankExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseReserveTankDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(reserveTankBytes);
+        hashes.Add(PauseReserveTankDefinitions.FileName, Convert.ToHexString(SHA256.HashData(reserveTankBytes)));
         using var manifest = new FileStream(Path.Combine(directory, AreaMapCatalogFormat.ManifestFile), FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(manifest, new AreaMapCatalogManifest
         {

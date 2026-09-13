@@ -19,18 +19,88 @@ internal static partial class Program
         int oldRed = colors["pause"]![0]!["red"]!.GetValue<int>();
         colors["pause"]![0]!["red"] = (oldRed + 1) % 32;
         File.WriteAllText(paletteOverride, colors.ToJsonString());
+        string stationOverride = Path.Combine(installation.MapOverrideDirectory, MapStationLayoutFormat.FileName);
+        var stations = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapStationLayoutFormat.FileName)))!;
+        stations["markers"]!["Brinstar.Missile.0"]!["x"] = 80;
+        File.WriteAllText(stationOverride, stations.ToJsonString());
+        string landmarkOverride = Path.Combine(installation.MapOverrideDirectory, MapLandmarkFormat.FileName);
+        var landmarks = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapLandmarkFormat.FileName)))!;
+        landmarks["markers"]!["Boss.Phantoon"]!["x"] = 160;
+        File.WriteAllText(landmarkOverride, landmarks.ToJsonString());
+        string saveMarkerOverride = Path.Combine(installation.MapOverrideDirectory, MapSaveMarkerFormat.FileName);
+        var saveMarkers = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapSaveMarkerFormat.FileName)))!;
+        saveMarkers["markers"]!["Maridia.Save.0"]!["x"] = 104;
+        File.WriteAllText(saveMarkerOverride, saveMarkers.ToJsonString());
+        string arrowOverride = Path.Combine(installation.MapOverrideDirectory, MapArrowFormat.FileName);
+        var arrows = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapArrowFormat.FileName)))!;
+        arrows["arrows"]!["Left"]!["x"] = 24;
+        File.WriteAllText(arrowOverride, arrows.ToJsonString());
+        string screenOverride = Path.Combine(installation.MapOverrideDirectory, MapScreenDefinitions.FileName);
+        var screens = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapScreenDefinitions.FileName)))!;
+        screens["pages"]![MapScreenDefinitions.WorldForeground]![0]!["flipX"] = true;
+        File.WriteAllText(screenOverride, screens.ToJsonString());
+        string backdropOverride = Path.Combine(installation.MapOverrideDirectory, PauseBackdropDefinitions.FileName);
+        var backdrops = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, PauseBackdropDefinitions.FileName)))!;
+        backdrops["areas"]!["Maridia"]![170]!["flipX"] = true;
+        backdrops["buttons"]![300]!["flipX"] = true;
+        File.WriteAllText(backdropOverride, backdrops.ToJsonString());
+        string wireframeOverride = Path.Combine(installation.MapOverrideDirectory, PauseWireframeDefinitions.FileName);
+        var wireframes = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, PauseWireframeDefinitions.FileName)))!;
+        wireframes["frames"]!["PowerSuit"]![0]!["flipX"] = true;
+        File.WriteAllText(wireframeOverride, wireframes.ToJsonString());
+        string selectorOverride = Path.Combine(installation.MapOverrideDirectory, PauseSelectorDefinitions.FileName);
+        var selectors = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, PauseSelectorDefinitions.FileName)))!;
+        selectors["anchors"]!["Beam.Charge"]!["x"] = 48;
+        File.WriteAllText(selectorOverride, selectors.ToJsonString());
+        string reserveOverride = Path.Combine(installation.MapOverrideDirectory, PauseReserveTankDefinitions.FileName);
+        var reserve = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, PauseReserveTankDefinitions.FileName)))!;
+        reserve["anchors"]![0]!["x"] = 40;
+        File.WriteAllText(reserveOverride, reserve.ToJsonString());
+        string spriteOverride = Path.Combine(installation.MapOverrideDirectory, MapSpriteFormat.JsonFile);
+        var sprites = JsonNode.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapSpriteFormat.JsonFile)))!;
+        sprites["frames"]!["Marker.Boss"]![0]!["offsetX"] = 12;
+        File.WriteAllText(spriteOverride, sprites.ToJsonString());
+        var artworkOverrides = new List<string>();
+        foreach (var atlas in new[] { (WorldMapArtworkFormat.ForegroundFile, WorldMapArtworkFormat.ForegroundHeight, 16, WorldMapArtworkFormat.Width),
+            (WorldMapArtworkFormat.BackgroundFile, WorldMapArtworkFormat.BackgroundHeight, 4, WorldMapArtworkFormat.Width),
+            (MapSpriteFormat.PngFile, MapSpriteFormat.Height, 16, MapSpriteFormat.Width),
+            (PauseTileAtlasFormat.FileName, MapTileAtlasFormat.Height, 16, MapTileAtlasFormat.Width) })
+        {
+            IndexedPngImage image;
+            using (var input = File.OpenRead(Path.Combine(installation.MapDirectory, atlas.Item1)))
+                image = IndexedPng.Read(input, atlas.Item4, atlas.Item2);
+            image.Pixels[0] = (byte)((image.Pixels[0] + 1) % atlas.Item3);
+            string path = Path.Combine(installation.MapOverrideDirectory, atlas.Item1);
+            using (var output = File.Create(path)) IndexedPng.Write(output, image.Width, image.Height, image.Pixels, image.Palette);
+            artworkOverrides.Add(path);
+        }
         var edited = installation.LoadMaps();
+        AssertEqual(24, edited.Arrows.Get(SuperMetroid.Core.Frontend.MapScrollDirection.Left).X, "full installation consumes arrow override");
+        AssertEqual(104, edited.SaveMarkers.Get(SuperMetroid.Core.Game.AreaId.Maridia, 0).X, "full installation consumes save-marker override");
+        AssertEqual(160, edited.Landmarks.Get("Boss.Phantoon").X, "full installation consumes landmark override");
+        AssertEqual(80, edited.Stations.Get("Brinstar.Missile.0").X, "full installation consumes station position override");
         AssertTrue(stock.ContentIdentity != edited.ContentIdentity, "full installation consumes edited palette override");
         // Synthetic sentinels, not a copy of the player's real files.
         var preserved = new Dictionary<string, byte[]>
         {
             [paletteOverride] = File.ReadAllBytes(paletteOverride),
+            [stationOverride] = File.ReadAllBytes(stationOverride),
+            [landmarkOverride] = File.ReadAllBytes(landmarkOverride),
+            [saveMarkerOverride] = File.ReadAllBytes(saveMarkerOverride),
+            [arrowOverride] = File.ReadAllBytes(arrowOverride),
+            [screenOverride] = File.ReadAllBytes(screenOverride),
+            [backdropOverride] = File.ReadAllBytes(backdropOverride),
+            [wireframeOverride] = File.ReadAllBytes(wireframeOverride),
+            [selectorOverride] = File.ReadAllBytes(selectorOverride),
+            [reserveOverride] = File.ReadAllBytes(reserveOverride),
+            [spriteOverride] = File.ReadAllBytes(spriteOverride),
             [Path.Combine(root, "SuperMetroid.ini")] = "[Testing]\nInvincibility=true\n"u8.ToArray(),
             [Path.Combine(root, "SuperMetroid.save.json")] = "{\"fixture\":\"player-save\"}"u8.ToArray(),
             [Path.Combine(root, "SuperMetroid.srm")] = "synthetic-legacy-sram-sentinel"u8.ToArray(),
             [Path.Combine(root, "debug-states", "SuperMetroid-debug-slot-0.smstate")] = "synthetic-state-sentinel"u8.ToArray(),
             [Path.Combine(root, "input-recordings", "session.inputs")] = new byte[] { 0, 1, 0, 2 }
         };
+        foreach (string path in artworkOverrides) preserved.Add(path, File.ReadAllBytes(path));
         foreach (var pair in preserved)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(pair.Key)!);

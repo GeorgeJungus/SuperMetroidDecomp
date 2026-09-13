@@ -52,18 +52,27 @@ public sealed partial class FileSelectMapMenuState
         for (int index = 0; index < usedStations.Length; index++)
             usedStations[index] = BinaryPrimitives.ReadUInt16LittleEndian(slot.UsedSaveStationBytes.AsSpan(index * 2));
         var typedArea = (AreaId)area;
-        LoadStationEntry station = LoadStationEntry.Load(bus, typedArea, checked((byte)slot.SaveStation));
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, station.RoomPointer);
-        areaGraphics = new FileSelectAreaMapGraphics(bus, area, mapPresentation?.Tiles, mapPresentation?.Palettes);
+        // Keep the legacy closure's captured field names/types available to old
+        // debugger graphs. Installed menus no longer populate that native baseline.
+        LoadStationEntry station = null!;
+        CartridgeRoomHeader room = null!;
+        if (mapPresentation is null)
+        {
+            station = LoadStationEntry.Load(bus, typedArea, checked((byte)slot.SaveStation));
+            room = CartridgeRoomHeader.Load(bus, station.RoomPointer);
+        }
+        areaGraphics = new FileSelectAreaMapGraphics(bus, area, mapPresentation?.Tiles, mapPresentation?.Palettes, mapPresentation?.Screens, mapPresentation?.WorldArtwork, mapPresentation?.Sprites);
         roomGraphics = new FileSelectRoomMapGraphics(bus, system, typedArea, mapPresentation: mapPresentation);
         createScroll = () => new FileSelectMapScroll(bus, AreaMapRomData.Load(bus, typedArea), system,
             (ushort)(8 * (room.MapX + (station.SamusX >> 8))),
             (ushort)(8 * (room.MapY + (station.SamusY >> 8) + 1)));
         this.mapPresentation = mapPresentation;
         scroll = CreateScrollForCurrentContent();
-        marker = new FileSelectStationMarker(bus, typedArea, slot.SaveStation);
+        marker = new FileSelectStationMarker(bus, typedArea, slot.SaveStation, mapPresentation?.SaveMarkers);
         navigation = new FileSelectMapNavigation(bus, area, initialHeldInput);
-        animations = new FileSelectMapAnimations(bus);
+        navigation.BindLabels(mapPresentation?.Labels);
+        areaGraphics.BindLabels(mapPresentation?.Labels);
+        animations = new FileSelectMapAnimations(bus, mapPresentation?.Arrows);
         animations.BindPalette(mapPresentation?.HighlightCycle);
         entry = new FileSelectMapEntry(bus, mapPresentation?.Palettes);
     }
@@ -76,21 +85,32 @@ public sealed partial class FileSelectMapMenuState
     internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
     {
         mapPresentation = catalog;
+        navigation.BindLabels(catalog?.Labels);
+        areaGraphics.BindLabels(catalog?.Labels);
         areaGraphics.BindPalettes(catalog?.Palettes);
+        areaGraphics.BindScreens(catalog?.Screens, catalog?.WorldArtwork);
+        areaGraphics.BindSprites(catalog?.Sprites);
         entry.BindPalettes(catalog?.Palettes);
         animations.BindPalette(catalog?.HighlightCycle);
+        animations.BindPresentation(catalog?.Arrows);
         roomGraphics.BindMapPresentation(catalog);
+        marker.BindPosition(bus, (AreaId)area, stationIndex, catalog?.SaveMarkers);
     }
 
     private FileSelectMapScroll CreateScrollForCurrentContent()
     {
-        // Keep the old closure untouched for historical debugger graphs and explicit
-        // cartridge diagnostics. Installed sessions never invoke its ROM map loader.
-        if (mapPresentation is null) return createScroll();
         var typedArea = (AreaId)area;
+        if (mapPresentation is not null)
+        {
+            var anchor = FileSelectMapLoadAnchors.Get(typedArea, stationIndex);
+            return new FileSelectMapScroll(bus, mapPresentation.Get(typedArea), roomGraphics.MapSystem, anchor.X, anchor.Y);
+        }
+        // Unbound diagnostics resolve current native metadata explicitly. Do not
+        // invoke the retained legacy closure: a newly installed/restored menu may
+        // intentionally have no room or load-station objects captured in it.
         LoadStationEntry station = LoadStationEntry.Load(bus, typedArea, checked((byte)stationIndex));
         CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, station.RoomPointer);
-        return new FileSelectMapScroll(bus, mapPresentation.Get(typedArea), roomGraphics.MapSystem,
+        return new FileSelectMapScroll(bus, AreaMapRomData.Load(bus, typedArea), roomGraphics.MapSystem,
             (ushort)(8 * (room.MapX + (station.SamusX >> 8))),
             (ushort)(8 * (room.MapY + (station.SamusY >> 8) + 1)));
     }
@@ -127,7 +147,7 @@ public sealed partial class FileSelectMapMenuState
             if (Phase == FileSelectMapNavigationPhase.Room)
             {
                 scroll = CreateScrollForCurrentContent();
-                marker = new FileSelectStationMarker(bus, (AreaId)area, stationIndex);
+                marker = new FileSelectStationMarker(bus, (AreaId)area, stationIndex, mapPresentation?.SaveMarkers);
                 markerDrawn = false;
                 animations.ResetPalette();
             }
@@ -139,7 +159,7 @@ public sealed partial class FileSelectMapMenuState
                 if (++pendingFrames < FileSelectMapRomData.ReturnSetupFrames) break;
                 if (returnWindow is null)
                 {
-                    returnWindow = FileSelectMapWindow.CreateReturn(bus, area);
+                    returnWindow = FileSelectMapWindow.CreateReturn(bus, area, mapPresentation?.Labels);
                     Queue(SoundEffectLibrary1Sounds.MapReturn);
                 }
                 else if (returnWindow.Step())

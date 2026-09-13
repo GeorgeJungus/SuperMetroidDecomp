@@ -57,7 +57,8 @@ public sealed class DoorTransitionState
         SuperMetroidRuntime runtime,
         CartridgeAudioState audio,
         ushort controllerInput,
-        Func<ushort>? queueEchoSound = null)
+        Func<ushort>? queueEchoSound = null,
+        Action? publishSoundWaitAudio = null)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(audio);
@@ -70,7 +71,8 @@ public sealed class DoorTransitionState
         switch (Phase)
         {
             case DoorTransitionPhase.WaitForSoundQueues:
-                runtime.RunNmi(controllerInput, mainLoopRequestedNmi: true);
+                runtime.RunDoorSoundWaitFrame(controllerInput);
+                publishSoundWaitAudio?.Invoke();
                 if (!audio.HasQueuedSounds)
                     Phase = DoorTransitionPhase.FadeOutSourcePalette;
                 break;
@@ -212,8 +214,11 @@ public sealed class DoorTransitionState
                     runtime.Enemies.ElevatorDoorTransitionActive = false;
                     // Elevator arrival retains command zero's lock until the platform
                     // reaches rest; its actor, not the room fade, restores Samus movement.
+                    // The elevatube door ASM also installs command zero. Native E737
+                    // does not replace that handler: release only our temporary door
+                    // input gate, never a stationary script's movement ownership.
                     if (runtime.Enemies.ElevatorStatus == ElevatorActorStatus.Inactive &&
-                        runtime.Samus is { } arrivingSamus)
+                        runtime.Samus is { StationaryScriptControlLocked: false } arrivingSamus)
                         arrivingSamus.InputLocked = false;
                     Phase = DoorTransitionPhase.Complete;
                 }

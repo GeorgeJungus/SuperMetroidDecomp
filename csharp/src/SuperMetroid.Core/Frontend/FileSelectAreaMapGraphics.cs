@@ -1,5 +1,6 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rom;
 
@@ -14,13 +15,20 @@ public sealed partial class FileSelectAreaMapGraphics
     private readonly ISnesAddressSpace bus;
     private readonly MenuPpuState ppu;
     [NonSerialized] private MapStaticPalettes? palettes;
+    [NonSerialized] private WorldMapLabelLayout? labels;
+    [NonSerialized] private MapScreenPresentation? screens;
+    [NonSerialized] private MapSpriteCatalog? sprites;
+    internal void BindLabels(WorldMapLabelLayout? content) => labels = content;
 
-    public FileSelectAreaMapGraphics(ISnesAddressSpace bus, int selectedArea, MapTileAtlas? mapTiles = null, MapStaticPalettes? mapPalettes = null)
+    public FileSelectAreaMapGraphics(ISnesAddressSpace bus, int selectedArea, MapTileAtlas? mapTiles = null, MapStaticPalettes? mapPalettes = null,
+        MapScreenPresentation? mapScreens = null, WorldMapArtwork? worldArtwork = null, MapSpriteCatalog? mapSprites = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         palettes = mapPalettes;
-        ppu = new MenuPpuState(bus, mapTiles, mapPalettes);
-        ppu.LoadBg1(RomDataReader.ReadFixedBank(bus, FileSelectMapRomData.AreaForeground, FileSelectMapRomData.TilemapBytes));
+        screens = mapScreens;
+        sprites = mapSprites;
+        ppu = new MenuPpuState(bus, mapTiles, mapPalettes, worldArtwork, mapSprites, loadInitialBackground: mapScreens is null);
+        LoadForeground();
         // State one completes its first-two-palette fade with these entries black.
         ppu.Cgram.SetColor(14, 0);
         ppu.Cgram.SetColor(30, 0);
@@ -38,11 +46,32 @@ public sealed partial class FileSelectAreaMapGraphics
         if (palettes is not null) LoadInstalledPalette(selectedArea);
         else for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
                 LoadAreaPalette(area, area == selectedArea);
-        ppu.Vram.LoadBytes(FileSelectMapRomData.AreaBackgroundVram * 2,
+        LoadBackground(selectedArea);
+        SelectedArea = selectedArea;
+    }
+
+    private void LoadForeground()
+    {
+        if (screens is null) ppu.LoadBg1(RomDataReader.ReadFixedBank(bus, FileSelectMapRomData.AreaForeground, FileSelectMapRomData.TilemapBytes));
+        else screens.LoadTo(Vram, MenuPpuState.Bg1TilemapWord * 2, MapScreenDefinitions.WorldForeground);
+    }
+
+    private void LoadBackground(int selectedArea)
+    {
+        if (screens is not null) screens.LoadTo(Vram, FileSelectMapRomData.AreaBackgroundVram * 2, MapScreenDefinitions.WorldBackground((AreaId)selectedArea));
+        else ppu.Vram.LoadBytes(FileSelectMapRomData.AreaBackgroundVram * 2,
             RomDataReader.ReadFixedBank(bus,
                 FileSelectMapRomData.AreaBackgrounds + selectedArea * FileSelectMapRomData.TilemapBytes,
                 FileSelectMapRomData.TilemapBytes));
-        SelectedArea = selectedArea;
+    }
+
+    /// <summary>Refresh current layer artwork without selecting another area or restarting its palette fade.</summary>
+    internal void BindScreens(MapScreenPresentation? content, WorldMapArtwork? artwork)
+    {
+        screens = content;
+        ppu.BindWorldArtwork(bus, artwork);
+        LoadForeground();
+        LoadBackground(SelectedArea);
     }
 
     internal void BindPalettes(MapStaticPalettes? content)
@@ -50,6 +79,7 @@ public sealed partial class FileSelectAreaMapGraphics
         palettes = content;
         if (content is not null) LoadInstalledPalette(SelectedArea);
     }
+    internal void BindSprites(MapSpriteCatalog? content) { sprites = content; ppu.BindMapSprites(bus, content); }
 
     private void LoadInstalledPalette(int selectedArea)
     {
@@ -119,30 +149,42 @@ public sealed partial class FileSelectAreaMapGraphics
             throw new ArgumentException("Area labels require six used-station masks.", nameof(usedStationMasks));
         var oam = new OamBuffer();
         oam.BeginFrame();
-        ushort title = RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.LabelSpritemapBase);
+        ushort title = sprites is null ? RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.LabelSpritemapBase) : MapSpriteDefinitions.WorldTitle;
         Draw(title, 128, 16, 0);
         for (int displayArea = 0; displayArea < FileSelectMapRomData.AreaCount; displayArea++)
         {
-            ushort area = RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.DisplayAreaIndices + displayArea * 2);
+            ushort area = labels is null ? RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.DisplayAreaIndices + displayArea * 2)
+                : (ushort)FileSelectMapAreaOrder.Get(displayArea);
             if (area >= FileSelectMapRomData.AreaCount)
                 throw new InvalidDataException("File-select map display table contains an invalid area.");
+            if (labels is not null)
+            {
+                if (MapSaveMarkerDefinitions.HasUsedMarker((AreaId)area, usedStationMasks[area])) DrawArea(area);
+                continue;
+            }
             ushort pointer = RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.SavePointMapPointers + area * 2);
             for (int station = 0; station < 16; station++)
             {
                 ushort x = RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.MenuObjectBank | (ushort)(pointer + station * 4));
                 if (x == ushort.MaxValue) break;
                 if (x == ushort.MaxValue - 1 || (usedStationMasks[area] & (1 << station)) == 0) continue;
-                int label = FileSelectMapRomData.LabelPositions + area * 4;
-                Draw((ushort)(title + area + 1), RomDataReader.ReadWordFixedBank(bus, label),
-                    RomDataReader.ReadWordFixedBank(bus, label + 2), area == SelectedArea ? (ushort)0 : (ushort)0x200);
+                DrawArea(area);
                 break;
             }
         }
         oam.FinalizeFrame();
         return oam;
 
+        void DrawArea(ushort area)
+        {
+            int label = FileSelectMapRomData.LabelPositions + area * 4;
+            Draw((ushort)(title + area + 1), labels is null ? RomDataReader.ReadWordFixedBank(bus, label) : (ushort)labels.Get(area).X,
+                labels is null ? RomDataReader.ReadWordFixedBank(bus, label + 2) : (ushort)labels.Get(area).Y, area == SelectedArea ? (ushort)0 : (ushort)0x200);
+        }
+
         void Draw(ushort id, ushort x, ushort y, ushort palette)
         {
+            if (sprites is not null) { sprites.Draw(id, oam, x, y, palette); return; }
             ushort pointer = RomDataReader.ReadWordFixedBank(bus, MenuPpuState.SpritemapPointerTableAddress + id * 2);
             oam.AddOnScreenSpritemap(bus, FileSelectMapRomData.MenuObjectBank | pointer, x, y, palette);
         }

@@ -42,14 +42,16 @@ internal sealed class GameplayAudioFramePublication(CartridgeAudioState audio)
             return;
         if (!selectionPublished && runtime.Hud.SelectionSoundRequestedThisFrame)
         {
-            audio.QueueSound(SoundEffectLibrary1Sounds.HudWeaponSelect, 6);
+            audio.QueueSoundAndGetAccumulator(SoundEffectLibrary1Sounds.HudWeaponSelect, 6,
+                soundSuppressed: runtime.Hud.SelectionSoundSuppressedThisFrame);
             selectionPublished = true;
         }
         var liquid = samus.LiquidPhysics.SoundRequests;
         while (liquidSounds < liquid.Count)
         {
             var request = liquid[liquidSounds++];
-            audio.QueueSound(request.SoundEffect, request.MaximumQueued);
+            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
         }
     }
 

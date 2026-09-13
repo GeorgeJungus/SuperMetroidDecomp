@@ -65,6 +65,13 @@ public sealed class SamusBombProjectileSystem
     public BombProjectileFrameResult LastFrameResult { get; private set; }
 
     /// <summary>
+    /// Sound guard after the HDMA update but before bomb pre-instructions. Native
+    /// humanoid weapon production precedes those instructions; the split projectile
+    /// owners must retain this earlier value when a bomb activates later in alpha.
+    /// </summary>
+    public bool SoundSuppressedBeforeProjectileHandling { get; private set; }
+
+    /// <summary>
     /// Runs the bomb-owned portion of Samus frame-handler alpha, followed by the bank-$A0
     /// overlap pass that the main gameplay loop invokes before movement-handler beta.
     /// </summary>
@@ -105,6 +112,8 @@ public sealed class SamusBombProjectileSystem
                 PowerBombExplosion.ReleaseFlag();
         }
 
+        SoundSuppressedBeforeProjectileHandling = PowerBombExplosion.IsActive;
+
         // $90:AC1C runs before the movement-type-specific HUD handler. A value of one
         // therefore reaches zero in time for a new Shoot edge during this same frame.
         // The forward-facing branch at $90:DCE3/$90:DCE8 skips this call as well
@@ -136,7 +145,8 @@ public sealed class SamusBombProjectileSystem
             {
                 soundRequests.Add(new SamusSoundRequest(
                     SoundEffectLibrary1Sounds.CancelAll,
-                    MaximumQueued: 9));
+                    MaximumQueued: 9,
+                    SoundSuppressed: PowerBombExplosion.IsActive));
             }
         }
 
@@ -155,6 +165,9 @@ public sealed class SamusBombProjectileSystem
                 continue;
 
             bool wasNormalBomb = slot.PackedType.Family == SamusProjectileFamily.Bomb;
+            // Spawn queues its startup cue before setting the active bit. Preserve
+            // that earlier guard separately from sounds produced after the pre-instruction.
+            bool soundSuppressedBeforePreInstruction = PowerBombExplosion.IsActive;
             bool slotExplosionStarted = RunBombPreInstruction(
                 bus,
                 level,
@@ -171,7 +184,8 @@ public sealed class SamusBombProjectileSystem
                 // bombs can expire during one Samus projectile pass.
                 soundRequests.Add(new SamusSoundRequest(
                     SoundEffectLibrary2Sounds.BombExplosion,
-                    MaximumQueued: 6));
+                    MaximumQueued: 6,
+                    SoundSuppressed: PowerBombExplosion.IsActive));
             }
             else if (slotExplosionStarted)
             {
@@ -181,7 +195,8 @@ public sealed class SamusBombProjectileSystem
                 // Spawn installs the semantic bank-$88 owner.
                 soundRequests.Add(new SamusSoundRequest(
                     SoundEffectLibrary1Sounds.PowerBombExplosion,
-                    MaximumQueued: 15));
+                    MaximumQueued: 15,
+                    SoundSuppressed: soundSuppressedBeforePreInstruction));
             }
 
             // The native loop still calls $93:81E9 after a pre-instruction clears a slot.

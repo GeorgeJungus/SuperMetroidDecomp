@@ -247,6 +247,7 @@ public sealed partial class SuperMetroidGame
         bool messageWasActive = runtime?.MessageBox.IsActive == true;
         var gameplayAudio = new GameplayAudioFramePublication(audio);
         FrameNumber++;
+        AdvanceMenuRandom();
         switch (GameState)
         {
             case SuperMetroidGameState.Reset:
@@ -619,7 +620,7 @@ public sealed partial class SuperMetroidGame
                     {
                         // Menu construction consumes only save/map data. A dead runtime
                         // must not keep publishing gameplay audio during map selection.
-                        runtime = null;
+                        ReleaseRuntimePreservingRandom();
                         fileSelectMap = new FileSelectMapMenuState(bus, audio, mapSlot, controllerInput, mapPresentation);
                     }
                     else fileSelectMap.Step(controllerInput);
@@ -889,7 +890,8 @@ public sealed partial class SuperMetroidGame
 
             case SuperMetroidGameState.LoadingNextRoomB:
                 doorTransition.Step(runtime!, audio, controllerInput,
-                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime!));
+                    queueEchoSound: () => gameplayAudio.QueueEcho(runtime!),
+                    publishSoundWaitAudio: () => CollectDoorSoundWaitAudioRequests(runtime!));
                 PublishGameplay(runtime!);
                 if (doorTransition.Phase == DoorTransitionPhase.Complete)
                     GameState = SuperMetroidGameState.MainGameplay;
@@ -1065,26 +1067,30 @@ public sealed partial class SuperMetroidGame
 
         if (runtime.Projectiles.LastFrameResult.QueuedSoundEffect is { } projectileSound)
         {
-            audio.QueueSound(
+            audio.QueueSoundAndGetAccumulator(
                 projectileSound,
-                runtime.Projectiles.LastFrameResult.QueuedSoundMaximum);
+                runtime.Projectiles.LastFrameResult.QueuedSoundMaximum,
+                soundSuppressed: runtime.Projectiles.LastFrameResult.QueuedSoundSuppressed);
         }
 
         foreach (SamusSoundRequest request in
             runtime.Projectiles.LastFrameResult.AdditionalSoundRequests ?? [])
         {
-            audio.QueueSound(request.SoundEffect, request.MaximumQueued);
+            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
         }
 
         foreach (SamusSoundRequest request in runtime.Projectiles.ImpactSoundRequests)
-            audio.QueueSound(request.SoundEffect, request.MaximumQueued);
+            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
 
         foreach (SamusSoundRequest request in
             runtime.BombProjectiles.LastFrameResult.SoundRequests ?? [])
         {
-            audio.QueueSound(
+            audio.QueueSoundAndGetAccumulator(
                 request.SoundEffect,
-                request.MaximumQueued);
+                request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
         }
 
         foreach (PlmSoundRequest request in runtime.Plms.SoundRequests)
@@ -1095,9 +1101,25 @@ public sealed partial class SuperMetroidGame
             audio.QueuePermanentItemFanfare();
 
         foreach (EnemySoundRequest request in runtime.Enemies.SoundRequests)
-            audio.QueueSound(request.SoundEffect, request.MaximumQueued);
+            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
         foreach (EnemyMusicRequest request in runtime.Enemies.MusicRequests)
             audio.QueueMusicDelayed(request.Command, request.Delay);
+    }
+
+    private void CollectDoorSoundWaitAudioRequests(SuperMetroidRuntime source)
+    {
+        // This coroutine completes no ordinary gameplay publication. Only the
+        // owners run by its enemy/draw pass may refill the rings before the test.
+        foreach (EnemySoundRequest request in source.Enemies.SoundRequests)
+            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
+        foreach (EnemyMusicRequest request in source.Enemies.MusicRequests)
+            audio.QueueMusicDelayed(request.Command, request.Delay);
+        if (source.Samus is { } samus)
+            foreach (SamusSoundRequest request in samus.LiquidPhysics.SoundRequests)
+                audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                    soundSuppressed: request.SoundSuppressed);
     }
 
     private string PhaseName => GameState switch
@@ -1224,12 +1246,16 @@ public sealed partial class SuperMetroidGame
 
     private bool SetupSelectedGame()
     {
+        ushort incomingRandom = FrontendRandomOwner.RandomNumber;
         runtime = new SuperMetroidRuntime(
             bus,
             playerInvincibilityEnabled: gameOptions.Invincibility,
             infiniteAmmoEnabled: gameOptions.InfiniteAmmo,
             mapRevealMode: gameOptions.MapReveal,
             preventEscapeTimeout: gameOptions.PreventEscapeTimeout);
+        // Runtime allocation is a managed ownership change, not Vector_RESET.
+        // Publish before room initialization so random-consuming enemies see it too.
+        runtime.System.SetRandomNumber(incomingRandom);
         runtime.MapPresentation = mapPresentation;
         runtime.JapaneseText = options?.JapaneseText ?? false;
         runtime.ControllerBindings = options?.ControllerBindings ?? ControllerBindings.Default;

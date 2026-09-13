@@ -19,10 +19,18 @@ internal static class PauseMenuLayout
     public const int ButtonRowsSourceOffset = 0x0240;
     /// <summary>Combined byte length of the two mutable button rows.</summary>
     public const int ButtonRowsByteCount = 0x0080;
+    /// <summary>$7E:3400 button source expressed relative to the $7E:3000 native word indexes.</summary>
+    public const int ButtonSourceWordOrigin = 0x0200;
+    /// <summary>MAP, EQUIPMENT and START row spans recolored by $82:A628-$A84C.</summary>
+    private static readonly (int Word, int Count)[] buttonLabelSpans =
+        [(805, 5), (837, 5), (812, 4), (844, 4), (822, 5), (854, 5)];
+    public static ReadOnlySpan<(int Word, int Count)> ButtonLabelSpans => buttonLabelSpans;
     /// <summary>Three-bit BG palette index applied to unavailable equipment labels.</summary>
     public const int DisabledEquipmentPaletteIndex = 3;
     /// <summary>OBSEL value installed by the pause-screen PPU setup.</summary>
     public const byte ObjectSelection = 0x01;
+    /// <summary>$82:C100 default caller palette for the pause-map marker, independently overridable by authored sprite parts.</summary>
+    public const ushort MapMarkerPaletteBits = 0x0600;
     /// <summary>
     /// Byte offset of the reserve-supply hundreds digit in the mutable equipment tilemap,
     /// matching <c>EquipmentScreenBG1Tilemap+$310</c> at $82:8FCE.
@@ -46,6 +54,7 @@ internal static class PauseMapIndicatorAnimation
 
 /// <summary>One bank-$82 equipment-category table record used by the pause screen.</summary>
 internal readonly record struct PauseEquipmentCategoryDefinition(
+    int Category,
     int OffsetTableAddress,
     int TilemapPointerTableAddress,
     int BitmaskTableAddress,
@@ -75,9 +84,9 @@ internal static class PauseEquipmentCategories
     [
         // Category zero is reserve tanks. Its special controls are unavailable until Samus
         // owns reserve capacity, so the native equipment tables are intentionally null.
-        new(0, 0, 0, 0, 0),
-        new(0x82c06c, 0x82c08c, 0x82c04c, 5, 5),
-        new(0x82c076, 0x82c096, 0x82c056, 6, 9),
-        new(0x82c082, 0x82c0a2, 0x82c062, 3, 9),
+        new(Reserves, 0, 0, 0, 0, 0),
+        new(Beams, 0x82c06c, 0x82c08c, 0x82c04c, 5, 5),
+        new(Suits, 0x82c076, 0x82c096, 0x82c056, 6, 9),
+        new(Boots, 0x82c082, 0x82c0a2, 0x82c062, 3, 9),
     ];
 }

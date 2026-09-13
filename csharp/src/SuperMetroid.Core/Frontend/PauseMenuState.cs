@@ -84,15 +84,14 @@ internal sealed partial class PauseMenuState
         else
         {
             mapPresentation.Tiles.LoadTo(vram, 0);
-            vram.LoadBytes(MapTileAtlasFormat.ByteCount, RomDataReader.ReadFixedBank(bus,
-                PauseMenuRomData.BackgroundTiles + MapTileAtlasFormat.ByteCount, 0x4000 - MapTileAtlasFormat.ByteCount));
+            mapPresentation.PauseTiles.LoadTo(vram, PauseTileAtlasFormat.DestinationByte);
         }
-        vram.LoadBytes(0x4000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.ObjectTiles, 0x2000));
+        if (mapPresentation is null)
+            vram.LoadBytes(MapSpriteFormat.PauseDestination, RomDataReader.ReadFixedBank(bus, MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount));
+        else mapPresentation.Sprites.LoadArtworkTo(vram, MapSpriteFormat.PauseDestination);
         if (mapPresentation is null) vram.LoadBytes(0x8000, RomDataReader.ReadFixedBank(bus, PauseMenuRomData.SamusObjectTiles, 0x2000));
         else mapPresentation.HudTiles.LoadTo(vram, HudTileAtlasFormat.DestinationWord * 2);
-        vram.LoadBytes(
-            PauseMenuLayout.Bg2TilemapWord * 2,
-            RomDataReader.ReadFixedBank(bus, PauseMenuRomData.BackgroundTilemap, 0x0800));
+        LoadPauseBackdrop();
         if (gameplayVram is not null)
         {
             // SetupPPUForPauseMenu changes BG3SC to $58 but never uploads a replacement
@@ -128,7 +127,8 @@ internal sealed partial class PauseMenuState
         // BG2 word $3B20. Omitting this second source is why the pause-screen chrome looked
         // like missing HUD. Keep the complete mutable source so every native word index
         // below remains directly comparable with bank $82.
-        pauseButtonTilemap = RomDataReader.ReadFixedBank(bus, PauseMenuRomData.ButtonTilemap, 0x0400);
+        pauseButtonTilemap = mapPresentation?.PauseBackdrops.CreateButtonTilemap() ??
+            RomDataReader.ReadFixedBank(bus, PauseBackdropDefinitions.ButtonSource, PauseBackdropDefinitions.ButtonCells * 2);
         SetPauseButtonLabelMode(0);
 
         // $B6:E800 is the mutable equipment template normally copied to $7E:3800.
@@ -149,6 +149,8 @@ internal sealed partial class PauseMenuState
 
     /// <summary>High byte of the native category/item selector word.</summary>
     public int SelectedItem => selectedItem;
+    /// <summary>Read-only diagnostic timing for the native equipment-selector animation.</summary>
+    internal (int Frame, int Timer) ItemSelectorAnimationState => (itemSelectorAnimationFrame, itemSelectorAnimationTimer);
 
     /// <summary>Number of cartridge OBJ records emitted by the most recent render.</summary>
     public int LastRenderedSpriteCount => oam.LastFinalizedSpriteCount;
@@ -358,7 +360,10 @@ internal sealed partial class PauseMenuState
             DrawMapPositionIndicator();
             // Native pause draws the same boss lists and defeated overlays as
             // file select, after the player marker. Use the live progression owner.
-            new FileSelectMapIcons(bus, system, area).DrawBossMarkers(oam, mapHorizontalScroll, mapVerticalScroll);
+            var icons = new FileSelectMapIcons(bus, system, area);
+            icons.BindLandmarks(mapPresentation?.Landmarks);
+            icons.BindSprites(mapPresentation?.Sprites);
+            icons.DrawBossMarkers(oam, mapHorizontalScroll, mapVerticalScroll);
         }
         else
         {
@@ -555,48 +560,52 @@ internal sealed partial class PauseMenuState
 
     private void WriteSamusWireframe()
     {
-        ushort desired = (ushort)(samus.EquippedItems & 0x0101);
-        ushort sourcePointer = 0;
-        for (int index = 0; index < 4; index++)
+        int variant = PauseEquipmentRules.WireframeIndex(samus.EquippedItems);
+        if (mapPresentation is not null)
         {
-            if (RomDataReader.ReadWordFixedBank(bus, PauseMenuRomData.EquipmentSetTable + index * 2) != desired)
-                continue;
-            sourcePointer = RomDataReader.ReadWordFixedBank(
-                bus,
-                PauseMenuRomData.EquipmentTilemapPatchPointerTable + index * 2);
-            break;
+            mapPresentation.PauseWireframes.ApplyTo(equipmentTilemap, (PauseWireframeKind)variant);
+            return;
         }
-        if (sourcePointer == 0)
-            throw new InvalidDataException($"Pause wireframe table has no entry for items ${desired:X4}.");
+        // Unbound diagnostic path retains the native source for parity comparisons.
+        ushort sourcePointer = RomDataReader.ReadWordFixedBank(bus,
+            PauseMenuRomData.EquipmentTilemapPatchPointerTable + variant * 2);
+        if (sourcePointer == 0) throw new InvalidDataException($"Pause wireframe variant {variant} has no artwork.");
 
         int sourceAddress = 0x820000 | sourcePointer;
-        int destinationOffset = 472;
-        for (int row = 0; row < 17; row++)
+        int destinationOffset = PauseWireframeDefinitions.DestinationByte;
+        for (int row = 0; row < PauseWireframeDefinitions.Rows; row++)
         {
-            for (int column = 0; column < 8; column++)
+            for (int column = 0; column < PauseWireframeDefinitions.Columns; column++)
             {
                 ushort word = RomDataReader.ReadWordFixedBank(bus, sourceAddress);
                 equipmentTilemap[destinationOffset + column * 2] = unchecked((byte)word);
                 equipmentTilemap[destinationOffset + column * 2 + 1] = unchecked((byte)(word >> 8));
                 sourceAddress = 0x820000 | ((sourceAddress + 2) & 0xffff);
             }
-            destinationOffset += 64;
+            destinationOffset += PauseWireframeDefinitions.DestinationStride;
         }
     }
 
     private void LoadPauseMapTilemap()
     {
-        int areaIndex = AreaIds.ToIndex(area);
         IAreaMapView map = mapPresentation?.Get(area) ?? (IAreaMapView)AreaMapRomData.Load(bus, area);
         byte[] mapTilemap = AreaMapTilemapBuilder.Build(
             map, system, MapTileWords.PauseBlank, mapRevealMode);
         vram.LoadBytes(PauseMenuLayout.Bg1TilemapWord * 2, mapTilemap);
 
-        // The area name is a 24-byte bank-$82 tilemap fragment copied to VMADD $38AA.
+        // Installed backdrops already contain their authored area lettering; do not
+        // overwrite an edited title when returning from equipment to the map page.
+        if (mapPresentation is not null) return;
+        LoadNativePauseAreaLabel();
+    }
+
+    private void LoadNativePauseAreaLabel()
+    {
         ushort labelPointer = RomDataReader.ReadWordFixedBank(
             bus,
-            PauseMenuRomData.AreaMapLabelPointerTable + areaIndex * 2);
-        vram.LoadBytes(0x38aa * 2, RomDataReader.ReadFixedBank(bus, 0x820000 | labelPointer, 0x18));
+            PauseBackdropDefinitions.LabelPointers + AreaIds.ToIndex(area) * 2);
+        vram.LoadBytes((PauseMenuLayout.Bg2TilemapWord + PauseBackdropDefinitions.LabelCell) * 2,
+            RomDataReader.ReadFixedBank(bus, PauseBackdropDefinitions.LabelBank | labelPointer, PauseBackdropDefinitions.LabelWords * 2));
     }
 
     private void SetupMapScrolling()
@@ -730,7 +739,7 @@ internal sealed partial class PauseMenuState
     private void ResetItemSelectorAnimation()
     {
         itemSelectorAnimationFrame = 0;
-        itemSelectorAnimationTimer = bus.ReadByte(PauseMenuRomData.ItemSelectorAnimationTimer);
+        itemSelectorAnimationTimer = mapPresentation?.PauseSelectors.InitialDurationTicks ?? bus.ReadByte(PauseMenuRomData.ItemSelectorAnimationTimer);
     }
 
     private void StepItemSelectorAnimation()
@@ -743,6 +752,13 @@ internal sealed partial class PauseMenuState
         itemSelectorAnimationTimer--;
         if (itemSelectorAnimationTimer > 0)
             return;
+
+        if (mapPresentation is not null)
+        {
+            itemSelectorAnimationFrame = mapPresentation.PauseSelectors.NormalizePhase(itemSelectorAnimationFrame + 1);
+            itemSelectorAnimationTimer = mapPresentation.PauseSelectors.Duration(itemSelectorAnimationFrame);
+            return;
+        }
 
         ushort animationPointer = RomDataReader.ReadWordFixedBank(
             bus,
@@ -762,6 +778,19 @@ internal sealed partial class PauseMenuState
     {
         if (samus.MaxReserveEnergy == 0 && samus.CollectedItems == 0 && samus.CollectedBeams == 0)
             return;
+
+        if (mapPresentation is not null)
+        {
+            var selector = mapPresentation.PauseSelectors;
+            var point = selector.Anchor(selectedCategory, selectedItem);
+            lastIndicatorOriginX = (ushort)point.X;
+            lastIndicatorOriginY = (ushort)point.Y;
+            // Diagnostic identity denotes the native category binding, not an
+            // author-supplied ROM index. Custom phases may use different artwork.
+            lastIndicatorSpritemapId = PauseSelectorDefinitions.NativeSpriteId(selectedCategory);
+            selector.Draw(oam, selectedCategory, selectedItem, itemSelectorAnimationFrame);
+            return;
+        }
 
         ushort positionListPointer = RomDataReader.ReadWordFixedBank(
             bus,
@@ -816,7 +845,8 @@ internal sealed partial class PauseMenuState
     }
 
     private ushort ReadPauseSpritePaletteBits() =>
-        RomDataReader.ReadWordFixedBank(bus, PauseMenuRomData.SelectedItemSpritemapPointer);
+        mapPresentation is not null ? PauseMenuLayout.MapMarkerPaletteBits :
+            RomDataReader.ReadWordFixedBank(bus, PauseMenuRomData.SelectedItemSpritemapPointer);
 
     /// <summary>
     /// Ports the three SetPauseScreenButtonLabelPalettes variants at $82:A628-$A84C and
@@ -827,10 +857,9 @@ internal sealed partial class PauseMenuState
         // These indexes are words relative to native WRAM $3000. The mutable cartridge
         // template begins at $3400, or word index $200; subtract that origin before
         // indexing the local byte array.
-        const int sourceWordOrigin = 0x0200;
         void SetPalette(int nativeWordIndex, int wordCount, ushort paletteBits)
         {
-            int localWordIndex = nativeWordIndex - sourceWordOrigin;
+            int localWordIndex = nativeWordIndex - PauseMenuLayout.ButtonSourceWordOrigin;
             for (int word = 0; word < wordCount; word++)
             {
                 int byteOffset = (localWordIndex + word) * 2;
@@ -885,6 +914,13 @@ internal sealed partial class PauseMenuState
 
     private void DrawMenuSpritemap(ushort id, ushort x, ushort y, ushort paletteBits)
     {
+        // Map compositions use this shared entry. Extracted equipment selectors
+        // and reserve tanks draw through their semantic presentation owners.
+        if (mapPresentation is not null && MapSpriteDefinitions.Contains(id))
+        {
+            mapPresentation.Sprites.Draw(id, oam, x, y, paletteBits);
+            return;
+        }
         ushort pointer = RomDataReader.ReadWordFixedBank(
             bus,
             PauseMenuRomData.SpritemapPointerTable + id * 2);
@@ -894,8 +930,8 @@ internal sealed partial class PauseMenuState
     private void UploadEquipmentTilemap() =>
         vram.LoadBytes(PauseMenuLayout.Bg1TilemapWord * 2, equipmentTilemap);
 
-    private ushort ReadCategoryMask(PauseEquipmentCategoryDefinition category, int item) =>
-        RomDataReader.ReadWordFixedBank(bus, category.BitmaskTableAddress + item * 2);
+    private static ushort ReadCategoryMask(PauseEquipmentCategoryDefinition category, int item) =>
+        PauseEquipmentRules.Mask(category.Category, item);
 
     private void CopyBank82Words(ushort sourcePointer, Span<byte> destination)
     {
