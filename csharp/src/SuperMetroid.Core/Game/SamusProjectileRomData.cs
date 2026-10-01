@@ -86,7 +86,23 @@ public static class SamusProjectileRomData
         public const int YAccelerations = 0x90c367;
         /// <summary>Beam-combination-indexed character-data pointers.</summary>
         public const int TilePointers = 0x90c3b1;
-        /// <summary>Beam-combination-indexed palette pointers.</summary>
+        /// <summary>Beam-combination-indexed palette pointers at <c>$90:C3C9..C3E0</c>.</summary>
+        /// <remarks>
+        /// The twelve stock little-endian words select one of five bank-$90
+        /// sixteen-color palettes. For combination index <c>i = 0..11</c>,
+        /// Ice (<c>i &amp; 2</c>) selects <c>$C401</c>; otherwise Plasma
+        /// (<c>i &amp; 8</c>) selects <c>$C441</c>; otherwise Wave
+        /// (<c>i &amp; 1</c>) selects <c>$C421</c>; otherwise Spazer
+        /// (<c>i &amp; 4</c>) selects <c>$C461</c>; otherwise Power selects
+        /// <c>$C3E1</c>. All twelve match the pinned NTSC J/U v1.0 ROM and
+        /// native listing. The native caller masks equipped beams with
+        /// <c>$0FFF</c> and doubles the index; indices beyond eleven read
+        /// adjacent physical data, including the Chainsaw path, rather than
+        /// extending this rule. Keep the words available to ROM-backed
+        /// consumers and the intentional adjacent-data overread. Alias:
+        /// <see cref="SamusPaletteRomData.CrystalFlash.BeamPalettePointers"/>.
+        /// Investigation: #625 / #900.
+        /// </remarks>
         public const int PalettePointers = 0x90c3c9;
         /// <summary>Bank-$93 projectile-data pointers for uncharged combinations.</summary>
         public const int UnchargedDataPointers = 0x9383c1;
@@ -112,6 +128,8 @@ public static class SamusProjectileRomData
         /// <summary>$90:ACCD writes the sixteen beam colors beginning at CGRAM index $E0.</summary>
         public const int BeamDestinationIndex = 0xe0;
         /// <summary>Suit-indexed pointers to ordinary Samus palettes.</summary>
+        /// <remarks>Alias of <see cref="SamusPaletteRomData.Common.NormalSuitPointers"/>;
+        /// the three-word proof is issue #859 / #625.</remarks>
         public const int NormalSuitPointers = 0x91d727;
         /// <summary>Suit-indexed pointers to charged-beam palette instruction lists.</summary>
         public const int BeamChargePointers = 0x91d7d5;
@@ -158,8 +176,10 @@ public static class SamusProjectileRomData
     public static class Collision
     {
         /// <summary>Sixteen height bytes for each non-square slope shape.</summary>
+        /// <remarks>Physical alias of <see cref="SlopeHeightDefinitions.Read"/>. Proof: #625 / #914.</remarks>
         public const int NonSquareSlopeDefinitions = 0x948b2b;
         /// <summary>Four-quadrant solidity bytes for square slope shapes.</summary>
+        /// <remarks>Physical bank-$94 alias of <see cref="SquareSlopeDefinitions.SamusQuadrants"/>. Proof: #625 / #915.</remarks>
         public const int SquareSlopeDefinitions = 0x948e54;
     }
 
@@ -190,6 +210,8 @@ public static class SamusProjectileRomData
     /// <summary>Shared bank-$93 projectile instruction opcodes.</summary>
     public static class Instructions
     {
+        /// <summary>Bytes in one ordinary bank-$93 timer/spritemap/radius/frame record.</summary>
+        public const int AnimationRecordByteCount = 8;
         /// <summary><c>$93:822F</c>, delete the current projectile slot.</summary>
         public const ushort Delete = 0x822f;
         /// <summary><c>$93:8239</c>, replace the instruction-list cursor.</summary>

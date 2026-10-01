@@ -17,20 +17,19 @@ internal static partial class Program
         system.LoadExploredMapBytes(Enumerable.Repeat((byte)255, 7 * 256).ToArray());
         for (int index = 0; index < MapScreenDefinitions.ZebesAreas; index++)
         {
-            var native = new FileSelectAreaMapGraphics(bus, index);
+            var native = World(bus, original, index);
             var installed = World(guard, original, index);
             byte[] usedNativeVram = native.Vram.Bytes.ToArray();
-            // The world view never references the initial BG2 page. Installed
-            // maps intentionally omit it; every other byte must remain exact.
-            usedNativeVram.AsSpan(MenuPpuState.Bg2TilemapWord * 2, MapScreenDefinitions.PageBytes).Clear();
-            AssertTrue(usedNativeVram.AsSpan().SequenceEqual(installed.Vram.Bytes), "stock world resources reproduce native VRAM except the unused initial BG2 template");
+            AssertTrue(usedNativeVram.AsSpan().SequenceEqual(installed.Vram.Bytes),
+                "stock world resources reproduce native VRAM");
             foreach (bool backdropMath in new[] { false, true })
                 AssertTrue(native.RenderBackgrounds(backdropMath).AsSpan().SequenceEqual(installed.RenderBackgrounds(backdropMath)), "all six world layers preserve native additive pixels");
             installed.SelectArea((index + 1) % MapScreenDefinitions.ZebesAreas);
             installed.SelectArea(index);
             AssertTrue(native.RenderBackgrounds().AsSpan().SequenceEqual(installed.RenderBackgrounds()), "reselection reloads authored world background without ROM reads");
             var area = (AreaId)index;
-            var nativeRoom = new FileSelectRoomMapGraphics(bus, system, area);
+            var nativeRoom = new FileSelectRoomMapGraphics(bus, system, area,
+                mapPresentation: original);
             var installedRoom = new FileSelectRoomMapGraphics(guard, system, area, mapPresentation: original);
             AssertTrue(nativeRoom.Vram.Bytes.SequenceEqual(installedRoom.Vram.Bytes), "stock resolved frame/footer/area label matches full native VRAM");
             AssertTrue(nativeRoom.RenderFrameOnly().AsSpan().SequenceEqual(installedRoom.RenderFrameOnly()), "native frame-only transition pixels match");
@@ -130,7 +129,8 @@ internal static partial class Program
         Console.WriteLine("Map screen resources: six native world/room VRAM and pixel comparisons, guarded full menu, independent JSON/PNG edits, restored content and strict failures pass.");
 
         static FileSelectAreaMapGraphics World(ISnesAddressSpace addressSpace, AreaMapPresentationCatalog catalog, int area) =>
-            new(addressSpace, area, catalog.Tiles, catalog.Palettes, catalog.Screens, catalog.WorldArtwork);
+            new(addressSpace, area, catalog.Tiles, catalog.Palettes, catalog.Screens,
+                catalog.WorldArtwork, catalog.Sprites);
     }
 
     private static void VerifyScreenMenuRebinding(ISnesAddressSpace bus, ISnesAddressSpace guard, AreaMapPresentationCatalog original, AreaMapPresentationCatalog edited)
@@ -166,7 +166,7 @@ internal static partial class Program
         AssertTrue(saves.ReadSlot(0)!.ToSnapshot().MapStationBytes.AsSpan().SequenceEqual(data.MapStationBytes), "screen edits preserve saved map progression");
     }
 
-    private sealed class MapScreenReadGuard : ISnesAddressSpace
+    private sealed class MapScreenReadGuard : ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> forbidden = new();
@@ -182,11 +182,30 @@ internal static partial class Program
             Add(FileSelectMapRomData.RoomFrameFooter, 322);
             Add(FileSelectMapRomData.RoomLabelPointers, MapScreenDefinitions.ZebesAreas * 2);
             for (int area = 0; area < MapScreenDefinitions.ZebesAreas; area++)
-                Add(FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(source, FileSelectMapRomData.RoomLabelPointers + area * 2), 24);
+                Add(FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), FileSelectMapRomData.RoomLabelPointers + area * 2), 24);
             void Add(int start, int length) { for (int offset = 0; offset < length; offset++) forbidden.Add(start + offset); }
         }
-        public byte ReadByte(int address) => forbidden.Contains(address)
-            ? throw new InvalidOperationException($"Installed map screens read cartridge presentation at {address:X6}.") : source.ReadByte(address);
+        private void RejectScreenSource(int address)
+        {
+            if (forbidden.Contains(address))
+                throw new InvalidOperationException($"Installed map screens read cartridge presentation at {address:X6}.");
+        }
+        public byte ReadByte(int address)
+        {
+            RejectScreenSource(address);
+            return source.ReadByte(address);
+        }
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectScreenSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Map-screen guard source does not expose WRAM.")).ReadWorkRamByte(address);
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Map-screen guard source does not expose SRAM.")).ReadSaveRamByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

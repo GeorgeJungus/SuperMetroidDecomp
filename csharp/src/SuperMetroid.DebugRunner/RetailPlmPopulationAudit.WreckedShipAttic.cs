@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
@@ -14,7 +15,7 @@ internal static partial class RetailPlmPopulationAudit
     /// </summary>
     public static int AuditWreckedShipAttic(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
         if (ReadWord(bus, 0x84bb07) != RoomPlmInstructionLists.WreckedShipAttic ||
             ReadWord(bus, 0x840000 | RoomPlmInstructionLists.WreckedShipAttic) !=
                 RoomPlmInstructionCodes.InstallPreInstruction ||
@@ -38,9 +39,9 @@ internal static partial class RetailPlmPopulationAudit
         ushort statePointer,
         ushort expectedPopulation)
     {
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, WreckedShipAtticRoom) with
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, WreckedShipAtticRoom) with
         {
-            State = CartridgeRoomState.Load(bus, statePointer),
+            State = SuperMetroid.AssetExtraction.CartridgeRoomStateImporter.Load(bus, statePointer),
         };
         if (room.State.PlmPointer != expectedPopulation)
         {
@@ -56,7 +57,7 @@ internal static partial class RetailPlmPopulationAudit
             assets.LevelData,
             assets.LevelData.CreateBackgroundStreamer(),
             new SnesVram(),
-            room.State.PlmPointer,
+            RoomPlmPopulationImporter.Read(bus, room.State.PlmPointer),
             new Bank80SystemState(),
             room.AreaIndex,
             () => new SamusState(),

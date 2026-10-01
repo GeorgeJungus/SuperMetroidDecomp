@@ -1,35 +1,29 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>One of the six cartridge-authored shell fragments spawned by egg opcode $A918.</summary>
 internal sealed class IntroEggParticle
 {
-    private const int InitialPositionTable = 0x8ba97c;
     private readonly IntroDiscoverySprite sprite;
 
-    public IntroEggParticle(ISnesAddressSpace bus, byte index)
+    public IntroEggParticle(byte index)
     {
-        if (index >= 6)
-            throw new ArgumentOutOfRangeException(nameof(index));
-
+        IntroEggEffectActorDefinition definition = IntroEggEffectDefinitions.Particle(index);
         // $A958 indexes interleaved (X-10h,Y-3Bh) pairs with parameter*4, then restores
-        // the two documented biases. Reading the table prevents six plausible host values
-        // from becoming another unauditable transcription.
-        int table = InitialPositionTable + index * 4;
-        ushort x = unchecked((ushort)(RomDataReader.ReadWordFixedBank(bus, table) + 0x0010));
-        ushort y = unchecked((ushort)(RomDataReader.ReadWordFixedBank(bus, table + 2) + 0x003b));
+        // the two fixed biases. The compiled catalog is independently checked against all
+        // twelve native words so this physical spawn does not require a cartridge read.
+        var (x, y) = IntroEggMotionDefinitions.FragmentInitialPosition(index);
         sprite = new IntroDiscoverySprite(
             x,
             y,
             paletteBits: IntroCinematicRomData.Objects.DiscoveryPalette.Raw,
-            instructionPointer: unchecked((ushort)(
-                CinematicCodePointers.Lists.MetroidEggParticle1 +
-                index * CinematicCodePointers.Lists.MetroidEggParticleStride)))
+            instructionPointer: definition.InstructionList)
         {
             GeneralTimer = index,
         };
+        sprite.PreInstructionPointerForDiscovery(definition.PreInstruction);
     }
 
     public bool IsActive => sprite.IsActive;
@@ -38,6 +32,12 @@ internal sealed class IntroEggParticle
     {
         if (!sprite.IsActive)
             return;
+        if (sprite.PreInstructionPointer != IntroEggEffectDefinitions.Particle(
+                sprite.GeneralTimer & 0x00ff).PreInstruction)
+        {
+            throw new InvalidDataException(
+                $"Intro egg particle names invalid pre-instruction $8B:{sprite.PreInstructionPointer:X4}.");
+        }
 
         // $A994 uses the low timer byte as the immutable fragment number and the high byte
         // as a gravity-table index. Each velocity is a signed 16.16 pair stored high-word
@@ -58,10 +58,12 @@ internal sealed class IntroEggParticle
             sprite.GeneralTimer = unchecked((ushort)(sprite.GeneralTimer + 0x0100));
         }
 
-        sprite.Step(bus);
+        sprite.Step(bus, instructionWord: IntroEggEffectInstructionDefinitions.ReadWord);
     }
 
-    public void Draw(ISnesAddressSpace bus, OamBuffer oam) => sprite.Draw(bus, oam);
+    public void Draw(ISnesAddressSpace bus, OamBuffer oam,
+        IntroEggEffectSpritePresentation? installedArt = null) =>
+        sprite.Draw(bus, oam, installedArt: installedArt);
 
     private static void AddSixteenSixteenVelocity(
         IntroDiscoverySprite sprite,

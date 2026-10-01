@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Game;
@@ -5,24 +6,6 @@ namespace SuperMetroid.Core.Game;
 /// <summary>Crocomire's 45-entry bridge, melting, skeleton, and completion dispatcher.</summary>
 public sealed partial class RoomEnemySystem
 {
-    private const ushort CrocomireSinkingHighList = 0xbf64;
-    private const ushort CrocomireSinkingMidHighList = 0xbf6c;
-    private const ushort CrocomireSinkingMidLowList = 0xbf72;
-    private const ushort CrocomireSinkingLowList = 0xbf78;
-    private const ushort CrocomireRisingHighList = 0xbf7e;
-    private const ushort CrocomireRisingMidHighList = 0xbf86;
-    private const ushort CrocomireRisingMidLowList = 0xbf8c;
-    private const ushort CrocomireRisingLowList = 0xbf92;
-    private const ushort CrocomireMeltingTongueList = 0xbf98;
-    private const ushort CrocomireSkeletonFallingList = 0xe14a;
-    private const ushort CrocomireSkeletonFallsApartList = 0xe158;
-    private const ushort CrocomireSkeletonStableList = 0xe1c6;
-    private const ushort CrocomireSkeletonRiverList = 0xe1d2;
-    private const int CrocomireBridgeFragmentGraphicsTable = 0xa49156;
-    private const int CrocomireFirstMeltingTilemap = 0xa49c79;
-    private const int CrocomireSecondMeltingTilemap = 0xa49e7b;
-    private const int CrocomireRumbleTable = 0xa498ca;
-
     private void RunCrocomireDeathSequence(CrocomireEnemyState state, SamusState? samus)
     {
         switch (state.DeathSequenceIndex)
@@ -56,8 +39,8 @@ public sealed partial class RoomEnemySystem
             case CrocomireDeathPhases.InstallFirstMeltImage:
                 InitializeCrocomireMeltingTilemap(
                     state,
-                    CrocomireFirstMeltingTilemap,
-                    CrocomireSinkingHighList);
+                    CrocomireMeltingArtworkAddresses.FirstTilemap,
+                    CrocomireInstructionProgramDefinitions.MeltingOneTopRow);
                 return;
             case CrocomireDeathPhases.CopyFirstMeltGraphics:
                 InitializeCrocomireMeltingGraphics(state);
@@ -102,8 +85,8 @@ public sealed partial class RoomEnemySystem
             case CrocomireDeathPhases.InstallSecondMeltImage:
                 InitializeCrocomireMeltingTilemap(
                     state,
-                    CrocomireSecondMeltingTilemap,
-                    CrocomireRisingHighList);
+                    CrocomireMeltingArtworkAddresses.SecondTilemap,
+                    CrocomireInstructionProgramDefinitions.MeltingTwoTopRow);
                 return;
             case CrocomireDeathPhases.CopySecondMeltGraphics:
                 InitializeCrocomireMeltingGraphics(state);
@@ -154,7 +137,9 @@ public sealed partial class RoomEnemySystem
                 FinishCrocomireArenaScrolls(state);
                 return;
             case CrocomireDeathPhases.WaitForStableSkeleton:
-                if (unchecked((short)(state.Body.CurrentInstruction - CrocomireSkeletonStableList)) >= 0)
+                if (unchecked((short)(
+                        state.Body.CurrentInstruction -
+                        CrocomireInstructionProgramDefinitions.SkeletonStable)) >= 0)
                     state.DeathSequenceIndex += 2;
                 return;
             case CrocomireDeathPhases.NativeOneFrameSpacer:
@@ -329,24 +314,24 @@ public sealed partial class RoomEnemySystem
     private static void SelectCrocomireSinkingInstruction(RoomEnemySlot body)
     {
         ushort pointer = body.YPosition < 248
-            ? CrocomireSinkingLowList
+            ? CrocomireInstructionProgramDefinitions.MeltingOneTopFourRows
             : body.YPosition < 264
-                ? CrocomireSinkingMidLowList
+                ? CrocomireInstructionProgramDefinitions.MeltingOneTopThreeRows
                 : body.YPosition < 280
-                    ? CrocomireSinkingMidHighList
-                    : CrocomireSinkingHighList;
+                    ? CrocomireInstructionProgramDefinitions.MeltingOneTopTwoRows
+                    : CrocomireInstructionProgramDefinitions.MeltingOneTopRow;
         InstallCrocomireInstructionList(body, pointer);
     }
 
     private static void SelectCrocomireRisingInstruction(RoomEnemySlot body)
     {
         ushort pointer = body.YPosition < 248
-            ? CrocomireRisingLowList
+            ? CrocomireInstructionProgramDefinitions.MeltingTwoTopFourRows
             : body.YPosition < 264
-                ? CrocomireRisingMidLowList
+                ? CrocomireInstructionProgramDefinitions.MeltingTwoTopThreeRows
                 : body.YPosition < 280
-                    ? CrocomireRisingMidHighList
-                    : CrocomireRisingHighList;
+                    ? CrocomireInstructionProgramDefinitions.MeltingTwoTopTwoRows
+                    : CrocomireInstructionProgramDefinitions.MeltingTwoTopRow;
         InstallCrocomireInstructionList(body, pointer);
     }
 
@@ -362,7 +347,9 @@ public sealed partial class RoomEnemySystem
             MusicCommand.SelectTrack(6),
             MusicCommandDelay.EightFrames);
         state.DeathSequenceIndex = 0x58;
-        InstallCrocomireInstructionList(state.Body, CrocomireSkeletonRiverList);
+        InstallCrocomireInstructionList(
+            state.Body,
+            CrocomireInstructionProgramDefinitions.SkeletonFlowingDownRiver);
         RequireSetRoomScrollState(4, RoomScrollState.Blue);
         RequireSetRoomScrollState(5, RoomScrollState.Blue);
         if (state.Tongue is { } tongue)
@@ -419,12 +406,15 @@ public sealed partial class RoomEnemySystem
     private void RunCrocomireWallRumble(CrocomireEnemyState state)
     {
         CrocomireDeathState death = RequireCrocomireDeath();
-        ushort target = ReadWord(_bus!, CrocomireRumbleTable + state.StepCounter);
-        if (target == 0x8080)
+        CrocomireRumbleDefinition definition =
+            CrocomireRumbleDefinitions.AtOffset(state.StepCounter);
+        ushort target = unchecked((ushort)definition.TargetYOffset);
+        if (definition.IsTerminator)
         {
             death.RumbleYOffset = 0x8080;
             state.StepCounter = 0x0080;
-            _cgram!.LoadFromBus(_bus!, 0xa4b91d, colorCount: 16, destinationIndex: 176);
+            (TileArtwork?.CrocomireColors ?? throw new InvalidOperationException(
+                "Crocomire wall spikes require installed colors.")).ApplyWallSpikes(_cgram!);
             state.DeathSequenceIndex += 2;
             return;
         }
@@ -441,12 +431,10 @@ public sealed partial class RoomEnemySystem
                     return;
                 }
 
-                state.StepCounter += 2;
-                death.RumbleCooldown = ReadWord(_bus!, CrocomireRumbleTable + state.StepCounter);
-                state.StepCounter += 2;
-                death.RumbleDelta = ReadWord(_bus!, CrocomireRumbleTable + state.StepCounter);
+                death.RumbleCooldown = definition.Cooldown;
+                death.RumbleDelta = definition.Delta;
             }
-            state.StepCounter += 2;
+            state.StepCounter = definition.NextTargetOffset;
             return;
         }
 
@@ -475,9 +463,12 @@ public sealed partial class RoomEnemySystem
         PublishCrocomirePlm(0x1e, 0x03, RoomPlmHeaders.CreateCrocomireInvisibleWall);
         PublishCrocomirePlm(0x70, 0x0b, RoomPlmHeaders.ClearCrocomireBridge);
         LastCrocomireSoundEffect = 0x0029;
-        InstallCrocomireInstructionList(body, CrocomireSkeletonFallsApartList);
+        InstallCrocomireInstructionList(
+            body,
+            CrocomireInstructionProgramDefinitions.SkeletonFallsApart);
         body.PaletteIndex = 0;
-        _cgram!.LoadFromBus(_bus!, 0xa4b8fd, colorCount: 16, destinationIndex: 144);
+        (TileArtwork?.CrocomireColors ?? throw new InvalidOperationException(
+            "Crocomire skeleton requires installed colors.")).ApplySkeletonArm(_cgram!);
 
         foreach (RoomEnemyProjectileSlot projectile in _enemyProjectiles)
             projectile.Clear();
@@ -509,7 +500,9 @@ public sealed partial class RoomEnemySystem
         if (death.RumbleCooldown != 0)
             return;
         state.ReactionTimer = 0;
-        InstallCrocomireInstructionList(state.Body, CrocomireSkeletonFallingList);
+        InstallCrocomireInstructionList(
+            state.Body,
+            CrocomireInstructionProgramDefinitions.SkeletonFalling);
         state.DeathSequenceIndex += 2;
     }
 
@@ -536,13 +529,17 @@ public sealed partial class RoomEnemySystem
         LastCrocomireSoundEffect = 0x0025;
         if (state.Tongue is { } tongue)
             tongue.PaletteIndex = state.Body.PaletteIndex;
-        InstallCrocomireInstructionList(state.Body, CrocomireSkeletonFallsApartList);
+        InstallCrocomireInstructionList(
+            state.Body,
+            CrocomireInstructionProgramDefinitions.SkeletonFallsApart);
         state.DeathSequenceIndex += 2;
     }
 
     private void RunCrocomireSkeletonCollapse(CrocomireEnemyState state)
     {
-        if (unchecked((short)(state.Body.CurrentInstruction - CrocomireSkeletonStableList)) < 0)
+        if (unchecked((short)(
+                state.Body.CurrentInstruction -
+                CrocomireInstructionProgramDefinitions.SkeletonStable)) < 0)
         {
             (state.ReactionTimer, state.ProjectileCounter) = CalculateCrocomireVelocity(
                 state.ReactionTimer,
@@ -552,7 +549,9 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        InstallCrocomireInstructionList(state.Body, CrocomireDeadInstructionList);
+        InstallCrocomireInstructionList(
+            state.Body,
+            CrocomireInstructionProgramDefinitions.Dead);
         state.Body.XPosition += 64;
         state.Body.YPosition += 21;
         state.Body.YRadius = 28;
@@ -600,20 +599,15 @@ public sealed partial class RoomEnemySystem
     private void UploadNextCrocomireSkeletonTileChunk(CrocomireDeathState death)
     {
         int entry = death.TargetHeightOrSkeletonTileIndex >> 1;
-        ushort destinationOffset = ReadWord(
-            _bus!, EnemyRomTablePointers.Crocomire.DeathVramDestinationWords + entry * 2);
-        if (destinationOffset == 0xffff)
+        var artwork = TileArtwork?.CrocomireSkeleton ?? throw new InvalidDataException(
+            "Installed Crocomire artwork is missing its skeleton characters.");
+        if (!CrocomireSkeletonTransferDefinitions.TryGet(entry, out
+                CrocomireSkeletonTransferDefinition frame))
             return;
-        ushort source = ReadWord(
-            _bus!, EnemyRomTablePointers.Crocomire.DeathGraphicsSourceWords + entry * 2);
-        byte[] bytes = new byte[0x0200];
-        for (int index = 0; index < bytes.Length; index++)
-            bytes[index] = _bus!.ReadByte(
-                (int)new SnesAddress(0xad, unchecked((ushort)(source + index))));
-
-        // OBSEL is $03 in ordinary gameplay, so its low-three-bit base contributes $6000
-        // words before the table's authored offset, exactly as $A4:9931-$9942 computes.
-        _vram!.LoadBytes((0x6000 + destinationOffset) * 2, bytes);
+        // The native OBSEL base contributes $6000 words. Only character
+        // pixels are editable; the transfer order and VRAM position are not.
+        _vram!.LoadBytes((CrocomireSkeletonTransferDefinitions.ObselBaseWord +
+            frame.DestinationOffset) * 2, artwork.Chunk(entry).Span);
         death.TargetHeightOrSkeletonTileIndex += 2;
     }
 

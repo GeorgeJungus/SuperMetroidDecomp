@@ -42,11 +42,13 @@ static void VerifySamusAerialTurnsAndWallJump()
     {
         byte source = SamusPoseIds.TurningLeftToRightPose;
         WritePoseDefinition(bus, source, [4, 14, 0xff, 0xfb, 8, 0, 21, 0]);
-        WriteTestWord(bus, 0x91b010 + source * 2, 0xc100);
-        bus.WriteBytes(0x91c100, [1, 0xf8, SamusPoseIds.FacingRightNormalPose]);
+        // Retail pose $26 has 02,02,02,F8,01. Its compiled pointer and
+        // command stream are immutable gameplay definitions, so drive the six
+        // native ticks that reach F8 instead of rewriting fake-bus ROM bytes.
         var endpoint = new SamusState { Pose = source, InputLocked = locked };
         endpoint.InitializeAnimation(bus);
-        endpoint.AnimateNoFx(bus, prospectiveInputPose: selected);
+        for (int tick = 0; tick < 6; tick++)
+            endpoint.AnimateNoFx(bus, prospectiveInputPose: selected);
         bool jumpWins = !locked && selected.HasValue && selected != SamusPoseIds.MovingRightNormalPose;
         AssertEqual(jumpWins ? (ushort?)null : SamusPoseIds.FacingRightNormalPose,
             endpoint.PendingTransitionalPose, "F8 respects selected jump and disabled-input exception");
@@ -178,10 +180,9 @@ static void VerifySamusAerialTurnsAndWallJump()
         byte direction = left ? (byte)4 : (byte)8;
         WritePoseDefinition(bus, source, [direction, falling ? (byte)24 : (byte)23, 0xff, 0xfb, 8, 0, 19, 0]);
         WritePoseDefinition(bus, target, [direction, falling ? (byte)6 : (byte)2, 0xff, 2, 8, 0, 19, 0]);
-        WriteTestWord(bus, 0x91b010 + source * 2, 0xc100);
-        WriteTestWord(bus, 0x91b010 + target * 2, 0xc110);
-        bus.WriteBytes(0x91c100, [1, 0xf8, target]);
-        bus.WriteBytes(0x91c110, [3]);
+        // All four retail turn streams have three two-tick frames followed
+        // by F8 and the corresponding jump/fall target. The compiled delay
+        // definitions supersede fake-bus ROM writes here too.
         var endpoint = new SamusState { Pose = source, XPosition = 128, YPosition = 96 };
         endpoint.RefreshCollisionRadii(bus);
         endpoint.InitializeAnimation(bus);
@@ -189,7 +190,8 @@ static void VerifySamusAerialTurnsAndWallJump()
         endpoint.HorizontalSpeed.AccelerationMode = 1;
         endpoint.HorizontalSpeed.ExtraRunSpeed = (ushort)(extra >> 16);
         endpoint.HorizontalSpeed.ExtraRunSubspeed = (ushort)extra;
-        endpoint.AnimateNoFx(bus);
+        for (int tick = 0; tick < 6; tick++)
+            endpoint.AnimateNoFx(bus);
         AssertTrue(endpoint.ApplyPendingVerifiedAnimationTransition(bus), "turn endpoint command consumed");
         AssertEqual(extra == 0 ? 0 : 2, endpoint.HorizontalSpeed.AccelerationMode, "turn endpoint uses cartridge dash predicate");
         AssertEqual(0x4800u, endpoint.HorizontalSpeed.BaseFixed, "turn endpoint retains base speed");
@@ -210,11 +212,11 @@ static void VerifySamusAerialTurnsAndWallJump()
         lavaEndpoint.LiquidPhysics.ConfigureLavaAcid(8);
         lavaEndpoint.RefreshCollisionRadii(bus);
         lavaEndpoint.InitializeAnimation(bus);
-        lavaEndpoint.SetAnimationFrameFromSpecialHandler(0, 1);
+        lavaEndpoint.SetAnimationFrameFromSpecialHandler(2, 1);
         lavaEndpoint.AnimateNoFx(bus, nmiFrameCounter: 1);
         AssertTrue(lavaEndpoint.ApplyPendingVerifiedAnimationTransition(bus), "lava turn consumes command three");
-        AssertEqual(7, lavaEndpoint.AnimationFrameTimer,
-            "command three adds live lava buffer after target delay plus pose-change buffer (3+2+2)");
+        AssertEqual(falling ? 12 : 6, lavaEndpoint.AnimationFrameTimer,
+            "command three adds lava and pose-change buffers to native jump/fall target delay (2 or 8, plus 2+2)");
     }
 
     // Ordinary spin art, wall-jump art, and both dry launch table pairs.
@@ -280,6 +282,48 @@ static void VerifySamusAerialTurnsAndWallJump()
     AssertEqual(5, eligible.SolidVerticalCollisionResult,
         "terrain wall jump publishes native solid-vertical result five");
 
+    // `$90:9D6B/$90:9DE3` tests Left before Right. Both bits therefore use the Left
+    // branch and probe the wall to Samus's right, exactly like Left alone.
+    var opposedRightWall = CreateSpinSamus(animationFrame: 0x0b);
+    AerialMovementResult opposedRightWallTrigger = SamusAerialMovement.StepSpinJump(
+        bus,
+        level,
+        opposedRightWall,
+        (ushort)(SnesButton.Left | SnesButton.Right | SnesButton.A),
+        0,
+        (ushort)SnesButton.A);
+    AssertTrue(opposedRightWallTrigger.WallJumpTriggered,
+        "Left+Right uses native Left-first priority at a right wall");
+    AssertEqual(triggerFrame.WallDistance, opposedRightWallTrigger.WallDistance,
+        "Left+Right and Left-only report the same right-wall distance");
+
+    // Mirror the fixture to the wall's right. Right alone probes left and launches; adding
+    // Left changes the first native branch to a rightward probe, so no wall is contacted.
+    WritePoseDefinition(bus, SamusPoseIds.SpinJumpLeftPose,
+        [4, 3, 0xff, 0xff, 0, 0, 12, 0]);
+    WriteTestWord(bus, 0x91b010 + SamusPoseIds.SpinJumpLeftPose * 2, 0xc200);
+    SamusState rightOnlyLeftWall = CreateLeftSpinSamus(animationFrame: 0x0b);
+    AerialMovementResult rightOnlyLeftWallTrigger = SamusAerialMovement.StepSpinJump(
+        bus,
+        level,
+        rightOnlyLeftWall,
+        (ushort)(SnesButton.Right | SnesButton.A),
+        0,
+        (ushort)SnesButton.A);
+    AssertTrue(rightOnlyLeftWallTrigger.WallJumpTriggered,
+        "Right-only input probes and launches from a left wall");
+
+    SamusState opposedLeftWall = CreateLeftSpinSamus(animationFrame: 0x0b);
+    AerialMovementResult opposedLeftWallResult = SamusAerialMovement.StepSpinJump(
+        bus,
+        level,
+        opposedLeftWall,
+        (ushort)(SnesButton.Left | SnesButton.Right | SnesButton.A),
+        0,
+        (ushort)SnesButton.A);
+    AssertTrue(!opposedLeftWallResult.WallContact && !opposedLeftWallResult.WallJumpTriggered,
+        "Left+Right cannot launch from a left wall because Left wins the native branch");
+
     // Repeat the same eligible chord with a native solid-enemy snapshot in front of the
     // terrain. `$90:9E64` must publish that exact slot for enemy AI's shake response; a
     // terrain-backed wall jump deliberately does not write this word.
@@ -330,7 +374,9 @@ static void VerifySamusAerialTurnsAndWallJump()
     AssertTrue(eligible.HorizontalSpeed.HasRunningMomentum, "wall jump preserves Dash momentum flag");
     AssertEqual(new SamusSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x05), 6), eligible.LiquidPhysics.SoundRequests.Single(),
         "ordinary wall trigger queues library-three sound five max six");
-    for (int tick = 0; tick < 8; tick++)
+    // Pose $83's native stream starts 05,05,FB,03; the FB branch occurs
+    // after ten ticks, not the old synthetic eight-tick delay.
+    for (int tick = 0; tick < 10; tick++)
         eligible.AnimateNoFx(bus);
     AssertEqual(0xfb, eligible.LastAnimationDelayCommand!.Value, "wall animation reaches FB");
     AssertEqual(3, eligible.AnimationFrame, "ordinary dry wall animation selects frame three");
@@ -364,6 +410,24 @@ static void VerifySamusAerialTurnsAndWallJump()
         var samus = new SamusState { Pose = 0x19, XPosition = 52, YPosition = 48 };
         // This fixture begins mid-spin after a spin-direction transition.
         samus.PoseHistory.LastDifferentDirectionAndMovement = 0x0304;
+        samus.RefreshCollisionRadii(bus);
+        samus.InitializeAnimation(bus, 0);
+        samus.AnimationFrame = animationFrame;
+        samus.Kinematics.YDirection = 1;
+        samus.Kinematics.YSpeed = 2;
+        samus.Kinematics.YSubacceleration = 0x2800;
+        return samus;
+    }
+
+    SamusState CreateLeftSpinSamus(ushort animationFrame)
+    {
+        var samus = new SamusState
+        {
+            Pose = SamusPoseIds.SpinJumpLeftPose,
+            XPosition = 92,
+            YPosition = 48,
+        };
+        samus.PoseHistory.LastDifferentDirectionAndMovement = 0x0308;
         samus.RefreshCollisionRadii(bus);
         samus.InitializeAnimation(bus, 0);
         samus.AnimationFrame = animationFrame;
@@ -676,6 +740,10 @@ static void VerifySamusKnockbackAndDamageBoost()
     };
     SamusKnockbackMovement.Start(bus, expires, 0, knockbackXDirection: 1);
     expires.RefreshCollisionRadii(bus);
+    // The runtime shifts pose history every gameplay frame. By command-one expiry an
+    // uninterrupted hurt body therefore names the same hurt pose as both current and
+    // previous; seed that real invariant in this direct movement-unit fixture.
+    expires.PoseHistory.PreviousPose = SamusPoseIds.KnockbackRightPose;
     for (int frame = 0; frame < 5; frame++)
     {
         AssertTrue(!SamusKnockbackMovement.Step(bus, empty, expires, (ushort)frame).Ended,
@@ -765,6 +833,7 @@ static void VerifySamusKnockbackAndDamageBoost()
         ballExpires,
         controllerInput: (ushort)SnesButton.Right,
         knockbackXDirection: 0);
+    ballExpires.PoseHistory.PreviousPose = SamusPoseIds.MorphBallGroundRightPose;
     ushort retainedBallFrame = ballExpires.AnimationFrame;
     ushort retainedBallTimer = ballExpires.AnimationFrameTimer;
     for (int frame = 0; frame < 5; frame++)
@@ -803,6 +872,65 @@ static void VerifySamusKnockbackAndDamageBoost()
         "expired humanoid knockback publishes falling direction two");
     AssertEqual(humanoidYAfterFinalMove, expires.YPosition,
         "expired humanoid command retains current pose radius and position");
+
+    // Issue #638's Green Brinstar floor clip reaches command eight at the exact frame an
+    // aimed aerial turn finishes. `$91:EBBB/$91:F3FD` first installs compact pose `$17`,
+    // then `$91:F31D` calls `$90:EC7E`: align the new radius-ten body to the previous
+    // radius-nineteen turn body's bottom. The nine-pixel shift is the cartridge behavior
+    // that admits the later controller-driven crossing; merely clearing hurt velocity
+    // leaves Samus above the floor and makes the technique impossible.
+    WritePoseDefinition(bus, SamusPoseIds.TurningLeftToRightJumpAimDownPose,
+        [0x04, 0x17, 0xff, 0xfb, 0x08, 0x00, 0x13, 0x00]);
+    WritePoseDefinition(bus, SamusPoseIds.NormalJumpAimDownRightPose,
+        [0x08, 0x02, 0xff, 0x04, 0x05, 0x00, 0x0a, 0x00]);
+    var floorClipOverlap = new SamusState
+    {
+        Pose = SamusPoseIds.NormalJumpAimDownRightPose,
+        XPosition = 0x007a,
+        YPosition = 0x0696,
+        KnockbackDirection = 5,
+        KnockbackTimer = 0,
+    };
+    floorClipOverlap.Kinematics.XSubposition = 0xffff;
+    floorClipOverlap.Kinematics.YSubposition = 0xffff;
+    floorClipOverlap.Kinematics.YSpeed = 0xffff;
+    floorClipOverlap.Kinematics.YSubspeed = 0xac00;
+    floorClipOverlap.Kinematics.YDirection = 0;
+    floorClipOverlap.PoseHistory.PreviousPose =
+        SamusPoseIds.TurningLeftToRightJumpAimDownPose;
+    floorClipOverlap.RefreshCollisionRadii(bus);
+
+    AssertTrue(SamusKnockbackMovement.TryFinishExpiredHitInterruption(bus, floorClipOverlap),
+        "floor-clip hurt expiry consumes command eight");
+    AssertEqual(0x069f, floorClipOverlap.YPosition,
+        "command eight preserves the radius-nineteen turn body's bottom");
+    AssertEqual(0xffff, floorClipOverlap.Kinematics.YSubposition,
+        "floor-clip bottom alignment preserves native Y subposition");
+    AssertEqual(10, floorClipOverlap.Kinematics.YRadius,
+        "floor-clip command retains compact target radius");
+    AssertEqual(0, floorClipOverlap.Kinematics.YSpeed,
+        "floor-clip command clears whole hurt Y speed after alignment");
+    AssertEqual(0, floorClipOverlap.Kinematics.YSubspeed,
+        "floor-clip command clears fractional hurt Y speed after alignment");
+    AssertEqual(2, floorClipOverlap.Kinematics.YDirection,
+        "floor-clip command resumes downward direction");
+
+    // Neighboring control: the same timer expiry without the larger turn pose must not
+    // invent a displacement. The shift belongs to generic old/new-radius alignment, not
+    // a room, coordinate, or technique-specific special case.
+    var sameRadiusExpiry = new SamusState
+    {
+        Pose = SamusPoseIds.NormalJumpAimDownRightPose,
+        YPosition = 0x0696,
+        KnockbackDirection = 5,
+        KnockbackTimer = 0,
+    };
+    sameRadiusExpiry.PoseHistory.PreviousPose = SamusPoseIds.NormalJumpAimDownRightPose;
+    sameRadiusExpiry.RefreshCollisionRadii(bus);
+    AssertTrue(SamusKnockbackMovement.TryFinishExpiredHitInterruption(bus, sameRadiusExpiry),
+        "same-radius adjacent expiry still consumes its native command");
+    AssertEqual(0x0696, sameRadiusExpiry.YPosition,
+        "same-radius adjacent expiry does not receive floor-clip displacement");
 
     // `$90:DDE9` contains carry-clear interrupt entries as real behavior, not missing code.
     // A grounded turn keeps its current pose and ordinary movement handler while retaining

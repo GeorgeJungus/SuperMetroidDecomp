@@ -14,20 +14,6 @@ namespace SuperMetroid.Core.Rooms;
 /// </remarks>
 public sealed partial class RoomPlmSystem
 {
-    // These draw lists are cartridge-authored one-block records. Routing every visual
-    // mutation through DrawRomInstruction retains the exact level word, collision nibble,
-    // tile number, flip flags, clipping window, and live BG1 update path.
-    private const ushort EmptyCollectibleDraw = 0xa2b5;
-    private const ushort ChozoOrbFrame0Draw = 0xa2c7;
-    private const ushort ChozoOrbFrame1Draw = 0xa2cd;
-    private const ushort ChozoOrbFrame2Draw = 0xa2d3;
-    private const ushort ChozoOrbBurstDraw = 0xa2d9;
-    private const ushort FirstTankFrame0Draw = 0xa2df;
-    private const ushort ShotBlockRevealFrame0Draw = 0xa3dd;
-    private const ushort RespawnBlockFrame0Draw = 0xa345;
-    private const ushort DynamicItemFrame0Table = 0xe05f;
-    private const ushort DynamicItemFrame1Table = 0xe077;
-
     // Instruction $8764 rotates through four $100-byte character allocations. Its table
     // offsets are words into TileTable at $7E:A000 and destinations are VRAM word addresses.
     private const int DynamicBlockDefinitionFirstWord = 0x0470 / 2;
@@ -139,14 +125,14 @@ public sealed partial class RoomPlmSystem
     /// loader. The setup remains table-driven by the cartridge header and presentation.
     /// </summary>
     private void SetupCollectibleSlot(
-        ISnesAddressSpace bus,
         RoomLevelData level,
         BackgroundTilemapStreamer streamer,
         SnesVram vram,
         Bank80SystemState system,
         PlmSlot slot,
         InWorldCollectibleKind kind,
-        CollectiblePresentation presentation)
+        CollectiblePresentation presentation,
+        RoomPlmDynamicCollectibleGraphic? suppliedGraphic)
     {
         RoomCollisionBlock original = level.GetCollisionBlockByIndex(slot.BlockIndex);
         bool collected = unchecked((short)slot.RoomArgument) >= 0 &&
@@ -156,7 +142,7 @@ public sealed partial class RoomPlmSystem
             system.HasRoomChozoBit(slot.RoomArgument);
         int graphicsSlot = kind >= InWorldCollectibleKind.Bombs
             ? LoadDynamicCollectibleGraphics(
-                bus, level, streamer, vram, slot.HeaderPointer)
+                level, streamer, vram, kind, suppliedGraphic)
             : -1;
 
         ushort setupWord = unchecked((ushort)(original.LevelWord & 0x0fff));
@@ -235,43 +221,33 @@ public sealed partial class RoomPlmSystem
     }
 
     private int LoadDynamicCollectibleGraphics(
-        ISnesAddressSpace bus,
         RoomLevelData level,
         BackgroundTilemapStreamer streamer,
         SnesVram vram,
-        ushort header)
+        InWorldCollectibleKind kind,
+        RoomPlmDynamicCollectibleGraphic? suppliedGraphic)
     {
-        ushort instructionList = ReadBank84Word(bus, unchecked((ushort)(header + 2)));
-        ushort opcode = ReadBank84Word(bus, instructionList);
-        if (opcode != RoomPlmInstructionCodes.LoadItemGraphics)
-        {
-            throw new InvalidDataException(
-                $"Collectible header $84:{header:X4} begins with ${opcode:X4}, not item-GFX load $8764.");
-        }
+        // Retail's presentation lists share one installed upload per kind. A
+        // constructed population may supply an explicitly decoded graphic; neither
+        // source grants the handler a bank-$84/$89 reader.
+        RoomPlmDynamicCollectibleGraphic definition = suppliedGraphic ??
+            dynamicCollectibleArt?.Resolve(kind) ??
+            RoomPlmDynamicCollectibleGraphicsDefinitions.Get(kind);
+        ReadOnlyMemory<byte> graphics = definition.Tiles;
+        ReadOnlyMemory<byte> paletteOffsets = definition.PaletteOffsets;
 
         int graphicsSlot = _nextCollectibleGraphicsSlot;
         _nextCollectibleGraphicsSlot = (_nextCollectibleGraphicsSlot + 1) & 3;
-        ushort graphicsPointer = ReadBank84Word(
-            bus,
-            unchecked((ushort)(instructionList + 2)));
 
-        // The source is exactly $100 raw bytes in bank $89: two 16x16 animation frames,
-        // four 4bpp tiles apiece. Word-addressed SNES VRAM destinations become byte
-        // offsets in SnesVram.
-        var graphics = new byte[0x100];
-        for (int index = 0; index < graphics.Length; index++)
-        {
-            graphics[index] = bus.ReadByte(
-                0x890000 | unchecked((ushort)(graphicsPointer + index)));
-        }
-        vram.LoadBytes(DynamicVramFirstByte + graphicsSlot * 0x100, graphics);
+        // The 256 bytes contain two 16x16 animation frames, four 4bpp tiles apiece.
+        // Word-addressed SNES VRAM destinations become byte offsets in SnesVram.
+        vram.LoadBytes(DynamicVramFirstByte + graphicsSlot * 0x100, graphics.Span);
 
         int startingTileNumber = 0x03e0 + graphicsSlot * 8;
         int firstDefinitionWord = DynamicBlockDefinitionFirstWord + graphicsSlot * 8;
         for (int child = 0; child < 8; child++)
         {
-            byte palette = bus.ReadByte(
-                Bank84(unchecked((ushort)(instructionList + 4 + child))));
+            byte palette = paletteOffsets.Span[child];
             ushort tilemapWord = unchecked((ushort)(
                 startingTileNumber + child + (palette << 10)));
             level.SetBlockDefinitionWord(firstDefinitionWord + child, tilemapWord);
@@ -318,7 +294,7 @@ public sealed partial class RoomPlmSystem
         {
             case CollectiblePhase.CollectedEmpty:
                 DrawCollectible(
-                    bus, level, streamer, slot, EmptyCollectibleDraw,
+                    bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.Empty,
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 slot.Active = false;
                 slot.HeaderPointer = 0;
@@ -333,7 +309,7 @@ public sealed partial class RoomPlmSystem
                 }
                 DrawCollectible(
                     bus, level, streamer, slot,
-                    GetVisibleCollectibleDraw(bus, item),
+                    GetVisibleCollectibleDraw(item),
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 item.AnimationIndex ^= 1;
                 item.Timer = 4;
@@ -348,7 +324,7 @@ public sealed partial class RoomPlmSystem
                 }
                 DrawCollectible(
                     bus, level, streamer, slot,
-                    GetVisibleCollectibleDraw(bus, item),
+                    GetVisibleCollectibleDraw(item),
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 if (item.AnimationIndex == 1 && --item.VisibleFramePairsRemaining == 0)
                 {
@@ -377,20 +353,14 @@ public sealed partial class RoomPlmSystem
                     item.Phase = CollectiblePhase.ChozoOrbBurst;
                     item.AnimationIndex = 0;
                     DrawCollectible(
-                        bus, level, streamer, slot, EmptyCollectibleDraw,
+                        bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.Empty,
                         layer1XPosition, layer1YPosition, bg1XOffset);
                     item.Timer = 3;
                     return true;
                 }
                 DrawCollectible(
                     bus, level, streamer, slot,
-                    item.AnimationIndex switch
-                    {
-                        0 => ChozoOrbFrame0Draw,
-                        1 => ChozoOrbFrame1Draw,
-                        2 => ChozoOrbFrame2Draw,
-                        _ => ChozoOrbFrame1Draw,
-                    },
+                    RoomPlmCollectibleDrawDefinitions.OrbFrame(item.AnimationIndex),
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 item.Timer = item.AnimationIndex is 0 or 2 ? 20 : 10;
                 item.AnimationIndex = (item.AnimationIndex + 1) & 3;
@@ -401,7 +371,7 @@ public sealed partial class RoomPlmSystem
                 if (item.AnimationIndex == 1)
                 {
                     DrawCollectible(
-                        bus, level, streamer, slot, ChozoOrbBurstDraw,
+                        bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.OrbBurst,
                         layer1XPosition, layer1YPosition, bg1XOffset);
                     item.Timer = 3;
                     return true;
@@ -409,7 +379,7 @@ public sealed partial class RoomPlmSystem
                 if (item.AnimationIndex == 2)
                 {
                     DrawCollectible(
-                        bus, level, streamer, slot, EmptyCollectibleDraw,
+                        bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.Empty,
                         layer1XPosition, layer1YPosition, bg1XOffset);
                     item.Timer = 3;
                     return true;
@@ -427,7 +397,8 @@ public sealed partial class RoomPlmSystem
                 item.Phase = CollectiblePhase.ShotBlockReveal;
                 item.AnimationIndex = 0;
                 DrawCollectible(
-                    bus, level, streamer, slot, ShotBlockRevealFrame0Draw,
+                    bus, level, streamer, slot,
+                    RoomPlmCollectibleDrawDefinitions.ShotRevealFrame(0),
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 _soundRequests.Add(CreateSoundRequest(SoundEffectLibrary2Sounds.PermanentItemAcquisition, 6));
                 item.Timer = 4;
@@ -439,7 +410,7 @@ public sealed partial class RoomPlmSystem
                 {
                     DrawCollectible(
                         bus, level, streamer, slot,
-                        unchecked((ushort)(ShotBlockRevealFrame0Draw + item.AnimationIndex * 6)),
+                        RoomPlmCollectibleDrawDefinitions.ShotRevealFrame(item.AnimationIndex),
                         layer1XPosition, layer1YPosition, bg1XOffset);
                     item.Timer = 4;
                     return true;
@@ -449,7 +420,7 @@ public sealed partial class RoomPlmSystem
                     item.Phase = CollectiblePhase.CollectedShotBlockEmpty;
                     item.AnimationIndex = 0;
                     DrawCollectible(
-                        bus, level, streamer, slot, EmptyCollectibleDraw,
+                        bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.Empty,
                         layer1XPosition, layer1YPosition, bg1XOffset);
                     item.Timer = 8 * 22;
                     return true;
@@ -462,7 +433,7 @@ public sealed partial class RoomPlmSystem
             case CollectiblePhase.ShotBlockReconceal:
                 DrawCollectible(
                     bus, level, streamer, slot,
-                    unchecked((ushort)(ShotBlockRevealFrame0Draw + item.AnimationIndex * 6)),
+                    RoomPlmCollectibleDrawDefinitions.ShotRevealFrame(item.AnimationIndex),
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 item.AnimationIndex--;
                 if (item.AnimationIndex >= 0)
@@ -481,7 +452,7 @@ public sealed partial class RoomPlmSystem
                 item.AnimationIndex = 2;
                 DrawCollectible(
                     bus, level, streamer, slot,
-                    unchecked((ushort)(RespawnBlockFrame0Draw + item.AnimationIndex * 6)),
+                    unchecked((ushort)(RoomPlmShotBlockDrawDefinitions.SingleFrame0 + item.AnimationIndex * 6)),
                     layer1XPosition, layer1YPosition, bg1XOffset);
                 item.Timer = 4;
                 return true;
@@ -492,7 +463,7 @@ public sealed partial class RoomPlmSystem
                 {
                     DrawCollectible(
                         bus, level, streamer, slot,
-                        unchecked((ushort)(RespawnBlockFrame0Draw + item.AnimationIndex * 6)),
+                        unchecked((ushort)(RoomPlmShotBlockDrawDefinitions.SingleFrame0 + item.AnimationIndex * 6)),
                         layer1XPosition, layer1YPosition, bg1XOffset);
                     item.Timer = 4;
                     return true;
@@ -509,23 +480,9 @@ public sealed partial class RoomPlmSystem
         }
     }
 
-    private static ushort GetVisibleCollectibleDraw(
-        ISnesAddressSpace bus,
-        CollectiblePlmState item)
-    {
-        if (item.Kind <= InWorldCollectibleKind.PowerBombTank)
-        {
-            return unchecked((ushort)(
-                FirstTankFrame0Draw + (int)item.Kind * 12 + item.AnimationIndex * 6));
-        }
-
-        ushort table = item.AnimationIndex == 0
-            ? DynamicItemFrame0Table
-            : DynamicItemFrame1Table;
-        return ReadBank84Word(
-            bus,
-            unchecked((ushort)(table + item.GraphicsSlot * 2)));
-    }
+    private static ushort GetVisibleCollectibleDraw(CollectiblePlmState item) =>
+        RoomPlmCollectibleDrawDefinitions.VisibleFrame(
+            item.Kind, item.AnimationIndex, item.GraphicsSlot);
 
     private void DrawCollectible(
         ISnesAddressSpace bus,
@@ -536,7 +493,7 @@ public sealed partial class RoomPlmSystem
         ushort layer1XPosition,
         ushort layer1YPosition,
         ushort bg1XOffset) =>
-        DrawRomInstruction(
+        DrawPlmInstruction(
             bus,
             level,
             streamer,
@@ -587,14 +544,14 @@ public sealed partial class RoomPlmSystem
             item.Phase = CollectiblePhase.CollectedShotBlockEmpty;
             item.AnimationIndex = 0;
             DrawCollectible(
-                bus, level, streamer, slot, EmptyCollectibleDraw,
+                bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.Empty,
                 layer1XPosition, layer1YPosition, bg1XOffset);
             item.Timer = 8 * 22;
             return;
         }
 
         DrawCollectible(
-            bus, level, streamer, slot, EmptyCollectibleDraw,
+            bus, level, streamer, slot, RoomPlmCollectibleDrawDefinitions.Empty,
             layer1XPosition, layer1YPosition, bg1XOffset);
         slot.Active = false;
         slot.HeaderPointer = 0;

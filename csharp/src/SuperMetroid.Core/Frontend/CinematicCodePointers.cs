@@ -22,6 +22,9 @@ internal static class CinematicCodePointers
     /// <summary><c>CinematicSpriteObject_Instruction_SetTimer</c> at $8B:94D6.</summary>
     public const ushort CinematicSpriteObject_Instruction_SetTimer = 0x94d6;
 
+    /// <summary><c>RTS_8B93D9</c>, the shared cinematic-sprite no-op callback.</summary>
+    public const ushort CinematicSpriteObject_PreInstruction_NoOp = 0x93d9;
+
     /// <summary><c>CinematicBGObject_Instruction_Delete</c> at $8B:9698.</summary>
     public const ushort CinematicBackgroundObject_Instruction_Delete = 0x9698;
 
@@ -166,6 +169,18 @@ internal static class CinematicCodePointers
         public const ushort MetroidEggParticle1 = 0xcd39;
         public const ushort MetroidEggParticleStride = 8;
         public const ushort MetroidEggSlimeDrops = 0xcd69;
+        /// <summary><c>InstList_MetroidEggParticle_HitGround</c> at $8B:CD71, the slime impact sequence.</summary>
+        /// <remarks>
+        /// Issues #625 and #984: after a slime drop reaches Y=$00A8,
+        /// IntroEggSlimeDrop redirects the generic sprite interpreter here.
+        /// For frame f=0..3, $8B:CD71+4*f stores duration ten and bank-$8C
+        /// spritemap pointer $8FAF+7*f; $8B:CD81 then stores delete opcode
+        /// $9438. All nine words match pinned NTSC J/U v1.0 ROM and
+        /// bank_8B.asm, and each selected bank-$8C spritemap has one entry.
+        /// The interpreter loads the first frame on redirect, counts ten
+        /// calls per frame, and deletes after the fourth; no fifth frame is
+        /// inferred from the adjacent $8B:CD83 list.
+        /// </remarks>
         public const ushort MetroidEggParticleHitGround = 0xcd71;
         public const ushort CeresStars = 0xcda3;
         public const ushort IntroMotherBrainExplosionBig = 0xcdab;

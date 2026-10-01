@@ -7,15 +7,50 @@ namespace SuperMetroid.Android;
 /// <summary>Validated local file imports; replacement always preserves a unique recovery copy.</summary>
 internal static class AndroidFileImport
 {
-    public static string ImportState(string root, string romPath, string source, int slot)
+    /// <summary>Imports a state into an installed game without opening its private ROM.</summary>
+    public static string ImportState(string root, string source, int slot)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        var destinationStore = new DebuggerSaveStateStore(romPath, bus.Rom, Path.Combine(root, "debug-states"));
+        var installation = new SuperMetroid.AssetExtraction.GameInstallation(root);
+        var contentIdentity = SuperMetroid.AssetExtraction.GameContentIdentity.Create(
+            installation.LoadAudio(),
+            installation.LoadMaps(),
+            installation.LoadProjectiles(),
+            SuperMetroid.AssetExtraction.RoomPresentationIdentity.Create(
+                installation.LoadRoomCharacters(), installation.LoadRoomPalettes(),
+                installation.LoadRoomMetatiles(), installation.LoadRoomBackgroundTilemaps(),
+                installation.LoadRoomSkyTilemaps(), installation.LoadRoomVisualLayouts())
+                .Append(KeyValuePair.Create(SuperMetroid.AssetExtraction.GameInstallationLayout.SamusBodyDirectoryName,
+                    installation.LoadSamusBodyArt().ContentIdentity))
+                .Concat(SuperMetroid.AssetExtraction.RoomPlmPresentationIdentity.Load(installation))
+                .Concat(SuperMetroid.AssetExtraction.GameplayPresentationIdentity.Load(installation))
+                .Concat(SuperMetroid.AssetExtraction.EndingPresentationIdentity.Load(installation))
+                .Append(KeyValuePair.Create(SuperMetroid.AssetExtraction.GameInstallationLayout.IntroCinematicDirectoryName,
+                    installation.LoadIntroCinematicArt().ContentIdentity))
+                .Append(KeyValuePair.Create(SuperMetroid.AssetExtraction.GameInstallationLayout.EnemyTileDirectoryName,
+                    installation.LoadEnemyTiles().ContentIdentity)));
+        return ImportStateCore(
+            root,
+            source,
+            slot,
+            directory => DebuggerSaveStateStore.ForInstalledGame(
+                root,
+                hostOptions: null,
+                contentIdentity,
+                directory));
+    }
+
+    private static string ImportStateCore(
+        string root,
+        string source,
+        int slot,
+        Func<string, DebuggerSaveStateStore> createStore)
+    {
+        var destinationStore = createStore(Path.Combine(root, "debug-states"));
         string destination = destinationStore.GetSlotPath(slot);
         string staging = Directory.CreateTempSubdirectory("SuperMetroid-import-").FullName;
         try
         {
-            var stagingStore = new DebuggerSaveStateStore(romPath, bus.Rom, staging);
+            var stagingStore = createStore(staging);
             File.Copy(source, stagingStore.GetSlotPath(slot));
             var decoded = stagingStore.Load(slot);
             if (decoded.AudioPlayer is null) throw new InvalidDataException("State has no managed audio graph.");
@@ -28,9 +63,15 @@ internal static class AndroidFileImport
         finally { Directory.Delete(staging, recursive: true); }
     }
 
-    public static string StageRegularSave(string root, string romPath, string source)
+    /// <summary>Stages and fully validates an installed-game save without a cartridge payload.</summary>
+    public static string StageRegularSave(string root, string source) =>
+        StageRegularSaveCore(root, source, SuperMetroidAddressSpace.CreateWithoutCartridge());
+
+    private static string StageRegularSaveCore(
+        string root,
+        string source,
+        SuperMetroidAddressSpace bus)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
         // Validate the full schema and its SRAM application before publishing a pending
         // import. A separate file prevents ongoing gameplay persistence overwriting it.
         GameSaveJsonCodec.Apply(GameSaveJsonCodec.Deserialize(File.ReadAllText(source), source), bus);

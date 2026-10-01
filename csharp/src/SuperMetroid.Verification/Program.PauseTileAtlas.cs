@@ -13,7 +13,7 @@ internal static partial class Program
     {
         var vram = new SnesVram(); original.PauseTiles.LoadTo(vram, PauseTileAtlasFormat.DestinationByte);
         AssertTrue(vram.Bytes.Slice(PauseTileAtlasFormat.DestinationByte, PauseTileAtlasFormat.ByteCount).SequenceEqual(
-            RomDataReader.ReadFixedBank(bus, PauseTileAtlasFormat.SourceAddress, PauseTileAtlasFormat.ByteCount)), "pause UI PNG round-trips all native character bytes");
+            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), PauseTileAtlasFormat.SourceAddress, PauseTileAtlasFormat.ByteCount)), "pause UI PNG round-trips all native character bytes");
         Directory.CreateDirectory(overrides);
         string stockPath = Path.Combine(stock, PauseTileAtlasFormat.FileName);
         string path = Path.Combine(overrides, PauseTileAtlasFormat.FileName);
@@ -32,7 +32,8 @@ internal static partial class Program
             var system = new Bank80SystemState(); system.SetAreaMapAcquired(area);
             var samus = new SamusState { CollectedBeams = (ushort)SamusBeamFlags.Charge, EquippedBeams = (ushort)SamusBeamFlags.Charge };
             var nativeSamus = new SamusState { CollectedBeams = samus.CollectedBeams, EquippedBeams = samus.EquippedBeams };
-            var native = new PauseMenuState(bus, nativeSamus, system, area, 10, 10);
+            var native = new PauseMenuState(bus, nativeSamus, system, area,
+                10, 10, mapPresentation: original);
             var pause = new PauseMenuState(new PauseArtworkReadGuard(bus), samus, system, area, 10, 10, mapPresentation: original);
             for (int tick = 0; tick < 72; tick++)
             {
@@ -76,8 +77,10 @@ internal static partial class Program
         Console.WriteLine("Pause UI atlas: exact bytes, three-area map/equipment transitions, immediate edited pixels, capture/restore, equipment isolation and strict resource failures pass.");
     }
 
-    private sealed class PauseArtworkReadGuard(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class PauseArtworkReadGuard(ISnesAddressSpace source) : ISnesAddressSpace, IImportCartridgeSource
     {
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address) => (uint)(address - PauseTileAtlasFormat.SourceAddress) < PauseTileAtlasFormat.ByteCount
             ? throw new InvalidOperationException($"Installed pause read UI artwork at {address:X6}.") : source.ReadByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);

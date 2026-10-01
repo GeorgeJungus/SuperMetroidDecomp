@@ -21,27 +21,30 @@ public sealed class SnesCgram
     public ReadOnlySpan<ushort> Colors => _colors;
 
     /// <summary>
-    /// Loads consecutive little-endian colors from the CPU bus, wrapping the 16-bit
-    /// address while retaining the source bank just as a fixed-bank DMA transfer does.
+    /// Transfers colors from mutable CPU memory. Immutable cartridge palettes must
+    /// instead be loaded from an installed asset catalog.
     /// </summary>
-    public void LoadFromBus(ISnesAddressSpace bus, int sourceAddress, int colorCount = ColorCount, int destinationIndex = 0)
+    public void LoadFromMutableMemory(ISnesMutableMemory memory, SnesAddress sourceAddress,
+        int colorCount = ColorCount, int destinationIndex = 0)
     {
-        LoadFromBus(bus, SnesAddress.FromBusAddress(sourceAddress), colorCount, destinationIndex);
-    }
-
-    /// <summary>Typed fixed-bank palette transfer.</summary>
-    public void LoadFromBus(ISnesAddressSpace bus, SnesAddress sourceAddress, int colorCount = ColorCount, int destinationIndex = 0)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(memory);
         if (colorCount < 0 || destinationIndex < 0 || destinationIndex + colorCount > ColorCount)
             throw new ArgumentOutOfRangeException(nameof(colorCount), "CGRAM load must remain within 256 colors.");
+
+        byte ReadSource(SnesAddress address) => SnesDmaSourceMap.Classify(address) switch
+        {
+            SnesDmaSourceKind.WorkRam => memory.ReadWorkRamByte((int)address),
+            SnesDmaSourceKind.SaveRam => memory.ReadSaveRamByte((int)address),
+            _ => throw new InvalidOperationException(
+                $"CGRAM mutable-memory source {address} is neither WRAM nor SRAM."),
+        };
 
         for (int color = 0; color < colorCount; color++)
         {
             SnesAddress lowAddress = sourceAddress.AddWithinBank(color * 2);
             SnesAddress highAddress = sourceAddress.AddWithinBank(color * 2 + 1);
             _colors[destinationIndex + color] = (ushort)(
-                bus.ReadByte((int)lowAddress) | (bus.ReadByte((int)highAddress) << 8));
+                ReadSource(lowAddress) | (ReadSource(highAddress) << 8));
         }
     }
 

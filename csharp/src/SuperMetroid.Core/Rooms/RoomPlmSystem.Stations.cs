@@ -10,8 +10,6 @@ public sealed partial class RoomPlmSystem
     private const int MapStationAcquiredAnimationOffset = 20;
     private const ushort StationAccessMovementFrames = 6;
     private const ushort StationAccessExtendedHoldFrames = 0x60;
-    private const int SaveAnimationLoopCountAddress = 0x84aff9;
-
     private readonly List<StationActivationEvent> _stationActivationEvents = [];
     private bool _saveStationLockedOut;
 
@@ -97,12 +95,8 @@ public sealed partial class RoomPlmSystem
         station.SavePhase = SaveStationPhase.Animating;
         station.AnimationFrame = 0;
         station.AnimationTimer = 1;
-        station.SaveAnimationLoopsRemaining = bus.ReadByte(SaveAnimationLoopCountAddress);
-        if (station.SaveAnimationLoopsRemaining == 0)
-        {
-            throw new InvalidDataException(
-                "Save-station animation loop count at $84:AFF9 is zero.");
-        }
+        station.SaveAnimationLoopsRemaining =
+            SaveStationAnimationDefinitions.SaveAnimationLoops;
         station.SaveStartSoundPending = true;
         return true;
     }
@@ -399,6 +393,20 @@ public sealed partial class RoomPlmSystem
                 slot.Station.Triggered = true;
                 slot.Station.AccessBlockIndex = accessBlockIndex;
                 slot.Station.AccessBehavior = access;
+
+                // ActivateStationIfSamusArmCannonLinedUp runs command six in setup,
+                // before the common PLM handler advances the resident access list. This
+                // distinction is observable in G-Mode: the disabled handler cannot start
+                // or finish the animation, but Samus is already movement-locked and the
+                // station therefore softlocks. Save trigger $B590 only advances its
+                // resident list and does not execute command six at this setup seam.
+                if (slot.Station.Kind != StationKind.Save)
+                {
+                    SamusState samus = _collectibleSamus?.Invoke()
+                        ?? throw new InvalidOperationException(
+                            $"{slot.Station.Kind} station setup has no live Samus owner.");
+                    samus.InputLocked = true;
+                }
             }
             return true;
         }
@@ -553,19 +561,18 @@ public sealed partial class RoomPlmSystem
         if (station.AnimationTimer != 0)
             return true;
 
-        ushort timer = ReadBank84Word(
-            bus,
-            unchecked((ushort)(station.AnimationList + station.AnimationFrame * 4)));
-        ushort draw = ReadBank84Word(
-            bus,
-            unchecked((ushort)(station.AnimationList + station.AnimationFrame * 4 + 2)));
+        StationAnimationProgramDefinitions.Frame frame =
+            StationAnimationProgramDefinitions.Resolve(
+                station.AnimationList, station.AnimationFrame);
+        ushort timer = frame.Duration;
+        ushort draw = frame.DrawPointer;
         if ((timer & 0x8000) != 0 || timer == 0)
         {
             throw new InvalidDataException(
                 $"{station.Kind} station animation $84:{station.AnimationList:X4} " +
                 $"frame {station.AnimationFrame} does not begin with a timed draw.");
         }
-        DrawRomInstruction(
+        DrawPlmInstruction(
             bus,
             level,
             streamer,
@@ -617,14 +624,16 @@ public sealed partial class RoomPlmSystem
         ushort list = station.AnimationFrame == 0
             ? RoomPlmInstructionLists.SaveStationAnimationFirstFrame
             : RoomPlmInstructionLists.SaveStationAnimationSecondFrame;
-        ushort timer = ReadBank84Word(bus, list);
-        ushort draw = ReadBank84Word(bus, unchecked((ushort)(list + 2)));
+        StationAnimationProgramDefinitions.Frame frame =
+            StationAnimationProgramDefinitions.Resolve(list, 0);
+        ushort timer = frame.Duration;
+        ushort draw = frame.DrawPointer;
         if (timer != 4)
         {
             throw new InvalidDataException(
                 $"Save-station animation list $84:{list:X4} has timer {timer}, expected 4.");
         }
-        DrawRomInstruction(
+        DrawPlmInstruction(
             bus,
             level,
             streamer,
@@ -706,26 +715,12 @@ public sealed partial class RoomPlmSystem
         ushort layer1YPosition,
         ushort bg1XOffset)
     {
-        ushort accessHeader = station.AccessBehavior switch
-        {
-            StationAccessBehavior.MapRight => RoomPlmHeaders.MapStationRightAccess,
-            StationAccessBehavior.MapLeft => RoomPlmHeaders.MapStationLeftAccess,
-            StationAccessBehavior.EnergyRight => RoomPlmHeaders.EnergyStationRightAccess,
-            StationAccessBehavior.EnergyLeft => RoomPlmHeaders.EnergyStationLeftAccess,
-            StationAccessBehavior.MissileRight => RoomPlmHeaders.MissileStationRightAccess,
-            StationAccessBehavior.MissileLeft => RoomPlmHeaders.MissileStationLeftAccess,
-            _ => throw new InvalidDataException(
-                $"Station access has invalid BTS ${station.AccessBehavior:X2}."),
-        };
-        ushort instructionList = ReadBank84Word(
-            bus,
-            unchecked((ushort)(accessHeader + 2)));
-        int firstDrawOffset = station.Kind == StationKind.Map ? 5 : 9;
-        int drawOffset = firstDrawOffset + (extended ? 4 : 0);
-        ushort drawPointer = ReadBank84Word(
-            bus,
-            unchecked((ushort)(instructionList + drawOffset)));
-        DrawRomInstruction(
+        StationAccessBehavior accessBehavior = station.AccessBehavior
+            ?? throw new InvalidDataException("Station access has no BTS owner.");
+        StationAccessPlmDefinition definition =
+            StationAccessPlmDefinitions.Resolve(accessBehavior);
+        ushort drawPointer = definition.DrawPointer(extended);
+        DrawPlmInstruction(
             bus,
             level,
             streamer,

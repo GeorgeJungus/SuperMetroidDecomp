@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Audio;
+
 namespace SuperMetroid.Core.Game;
 
 /// <summary>
@@ -9,12 +11,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const ushort MotherBrainBabyMetroidDefinition = 0xecbf;
-    private const ushort MotherBrainBabyMetroidPopulation = 0xbe28;
-    private const int MotherBrainBabyMetroidPopulationBank = 0xa90000;
-    private const int MotherBrainBabyMetroidInitialPalette = 0xa994d4;
-    private const int MotherBrainBabyMetroidPaletteByteDestination = 0x01e2;
-
     /// <summary>Ports <c>$A9:BE1B-$BE27</c> through the generic one-part allocator.</summary>
     private void SpawnMotherBrainBabyMetroid(MotherBrainEnemyState state)
     {
@@ -30,26 +26,17 @@ public sealed partial class RoomEnemySystem
         if (slotIndex < 0)
             return; // Generic SpawnEnemy returns $FFFF and X=$0800 when the pool is full.
 
-        int record = MotherBrainBabyMetroidPopulationBank |
-            MotherBrainBabyMetroidPopulation;
-        RoomEnemyPopulationRecord population = new(
-            ReadWord(_bus!, record),
-            ReadWord(_bus!, record + 2),
-            ReadWord(_bus!, record + 4),
-            ReadWord(_bus!, record + 6),
-            ReadWord(_bus!, record + 8),
-            ReadWord(_bus!, record + 10),
-            ReadWord(_bus!, record + 12),
-            ReadWord(_bus!, record + 14));
-        if (population.DefinitionPointer != MotherBrainBabyMetroidDefinition)
+        RoomEnemyPopulationRecord population =
+            MotherBrainBabyMetroidDefinitions.SpawnPopulation;
+        if (population.DefinitionPointer != MotherBrainBabyMetroidDefinitions.EnemyDefinition)
         {
             throw new InvalidDataException(
-                $"Mother Brain Baby record $A9:{MotherBrainBabyMetroidPopulation:X4} " +
+                "Mother Brain Baby spawn record " +
                 $"names enemy ${population.DefinitionPointer:X4}, not $ECBF.");
         }
 
         RoomEnemySlot babySlot = _slots[slotIndex];
-        RoomEnemyDefinition definition = ReadDefinition(_bus!, population.DefinitionPointer);
+        RoomEnemyDefinition definition = ResolveRoomEnemyDefinition(_bus!, population.DefinitionPointer);
         InitializeSlotFromDefinition(babySlot, population, definition);
         RunInitializationAi(babySlot);
 
@@ -87,11 +74,16 @@ public sealed partial class RoomEnemySystem
 
         // The writer receives byte index $01E2 and count $000F. Color zero is deliberately
         // skipped at source `$94D2+2`, preserving the room's transparent backdrop entry.
-        _cgram!.LoadFromBus(
-            _bus!,
-            MotherBrainBabyMetroidInitialPalette,
-            colorCount: 15,
-            destinationIndex: MotherBrainBabyMetroidPaletteByteDestination / 2);
+        LoadBabyMetroidCutsceneInitialPalette();
+    }
+
+    private void LoadBabyMetroidCutsceneInitialPalette()
+    {
+        int destination = BabyMetroidCutsceneColorRomData.DestinationByteIndex / 2;
+        var colors = TileArtwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
+            "Baby Metroid cutscene requires installed colors.");
+        for (int color = 0; color < BabyMetroidCutsceneColorRomData.InitialColorCount; color++)
+            _cgram!.SetColor(destination + color, colors.InitialColor(color));
     }
 
     /// <summary>Runs one physical Baby main-AI call at <c>$A9:C779</c>.</summary>
@@ -136,6 +128,12 @@ public sealed partial class RoomEnemySystem
             enemyFrameCounter: slot.FrameCounter,
             randomNumber: RequireRandomNumber());
         state.LastBabyMetroidStep = step;
+        // Both outcomes of the native heal helper call the sound helper after the
+        // energy write. Use the phase that ran, including its final full-health call.
+        if (step.PhaseBefore == BabyMetroidCutscenePhase.HealSamusToFullHealth &&
+            unchecked((short)(target.Health - MotherBrainHealthSounds.MinimumEnergy)) >= 0 &&
+            (_randomEnemyCounter & MotherBrainHealthSounds.EnemyClockMask) == 0)
+            QueueEnemySound(MotherBrainHealthSounds.IncrementalEnergy, maximumQueued: 3);
 
         // `$A9:C879` writes the body enemy's instruction words from this later Baby slot.
         // The reusable sequence retains the requested list, but the physical body already
@@ -201,31 +199,53 @@ public sealed partial class RoomEnemySystem
         }
 
         if (step.BabyPaletteTransfer is { } palette)
-        {
-            _cgram!.LoadFromBus(
-                _bus!,
-                unchecked((int)palette.SourceAddress),
-                palette.ColorCount,
-                palette.DestinationColorIndex / 2);
-        }
+            LoadBabyMetroidCutsceneFadePalette(palette);
 
         if (step.AttackTileTransfer is { } attackTiles)
             ApplyMotherBrainRainbowTileTransfer(attackTiles);
 
         if (step.BackgroundPaletteTransfer is { } roomPalette)
-        {
-            _cgram!.LoadFromBus(
-                _bus!,
-                unchecked((int)roomPalette.SourceAddress),
-                roomPalette.ColorsPerDestination,
-                roomPalette.FirstDestinationColorIndex / 2);
-            _cgram.LoadFromBus(
-                _bus!,
-                unchecked((int)(roomPalette.SourceAddress +
-                    roomPalette.ColorsPerDestination * 2u)),
-                roomPalette.ColorsPerDestination,
-                roomPalette.SecondDestinationColorIndex / 2);
-        }
+            LoadMotherBrainRecoveryLights(roomPalette);
+    }
+
+    private void LoadMotherBrainRecoveryLights(
+        MotherBrainBackgroundPaletteTransferRequest request)
+    {
+        if (request.PaletteIndex >= MotherBrainRoomColorRomData.RecoveryLightsFrames ||
+            request.SourceAddress != (uint)MotherBrainRoomColorRomData.RecoveryLightsSource(
+                request.PaletteIndex) ||
+            request.FirstDestinationColorIndex !=
+                MotherBrainRoomColorRomData.RecoveryLightsFirstColor * sizeof(ushort) ||
+            request.SecondDestinationColorIndex !=
+                MotherBrainRoomColorRomData.RecoveryLightsSecondColor * sizeof(ushort) ||
+            request.ColorsPerDestination !=
+                MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination)
+            throw new InvalidDataException(
+                $"Mother Brain recovery-light request {request.PaletteIndex} has a non-native transfer layout.");
+
+        (MotherBrainRoomColors ?? throw new InvalidOperationException(
+            "Mother Brain recovery requires installed room colors."))
+            .ApplyRecoveryLights(_cgram!, request.PaletteIndex);
+    }
+
+    private void LoadBabyMetroidCutsceneFadePalette(
+        BabyMetroidPaletteTransferRequest palette)
+    {
+        int expectedSource = BabyMetroidCutsceneColorRomData.FadeSource(
+            palette.PaletteIndex);
+        if (palette.SourceAddress != expectedSource ||
+            palette.DestinationColorIndex !=
+                BabyMetroidCutsceneColorRomData.DestinationByteIndex ||
+            palette.ColorCount != BabyMetroidCutsceneColorRomData.FadeColorCount)
+            throw new InvalidDataException(
+                $"Cutscene Baby fade {palette.PaletteIndex} has a non-native transfer layout.");
+
+        int destination = palette.DestinationColorIndex / 2;
+        var colors = TileArtwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
+            "Baby Metroid fade requires installed colors.");
+        for (int color = 0; color < palette.ColorCount; color++)
+            _cgram!.SetColor(destination + color,
+                colors.FadeColor(palette.PaletteIndex, color));
     }
 
     /// <summary>Baby private opcodes `$CFB4/$CFCA` are same-bank direct gotos.</summary>

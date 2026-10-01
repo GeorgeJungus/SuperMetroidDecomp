@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
@@ -22,7 +23,6 @@ internal static partial class Program
     {
         var bus = new TestAddressSpace();
         bus.WriteBytes(0xa19600, [0xff, 0xff]);
-        SeedEyeDoorEnemyProjectileRom(bus);
         RoomLevelData level = CreateRoom(
             16,
             16,
@@ -59,7 +59,8 @@ internal static partial class Program
             "eye-door attack initializer applies cartridge PLM X offset");
         AssertEqual((ushort)80, attack.YPosition,
             "eye-door attack initializer applies cartridge PLM Y offset");
-        enemies.StepEnemyProjectiles(level, samus);
+        for (int frame = 0; frame < 10; frame++)
+            enemies.StepEnemyProjectiles(level, samus);
         AssertEqual((ushort)0x0080, attack.Variable0,
             "direction opcode stores twice the rightward byte angle");
         AssertEqual((ushort)0x0100, attack.XVelocity,
@@ -68,9 +69,9 @@ internal static partial class Program
             "direction opcode seeds zero Y velocity for a level target");
         system.SetOpenedDoorBit(5);
         enemies.StepEnemyProjectiles(level, samus);
-        AssertEqual(EyeDoorEnemyProjectileRomData.SmokeInertPreInstruction,
+        AssertEqual(EnemyProjectileCodePointers.RTS_868170,
             attack.PreInstruction,
-            "opened door switches attack into its impact animation");
+            "opened door impact executes its native clear-pre-instruction command");
 
         enemies.SpawnEyeDoorProjectile(
             new EyeDoorProjectileRequest(
@@ -97,11 +98,11 @@ internal static partial class Program
             system);
         RoomEnemyProjectileSlot smoke = enemies.EnemyProjectiles.Single(projectile =>
             projectile.Kind == RoomEnemyProjectileKind.EyeDoorSmoke);
-        AssertEqual((ushort)0xb800, smoke.InstructionPointer,
+        AssertEqual((ushort)0xe1c6, smoke.InstructionPointer,
             "smoke low parameter byte indexes the cartridge instruction-list pointer table");
-        AssertEqual((ushort)123, smoke.XPosition,
+        AssertEqual((ushort)114, smoke.XPosition,
             "smoke X uses low random byte and selected mask/base tuple");
-        AssertEqual((ushort)74, smoke.YPosition,
+        AssertEqual((ushort)76, smoke.YPosition,
             "smoke Y uses high random byte and selected mask/base tuple");
         AssertEqual(1, randomAdvances,
             "smoke advances cartridge RNG once after sampling current seed");
@@ -135,12 +136,13 @@ internal static partial class Program
         };
         var effects = new List<EyeDoorProjectileRequest>();
         var plms = new RoomPlmSystem();
+        BindEyeDoorFixturePrograms(plms, bus);
         AssertEqual(3, plms.LoadRoomPopulation(
             bus,
             level,
             streamer,
             new SnesVram(),
-            populationPointer: 0x9000,
+            RoomPlmPopulationImporter.Read(bus, pointer: 0x9000),
             system,
             AreaId.Brinstar,
             getSamus: () => samus,
@@ -227,6 +229,20 @@ internal static partial class Program
         }
     }
 
+    private static void BindEyeDoorFixturePrograms(RoomPlmSystem plms, TestAddressSpace fixture)
+    {
+        // Decode only the seven explicitly authored control fragments. Draw payloads
+        // remain compiled domain records and are still forbidden by the read guard.
+        foreach ((ushort pointer, int length) in new (ushort, int)[]
+                 { (0xe000, 30), (0xe040, 9), (0xe080, 4), (0xe100, 16),
+                   (0xe140, 2), (0xe200, 16), (0xe240, 2) })
+        {
+            byte[] instructions = Enumerable.Range(0, length)
+                .Select(offset => fixture.ReadByte(0x840000 | (pointer + offset))).ToArray();
+            plms.SupplyInstructionFragmentForVerification(pointer, instructions);
+        }
+    }
+
     private static void SeedEyeDoorFixtureRom(
         TestAddressSpace bus,
         EyeDoorOrientation orientation)
@@ -300,45 +316,6 @@ internal static partial class Program
             0xb4, 0x86,
         ]);
         WriteWord(bus, 0x840000 | openedTarget, RoomPlmInstructionCodes.Delete);
-    }
-
-    private static void SeedEyeDoorEnemyProjectileRom(TestAddressSpace bus)
-    {
-        // Minimal definitions preserve the retail initializer identities while routing all
-        // animation into a tiny deterministic list owned by this constructed-room test.
-        bus.WriteBytes(0x86b743, [
-            0x2d, 0xb6, 0x00, 0x00, 0x00, 0xb8, 0x04, 0x04,
-            0x00, 0x00, 0x00, 0x00, 0xf3, 0xb5,
-        ]);
-        bus.WriteBytes(0x86b751, [
-            0x83, 0xb6, 0x14, 0xb7, 0x00, 0xb8, 0x00, 0x00,
-            0x04, 0x00, 0x00, 0x00, 0xfc, 0x84,
-        ]);
-        bus.WriteBytes(0x86e517, [
-            0xa6, 0xe4, 0x08, 0xe5, 0x00, 0xb8, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0xfc, 0x84,
-        ]);
-        bus.WriteBytes(0x86b800, [
-            0x61, 0x81, 0xb9, 0xb6,
-            0xa5, 0x82,
-            0x10, 0x00, 0x00, 0x80,
-        ]);
-        bus.WriteBytes(0x86b5f3, [0x10, 0x00, 0x00, 0x80]);
-
-        // Rightward angle $40 reads sine[$40] for X and sine[$00] for Y.
-        WriteWord(bus, EnemyRomTablePointers.Common.SignedSineCosineWords, 0);
-        WriteWord(bus, EnemyRomTablePointers.Common.SignedSineCosineWords + 0x80, 0x0100);
-
-        WriteWord(bus,
-            EyeDoorEnemyProjectileRomData.BankBase |
-            (EyeDoorEnemyProjectileRomData.SmokeInstructionListTable + 0x0a * 2),
-            0xb800);
-        int smokeTuple = EyeDoorEnemyProjectileRomData.BankBase |
-            (EyeDoorEnemyProjectileRomData.SmokeOffsetTable + 3 * 8);
-        WriteWord(bus, smokeTuple, 0x000f);
-        WriteWord(bus, smokeTuple + 2, 0x0007);
-        WriteWord(bus, smokeTuple + 4, 1);
-        WriteWord(bus, smokeTuple + 6, unchecked((ushort)-2));
     }
 
     private static void StepEyeDoorPlms(

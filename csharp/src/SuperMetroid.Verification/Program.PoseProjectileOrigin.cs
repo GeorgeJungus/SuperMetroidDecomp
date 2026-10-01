@@ -14,18 +14,17 @@ internal static partial class Program
         var bus = new PoseOriginPresentationBus(rom);
         var samus = new SamusState();
         var slot = new SamusProjectileSlot(0);
-        var noReads = new SlopeHeightNoReadBus();
         for (int pose = 0; pose <= byte.MaxValue; pose++)
         {
             byte expected = rom.ReadByte(0x91b629 + pose * 8 + 4);
-            AssertEqual(expected, SamusPoseProjectileOriginDefinitions.ReadYOffset(pose <= 0xfc ? noReads : rom, (byte)pose),
-                "Every authored correction is compiled; three trailing poses retain adjacent-data reads");
+            AssertEqual(expected, SamusPoseProjectileOriginDefinitions.ReadYOffset((byte)pose),
+                "Every byte-valued correction is compiled, including three adjacent-code indexes");
         }
         for (int pose = 0; pose <= 0xfc; pose++)
         for (byte direction = 0; direction < 10; direction++)
         for (int art = 0; art <= byte.MaxValue; art++)
         {
-            bus.Pose = samus.Pose = (byte)pose; bus.Direction = direction; bus.ArtY = (byte)art;
+            bus.Pose = samus.Pose = (byte)pose; bus.ArtY = (byte)art;
             samus.XPosition = unchecked((ushort)(pose * 251 + art));
             samus.YPosition = unchecked((ushort)~samus.XPosition);
             byte physicalY = rom.ReadByte(0x91b629 + pose * 8 + 4);
@@ -42,7 +41,12 @@ internal static partial class Program
             samus.LiquidPhysics.BeginFrameSoundRequests();
             SamusGrappleMovement.BeginFiring(bus, samus);
             bool held = pose is SamusPoseIds.DraygonGrabbedMovingLeftPose or SamusPoseIds.DraygonGrabbedMovingRightPose;
-            int firingDirection = held ? (pose == SamusPoseIds.DraygonGrabbedMovingLeftPose ? 7 : 2) : direction;
+            int firingDirection = held ? (pose == SamusPoseIds.DraygonGrabbedMovingLeftPose ? 7 : 2) : rom.ReadByte(0x91b629 + pose * 8 + 3);
+            if ((firingDirection & 0xf0) != 0)
+            {
+                AssertEqual(GrapplePhase.CancelPending, g.Phase, "Artwork cannot enable Grapple in a restricted authored pose");
+                continue;
+            }
             int physicalCorrection = held ? 6 : physicalY;
             int visualCorrection = held ? 6 : unchecked((sbyte)art);
             short originY = Word((running ? 0x9bc186 : 0x9bc136) + firingDirection * 2);
@@ -56,15 +60,17 @@ internal static partial class Program
             AssertEqual(unchecked((ushort)(samus.YPosition + flareY - unchecked((sbyte)art))), g.BeamStartY, "Late Grapple flare uses current artwork");
             AssertEqual(endpoint, g.AnchorY, "Late draw does not move collision endpoint");
         }
-        Console.WriteLine("Pose projectile origins: 647680 actual beam and Grapple launch/late-draw cases preserve physics while replacing every graphics-Y byte.");
+        Console.WriteLine("Pose projectile origins: 647680 beam-origin cases and authored Grapple launch/cancellation checks preserve physics while replacing every graphics-Y byte.");
     }
 
-    private sealed class PoseOriginPresentationBus(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class PoseOriginPresentationBus(ISnesAddressSpace source) : ISnesAddressSpace, IImportCartridgeSource
     {
-        public byte Pose, Direction, ArtY;
+        public byte Pose, ArtY;
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address)
         {
-            if (address == 0x91b629 + Pose * 8 + 3) return Direction;
+            if (address == 0x91b629 + Pose * 8 + 3) throw new InvalidOperationException("Compiled pose aim read artwork metadata.");
             if (address == 0x91b629 + Pose * 8 + 4) return ArtY;
             return source.ReadByte(address);
         }

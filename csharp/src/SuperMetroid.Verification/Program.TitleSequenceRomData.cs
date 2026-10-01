@@ -3,6 +3,8 @@ using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rom;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction;
 
 internal static partial class Program
 {
@@ -13,7 +15,10 @@ internal static partial class Program
     static void VerifyTitleSequenceRomData()
     {
         byte[] rom = CreateConstructedTitleRom();
-        var state = new TitleSequenceState(new SuperMetroidAddressSpace(rom));
+        var bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
+        TitleGradientPresentation gradient = TitleGradientPresentation.Load(
+            new MemoryStream(TitleGradientExtractor.Extract(bus), writable: false));
+        var state = new TitleSequenceState(bus, titleGradientPresentation: gradient);
         TitleSequencePhase[] naturalOrder =
         [
             TitleSequencePhase.YearText,
@@ -63,7 +68,8 @@ internal static partial class Program
             maximumFrames: 40,
             "title file-select handoff");
 
-        var skipped = new TitleSequenceState(new SuperMetroidAddressSpace(rom));
+        var skipped = new TitleSequenceState(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom),
+            titleGradientPresentation: gradient);
         skipped.Step((ushort)SnesButton.A);
         AssertEqual(TitleSequencePhase.SkipFadeOut, skipped.Phase,
             "pre-title A press enters native skip fade-out");
@@ -97,7 +103,7 @@ internal static partial class Program
 
     private static byte[] CreateConstructedTitleRom()
     {
-        var rom = new byte[SuperMetroidAddressSpace.RetailRomByteCount];
+        var rom = new byte[SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.RetailRomByteCount];
         // Valid constructed fixed-color/control streams; retail tests check the real
         // gradient bands separately. Every zoom index selects the same black run.
         for (int index = 0; index < 16; index++)
@@ -106,15 +112,15 @@ internal static partial class Program
         WriteRomWord(rom, 0x8cbc7f, 0xe07f);
         WriteRomWord(rom, TitleGradientRomData.ControlTable, 0xa17a);
         WriteRomWord(rom, TitleGradientRomData.ControlTable + 2, 0x317f);
-        // Phase-chain fixtures supply valid empty palette programs. The separate retail
-        // console audit checks the real color words, timing, and rendered blinking.
+        // Phase-chain fixtures supply valid empty programs at the compiled retail list
+        // identities. The separate retail console audit checks the real color words,
+        // timing, and rendered blinking; fixed object headers are not mutable fixture data.
         foreach (ushort definition in new[] { TitleSequenceRomData.ConsolePaletteFx.SlowLights,
                      TitleSequenceRomData.ConsolePaletteFx.FastLights })
         {
-            WriteRomWord(rom, 0x8d0000 | definition, PaletteFxSetupCodes.Null);
-            WriteRomWord(rom, (0x8d0000 | definition) + 2, 0xf000);
+            ushort list = RoomPaletteFxDefinitions.Get(definition).InitialInstructionList;
+            WriteRomWord(rom, 0x8d0000 | list, PaletteFxInstructionCodes.Delete);
         }
-        WriteRomWord(rom, 0x8df000, PaletteFxInstructionCodes.Delete);
         WriteRepeatedCompressedStream(
             rom,
             TitleSequenceRomData.Assets.Mode7CharactersAddress,
@@ -133,7 +139,7 @@ internal static partial class Program
         WriteRepeatedCompressedStream(
             rom,
             TitleSequenceRomData.Assets.BabyMetroidCharactersAddress,
-            0x0400,
+            TitleSequenceRomData.Vram.BabyCharacterByteCount,
             0);
 
         WriteConstructedTitleTextList(

@@ -1,10 +1,15 @@
-using SuperMetroid.Core.Hardware;
-
 namespace SuperMetroid.Core.Game;
 
 /// <summary>Native NTSC firing delays, independent of projectile presentation assets.</summary>
 internal static class SamusProjectileCooldownDefinitions
 {
+    /// <summary>
+    /// Bank-$90 address reached when the bounded SpaceTime Beam setup fires its corrupt
+    /// beam word. Native indexes three bytes beyond the ordinary cooldown table and
+    /// observes the low byte <c>$0D</c> of the adjacent instruction operand.
+    /// </summary>
+    internal const int SpacetimeBeamCooldownAddress = 0x90C291;
+
     /// <summary>
     /// $90:C254..C28E ProjectileCooldown and BeamAutoFireCooldowns: sixteen uncharged,
     /// sixteen charged, six padding, nine non-beam, and twelve auto-fire bytes.
@@ -19,11 +24,15 @@ internal static class SamusProjectileCooldownDefinitions
         25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25, 25,
     ];
 
-    internal static byte ReadByte(ISnesAddressSpace bus, int address)
+    internal static byte ReadByte(int address)
     {
         int index = address - SamusProjectileRomData.Beams.UnchargedCooldowns;
-        // Select by exact address before table identity. Extended indices can read
-        // neighboring cooldown rows or continue beyond them into presentation SFX.
-        return index >= 0 && index < Delays.Length ? Delays[index] : bus.ReadByte(address);
+        if (index >= 0 && index < Delays.Length)
+            return Delays[index];
+        if (address == SpacetimeBeamCooldownAddress)
+            return 0x0D;
+
+        throw new InvalidDataException(
+            $"Projectile cooldown byte ${address:X6} is outside the compiled definitions.");
     }
 }

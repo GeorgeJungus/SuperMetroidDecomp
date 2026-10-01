@@ -21,23 +21,22 @@ public sealed partial class SamusProjectileSystem
         ushort pointer = slot.InstructionPointer;
         while (true)
         {
-            ushort instructionOrTimer = ReadWord(bus, SamusProjectileRomData.Banks.Projectile | pointer);
+            ushort instructionOrTimer = SamusProjectileInstructionDefinitions.ReadWord(SamusProjectileRomData.Banks.Projectile | pointer);
             if ((instructionOrTimer & 0x8000) == 0)
             {
                 slot.InstructionTimer = instructionOrTimer;
-                slot.SpritemapPointer = ReadWord(
-                    bus,
-                    SamusProjectileRomData.Banks.Projectile | AddWithinBank(pointer, 2));
-                slot.XRadius = bus.ReadByte(
+                slot.SpritemapPointer = FrameBindings?.Resolve(pointer) ??
+                    SamusProjectileInstructionDefinitions.ReadWord(
+                        SamusProjectileRomData.Banks.Projectile | AddWithinBank(pointer, 2));
+                slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(
                     (int)new SnesAddress(
                         SamusProjectileRomData.Banks.ProjectileNumber,
                         unchecked((ushort)AddWithinBank(pointer, 4))));
-                slot.YRadius = bus.ReadByte(
+                slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(
                     (int)new SnesAddress(
                         SamusProjectileRomData.Banks.ProjectileNumber,
                         unchecked((ushort)AddWithinBank(pointer, 5))));
-                slot.AnimationFrame = ReadWord(
-                    bus,
+                slot.AnimationFrame = SamusProjectileInstructionDefinitions.ReadWord(
                     SamusProjectileRomData.Banks.Projectile | AddWithinBank(pointer, 6));
                 slot.InstructionPointer = unchecked((ushort)(pointer + 8));
                 return false;
@@ -51,8 +50,7 @@ public sealed partial class SamusProjectileSystem
 
             if (instructionOrTimer == SamusProjectileRomData.Instructions.GoTo)
             {
-                pointer = ReadWord(
-                    bus,
+                pointer = SamusProjectileInstructionDefinitions.ReadWord(
                     SamusProjectileRomData.Banks.Projectile | AddWithinBank(pointer, 2));
                 continue;
             }
@@ -77,7 +75,8 @@ public sealed partial class SamusProjectileSystem
         SamusProjectileSlot slot,
         ushort layer1X,
         ushort layer1Y,
-        int? horizontalMargin)
+        int? horizontalMargin,
+        Assets.ProjectileSpriteCatalog? compositions)
     {
         short screenX = unchecked((short)(slot.XPosition - layer1X));
         ushort screenY = unchecked((ushort)(slot.YPosition - layer1Y));
@@ -87,14 +86,12 @@ public sealed partial class SamusProjectileSystem
             return;
         }
 
-        oam.AddProjectileSpritemap(
-            bus,
-            slot.SpritemapPointer,
-            unchecked((ushort)screenX),
-            screenY);
+        (compositions ?? throw new InvalidOperationException(
+            "Samus projectiles require installed sprite compositions."))
+            .Draw(slot.SpritemapPointer, oam, unchecked((ushort)screenX), screenY);
     }
 
-    private void AdvanceFlareComponent(ISnesAddressSpace bus, int component)
+    private void AdvanceFlareComponent(int component)
     {
         // The assembly advances only when 16-bit DEC crosses zero into `$FFFF`. A timer
         // value of zero therefore survives one visible call; testing equality here would
@@ -104,28 +101,27 @@ public sealed partial class SamusProjectileSystem
             return;
 
         ushort frame = unchecked((ushort)(_flareFrames[component] + 1));
-        ushort delayList = ReadWord(
-            bus,
+        ushort delayList = ChargeFlareAnimationDefinitions.ReadWord(
             SamusProjectileRomData.Beams.ChargeFlareDelayListPointers + component * 2);
-        byte delay = bus.ReadByte(
+        byte delay = ChargeFlareAnimationDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.MovementNumber,
                 unchecked((ushort)(delayList + frame))));
-        if (delay == 0xff)
+        if (delay == ChargeFlareAnimationDefinitions.Restart)
         {
             frame = 0;
-            delay = bus.ReadByte((int)new SnesAddress(
+            delay = ChargeFlareAnimationDefinitions.ReadByte((int)new SnesAddress(
                 SamusProjectileRomData.Banks.MovementNumber,
                 delayList));
         }
-        else if (delay == 0xfe)
+        else if (delay == ChargeFlareAnimationDefinitions.Rewind)
         {
-            byte rewind = bus.ReadByte(
+            byte rewind = ChargeFlareAnimationDefinitions.ReadByte(
                 (int)new SnesAddress(
                     SamusProjectileRomData.Banks.MovementNumber,
                     unchecked((ushort)(delayList + frame + 1))));
             frame = unchecked((ushort)(frame - rewind));
-            delay = bus.ReadByte(
+            delay = ChargeFlareAnimationDefinitions.ReadByte(
                 (int)new SnesAddress(
                     SamusProjectileRomData.Banks.MovementNumber,
                     unchecked((ushort)(delayList + frame))));
@@ -142,23 +138,21 @@ public sealed partial class SamusProjectileSystem
         ushort layer1X,
         ushort layer1Y,
         int component,
-        SamusMode7Transform? mode7Transform)
+        SamusMode7Transform? mode7Transform,
+        Assets.ChargeFlarePlacementCatalog? placement,
+        Assets.ChargeFlareSpriteCatalog? compositions)
     {
-        byte direction = ReadPoseByte(bus, samus.Pose, PoseDirectionOffset);
+        byte direction = samus.ReadShotDirection(bus);
         if (direction is 0xff or 0x10 || (direction & 0xf0) != 0)
             return;
 
-        int directionOffset = (direction & 0x0f) * 2;
         bool running = samus.ReadMovementKind(bus) == SamusMovementType.Running;
-        int xTable = running
-            ? SamusProjectileRomData.Origins.FlareRunningX
-            : SamusProjectileRomData.Origins.FlareDefaultX;
-        int yTable = running
-            ? SamusProjectileRomData.Origins.FlareRunningY
-            : SamusProjectileRomData.Origins.FlareDefaultY;
-        short xOffset = unchecked((short)ReadWord(bus, xTable + directionOffset));
-        short yOffset = unchecked((short)ReadWord(bus, yTable + directionOffset));
-        byte poseYOffset = ReadPoseByte(bus, samus.Pose, PoseYOffsetOffset);
+        var visualOffset = (placement ?? throw new InvalidOperationException(
+            "Charge flare requires installed placement definitions."))
+            .Resolve(running, direction & 0x0f);
+        short xOffset = visualOffset.X;
+        short yOffset = visualOffset.Y;
+        byte poseYOffset = unchecked((byte)samus.ReadGraphicsYOffset(bus));
 
         // `$90:BBE1` calls `$8B:8A52` under the same Ceres-status high bit used by the
         // body renderer. Only Samus's center is transformed; the pose-selected muzzle
@@ -181,7 +175,11 @@ public sealed partial class SamusProjectileSystem
             ? component switch { 0 => 0, 1 => 0x2a, _ => 0x30 }
             : component switch { 0 => 0, 1 => 0x1e, _ => 0x24 }));
         ushort tableIndex = unchecked((ushort)(indexOffset + _flareFrames[component]));
-        oam.AddFlareSpritemap(bus, tableIndex, screenX, screenY);
+        // A selector outside the installed catalog is not valid executable art.
+        // The catalog rejects it loudly rather than reading adjacent ROM bytes.
+        (compositions ?? throw new InvalidOperationException(
+            "Charge flare requires installed sprite compositions."))
+            .Draw(tableIndex, oam, screenX, screenY);
     }
 
     private void ClearFlareAnimationState()
@@ -190,38 +188,17 @@ public sealed partial class SamusProjectileSystem
         Array.Clear(_flareTimers);
     }
 
-    private static byte ReadPoseByte(ISnesAddressSpace bus, byte pose, int fieldOffset) =>
-        bus.ReadByte(
-            SamusMovementRomData.Poses.Definitions +
-            pose * SamusMovementRomData.Poses.DefinitionByteCount + fieldOffset);
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(AddWithinBank(address, 1)) << 8)));
-
     private static ushort LoadNormalSuitPalette(
         ISnesAddressSpace bus,
         SnesCgram cgram,
-        ushort equippedItems)
+        SamusState samus)
     {
-        // `SuitPaletteIndex` is a byte offset, not an ordinal: Power=0, Varia=2,
-        // Gravity=4. Gravity wins when externally stimulated state contains both bits.
-        ushort suitOffset = GetSuitPaletteOffset(equippedItems);
-        ushort pointer = ReadWord(
-            bus,
-            SamusProjectileRomData.Palettes.NormalSuitPointers + suitOffset);
-        cgram.LoadFromBus(
-            bus,
-            SamusProjectileRomData.Banks.PaletteAndTrailData | pointer,
-            colorCount: SamusProjectileRomData.Palettes.ColorCount,
-            destinationIndex: SamusProjectileRomData.Palettes.SamusCgramIndex);
-        return pointer;
+        // Preserve the native pointer as the diagnostic result while the installed
+        // color source replaces only the sixteen displayed BGR555 words.
+        return SamusNormalSuitPalette.Load(cgram, samus.EquippedItems, samus.SuitColors);
     }
 
     private static ushort GetSuitPaletteOffset(ushort equippedItems) =>
-        (equippedItems & 0x0020) != 0
-            ? (ushort)4
-            : (equippedItems & 0x0001) != 0
-                ? (ushort)2
-                : (ushort)0;
+        equippedItems.GetSuitPaletteTableOffset();
 
 }

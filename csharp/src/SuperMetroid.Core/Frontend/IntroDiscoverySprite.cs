@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -95,10 +95,13 @@ internal sealed class IntroDiscoverySprite
     /// <summary>
     /// Advances one generic cinematic-sprite handler call. The callback handles only
     /// scene-specific opcodes and returns their next list cursor, or null when unhandled.
+    /// An owner may supply its compiled instruction-word reader; other scenes retain
+    /// the ROM-backed path until their own bounded lists have been migrated.
     /// </summary>
     public void Step(
         ISnesAddressSpace bus,
-        Func<ushort, ushort, ushort?>? specialInstruction = null)
+        Func<ushort, ushort, ushort?>? specialInstruction = null,
+        Func<ushort, ushort>? instructionWord = null)
     {
         if (!IsActive)
             return;
@@ -107,14 +110,17 @@ internal sealed class IntroDiscoverySprite
         if (instructionTimer != 0)
             return;
 
+        ushort Read(ushort pointer) => (instructionWord ?? throw new InvalidOperationException(
+            "Cinematic sprites require compiled instruction definitions."))(pointer);
+
         ushort cursor = InstructionPointer;
         while (true)
         {
-            ushort word = ReadWord(bus, cursor);
+            ushort word = Read(cursor);
             if ((word & CinematicCodePointers.InstructionCommandBit) == 0)
             {
                 instructionTimer = word;
-                SpriteMapPointer = ReadWord(bus, Add(cursor, 2));
+                SpriteMapPointer = Read(Add(cursor, 2));
                 InstructionPointer = Add(cursor, 4);
                 return;
             }
@@ -132,23 +138,23 @@ internal sealed class IntroDiscoverySprite
                     return;
 
                 case CinematicCodePointers.CinematicSpriteObject_Instruction_SetPreInstruction:
-                    PreInstructionPointer = ReadWord(bus, Add(cursor, 2));
+                    PreInstructionPointer = Read(Add(cursor, 2));
                     cursor = Add(cursor, 4);
                     break;
 
                 case CinematicCodePointers.CinematicSpriteObject_Instruction_Goto:
-                    cursor = ReadWord(bus, Add(cursor, 2));
+                    cursor = Read(Add(cursor, 2));
                     break;
 
                 case CinematicCodePointers.CinematicSpriteObject_Instruction_DecrementTimerAndGoto:
                     GeneralTimer = unchecked((ushort)(GeneralTimer - 1));
                     cursor = GeneralTimer != 0
-                        ? ReadWord(bus, Add(cursor, 2))
+                        ? Read(Add(cursor, 2))
                         : Add(cursor, 4);
                     break;
 
                 case CinematicCodePointers.CinematicSpriteObject_Instruction_SetTimer:
-                    GeneralTimer = ReadWord(bus, Add(cursor, 2));
+                    GeneralTimer = Read(Add(cursor, 2));
                     cursor = Add(cursor, 4);
                     break;
 
@@ -167,7 +173,8 @@ internal sealed class IntroDiscoverySprite
         }
     }
 
-    public void Draw(ISnesAddressSpace bus, OamBuffer oam, ushort cameraX = 0, ushort cameraY = 0)
+    public void Draw(ISnesAddressSpace bus, OamBuffer oam, ushort cameraX = 0,
+        ushort cameraY = 0, IIntroCinematicSpritePresentation? installedArt = null)
     {
         if (!IsActive || SpriteMapPointer == 0)
             return;
@@ -176,19 +183,14 @@ internal sealed class IntroDiscoverySprite
         if (unchecked((ushort)(y + CinematicSpriteDrawDefinitions.OriginYBias)) >=
             CinematicSpriteDrawDefinitions.BiasedOriginYLimit)
             return;
-        int address = (int)new SnesAddress(IntroCinematicRomData.Banks.Spritemaps, SpriteMapPointer);
         // A negative origin still has visible component tiles, but their low-byte Y
         // arithmetic needs the opposite clipping branch to prevent bottom-edge wrap.
-        if ((y & CinematicSpriteDrawDefinitions.OriginYHighByteMask) != 0)
-            oam.AddOffScreenSpritemap(bus, address, x, y, PaletteBits);
-        else
-            oam.AddOnScreenSpritemap(bus, address, x, y, PaletteBits);
+        bool originIsOnScreen =
+            (y & CinematicSpriteDrawDefinitions.OriginYHighByteMask) == 0;
+        (installedArt ?? throw new InvalidOperationException(
+            "Cinematic sprites require installed artwork."))
+            .Draw(SpriteMapPointer, oam, x, y, PaletteBits, originIsOnScreen);
     }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, ushort pointer) =>
-        RomDataReader.ReadWordFixedBank(
-            bus,
-            IntroCinematicRomData.Banks.CinematicCode | pointer);
 
     private static ushort Add(ushort pointer, int bytes) =>
         unchecked((ushort)(pointer + bytes));

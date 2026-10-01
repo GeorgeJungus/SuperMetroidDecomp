@@ -9,11 +9,18 @@ public static class RoomHeaderPointers
     public const ushort FrogSpeedway = 0xb106;
     /// <summary>RoomHeader_Crocomire at $8F:A98D; includes the west Power Bomb route door.</summary>
     public const ushort Crocomire = 0xa98d;
+    /// <summary>RoomHeader_Kraid at $8F:A59F; its live state relocates BG3 HUD characters to VRAM word $2000.</summary>
+    public const ushort Kraid = 0xa59f;
+    /// <summary>RoomHeader_GoldenTorizo at $8F:B283; lower-right Samus position triggers statue awakening.</summary>
+    public const ushort GoldenTorizo = 0xb283;
     /// <summary>RoomHeader_RedTower at $8F:A253, Brinstar room $20.</summary>
     public const ushort RedTower = 0xa253;
 
     /// <summary>RoomHeader_Botwoon at $8F:D95E; both room states share the grey-door population.</summary>
     public const ushort Botwoon = 0xd95e;
+
+    /// <summary>RoomHeader_BotwoonHallway at $8F:D617; contains the Mochtroid pipe-clip setup.</summary>
+    public const ushort BotwoonHallway = 0xd617;
 
     /// <summary>RoomHeader_Draygon at $8F:DA60; the four-record Maridia boss encounter.</summary>
     public const ushort Draygon = 0xda60;
@@ -31,6 +38,24 @@ public static class RoomHeaderPointers
     public const ushort BrinstarRoom08 = 0x9cb3;
     /// <summary>Landing Site at $8F:91F8.</summary>
     public const ushort LandingSite = 0x91f8;
+
+    /// <summary>Crab Maze at $8F:957D; its ordinary Scisers cycle all four surface poses.</summary>
+    public const ushort CrabMaze = 0x957d;
+
+    /// <summary>Gauntlet east at $8F:92B3; contains the Crateria Yapping Maws.</summary>
+    public const ushort GauntletEast = 0x92b3;
+
+    /// <summary>Pre-moat room at $8F:948C; contains the Crateria KiHunter pair.</summary>
+    public const ushort PreMoat = 0x948c;
+
+    /// <summary>Dead-Torizo corpse room at $8F:DC65 in Tourian.</summary>
+    public const ushort DeadTorizoCorpse = 0xdc65;
+
+    /// <summary>Mother Brain's chamber at $8F:DD58; its live state loads population $A1:E321.</summary>
+    public const ushort MotherBrainChamber = 0xdd58;
+
+    /// <summary>Tourian room $01 at $8F:DAE1; its initial state has four ordinary Metroids.</summary>
+    public const ushort TourianMetroidRoom = 0xdae1;
 
     /// <summary>Parlor and Alcatraz at $8F:92FD.</summary>
     public const ushort ParlorAndAlcatraz = 0x92fd;
@@ -65,8 +90,23 @@ public static class RoomHeaderPointers
     /// <summary>Flyway at $8F:9879.</summary>
     public const ushort Flyway = 0x9879;
 
+    /// <summary>Crateria room $1A at $8F:9969; its Kago population uses the shared three-frame cycle.</summary>
+    public const ushort CrateriaKagoRoom = 0x9969;
+
+    /// <summary>Crateria room $1E at $8F:9A44; contains the Blue Brinstar face block.</summary>
+    public const ushort CrateriaFaceBlockRoom = 0x9a44;
+
+    /// <summary>Crateria room $1F at $8F:9A90; contains the Morph Ball surveillance eye.</summary>
+    public const ushort CrateriaMorphBallEyeRoom = 0x9a90;
+
+    /// <summary>Brinstar room $22 at $8F:A2CE; the room-census shutter fixture.</summary>
+    public const ushort BrinstarShutterRoom = 0xa2ce;
+
     /// <summary>Morph Ball Room at $8F:9E9F.</summary>
     public const ushort MorphBallRoom = 0x9e9f;
+
+    /// <summary>RoomHeader_GreenHillZone at $8F:9E52; contains the blue-left gate used by Grapple and Speed Booster gate glitches.</summary>
+    public const ushort GreenHillZone = 0x9e52;
 
     /// <summary>Construction Zone at $8F:9F11.</summary>
     public const ushort ConstructionZone = 0x9f11;
@@ -88,6 +128,12 @@ public static class RoomHeaderPointers
 
     /// <summary>Blue Brinstar double-missile room at $8F:A1D8 (area $01, room $1D).</summary>
     public const ushort BlueBrinstarDoubleMissile = 0xa1d8;
+
+    /// <summary>RoomHeader_PinkBrinstarHopper at $8F:A130; the high-speed right-facing gate-glitch room.</summary>
+    public const ushort PinkBrinstarHopper = 0xa130;
+
+    /// <summary>RoomHeader_EastTunnel at $8F:CF80; Maridia room $03 with the frozen-enemy gate setup.</summary>
+    public const ushort EastTunnel = 0xcf80;
 
     /// <summary>RoomHeader_MainHall at $8F:B236, Lower Norfair's elevator destination.</summary>
     public const ushort LowerNorfairMainHall = 0xb236;

@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
@@ -11,6 +12,7 @@ internal static partial class Program
     /// </summary>
     private static void VerifyDraygonCannonPlms()
     {
+        VerifyDraygonCannonPlmProgram();
         const int roomWidth = 32;
         const int roomHeight = 32;
         var bus = new TestAddressSpace();
@@ -30,7 +32,7 @@ internal static partial class Program
             level,
             streamer,
             new SnesVram(),
-            populationPointer: 0x9000,
+            RoomPlmPopulationImporter.Read(bus, pointer: 0x9000),
             new Bank80SystemState(),
             AreaId.Maridia,
             getSamus: () => null,

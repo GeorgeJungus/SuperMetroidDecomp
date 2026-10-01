@@ -38,6 +38,15 @@ public sealed class CartridgeAudioState
 
     public CartridgeAudioState() => Reset();
 
+    /// <summary>
+    /// Door-owned part of native DisableSounds ($05F5): set after the entry stop
+    /// commands and cleared after the destination fade. The frontend reconstructs
+    /// it from its serialized coroutine state before every frame, including restores.
+    /// It rejects new SFX only; queued sounds and music continue to advance.
+    /// </summary>
+    [field: NonSerialized]
+    internal bool DoorTransitionSoundsDisabled { get; set; }
+
     /// <summary>Music-data set most recently uploaded by a processed queue command.</summary>
     public byte MusicDataIndex { get; private set; }
 
@@ -71,6 +80,7 @@ public sealed class CartridgeAudioState
     /// <summary>Restores the same audio queue state initialized by <c>Vector_RESET</c>.</summary>
     public void Reset()
     {
+        DoorTransitionSoundsDisabled = false;
         Array.Clear(_musicEntries);
         Array.Clear(_musicDelays);
         Array.Clear(_soundQueues);
@@ -214,7 +224,7 @@ public sealed class CartridgeAudioState
             return (ushort)((soundEffect.Value << 8) | occupancy);
 
         ushort accumulator = (ushort)((occupancy << 8) | soundEffect.Value);
-        if (soundSuppressed)
+        if (soundSuppressed || DoorTransitionSoundsDisabled)
             return accumulator;
 
         byte write = _soundWritePositions[queue];
@@ -242,7 +252,7 @@ public sealed class CartridgeAudioState
         ArgumentNullException.ThrowIfNull(bus);
         List<CartridgeAudioCommand> commands = [.. _pendingImmediateCommands];
         _pendingImmediateCommands.Clear();
-        HandleMusicQueue(bus, commands);
+        HandleMusicQueue(commands);
         HandleSoundEffects(acknowledgements, commands);
         return commands.Count == 0 ? Array.Empty<CartridgeAudioCommand>() : commands.ToArray();
     }
@@ -268,7 +278,7 @@ public sealed class CartridgeAudioState
         _musicWritePosition = next;
     }
 
-    private void HandleMusicQueue(ISnesAddressSpace bus, List<CartridgeAudioCommand> commands)
+    private void HandleMusicQueue(List<CartridgeAudioCommand> commands)
     {
         bool timerExpired = _musicTimer-- == 1;
         if ((_musicTimer & AudioRomData.MusicWireFormat.ActiveTimerBit) == 0)
@@ -280,9 +290,9 @@ public sealed class CartridgeAudioState
             {
                 MusicDataIndex = _musicEntry.DataIndex;
                 MusicTrackIndex = byte.MaxValue;
-                int tableEntry = AudioRomData.Assets.MusicPointerTable + _musicEntry.DataIndex;
-                int uploadAddress = ReadLong(bus, tableEntry);
-                commands.Add(CartridgeAudioCommand.Upload(uploadAddress));
+                AudioUploadAssetDefinition upload =
+                    AudioAssetCatalogData.ResolveDataIndex(_musicEntry.DataIndex);
+                commands.Add(CartridgeAudioCommand.Upload(upload.SnesAddress));
                 MusicTrackIndex = 0;
             }
             else
@@ -408,8 +418,4 @@ public sealed class CartridgeAudioState
         _soundStates[queue] = 1;
     }
 
-    private static int ReadLong(ISnesAddressSpace bus, int address) =>
-        bus.ReadByte(address) |
-        (bus.ReadByte(address + 1) << 8) |
-        (bus.ReadByte(address + 2) << 16);
 }

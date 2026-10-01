@@ -220,17 +220,12 @@ static void VerifySamusBlockCollision()
     AssertTrue(squareFloorBody.PositionAdjustedBySlope, "downward square slope sets adjusted flag");
     AssertEqual(0xffff, squareFloorBody.YSubposition, "downward square slope writes floor fraction");
 
-    // `$94:938B` masks the BTS index, reads a bank-$8F door-pointer table, then inspects
-    // the bank-$83 destination. Entry zero is a normal room door: carry stays clear and the
-    // exact header is published for game state $09. Entry one is an elevator pseudo-door
-    // with destination bit 15 clear and therefore retains ordinary solid clipping.
-    const ushort doorListPointer = 0x9000;
-    const ushort normalDoorPointer = 0xa000;
-    const ushort elevatorDoorPointer = 0xa00c;
-    WriteTestWord(bus, 0x8f0000 | doorListPointer, normalDoorPointer);
-    WriteTestWord(bus, 0x8f0000 | (doorListPointer + 2), elevatorDoorPointer);
-    WriteTestWord(bus, 0x830000 | normalDoorPointer, 0x9123);
-    WriteTestWord(bus, 0x830000 | elevatorDoorPointer, 0x1234);
+    // `$94:938B` masks the BTS index, resolves the room's compiled door list, then inspects
+    // the destination. Crateria room $00/$08 contains both cases: entry zero is a normal
+    // room door, while entry two is the shared `$83:88FC` elevator pseudo-door whose zero
+    // destination retains ordinary solid clipping.
+    const ushort doorListPointer = 0x94f3;
+    const ushort normalDoorPointer = 0x8a4e;
 
     var doorForeground = new ushort[width * height];
     var doorBehavior = new byte[doorForeground.Length];
@@ -261,14 +256,14 @@ static void VerifySamusBlockCollision()
         "normal type-$9 door accepts full horizontal displacement");
     AssertEqual(normalDoorPointer, doorLevel.PendingDoorTransition!.Pointer,
         "normal type-$9 door publishes exact bank-$83 pointer");
-    AssertEqual(0x9123, doorLevel.PendingDoorTransition!.DestinationRoomPointer,
+    AssertEqual(0x95a8, doorLevel.PendingDoorTransition!.DestinationRoomPointer,
         "normal type-$9 door preserves destination room header");
     AssertEqual(normalDoorPointer, doorLevel.ConsumePendingDoorTransition()!.Pointer,
         "door transition publication is consumed exactly once");
     AssertTrue(doorLevel.PendingDoorTransition is null,
         "consumed door transition does not leak into later movement");
 
-    doorBehavior[1 * width + 2] = 1;
+    doorBehavior[1 * width + 2] = 2;
     RoomLevelData elevatorDoorLevel = new(
         width,
         height,
@@ -941,11 +936,9 @@ static void VerifySamusGroundedReversal()
     {
         WritePoseDefinition(bus, sourcePose, definition);
 
-        // A ten-tick frame-zero stream is sufficient after `$F8` installs the standing
-        // destination. No later target animation frame is observed by this focused test.
-        ushort streamAddress = (ushort)(0xc200 + sourcePose * 2);
-        WriteTestWord(bus, 0x91b010 + sourcePose * 2, streamAddress);
-        bus.WriteByte(0x910000 + streamAddress, 0x0a);
+        // Frame-zero delay belongs to the compiled native animation table. Do not
+        // install a synthetic pointer or delay: those bus writes no longer affect
+        // production pose transitions and would disguise a stale expectation.
     }
 
     // Each turn definition also comes directly from bank $91. `$FA` and `$FC` are the
@@ -965,20 +958,23 @@ static void VerifySamusGroundedReversal()
 
     // NTSC uses three two-tick art frames for every aimed grounded turn. `$F8` then
     // installs the corresponding opposite-facing standing-aim pose shown in this table.
-    (byte SourcePose, byte GenericTurn, byte SelectedTurn, byte Destination)[] aimedTurnCases =
+    // The pinned cartridge gives straight-up poses a $02 frame-zero delay at
+    // $91:B222 and diagonal poses a $10 delay at $91:B2B4.
+    (byte SourcePose, byte GenericTurn, byte SelectedTurn, byte Destination,
+        byte DestinationDelay)[] aimedTurnCases =
     [
         (SamusPoseIds.StandingAimUpRightPose, SamusPoseIds.TurningRightToLeftPose,
-            SamusPoseIds.TurningRightToLeftAimUpPose, SamusPoseIds.StandingAimUpLeftPose),
+            SamusPoseIds.TurningRightToLeftAimUpPose, SamusPoseIds.StandingAimUpLeftPose, 2),
         (SamusPoseIds.StandingAimUpLeftPose, SamusPoseIds.TurningLeftToRightPose,
-            SamusPoseIds.TurningLeftToRightAimUpPose, SamusPoseIds.StandingAimUpRightPose),
+            SamusPoseIds.TurningLeftToRightAimUpPose, SamusPoseIds.StandingAimUpRightPose, 2),
         (SamusPoseIds.StandingAimDiagonalUpRightPose, SamusPoseIds.TurningRightToLeftPose,
-            SamusPoseIds.TurningRightToLeftAimDiagonalUpPose, SamusPoseIds.StandingAimDiagonalUpLeftPose),
+            SamusPoseIds.TurningRightToLeftAimDiagonalUpPose, SamusPoseIds.StandingAimDiagonalUpLeftPose, 16),
         (SamusPoseIds.StandingAimDiagonalUpLeftPose, SamusPoseIds.TurningLeftToRightPose,
-            SamusPoseIds.TurningLeftToRightAimDiagonalUpPose, SamusPoseIds.StandingAimDiagonalUpRightPose),
+            SamusPoseIds.TurningLeftToRightAimDiagonalUpPose, SamusPoseIds.StandingAimDiagonalUpRightPose, 16),
         (SamusPoseIds.StandingAimDiagonalDownRightPose, SamusPoseIds.TurningRightToLeftPose,
-            SamusPoseIds.TurningRightToLeftAimDiagonalDownPose, SamusPoseIds.StandingAimDiagonalDownLeftPose),
+            SamusPoseIds.TurningRightToLeftAimDiagonalDownPose, SamusPoseIds.StandingAimDiagonalDownLeftPose, 16),
         (SamusPoseIds.StandingAimDiagonalDownLeftPose, SamusPoseIds.TurningLeftToRightPose,
-            SamusPoseIds.TurningLeftToRightAimDiagonalDownPose, SamusPoseIds.StandingAimDiagonalDownRightPose),
+            SamusPoseIds.TurningLeftToRightAimDiagonalDownPose, SamusPoseIds.StandingAimDiagonalDownRightPose, 16),
     ];
 
     // Real standing/turn poses have radius 21, unlike the compact radius-five fixture used
@@ -1039,7 +1035,8 @@ static void VerifySamusGroundedReversal()
         AssertTrue(aimedTurn.ApplyPendingVerifiedAnimationTransition(bus), $"aimed turn transition applies case {caseIndex}");
         AssertEqual(testCase.Destination, aimedTurn.Pose, $"aimed turn destination case {caseIndex}");
         AssertEqual(0, aimedTurn.AnimationFrame, $"aimed turn target frame zero case {caseIndex}");
-        AssertEqual(10, aimedTurn.AnimationFrameTimer, $"aimed turn target timer case {caseIndex}");
+        AssertEqual(testCase.DestinationDelay, aimedTurn.AnimationFrameTimer,
+            $"aimed turn uses the native standing-aim delay case {caseIndex}");
     }
 
     // Crouched aim turns are the deliberate type-$17 oddity in this family. Give that
@@ -1265,7 +1262,14 @@ static void VerifySamusMoonwalking()
             bus,
             SamusPoseIds.MoonwalkFacingRightPose,
             moonwalkEnabled: false);
-        AssertEqual(SamusPoseIds.TurningRightToLeftPose, landingMoonwalk.Pose,
+        byte expectedTurn = landingPose switch
+        {
+            SamusPoseIds.LandingAimUpRightPose => SamusPoseIds.TurningRightToLeftAimUpPose,
+            SamusPoseIds.LandingAimDiagonalUpRightPose => SamusPoseIds.TurningRightToLeftAimDiagonalUpPose,
+            SamusPoseIds.LandingAimDiagonalDownRightPose => SamusPoseIds.TurningRightToLeftAimDiagonalDownPose,
+            _ => SamusPoseIds.TurningRightToLeftPose,
+        };
+        AssertEqual(expectedTurn, landingMoonwalk.Pose,
             $"right landing ${landingPose:X2} honors disabled Moonwalk substitution");
     }
 
@@ -1287,7 +1291,14 @@ static void VerifySamusMoonwalking()
             bus,
             SamusPoseIds.MoonwalkFacingLeftPose,
             moonwalkEnabled: false);
-        AssertEqual(SamusPoseIds.TurningLeftToRightPose, landingMoonwalk.Pose,
+        byte expectedTurn = landingPose switch
+        {
+            SamusPoseIds.LandingAimUpLeftPose => SamusPoseIds.TurningLeftToRightAimUpPose,
+            SamusPoseIds.LandingAimDiagonalUpLeftPose => SamusPoseIds.TurningLeftToRightAimDiagonalUpPose,
+            SamusPoseIds.LandingAimDiagonalDownLeftPose => SamusPoseIds.TurningLeftToRightAimDiagonalDownPose,
+            _ => SamusPoseIds.TurningLeftToRightPose,
+        };
+        AssertEqual(expectedTurn, landingMoonwalk.Pose,
             $"left landing ${landingPose:X2} honors disabled Moonwalk substitution");
     }
 
@@ -1502,12 +1513,18 @@ static void VerifySamusRanIntoWall()
         SamusPoseIds.RanIntoWallAimUpLeftPose,
         SamusPoseIds.StandingAimUpLeftPose,
     ];
+    ReadOnlySpan<byte> nativePosesByShotDirection =
+    [
+        3, 5, 1, 7, 23, 24, 8, 2, 6, 4,
+    ];
     for (byte direction = 0; direction < selectedByShotDirection.Length; direction++)
     {
-        WritePoseDefinitionByte(bus, SamusPoseIds.MovingRightNormalPose, 3, direction);
+        byte sourcePose = nativePosesByShotDirection[direction];
+        AssertEqual(direction, SamusState.ReadShotDirection(bus, sourcePose),
+            $"ran-into-wall fixture pose ${sourcePose:X2} aim");
         AssertEqual(
             selectedByShotDirection[direction],
-            SamusState.SelectRanIntoWallPose(bus, SamusPoseIds.MovingRightNormalPose),
+            SamusState.SelectRanIntoWallPose(bus, sourcePose),
             $"ran-into-wall shot selector {direction}");
     }
     WritePoseDefinitionByte(bus, SamusPoseIds.MovingRightNormalPose, 3, 2);

@@ -11,12 +11,12 @@ public static class MapSpriteExtractor
 {
     public static Dictionary<string, byte[]> Extract(ISnesAddressSpace bus)
     {
-        if (RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.LabelSpritemapBase) != MapSpriteDefinitions.WorldTitle)
+        if (RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.LabelSpritemapBase) != MapSpriteDefinitions.WorldTitle)
             throw new InvalidDataException("Unexpected native world-title sprite binding.");
         var frames = new Dictionary<string, SpriteVisualPart[]>();
         foreach (var definition in MapSpriteDefinitions.Frames)
             frames.Add(definition.Name, MenuSpriteExtractor.Read(bus, definition.NativeId));
-        byte[] pixels = SnesGraphics.DecodePlanarTiles(RomDataReader.ReadFixedBank(bus, MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount),
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount),
             4, MapSpriteFormat.TileColumns, out int width, out int height);
         using var png = new MemoryStream();
         IndexedPng.Write(png, width, height, pixels, SnesGraphics.DiagnosticPalette(16));

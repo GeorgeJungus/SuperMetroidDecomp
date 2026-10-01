@@ -40,6 +40,8 @@ jobs:
           dotnet-version: '10.0.401'
       - name: Verify ROM-independent import validation
         run: dotnet run --project csharp/src/SuperMetroid.IntegrationVerification -c Release -- --asset-import
+      - name: Reject missing PLM program records before packaging
+        run: dotnet build csharp/src/SuperMetroid.ResourceAudit -c Release -p:RunPlmProgramAudit=true -p:RunQueuedVramDmaAudit=true
       - name: Publish self-contained desktop
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
@@ -48,6 +50,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item csharp/ROM-SETUP.md out/windows/ROM-SETUP.md
           dotnet run --project csharp/src/SuperMetroid.DesktopVerification -c Release -p:Version=$env:RELEASE_VERSION -- --configuration-package-audit out/windows/SuperMetroid.Game.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project csharp/src/SuperMetroid.DesktopVerification -c Release -p:Version=$env:RELEASE_VERSION -- --session-log-audit out/windows/SuperMetroid.Game.dll
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/release.py package-windows out/windows out/artifacts
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

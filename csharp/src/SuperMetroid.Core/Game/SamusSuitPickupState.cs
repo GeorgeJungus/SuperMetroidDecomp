@@ -92,6 +92,7 @@ public sealed class SamusSuitPickupState
             : SamusPaletteRomData.SuitPickup.GravityBlue;
         Substate = 0;
         LightBeamPosition = 0;
+        PublishSharedScratch(samus);
         LightBeamWideningSpeed = SamusSpecialSequenceRomData.SuitPickup.InitialWideningSpeed;
         Array.Fill(_windowTable, SamusSpecialSequenceRomData.SuitPickup.EmptyWindowEndpoints);
 
@@ -146,28 +147,40 @@ public sealed class SamusSuitPickupState
         {
             case 0:
                 StepLightBeamAppears();
-                return;
+                break;
             case 1:
                 StepUniformWidening();
-                return;
+                break;
             case 2:
                 StepCurvedWidening(bus);
-                return;
+                break;
             case 3:
                 RevealSuit(bus, samus, cgram);
-                return;
+                break;
             case 4:
                 StepLightBeamShrinks();
-                return;
+                break;
             case 5:
                 StepLightBeamDissipates();
-                return;
+                break;
             case 6:
                 Finish(samus);
-                return;
+                break;
             default:
                 throw new InvalidDataException($"Unknown suit-pickup substate {Substate}.");
         }
+        PublishSharedScratch(samus);
+    }
+
+    /// <summary>Publishes suit writes to the other owners of native $0DEC/$0DEE.</summary>
+    private void PublishSharedScratch(SamusState samus)
+    {
+        samus.Shinespark.ApplySuitPickupScratch(Substate, LightBeamPosition);
+        // Suit setup and each HDMA phase write the same word Flash later reads as
+        // its ammo-decrement counter. Suspending Flash's movement does not give it
+        // a private copy of that word; Draygon's escape counter aliases it too.
+        samus.CrystalFlash.SetSharedAmmoCounter(Substate);
+        samus.DraygonGrabbed.SetSharedEscapeCounter(Substate);
     }
 
     private void StepLightBeamAppears()
@@ -213,7 +226,9 @@ public sealed class SamusSuitPickupState
         byte oldLeft = unchecked((byte)LightBeamPosition);
         byte left = unchecked((byte)(oldLeft - amount));
         byte right = unchecked((byte)(LightBeamPosition >> 8));
-        if (unchecked((sbyte)(oldLeft - amount)) < 0)
+        // The native BEQ shares the negative-result clamp. Exact zero must also
+        // force the right endpoint to 255 or the reveal is delayed by a frame.
+        if (left == 0 || unchecked((sbyte)(oldLeft - amount)) < 0)
         {
             left = 0;
             right = 0xff;
@@ -233,8 +248,7 @@ public sealed class SamusSuitPickupState
             int curveIndex = scanline < _windowTable.Length / 2
                 ? scanline
                 : _windowTable.Length - 1 - scanline;
-            byte curve = bus.ReadByte(
-                SamusSpecialSequenceRomData.SuitPickup.BeamCurve + curveIndex);
+            byte curve = SuitPickupBeamCurveDefinitions.OffsetAt(curveIndex);
             int candidateLeft = left - curve;
             byte curvedLeft = unchecked((sbyte)candidateLeft) < 0
                 ? (byte)0
@@ -283,9 +297,12 @@ public sealed class SamusSuitPickupState
         LightBeamPosition = unchecked((ushort)(
             LightBeamPosition + (LightBeamWideningSpeed >> 8)));
         int scanlineCount = unchecked((short)LightBeamPosition);
-        for (int i = 0; i < scanlineCount; i++)
-        {
+        for (int i = 0; i < Math.Max(1, scanlineCount); i++)
             _windowTable[i] = SamusSpecialSequenceRomData.SuitPickup.EmptyWindowEndpoints;
+        // Native's lower do/while starts at position minus one. It is deliberately
+        // one scanline shorter than the upper wipe, leaving scanline 128 for stage five.
+        for (int i = 0; i < Math.Max(1, scanlineCount - 1); i++)
+        {
             _windowTable[_windowTable.Length - 1 - i] =
                 SamusSpecialSequenceRomData.SuitPickup.EmptyWindowEndpoints;
         }

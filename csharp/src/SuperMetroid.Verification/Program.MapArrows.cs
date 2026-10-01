@@ -12,7 +12,7 @@ internal static partial class Program
     private static void VerifyMapArrows(ISnesAddressSpace bus, string stock, string overrides, AreaMapPresentationCatalog original)
     {
         var guard = new MapArrowReadGuard(bus);
-        var native = new FileSelectMapAnimations(bus);
+        var native = new FileSelectMapAnimations(bus, original.Arrows);
         var installed = new FileSelectMapAnimations(guard, original.Arrows);
         for (int tick = 0; tick < 600; tick++)
         {
@@ -55,13 +55,10 @@ internal static partial class Program
         AssertEqual(before[0], Counters(installed)[0], "shorter replacement retains pending delay");
         AssertEqual(before[1] % 2, Counters(installed)[1], "shorter replacement normalizes phase");
         installed.StepArrows(_ => true);
-        // Diagnostic unbinding must rebuild native metadata, not retain the bound
-        // branch's deliberately absent program pointer or custom coordinates.
+        // Active gameplay no longer has a cartridge fallback for unbinding.
         var rebound = new FileSelectMapAnimations(bus, edited.Arrows);
-        rebound.BindPresentation(null);
-        var unbound = new FileSelectMapAnimations(bus);
-        rebound.StepArrows(_ => true); unbound.StepArrows(_ => true);
-        AssertTrue(Draw(unbound).AsSpan().SequenceEqual(Draw(rebound)), "unbinding restores native arrow metadata");
+        AssertThrows<InvalidOperationException>(() => rebound.BindPresentation(null),
+            "unbinding arrows without installed presentation fails loudly");
         foreach (int duration in new[] { 0, 255, -1 })
         {
             entries["Left"] = entries["Left"] with { DurationTicks = [duration] };
@@ -83,9 +80,11 @@ internal static partial class Program
         finally { File.WriteAllBytes(stockPath, stockBytes); }
         Console.WriteLine("Map arrows: 600 native phase/OAM ticks, guarded whole-menu transitions, editable positions/durations, restore/rebind and validation pass.");
 
-        static byte[] Draw(FileSelectMapAnimations animation)
+        byte[] Draw(FileSelectMapAnimations animation)
         {
-            var oam = new OamBuffer(); oam.BeginFrame(); animation.DrawArrows(oam); oam.FinalizeFrame();
+            var oam = new OamBuffer(); oam.BeginFrame();
+            animation.DrawArrows(oam, original.Sprites);
+            oam.FinalizeFrame();
             return oam.LowTable.ToArray().Concat(oam.HighTable.ToArray()).ToArray();
         }
         static int[] Counters(FileSelectMapAnimations animation)
@@ -100,7 +99,7 @@ internal static partial class Program
         }
     }
 
-    private sealed class MapArrowReadGuard : ISnesAddressSpace
+    private sealed class MapArrowReadGuard : ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> forbidden = new();
@@ -111,19 +110,38 @@ internal static partial class Program
             {
                 int record = FileSelectMapRomData.ScrollArrows + index * 10;
                 Add(record, 10);
-                int animation = RomDataReader.ReadWordFixedBank(source, record + 4);
+                int animation = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), record + 4);
                 int pointer = MapAnimationRomData.SpritePrograms + (animation - 1) * 2;
                 int bases = MapAnimationRomData.SpriteBases + (animation - 1) * 2;
                 Add(pointer, 2); Add(bases, 2);
-                Add(FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(source, bases), 2);
-                int program = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(source, pointer);
+                Add(FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), bases), 2);
+                int program = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), pointer);
                 while (source.ReadByte(program) != byte.MaxValue) { Add(program, 3); program += 3; }
                 Add(program, 1);
             }
             void Add(int start, int length) { for (int offset = 0; offset < length; offset++) forbidden.Add(start + offset); }
         }
-        public byte ReadByte(int address) => forbidden.Contains(address)
-            ? throw new InvalidOperationException($"Installed arrows read visual metadata from ROM at {address:X6}.") : source.ReadByte(address);
+        private void RejectArrowSource(int address)
+        {
+            if (forbidden.Contains(address))
+                throw new InvalidOperationException($"Installed arrows read visual metadata from ROM at {address:X6}.");
+        }
+        public byte ReadByte(int address)
+        {
+            RejectArrowSource(address);
+            return source.ReadByte(address);
+        }
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectArrowSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Map-arrow guard source does not expose WRAM.")).ReadWorkRamByte(address);
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Map-arrow guard source does not expose SRAM.")).ReadSaveRamByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -62,14 +63,11 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     private static ReadOnlySpan<ushort> PainfulWalkingFunctionTimers =>
         [0x0010, 0x0010, 0x0020, 0x0020, 0x0030, 0x0030, 0x0040, 0x0040];
 
-    // `$A9:9003-$902E` replaces the four attack pages with six pieces of Mother Brain's
-    // corpse. Although each source advances by `$200`, the transfer size is only `$1C0`:
-    // the final two tile rows in every source page are deliberately skipped.
     private static ReadOnlySpan<uint> CorpseTileSources =>
-        [0xb7ce00, 0xb7d000, 0xb7d200, 0xb7d400, 0xb7d600, 0xb7d800];
+        MotherBrainCorpseArtworkDefinitions.VramPageSources;
 
     private static ReadOnlySpan<ushort> CorpseTileDestinations =>
-        [0x7a00, 0x7b00, 0x7c00, 0x7d00, 0x7e00, 0x7f00];
+        MotherBrainCorpseArtworkDefinitions.VramPageDestinations;
 
     // NTSC `$A6:C4CB-$C4FC`: two number pages followed by five typewriter-text pages.
     // The final text page is only `$100` bytes. ProcessSpriteTilesTransfers emits one
@@ -78,19 +76,35 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     [
         new(0, 0x0200, 0xb0c000, 0x7e00),
         new(1, 0x0120, 0xb0c200, 0x7f00),
-        new(2, 0x0200, 0xb7da00, 0x7820),
-        new(3, 0x0200, 0xb7dc00, 0x7920),
-        new(4, 0x0200, 0xb7de00, 0x7a20),
-        new(5, 0x0200, 0xb7e000, 0x7b20),
-        new(6, 0x0100, 0xb7e200, 0x7c20),
+        new(2, MotherBrainEscapeTextArtworkDefinitions.PageByteCounts[0],
+            MotherBrainEscapeTextArtworkDefinitions.PageSources[0],
+            MotherBrainEscapeTextArtworkDefinitions.PageDestinations[0]),
+        new(3, MotherBrainEscapeTextArtworkDefinitions.PageByteCounts[1],
+            MotherBrainEscapeTextArtworkDefinitions.PageSources[1],
+            MotherBrainEscapeTextArtworkDefinitions.PageDestinations[1]),
+        new(4, MotherBrainEscapeTextArtworkDefinitions.PageByteCounts[2],
+            MotherBrainEscapeTextArtworkDefinitions.PageSources[2],
+            MotherBrainEscapeTextArtworkDefinitions.PageDestinations[2]),
+        new(5, MotherBrainEscapeTextArtworkDefinitions.PageByteCounts[3],
+            MotherBrainEscapeTextArtworkDefinitions.PageSources[3],
+            MotherBrainEscapeTextArtworkDefinitions.PageDestinations[3]),
+        new(6, MotherBrainEscapeTextArtworkDefinitions.PageByteCounts[4],
+            MotherBrainEscapeTextArtworkDefinitions.PageSources[4],
+            MotherBrainEscapeTextArtworkDefinitions.PageDestinations[4]),
     ];
 
     // `$A9:902F-$903E` replaces the destroyed escape door's two sprite pages. Because the
     // escape-timer list falls through, entry zero is emitted on the timer list's final call.
     private static readonly MotherBrainSpriteTileTransferRequest[] ExplodedDoorTileTransfers =
     [
-        new(0, 0x0200, 0xabf400, 0x7000),
-        new(1, 0x0200, 0xabf600, 0x7100),
+        new(0, MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
+            unchecked((uint)MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.SourceAddress),
+            MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.FirstDestinationWord),
+        new(1, MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
+            unchecked((uint)(MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.SourceAddress +
+                MotherBrainSpecialSpriteSheetDefinition.PageByteCount)),
+            unchecked((ushort)(MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.FirstDestinationWord +
+                MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride))),
     ];
 
     // Seven records of four interleaved (X,Y) pairs at `$A9:B099-$B108`. The native
@@ -117,6 +131,11 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
 
     private readonly MotherBrainRainbowBeamSamusMovement _movement = new();
     private readonly MotherBrainCorpseRottingState _corpseRotting = new();
+    private readonly RoomCharacterAtlas? _corpseArtwork;
+
+    /// <summary>Standalone cartridge fixtures omit artwork; installed rooms bind the PNG.</summary>
+    public MotherBrainRainbowBeamAttackSequence(RoomCharacterAtlas? corpseArtwork = null) =>
+        _corpseArtwork = corpseArtwork;
 
     /// <summary>
     /// Body enemy-slot animation state. The caller advances its enemy-instruction stage
@@ -403,7 +422,9 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     /// Executes the corpse-table and graphics-buffer half of head initialization
     /// <c>$A9:8705-$870B</c>. A real encounter calls this once when the brain enemy spawns.
     /// </summary>
-    public void InitializeCorpseRotting(ISnesAddressSpace bus) => _corpseRotting.Initialize(bus);
+    public void InitializeCorpseRotting(ISnesAddressSpace bus) =>
+        _corpseRotting.Initialize(bus, _corpseArtwork ?? throw new InvalidDataException(
+            "Mother Brain corpse rotting requires installed tile artwork."));
 
     /// <summary>
     /// Starts the repeatable rainbow-beam cycle at `$A9:B8EB`, before its two charge waits.
@@ -687,7 +708,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
         }
 
         MotherBrainNeckGeometry geometry = MotherBrainNeckKinematics.CalculateGeometry(
-            bus,
             Body.XPosition,
             Body.YPosition,
             LowerNeckAngle,
@@ -727,10 +747,8 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
         // Accept precisely the three contiguous native ranges translated here. In particular,
         // `$9F00` must run even after the cutscene Baby has deleted itself: phase-three bombs
         // are ordinary combat attacks and have no Baby dependency.
-        bool isPhaseThreeNeutral = HeadInstructionPointer is >= 0x9cb9 and <= 0x9ce1;
-        bool isBabyMurderOrFourRings = HeadInstructionPointer is >= 0x9db1 and <= 0x9df5;
-        bool isPhaseThreeBomb = HeadInstructionPointer is >= 0x9f00 and <= 0x9f32;
-        if (!isPhaseThreeNeutral && !isBabyMurderOrFourRings && !isPhaseThreeBomb)
+        if (!MotherBrainHeadInstructionProgramDefinitions.IsActivePointer(
+                HeadInstructionPointer))
             return CreateResult();
 
         ushort oldTimer = HeadInstructionTimer;
@@ -740,12 +758,12 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
 
         for (int commandCount = 0; commandCount < 24; commandCount++)
         {
-            ushort word = ReadBankA9Word(bus, HeadInstructionPointer);
+            ushort word = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                HeadInstructionPointer);
             if ((word & 0x8000) == 0)
             {
                 HeadInstructionTimer = word;
-                HeadSpritemapPointer = ReadBankA9Word(
-                    bus,
+                HeadSpritemapPointer = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
                     unchecked((ushort)(HeadInstructionPointer + 2)));
                 HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 4));
                 loadedFrame = true;
@@ -790,12 +808,14 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                     break;
 
                 case MotherBrainInstructionCodes.Instruction_MotherBrain_GotoX:
-                    HeadInstructionPointer = ReadBankA9Word(bus, HeadInstructionPointer);
+                    HeadInstructionPointer = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                        HeadInstructionPointer);
                     break;
 
                 case MotherBrainInstructionCodes.Instruction_MotherBrainHead_EnableNeckMovement_GotoX:
                     NeckMovementEnabled = 1;
-                    HeadInstructionPointer = ReadBankA9Word(bus, HeadInstructionPointer);
+                    HeadInstructionPointer = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                        HeadInstructionPointer);
                     break;
 
                 case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueBabyMetroidAttackSFX:
@@ -808,18 +828,21 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                     break;
 
                 case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueSoundX_Lib3_Max6:
-                    queuedSoundLibraryThree = ReadBankA9Word(bus, HeadInstructionPointer);
+                    queuedSoundLibraryThree = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                        HeadInstructionPointer);
                     HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
                     break;
 
                 case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueSoundX_Lib2_Max6:
-                    queuedSoundLibraryTwo = ReadBankA9Word(bus, HeadInstructionPointer);
+                    queuedSoundLibraryTwo = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                        HeadInstructionPointer);
                     HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
                     break;
 
                 case MotherBrainInstructionCodes.Instruction_MotherBrainHead_SpawnBombProjectileWithParamX:
                     bomb = new MotherBrainBombSpawnRequest(
-                        ReadBankA9Word(bus, HeadInstructionPointer));
+                        MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                            HeadInstructionPointer));
                     HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
                     break;
 

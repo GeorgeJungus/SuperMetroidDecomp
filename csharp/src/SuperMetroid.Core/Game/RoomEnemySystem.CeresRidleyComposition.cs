@@ -1,10 +1,10 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
 
 public sealed partial class RoomEnemySystem
 {
-    private const ushort CeresDoorDefinition = 0xe23f;
 
     private static readonly ushort[] CeresRidleyWingAnimationDeltas =
         [0x000c, 0x000e, 0x0010, 0x0012, 0x001c, 0x0020, 0x0028, 0x0030];
@@ -357,8 +357,8 @@ public sealed partial class RoomEnemySystem
             RidleyTailSegment tip = state.TailSegments[6];
             int tipIndex = unchecked((byte)(
                 tip.Angle + state.TailSegments[5].Angle + 8)) & 0xf0;
-            ushort tipSpritemap = ReadWord(
-                _bus!, EnemyRomTablePointers.Ceres.TailTipSpritemapPointers + (tipIndex >> 3));
+            ushort tipSpritemap = RidleySupplementalVisualDefinitions.TailTipFrameAt(
+                tipIndex >> 4);
             DrawRidleyWorldSpritemap(
                 oam,
                 state.SpritemapPaletteIndex,
@@ -370,14 +370,12 @@ public sealed partial class RoomEnemySystem
             // $A6:DB59-$DBBF walks back from segment five to the base after emitting the
             // tip. Lower OAM indices win equal-priority overlap, so reversing this visually
             // changes the curl even though every individual piece is otherwise correct.
-            ushort[] segmentSpritemaps =
-                [0xdc90, 0xdc90, 0xdc97, 0xdc97, 0xdc9e, 0xdc9e];
             for (int index = 5; index >= 0; index--)
                 DrawRidleyWorldSpritemap(
                     oam,
                     state.SpritemapPaletteIndex,
                     state.TailSegments[index],
-                    segmentSpritemaps[index],
+                    RidleySupplementalVisualDefinitions.SegmentFrameAt(index),
                     cameraX,
                     cameraY);
         }
@@ -385,16 +383,16 @@ public sealed partial class RoomEnemySystem
         if (state.FacingDirection == 1)
             return;
         int wingPointerIndex = (state.FacingDirection == 0 ? 0 : 10) + state.WingFrame;
-        ushort wingSpritemap = ReadWord(
-            _bus!, EnemyRomTablePointers.Ceres.WingSpritemapPointers + wingPointerIndex * 2);
-        oam.AddEnemySpritemap(
-            _bus!,
-            bank: 0xa6,
+        ushort wingSpritemap = RidleySupplementalVisualDefinitions.WingFrameAt(
+            wingPointerIndex);
+        DrawEnemySpritemap(
+            oam,
+            RidleySupplementalVisualDefinitions.Bank,
             wingSpritemap,
             unchecked((ushort)(slot.XPosition - cameraX)),
             unchecked((ushort)(slot.YPosition - cameraY)),
             state.SpritemapPaletteIndex,
-            baseTileIndex: 0,
+            0,
             clipVerticalWrap: true,
             originYIsOnScreen: unchecked((ushort)(slot.YPosition - cameraY)) < 0x0100);
     }
@@ -412,7 +410,11 @@ public sealed partial class RoomEnemySystem
     {
         ArgumentNullException.ThrowIfNull(oam);
         EnsureLoaded();
-        if (_ridleyState is null || _ridleyState.MovementAnimationEnabled != 0)
+        // The shared Ridley state also exists in Lower Norfair. Only Ceres
+        // Ridley's initializer installs this private Baby/door draw path.
+        if (_ridleyState is null ||
+            _slots[0].EnemyDefinitionPointer != CeresRidleyDefinition ||
+            _ridleyState.MovementAnimationEnabled != 0)
             return;
 
         DrawCeresRidleyBabyAndDoor(oam, cameraX, cameraY);
@@ -430,7 +432,9 @@ public sealed partial class RoomEnemySystem
     {
         ArgumentNullException.ThrowIfNull(oam);
         EnsureLoaded();
-        if (_ridleyState is null || _ridleyState.MovementAnimationEnabled == 0)
+        if (_ridleyState is null ||
+            _slots[0].EnemyDefinitionPointer != CeresRidleyDefinition ||
+            _ridleyState.MovementAnimationEnabled == 0)
             return;
 
         DrawCeresRidleyBabyAndDoor(oam, cameraX, cameraY);
@@ -449,10 +453,10 @@ public sealed partial class RoomEnemySystem
             ushort babySpritemap = AdvanceCeresBabyDrawInstruction(state);
             if (babySpritemap != 0)
             {
-                oam.AddEnemySpritemap(
-                    _bus!,
-                    bank: 0xa6,
-                    babySpritemap,
+                DrawEnemySpritemap(
+                    oam,
+                    bank: CeresBabyInstructionProgramDefinitions.Bank,
+                    pointer: babySpritemap,
                     unchecked((ushort)(state.BabyXPosition - cameraX)),
                     unchecked((ushort)(state.BabyYPosition - cameraY)),
                     paletteBits: 0,
@@ -468,19 +472,20 @@ public sealed partial class RoomEnemySystem
         // this fixed overlay after the Baby. This is a native cross-slot draw hook, not a
         // replacement for the door actor's own instruction interpreter.
         RoomEnemySlot door = _slots[1];
-        if (door.EnemyDefinitionPointer == CeresDoorDefinition && door.VariableB != 0)
+        if (door.EnemyDefinitionPointer ==
+                CeresDoorInstructionProgramDefinitions.EnemyDefinitionPointer &&
+            door.VariableB != 0)
         {
             // The private Ceres hook does not call WriteEnemyOAM and therefore owns a
             // second, cartridge-authored quake adjustment at `$A6:A2F2-$A314`. Its `Y`
             // index is the low two bits of the earthquake timer, but the table contains
             // words and the assembly omits an ASL. Preserve that retail byte-index read:
             // bytes 00,00,FC,FF become signed X offsets 0,0,-4,-1.
-            int quakeTableByte = 0xa6a321 + (EarthquakeTimer & 3);
-            int quakeXOffset = unchecked((sbyte)_bus!.ReadByte(quakeTableByte));
-            oam.AddEnemySpritemap(
-                _bus!,
-                bank: 0xa6,
-                spritemapPointer: 0xa329,
+            int quakeXOffset = CeresDoorQuakeDefinitions.XOffset(EarthquakeTimer);
+            DrawEnemySpritemap(
+                oam,
+                bank: CeresDoorInstructionProgramDefinitions.Bank,
+                pointer: CeresDoorInstructionProgramDefinitions.RidleyPrivateOverlaySpritemap,
                 unchecked((ushort)(door.XPosition - cameraX + quakeXOffset)),
                 unchecked((ushort)(door.YPosition - cameraY)),
                 paletteBits: EnemyPaletteBits.Palette2,
@@ -493,7 +498,7 @@ public sealed partial class RoomEnemySystem
         ushort cursor = state.BabyInstruction;
         for (int commandCount = 0; commandCount < 64; commandCount++)
         {
-            ushort word = ReadWord(_bus!, 0xa60000 | cursor);
+            ushort word = CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(cursor);
             if ((word & 0x8000) == 0)
             {
                 // $A6:DBE7 compares the frame duration with the private elapsed timer. A
@@ -509,9 +514,9 @@ public sealed partial class RoomEnemySystem
 
                 state.BabyInstruction = cursor;
                 state.BabyInstructionTimer = unchecked((ushort)(state.BabyInstructionTimer + 1));
-                state.BabyCurrentSpritemap = ReadWord(
-                    _bus!,
-                    0xa60000 | unchecked((ushort)(cursor + 2)));
+                state.BabyCurrentSpritemap =
+                    CeresBabyInstructionProgramDefinitions.ReadSpritemapOperand(
+                        unchecked((ushort)(cursor + 2)));
                 return state.BabyCurrentSpritemap;
             }
 
@@ -530,28 +535,27 @@ public sealed partial class RoomEnemySystem
                     cursor = state.BabyVerticalVelocity != 0
                         ? unchecked((ushort)(argument + 2))
                         : (_nextRandom!() & 1) != 0
-                            ? ReadWord(_bus!, 0xa60000 | argument)
+                            ? CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(argument)
                             : unchecked((ushort)(argument + 2));
                     break;
 
                 case CeresEnemyCodePointers.Instruction_BabyMetroidCutscene_UpdateColors:
-                    ushort palettePointer = ReadWord(_bus!, 0xa60000 | argument);
-                    _cgram!.LoadFromBus(
-                        _bus!,
-                        0xa60000 | palettePointer,
-                        colorCount: 15,
-                        destinationIndex: 0x0162 / 2);
+                    int babyPaletteRow = CeresBabyInstructionProgramDefinitions.ReadPaletteRow(argument);
+                    if (CeresRidleyColors is { } babyColors)
+                        babyColors.ApplyBaby(_cgram!, babyPaletteRow);
+                    else throw new InvalidOperationException(
+                        "Ceres Ridley requires installed Baby Metroid colors.");
                     cursor = unchecked((ushort)(argument + 2));
                     break;
 
                 case CeresEnemyCodePointers.Instruction_BabyMetroidCutscene_GotoXIfNotFalling:
                     cursor = state.BabyVerticalVelocity != 0
-                        ? ReadWord(_bus!, 0xa60000 | argument)
+                        ? CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(argument)
                         : unchecked((ushort)(argument + 2));
                     break;
 
                 case CeresEnemyCodePointers.Instruction_BabyMetroidCutscene_GotoX:
-                    cursor = ReadWord(_bus!, 0xa60000 | argument);
+                    cursor = CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(argument);
                     break;
 
                 default:
@@ -582,9 +586,10 @@ public sealed partial class RoomEnemySystem
         if (slotIndex < 0)
             throw new InvalidOperationException("Ceres Ridley getaway has no free enemy slot for a Mode-7 wall.");
 
-        RoomEnemyDefinition definition = ReadDefinition(_bus!, CeresDoorDefinition);
+        RoomEnemyDefinition definition = ResolveRoomEnemyDefinition(_bus!,
+            CeresDoorInstructionProgramDefinitions.EnemyDefinitionPointer);
         RoomEnemyPopulationRecord population = new(
-            CeresDoorDefinition,
+            CeresDoorInstructionProgramDefinitions.EnemyDefinitionPointer,
             xPosition,
             YPosition: 0x007f,
             InitializationParameter: 0,
@@ -611,14 +616,14 @@ public sealed partial class RoomEnemySystem
     {
         ushort screenX = unchecked((ushort)(segment.XPosition - cameraX));
         ushort screenY = unchecked((ushort)(segment.YPosition - cameraY));
-        oam.AddEnemySpritemap(
-            _bus!,
-            bank: 0xa6,
+        DrawEnemySpritemap(
+            oam,
+            RidleySupplementalVisualDefinitions.Bank,
             spritemap,
             screenX,
             screenY,
             paletteIndex,
-            baseTileIndex: 0,
+            0,
             clipVerticalWrap: true,
             originYIsOnScreen: screenY < 0x0100);
     }
@@ -725,7 +730,7 @@ public sealed partial class RoomEnemySystem
     /// active extended spritemap; the tiny 8x8 radius in Ridley's enemy header is not his
     /// body and must never be substituted for this data.
     /// </summary>
-    private bool ExtendedSpritemapOverlapsRectangle(
+    private static bool ExtendedSpritemapOverlapsRectangle(
         RoomEnemySlot slot,
         ushort subjectX,
         ushort subjectY,
@@ -736,38 +741,22 @@ public sealed partial class RoomEnemySystem
         int subjectRight = unchecked((ushort)(subjectX + subjectXRadius));
         int subjectTop = unchecked((ushort)(subjectY - subjectYRadius));
         int subjectBottom = unchecked((ushort)(subjectY + subjectYRadius));
-        int extendedAddress = 0xa60000 | slot.SpritemapPointer;
-        int componentCount = _bus!.ReadByte(extendedAddress);
-        if (componentCount > 64)
-            throw new InvalidDataException("Extended spritemap contains more than 64 components.");
-        int componentAddress = AdvanceBankAddress(extendedAddress, 2);
-        for (int component = 0; component < componentCount; component++)
+        ReadOnlySpan<RidleyCollisionComponent> components =
+            RidleyCollisionDefinitions.ComponentsAt(slot.SpritemapPointer);
+        foreach (RidleyCollisionComponent component in components)
         {
             ushort componentX = unchecked((ushort)(
-                slot.XPosition + ReadWord(_bus, componentAddress)));
+                slot.XPosition + component.X));
             ushort componentY = unchecked((ushort)(
-                slot.YPosition + ReadWord(_bus, AdvanceBankAddress(componentAddress, 2))));
-            ushort hitboxPointer = ReadWord(
-                _bus,
-                AdvanceBankAddress(componentAddress, 6));
-            int hitboxAddress = 0xa60000 | hitboxPointer;
-            int hitboxCount = ReadWord(_bus, hitboxAddress);
-            if (hitboxCount > 64)
-                throw new InvalidDataException("Extended spritemap component contains more than 64 hitboxes.");
-            hitboxAddress = AdvanceBankAddress(hitboxAddress, 2);
-
-            for (int hitbox = 0; hitbox < hitboxCount; hitbox++)
+                slot.YPosition + component.Y));
+            ReadOnlySpan<RidleyCollisionHitbox> hitboxes =
+                RidleyCollisionDefinitions.HitboxesAt(component.HitboxPointer);
+            foreach (RidleyCollisionHitbox hitbox in hitboxes)
             {
-                int left = unchecked((ushort)(componentX + ReadWord(_bus, hitboxAddress)));
-                int top = unchecked((ushort)(componentY + ReadWord(
-                    _bus,
-                    AdvanceBankAddress(hitboxAddress, 2))));
-                int right = unchecked((ushort)(componentX + ReadWord(
-                    _bus,
-                    AdvanceBankAddress(hitboxAddress, 4))));
-                int bottom = unchecked((ushort)(componentY + ReadWord(
-                    _bus,
-                    AdvanceBankAddress(hitboxAddress, 6))));
+                int left = unchecked((ushort)(componentX + hitbox.Left));
+                int top = unchecked((ushort)(componentY + hitbox.Top));
+                int right = unchecked((ushort)(componentX + hitbox.Right));
+                int bottom = unchecked((ushort)(componentY + hitbox.Bottom));
 
                 // $A0:9B14/$9B20/$9B2C/$9B38 use signed comparisons and treat touching
                 // right/bottom edges as non-overlap. Ceres coordinates remain in the low
@@ -779,9 +768,7 @@ public sealed partial class RoomEnemySystem
                 {
                     return true;
                 }
-                hitboxAddress = AdvanceBankAddress(hitboxAddress, 12);
             }
-            componentAddress = AdvanceBankAddress(componentAddress, 8);
         }
         return false;
     }

@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -28,7 +28,7 @@ internal sealed class EndingRewardJump
         body = Spawn(reward == EndingReward.Suitless ? EndingRewardJumpDefinitions.SuitlessBody : EndingRewardJumpDefinitions.SuitedBody);
     }
 
-    public void Step()
+    public void Step(Func<ushort, ushort>? instructionWord = null)
     {
         // Native fixed slots put the head above the body in the descending handler.
         // Both pre-instructions use the shared Samus velocity, so each call accelerates it.
@@ -39,7 +39,7 @@ internal sealed class EndingRewardJump
                 Move(head);
                 if (unchecked((short)head.YPosition) < EndingRewardJumpDefinitions.SheetSwitchY) head.Delete();
             }
-            head.Step(bus, Instruction);
+            head.Step(bus, Instruction, instructionWord);
         }
         if (body.PreInstructionPointer == EndingRewardJumpDefinitions.BodyFlight)
         {
@@ -63,13 +63,14 @@ internal sealed class EndingRewardJump
                 body.PreInstructionPointerForDiscovery(0);
             }
         }
-        body.Step(bus, Instruction);
+        body.Step(bus, Instruction, instructionWord);
     }
 
-    public OamBuffer Draw()
+    public OamBuffer Draw(EndingRewardSpritePresentation? installedArt = null)
     {
         var oam = new OamBuffer(); oam.BeginFrame();
-        head?.Draw(bus, oam); body.Draw(bus, oam);
+        head?.Draw(bus, oam, installedArt: installedArt);
+        body.Draw(bus, oam, installedArt: installedArt);
         oam.FinalizeFrame(); return oam;
     }
 
@@ -106,11 +107,17 @@ internal sealed class EndingRewardJump
     }
 
     private IntroDiscoverySprite RequireHead() => head ?? throw new InvalidDataException("Suited jump requested a missing head actor.");
-    private IntroDiscoverySprite Spawn(ushort definition)
+    private static IntroDiscoverySprite Spawn(ushort definition)
     {
-        ushort initialization = RomDataReader.ReadWordFixedBank(bus, IntroCinematicRomData.Banks.CinematicCode | definition);
-        var (x, y, palette) = EndingRewardActorDefinitions.GetInitialization(initialization);
-        ushort list = RomDataReader.ReadWordFixedBank(bus, IntroCinematicRomData.Banks.CinematicCode | (definition + 4));
-        return new IntroDiscoverySprite((ushort)x, (ushort)y, (ushort)palette, list);
+        EndingRewardActorDefinition record = EndingRewardActorDefinitions.Get(definition);
+        var (x, y, palette) =
+            EndingRewardActorDefinitions.GetInitialization(record.Initialization);
+        var actor = new IntroDiscoverySprite(
+            (ushort)x,
+            (ushort)y,
+            (ushort)palette,
+            record.InstructionList);
+        actor.PreInstructionPointerForDiscovery(record.PreInstruction);
+        return actor;
     }
 }

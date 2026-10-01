@@ -13,12 +13,11 @@ public sealed partial class RoomEnemySystem
     private const ushort PhantoonBg2VramBase = 0x4800;
     private const int PhantoonBg2WordCount = 0x0800;
     private const ushort PhantoonInitialBodyInstruction =
-        PhantoonInstructionLists.InvulnerableBody;
-    private const ushort PhantoonInitialEyeInstruction = PhantoonInstructionLists.InitialEye;
+        PhantoonInstructionProgramDefinitions.InvulnerableBody;
+    private const ushort PhantoonInitialEyeInstruction = PhantoonInstructionProgramDefinitions.EyeClosed;
     private const ushort PhantoonInitialTentacleInstruction =
-        PhantoonInstructionLists.InitialTentacles;
-    private const ushort PhantoonInitialMouthInstruction = PhantoonInstructionLists.InitialMouth;
-    private const int PhantoonHealthPaletteTable = 0xa7cb41;
+        PhantoonInstructionProgramDefinitions.InitialTentacles;
+    private const ushort PhantoonInitialMouthInstruction = PhantoonInstructionProgramDefinitions.InitialMouth;
     private const ushort PhantoonIntroAmplitudeDelta = 0x0040;
     private const ushort PhantoonIntroMaximumAmplitude = 0x0c00;
     private const ushort PhantoonWavyPhaseDelta = 0x0008;
@@ -353,7 +352,7 @@ public sealed partial class RoomEnemySystem
 
         body.VariableF = (ushort)PhantoonAiFunction.NoOperation;
         state.Eye.InstructionTimer = 1;
-        state.Eye.CurrentInstruction = PhantoonInstructionLists.BodyFollowUp;
+        state.Eye.CurrentInstruction = PhantoonInstructionProgramDefinitions.EyeOpen;
         body.Parameter2 = 0;
         SpawnPhantoonSpiralFlames(body);
     }
@@ -511,7 +510,7 @@ public sealed partial class RoomEnemySystem
             int timerIndex = exhausted ? 1 : mouth.VariableC + 1;
             mouth.VariableB = PhantoonCasualFlameDefinitions.Pattern(mouth.VariableA)[timerIndex];
             mouth.InstructionTimer = 1;
-            mouth.CurrentInstruction = PhantoonInstructionLists.MouthFollowUp;
+            mouth.CurrentInstruction = PhantoonInstructionProgramDefinitions.MouthFollowUp;
             return;
         }
 
@@ -544,9 +543,7 @@ public sealed partial class RoomEnemySystem
         for (int color = 0; color < 16; color++)
         {
             ushort current = _cgram!.Colors[112 + color];
-            ushort target = ReadWord(
-                _bus!,
-                PhantoonHealthPaletteTable + healthBand * 32 + color * 2);
+            ushort target = ReadPhantoonHealthColor(healthBand, color);
             _cgram.SetColor(
                 112 + color,
                 CalculatePhantoonTransitionColor(numerator, denominator, current, target));

@@ -1,6 +1,6 @@
 using System.Numerics;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -21,6 +21,13 @@ internal sealed class EndingBackgroundTextState
     private ushort instructionPointer;
     private ushort instructionTimer = 1;
     private readonly ushort tilemapDestination;
+    [NonSerialized] private EndingTextPresentation? presentation;
+    [NonSerialized] private EndingTextCharacter[]? installedProgram;
+    private readonly EndingTextSequence? installedSequence;
+    private int installedCharacterIndex;
+    private bool installedInitialMarkerPending = true;
+    private bool installedHoldStarted;
+    private bool installedCompleted;
 
     public EndingBackgroundTextState(
         ISnesAddressSpace bus,
@@ -28,7 +35,9 @@ internal sealed class EndingBackgroundTextState
         ushort instructionPointer,
         EndingInventorySnapshot inventory,
         bool japaneseText,
-        ushort tilemapDestination = EndingCreditsRomData.Rendering.PostCreditsTilemapWord)
+        ushort tilemapDestination = EndingCreditsRomData.Rendering.PostCreditsTilemapWord,
+        EndingTextPresentation? presentation = null,
+        EndingTextSequence? installedSequence = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.tilemap = tilemap ?? throw new ArgumentNullException(nameof(tilemap));
@@ -38,98 +47,80 @@ internal sealed class EndingBackgroundTextState
         this.inventory = inventory;
         this.japaneseText = japaneseText;
         this.tilemapDestination = tilemapDestination;
+        this.presentation = presentation;
+        this.installedSequence = installedSequence;
+        if (presentation is null || installedSequence is null)
+            throw new InvalidOperationException("Ending text requires installed presentation and sequence definitions.");
+        installedProgram = installedSequence is { } sequence
+            ? presentation!.Compile(sequence).ToArray()
+            : null;
     }
 
-    public bool Completed => instructionPointer == 0;
+    public bool Completed => installedCompleted;
     public bool RequestedItemPercentageScroll { get; private set; }
 
     public void Step(SnesVram vram)
     {
         ArgumentNullException.ThrowIfNull(vram);
-        if (instructionPointer == 0 || instructionTimer-- != 1)
-            return;
-
-        ushort cursor = instructionPointer;
-        while (true)
-        {
-            ushort word = ReadWord(cursor);
-            if ((word & CinematicCodePointers.InstructionCommandBit) == 0)
-            {
-                instructionTimer = word;
-                ushort packedPosition = ReadWord(Add(cursor, 2));
-                ushort dataPointer = ReadWord(Add(cursor, 4));
-                DrawRecord(packedPosition, dataPointer);
-                instructionPointer = Add(cursor, 6);
-                Upload(vram);
-                return;
-            }
-
-            switch (word)
-            {
-                case CinematicCodePointers.CinematicBackgroundObject_Instruction_Delete:
-                    instructionPointer = 0;
-                    Upload(vram);
-                    return;
-                case CinematicCodePointers.CinematicBackgroundObject_Instruction_Goto:
-                    cursor = ReadWord(Add(cursor, 2));
-                    break;
-                case CinematicCodePointers.Ending_Instruction_DrawItemPercentage:
-                    DrawItemPercentage();
-                    cursor = Add(cursor, 2);
-                    break;
-                case CinematicCodePointers.Ending_Instruction_DrawItemPercentageSubtitle:
-                    if (japaneseText)
-                        CopyWords(
-                            EndingCreditsRomData.Instructions.JapaneseItemPercentageSubtitle,
-                            EndingCreditsRomData.Text.JapaneseSubtitleDestination,
-                            EndingCreditsRomData.Text.JapaneseSubtitleWords);
-                    cursor = Add(cursor, 2);
-                    break;
-                case CinematicCodePointers.Ending_Instruction_ClearItemPercentageSubtitle:
-                    Array.Fill(
-                        tilemap,
-                        EndingCreditsRomData.Rendering.BlankTile,
-                        EndingCreditsRomData.Text.JapaneseSubtitleDestination,
-                        EndingCreditsRomData.Text.JapaneseSubtitleWords);
-                    RequestedItemPercentageScroll = true;
-                    cursor = Add(cursor, 2);
-                    break;
-                default:
-                    throw new InvalidDataException(
-                        $"Ending BG opcode $8B:{word:X4} at $8C:{cursor:X4} is untranslated.");
-            }
-        }
+        if (installedProgram is null)
+            throw new InvalidOperationException(
+                "Ending text host content must be rebound after state restoration.");
+        StepInstalled(vram);
     }
 
-    private void DrawRecord(ushort packedPosition, ushort dataPointer)
+    /// <summary>Rebinds current host content after debugger-state restoration.</summary>
+    public void BindPresentation(EndingTextPresentation? value)
     {
-        ushort drawFunction = ReadWord(dataPointer);
-        if (drawFunction == CinematicCodePointers.IndirectInstruction_DoNothing)
-            return;
-        if (drawFunction != CinematicCodePointers.IndirectInstruction_DrawToBackgroundTilemap)
-        {
+        presentation = value;
+        installedProgram = installedSequence is { } sequence && value is not null
+            ? value.Compile(sequence).ToArray()
+            : null;
+        if (installedProgram is not null && installedCharacterIndex > installedProgram.Length)
             throw new InvalidDataException(
-                $"Ending BG indirect function $8B:{drawFunction:X4} at $8C:{dataPointer:X4} is invalid.");
-        }
+                $"Saved ending-text cursor {installedCharacterIndex} exceeds the rebound program.");
+    }
 
-        byte width = bus.ReadByte((int)EndingCreditsRomData.Instructions.Bank.AddWithinBank(
-            Add(dataPointer, 2)));
-        byte height = bus.ReadByte((int)EndingCreditsRomData.Instructions.Bank.AddWithinBank(
-            Add(dataPointer, 3)));
-        int x = packedPosition & EndingCreditsRomData.Text.PackedPositionXMask;
-        int y = packedPosition >> 8;
-        if (width == 0 || height == 0 || x + width > 32 || y + height > 32)
-            throw new InvalidDataException($"Ending BG rectangle ({x},{y}) {width}x{height} is invalid.");
-
-        ushort source = Add(dataPointer, 4);
-        for (int row = 0; row < height; row++)
+    private void StepInstalled(SnesVram vram)
+    {
+        if (installedCompleted || instructionTimer-- != 1) return;
+        if (installedInitialMarkerPending)
         {
-            for (int column = 0; column < width; column++)
-            {
-                tilemap[(y + row) * 32 + x + column] = ReadWord(source);
-                source = Add(source, 2);
-            }
+            installedInitialMarkerPending = false;
+            instructionTimer = EndingTextDefinitions.InitialDelayFrames;
+            return;
         }
+        if (installedCharacterIndex < installedProgram!.Length)
+        {
+            EndingTextCharacter character = installedProgram[installedCharacterIndex++];
+            int target = character.Row * EndingTextDefinitions.TilemapWidth + character.Column;
+            tilemap[target] = character.TopWord;
+            if (character.BottomWord is { } bottom)
+                tilemap[target + EndingTextDefinitions.TilemapWidth] = bottom;
+            instructionTimer = EndingTextDefinitions.CharacterDelayFrames;
+            Upload(vram);
+            return;
+        }
+        if (installedSequence == EndingTextSequence.ItemPercentage && !installedHoldStarted)
+        {
+            DrawItemPercentage();
+            if (japaneseText)
+                presentation!.JapaneseSubtitle.CopyTo(tilemap.AsSpan(
+                    EndingCreditsRomData.Text.JapaneseSubtitleDestination,
+                    EndingCreditsRomData.Text.JapaneseSubtitleWords));
+            installedHoldStarted = true;
+            instructionTimer = EndingTextDefinitions.PercentageHoldFrames;
+            Upload(vram);
+            return;
+        }
+        if (installedSequence == EndingTextSequence.ItemPercentage)
+        {
+            Array.Fill(tilemap, EndingCreditsRomData.Rendering.BlankTile,
+                EndingCreditsRomData.Text.JapaneseSubtitleDestination,
+                EndingCreditsRomData.Text.JapaneseSubtitleWords);
+            RequestedItemPercentageScroll = true;
+        }
+        installedCompleted = true;
+        Upload(vram);
     }
 
     private void DrawItemPercentage()
@@ -168,25 +159,12 @@ internal sealed class EndingBackgroundTextState
             unchecked((ushort)(EndingCreditsRomData.Text.DigitBottomTile + digit));
     }
 
-    private void CopyWords(ushort source, int destination, int count)
-    {
-        for (int index = 0; index < count; index++)
-            tilemap[destination + index] = ReadWord(Add(source, index * 2));
-    }
-
     private void Upload(SnesVram vram) =>
         vram.ExecuteWordTransfer(
             tilemap,
             tilemapDestination,
             wordIncrement: 1);
 
-    private ushort ReadWord(ushort pointer) =>
-        RomDataReader.ReadWordFixedBank(
-            bus,
-            EndingCreditsRomData.Instructions.Bank.AddWithinBank(pointer));
-
-    private static ushort Add(ushort pointer, int bytes) =>
-        unchecked((ushort)(pointer + bytes));
 }
 
 internal readonly record struct EndingInventorySnapshot(

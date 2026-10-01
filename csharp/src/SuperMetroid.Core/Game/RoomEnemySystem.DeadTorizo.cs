@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -8,24 +10,13 @@ public sealed partial class RoomEnemySystem
     public const ushort DeadTorizoDefinition = 0xed3f;
 
     private const ushort DeadTorizoSolidProperty = 0x8000;
-    private const ushort DeadTorizoInitialInstruction = 0xd6dc;
     private const ushort DeadTorizoWaitFunction = 0xd3ad;
     private const ushort DeadTorizoPreRotFunction = 0xd3c8;
     private const ushort DeadTorizoRottingFunction = 0xd3e6;
     private const ushort DeadTorizoNoOperationFunction = 0xd3c7;
-    private const ushort DeadTorizoHitbox = 0xd77c;
-    private const ushort DeadTorizoHookSpritemap = 0xd761;
-    private const ushort DeadTorizoCorpseConfiguration = 0xdd58;
-    private const ushort DeadTorizoCopyFunction = 0xe38b;
-    private const ushort DeadTorizoMoveFunction = 0xe272;
-    private const ushort DeadTorizoGraphicsInitFunction = 0xde18;
-    private const ushort DeadTorizoFinishedFunction = 0xd5bd;
-    private const ushort DeadTorizoOddVramTable = 0xd583;
-    private const ushort DeadTorizoEvenVramTable = 0xd549;
     private const int DeadTorizoWorkBufferAddress = 0x7e2000;
     private const int DeadTorizoWorkBufferSize = 0x1000;
     private const int DeadTorizoSandBufferAddress = 0x7e9500;
-    private const int DeadTorizoTileDataAddress = 0xb7a800;
 
     private static readonly DeadTorizoGraphicsCopy[] DeadTorizoInitialGraphicsCopies =
     [
@@ -86,58 +77,36 @@ public sealed partial class RoomEnemySystem
         slot.VariableA = DeadTorizoWaitFunction;
         slot.Properties = slot.Properties.With(
             EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions);
-        slot.CurrentInstruction = DeadTorizoInitialInstruction;
+        slot.CurrentInstruction = DeadTorizoInstructionProgramDefinitions.Stationary;
         slot.InstructionTimer = 1;
         slot.Timer = 0;
         slot.PaletteIndex = EnemyPaletteBits.Palette1;
         slot.VariableB = 0;
         slot.VariableC = 8;
 
-        int config = 0xa90000 | DeadTorizoCorpseConfiguration;
-        ushort tablePointer = ReadWord(_bus!, config);
-        ushort vramTablePointer = ReadWord(_bus!, config + 2);
-        ushort copyFunction = ReadWord(_bus!, config + 4);
-        ushort moveFunction = ReadWord(_bus!, config + 6);
-        ushort entryCount = ReadWord(_bus!, config + 8);
-        ushort initFunction = ReadWord(_bus!, config + 10);
-        ushort rotationTablePointer = ReadWord(_bus!, config + 12);
-        ushort finishFunction = ReadWord(_bus!, config + 14);
-
-        if (copyFunction != DeadTorizoCopyFunction ||
-            moveFunction != DeadTorizoMoveFunction ||
-            initFunction != DeadTorizoGraphicsInitFunction ||
-            finishFunction != DeadTorizoFinishedFunction)
-        {
-            throw new InvalidDataException(
-                $"Dead Torizo corpse configuration $A9:{DeadTorizoCorpseConfiguration:X4} " +
-                $"selected callbacks ${copyFunction:X4}/${moveFunction:X4}/" +
-                $"${initFunction:X4}/${finishFunction:X4}.");
-        }
-
-        ushort yLimit = unchecked((ushort)(entryCount - 1));
+        DeadTorizoCorpseDefinition definition = DeadTorizoCorpseDefinitions.Corpse;
+        ushort yLimit = unchecked((ushort)(definition.EntryCount - 1));
         ushort lateMoveEntryIndex = unchecked((ushort)(yLimit - 1));
-        ushort wrapOffset = unchecked((ushort)(
-            ReadWord(_bus!, 0xa90000 | unchecked((ushort)(rotationTablePointer + 2))) - 12));
         _deadTorizo = new DeadTorizoEnemyState(
             slot,
-            tablePointer,
-            vramTablePointer,
-            copyFunction,
-            moveFunction,
-            rotationTablePointer,
-            finishFunction,
-            entryCount,
+            definition.RottingTablePointer,
+            definition.VramTransferPointer,
+            definition.CopyFunction,
+            definition.MoveFunction,
+            definition.RotationTablePointer,
+            definition.FinishFunction,
+            definition.EntryCount,
             yLimit,
             lateMoveEntryIndex,
-            wrapOffset)
+            definition.WrapOffset)
         {
             SandLineCounter = 15,
         };
 
         CorpseRottingTableProcessor.Initialize(
             _bus!,
-            0x7e0000 | tablePointer,
-            entryCount);
+            0x7e0000 | definition.RottingTablePointer,
+            definition.EntryCount);
         InitializeDeadTorizoGraphics();
     }
 
@@ -207,6 +176,7 @@ public sealed partial class RoomEnemySystem
         state.ProcessCallCount++;
         bool stillRotting = CorpseRottingTableProcessor.Step(
             _bus!,
+            EnemyWorkMemory,
             0x7e0000 | state.TablePointer,
             state.EntryCount,
             state.YLimit,
@@ -233,26 +203,22 @@ public sealed partial class RoomEnemySystem
             TriggerDeadTorizoRotting(slot);
     }
 
-    private bool DeadTorizoCustomHitboxOverlaps(RoomEnemySlot slot, SamusState samus)
+    private static bool DeadTorizoCustomHitboxOverlaps(RoomEnemySlot slot, SamusState samus)
     {
         SamusKinematicsState kinematics = samus.Kinematics;
-        int cursor = 0xa90000 | DeadTorizoHitbox;
-        ushort hitboxCount = ReadWord(_bus!, cursor);
-        cursor += 2;
-
-        for (int hitboxIndex = 0; hitboxIndex < hitboxCount; hitboxIndex++, cursor += 8)
+        foreach (DeadCorpseTouchHitbox hitbox in DeadMonsterRottingDefinitions.TorizoTouchHitboxes)
         {
             ushort verticalDistance;
             ushort verticalRadius;
             if (unchecked((short)(kinematics.YPosition - slot.YPosition)) >= 0)
             {
                 verticalDistance = unchecked((ushort)(kinematics.YPosition - slot.YPosition));
-                verticalRadius = ReadWord(_bus!, cursor + 6);
+                verticalRadius = hitbox.Bottom;
             }
             else
             {
                 verticalDistance = unchecked((ushort)(slot.YPosition - kinematics.YPosition));
-                verticalRadius = ReadWord(_bus!, cursor + 2);
+                verticalRadius = hitbox.Top;
             }
 
             ushort verticalOverlap = unchecked((ushort)(
@@ -265,12 +231,12 @@ public sealed partial class RoomEnemySystem
             if (unchecked((short)(kinematics.XPosition - slot.XPosition)) >= 0)
             {
                 horizontalDistance = unchecked((ushort)(kinematics.XPosition - slot.XPosition));
-                horizontalRadius = ReadWord(_bus!, cursor + 4);
+                horizontalRadius = hitbox.Right;
             }
             else
             {
                 horizontalDistance = unchecked((ushort)(slot.XPosition - kinematics.XPosition));
-                horizontalRadius = ReadWord(_bus!, cursor);
+                horizontalRadius = hitbox.Left;
             }
 
             short overlap = unchecked((short)(
@@ -292,15 +258,36 @@ public sealed partial class RoomEnemySystem
 
     private void InitializeDeadTorizoGraphics()
     {
+        ReadOnlySpan<byte> installedTiles = DeadTorizoInstalledTiles();
+        if (installedTiles.IsEmpty)
+            throw new InvalidDataException("Dead Torizo requires installed corpse artwork.");
         foreach (DeadTorizoGraphicsCopy copy in DeadTorizoInitialGraphicsCopies)
         {
             for (int byteIndex = 0; byteIndex < copy.Length; byteIndex++)
             {
+                int sourceOffset = copy.SourceOffset + byteIndex;
                 _bus!.WriteByte(
                     DeadTorizoWorkBufferAddress + copy.DestinationOffset + byteIndex,
-                    _bus.ReadByte(DeadTorizoTileDataAddress + copy.SourceOffset + byteIndex));
+                    installedTiles[sourceOffset]);
             }
         }
+    }
+
+    /// <summary>
+    /// The enemy's ordinary extracted PNG already covers the complete bank-$B7 source
+    /// sheet. Reuse that same edited planar image for both the initial corpse copy and
+    /// later sand rows; neither path may bypass a bound installation to read the ROM.
+    /// Constructed cartridge-only fixtures retain the native source path.
+    /// </summary>
+    private ReadOnlySpan<byte> DeadTorizoInstalledTiles()
+    {
+        if (TileArtwork is null)
+            return [];
+        if (!TileArtwork.TryResolve(DeadTorizoArtworkDefinitions.SourceAddress,
+                DeadTorizoArtworkDefinitions.ByteCount, out ReadOnlyMemory<byte> tiles))
+            throw new InvalidDataException(
+                "Installed dead-Torizo sheet enemy-ed3f-tiles.png is missing or has the wrong size.");
+        return tiles.Span;
     }
 
     private void CopyOrMoveDeadTorizoPixelRow(
@@ -308,10 +295,8 @@ public sealed partial class RoomEnemySystem
         ushort yOffset,
         bool move)
     {
-        int rotationEntryAddress = 0xa90000 |
-            unchecked((ushort)(state.RotationTablePointer + (yOffset >> 3) * 2));
         ushort sourceOffset = unchecked((ushort)(
-            ReadWord(_bus!, rotationEntryAddress) + (yOffset & 7) * 2));
+            DeadMonsterRottingDefinitions.RotationOffset(state.RotationTablePointer, yOffset) + (yOffset & 7) * 2));
         ushort destinationOffset = (yOffset & 7) >= 6
             ? unchecked((ushort)(state.WrapOffset + sourceOffset))
             : sourceOffset;
@@ -355,20 +340,16 @@ public sealed partial class RoomEnemySystem
 
     private void CopyDeadTorizoSandLine(ushort lineIndex)
     {
-        ushort destinationOffset = ReadWord(
-            _bus!,
-            0xa9d67c + lineIndex * 2);
-        ushort sourceOffset = ReadWord(
-            _bus!,
-            0xa9d69c + lineIndex * 2);
+        ReadOnlySpan<byte> installedTiles = DeadTorizoInstalledTiles();
+        ushort destinationOffset = DeadMonsterRottingDefinitions.SandDestination(lineIndex);
+        ushort sourceOffset = DeadMonsterRottingDefinitions.SandSource(lineIndex);
 
         // Eighteen tile rows are sixteen bytes apart in both the source sheet and the WRAM
         // heap surface. Only the first 16-bit bitplane word of each row is replaced.
         for (int row = 0; row < 18; row++)
         {
-            ushort value = ReadWord(
-                _bus!,
-                DeadTorizoTileDataAddress + sourceOffset + row * 16);
+            int tileOffset = sourceOffset + row * 16;
+            ushort value = BinaryPrimitives.ReadUInt16LittleEndian(installedTiles.Slice(tileOffset, 2));
             WriteWord(
                 _bus!,
                 DeadTorizoSandBufferAddress + destinationOffset + row * 16,
@@ -399,29 +380,11 @@ public sealed partial class RoomEnemySystem
     private void BuildDeadTorizoVramTransfers(DeadTorizoEnemyState state)
     {
         state.VramTransferPhase = unchecked((ushort)(state.VramTransferPhase + 1));
-        ushort cursor = (state.VramTransferPhase & 1) != 0
-            ? DeadTorizoOddVramTable
-            : DeadTorizoEvenVramTable;
-
-        for (int recordIndex = 0; recordIndex < 64; recordIndex++, cursor += 8)
-        {
-            int address = 0xa90000 | cursor;
-            ushort size = ReadWord(_bus!, address);
-            if (size == 0)
-                return;
-
-            ushort sourceBankWord = ReadWord(_bus!, address + 2);
-            ushort sourceOffset = ReadWord(_bus!, address + 4);
-            ushort vramDestination = ReadWord(_bus!, address + 6);
-            int sourceAddress = ((sourceBankWord & 0xff00) << 8) | sourceOffset;
+        // Immutable descriptors point at live WRAM corpse/sand staging surfaces.
+        foreach (DeadTorizoVramTransferDefinition record in
+                 DeadTorizoVramTransferDefinitions.ForPhase(state.VramTransferPhase))
             _deadTorizoFrameVramTransfers.Add(new VramWriteEntry(
-                size,
-                sourceAddress,
-                vramDestination));
-        }
-
-        throw new InvalidDataException(
-            $"Dead Torizo VRAM table $A9:{cursor:X4} has no zero-size terminator.");
+                record.SizeInBytes, record.SourceAddress, record.EncodedVramDestination));
     }
 
     private void QueueDeadTorizoFrameVramTransfers(VramWriteQueue? queue)
@@ -446,14 +409,14 @@ public sealed partial class RoomEnemySystem
         ushort screenY = unchecked((ushort)(187 - cameraY));
         if (unchecked((short)screenY) < 0)
             return;
-        oam.AddEnemySpritemap(
-            _bus!,
-            bank: 0xa9,
-            spritemapPointer: DeadTorizoHookSpritemap,
+        DrawEnemySpritemap(
+            oam,
+            DeadTorizoArtworkDefinitions.SpritemapBank,
+            DeadTorizoArtworkDefinitions.HookSpritemap,
             unchecked((ushort)(296 - cameraX)),
             screenY,
-            paletteBits: 0,
-            baseTileIndex: 0);
+            0,
+            0);
     }
 
     private DeadTorizoEnemyState RequireDeadTorizoState(RoomEnemySlot slot)
@@ -466,7 +429,7 @@ public sealed partial class RoomEnemySystem
     }
 
     private ushort ReadWorkWord(int wordOffset) =>
-        ReadWord(_bus!, DeadTorizoWorkBufferAddress + wordOffset * 2);
+        SnesWorkRam.ReadWord(EnemyWorkMemory, DeadTorizoWorkBufferAddress + wordOffset * 2);
 
     private void WriteWorkWord(int wordOffset, ushort value) =>
         WriteWord(_bus!, DeadTorizoWorkBufferAddress + wordOffset * 2, value);

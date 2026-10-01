@@ -34,12 +34,12 @@ internal static partial class Program
 
         (Type Catalog, byte Bank)[] bankLocalCatalogs =
         [
-            (typeof(GunshipInstructionLists), 0xa2),
+            (typeof(GunshipInstructionProgramDefinitions), 0xa2),
             (typeof(OrdinaryEnemyInstructionLists), 0xa3),
-            (typeof(DraygonInstructionLists), 0xa5),
-            (typeof(RidleyInstructionLists), 0xa6),
-            (typeof(KraidInstructionLists), 0xa7),
-            (typeof(PhantoonInstructionLists), 0xa7),
+            (typeof(DraygonInstructionProgramDefinitions), 0xa5),
+            (typeof(RidleyInstructionProgramDefinitions), 0xa6),
+            (typeof(KraidLintInstructionLists), 0xa7),
+            (typeof(PhantoonInstructionProgramDefinitions), 0xa7),
             (typeof(TorizoInstructionLists), 0xaa),
         ];
         foreach ((Type catalog, _) in bankLocalCatalogs)
@@ -54,7 +54,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
         int readableEntries = 0;
         foreach ((Type catalog, byte bank) in bankLocalCatalogs)
         {

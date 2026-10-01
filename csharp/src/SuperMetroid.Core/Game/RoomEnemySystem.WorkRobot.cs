@@ -67,37 +67,10 @@ public sealed partial class RoomEnemySystem
     internal const ushort WorkRobotDefinition = 0xe8ff;
     internal const ushort WorkRobotNoPowerDefinition = 0xe93f;
 
-    private const ushort WorkRobotNoPowerNeutral = 0xc6d3;
-    private const ushort WorkRobotInitial = 0xc6e5;
-    private const ushort WorkRobotWalkLeft = 0xc6e9;
-    private const ushort WorkRobotLeftHitWall = 0xc73f;
-    private const ushort WorkRobotLeftShotAhead = 0xc7bb;
-    private const ushort WorkRobotLeftShotBehind = 0xc833;
-    private const ushort WorkRobotLaserDownLeftAnimation = 0xc8b1;
-    private const ushort WorkRobotLaserLeftAnimation = 0xc8bd;
-    private const ushort WorkRobotLaserUpLeftAnimation = 0xc8d1;
-    private const ushort WorkRobotApproachFallRight = 0xc91b;
-    private const ushort WorkRobotWalkRight = 0xc92d;
-    private const ushort WorkRobotRightHitWall = 0xc985;
-    private const ushort WorkRobotRightShotAhead = 0xca01;
-    private const ushort WorkRobotRightShotBehind = 0xca7d;
-    private const ushort WorkRobotLaserDownRightAnimation = 0xcafd;
-    private const ushort WorkRobotLaserRightAnimation = 0xcb09;
-    private const ushort WorkRobotLaserUpRightAnimation = 0xcb1d;
-    private const ushort WorkRobotApproachFallLeft = 0xcb65;
-
     private const ushort WorkRobotFacingLeftVelocity = 0xfe00;
     private const ushort WorkRobotFacingRightVelocity = 0x0200;
     private const int WorkRobotStepPixels = 4;
     private const ushort WorkRobotFootstepSound = 0x0068;
-
-    // Five projectile definitions encode six directions: the horizontal definition uses
-    // the robot's signed facing velocity to choose left or right.
-    private const ushort WorkRobotLaserUpLeft = 0xd2a6;
-    private const ushort WorkRobotLaserHorizontal = 0xd2b4;
-    private const ushort WorkRobotLaserDownLeft = 0xd2c2;
-    private const ushort WorkRobotLaserUpRight = 0xd2d0;
-    private const ushort WorkRobotLaserDownRight = 0xd2de;
 
     private readonly WorkRobotEnemyState?[] _workRobotStates =
         new WorkRobotEnemyState?[MaximumEnemyCount];
@@ -138,7 +111,7 @@ public sealed partial class RoomEnemySystem
             EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions);
         slot.InstructionTimer = 4;
         slot.Timer = 0;
-        slot.CurrentInstruction = WorkRobotInitial;
+        slot.CurrentInstruction = WorkRobotInstructionProgramDefinitions.Initial;
         state.LaserXVelocity = WorkRobotFacingLeftVelocity;
         state.LaserCooldown = 0;
 
@@ -155,14 +128,13 @@ public sealed partial class RoomEnemySystem
         state.Powered = false;
 
         // The native range check accidentally accepts parameter three even though the
-        // pointer table has only three entries. Read through ROM instead of sanitizing that
-        // bug: retail populations use zero/one, while a corrupt value three observes the
-        // first code word at $CC36 just as the cartridge would.
+        // pointer table has only three entries. Retain rather than sanitize that bug:
+        // retail populations use zero/one, while a corrupt value three observes the
+        // compiled first code word at $CC36 just as the cartridge would.
         if (unchecked((short)slot.Parameter1) < 0 || slot.Parameter1 >= 4)
             slot.Parameter1 = 0;
-        slot.CurrentInstruction = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.WorkRobot.InitialInstructionListWords + slot.Parameter1 * 2);
+        slot.CurrentInstruction =
+            WorkRobotInitializationDefinitions.GetInitialInstruction(slot.Parameter1);
         slot.Properties = slot.Properties.With(EnemyProperties.SolidToSamus);
         slot.InstructionTimer = 1;
         slot.Timer = 0;
@@ -223,56 +195,68 @@ public sealed partial class RoomEnemySystem
             case WorkRobotInstructionCodes.Instruction_Robot_FacingLeft_MoveForward_HandleWallOrFall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, -WorkRobotStepPixels,
-                    WorkRobotFacingLeftVelocity, WorkRobotLeftHitWall,
+                    WorkRobotFacingLeftVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftHitWallMovingForwards,
                     checkLedge: true, ledgeProbeDirection: -1,
-                    WorkRobotApproachFallLeft, WorkRobotFacingRightVelocity);
+                    WorkRobotInstructionProgramDefinitions.ApproachingFallLeft,
+                    WorkRobotFacingRightVelocity);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingLeft_MoveForward_HandleHittingWall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, -WorkRobotStepPixels,
-                    WorkRobotFacingLeftVelocity, WorkRobotLeftHitWall,
+                    WorkRobotFacingLeftVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftHitWallMovingForwards,
                     checkLedge: false, 0, 0, 0);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingLeft_MoveBackward_HandleWallOrFall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, WorkRobotStepPixels,
-                    WorkRobotFacingLeftVelocity, WorkRobotWalkLeft,
+                    WorkRobotFacingLeftVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftWalkingForwards,
                     checkLedge: true, ledgeProbeDirection: 1,
-                    WorkRobotApproachFallRight, WorkRobotFacingLeftVelocity);
+                    WorkRobotInstructionProgramDefinitions.ApproachingFallRight,
+                    WorkRobotFacingLeftVelocity);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingLeft_MoveBackward_HandleHittingWall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, WorkRobotStepPixels,
-                    WorkRobotFacingLeftVelocity, WorkRobotWalkLeft,
+                    WorkRobotFacingLeftVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftWalkingForwards,
                     checkLedge: false, 0, 0, 0);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_SetInstListTo_FacingRight_WalkingForwards:
-                cursor = WorkRobotWalkRight;
+                cursor = WorkRobotInstructionProgramDefinitions.FacingRightWalkingForwards;
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingRight_MoveForward_HandleWallOrFall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, WorkRobotStepPixels,
-                    WorkRobotFacingRightVelocity, WorkRobotRightHitWall,
+                    WorkRobotFacingRightVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingRightHitWallMovingForwards,
                     checkLedge: true, ledgeProbeDirection: 1,
-                    WorkRobotApproachFallRight, WorkRobotFacingLeftVelocity);
+                    WorkRobotInstructionProgramDefinitions.ApproachingFallRight,
+                    WorkRobotFacingLeftVelocity);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingRight_MoveForward_HandleHittingWall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, WorkRobotStepPixels,
-                    WorkRobotFacingRightVelocity, WorkRobotRightHitWall,
+                    WorkRobotFacingRightVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingRightHitWallMovingForwards,
                     checkLedge: false, 0, 0, 0);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingRight_MoveBackward_HandleWallOrFall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, -WorkRobotStepPixels,
-                    WorkRobotFacingRightVelocity, WorkRobotWalkLeft,
+                    WorkRobotFacingRightVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftWalkingForwards,
                     checkLedge: true, ledgeProbeDirection: -1,
-                    WorkRobotApproachFallLeft, WorkRobotFacingRightVelocity);
+                    WorkRobotInstructionProgramDefinitions.ApproachingFallLeft,
+                    WorkRobotFacingRightVelocity);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_FacingRight_MoveBackward_HandleHittingWall:
                 cursor = MoveWorkRobot(
                     slot, state, samus, level, next, -WorkRobotStepPixels,
-                    WorkRobotFacingRightVelocity, WorkRobotWalkLeft,
+                    WorkRobotFacingRightVelocity,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftWalkingForwards,
                     checkLedge: false, 0, 0, 0);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_PlaySFXIfOnScreen:
@@ -281,37 +265,43 @@ public sealed partial class RoomEnemySystem
                 cursor = next;
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_Goto_FacingLeft_WalkingForwards:
-                cursor = WorkRobotWalkLeft;
+                cursor = WorkRobotInstructionProgramDefinitions.FacingLeftWalkingForwards;
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_TryShootingLaserUpRight:
                 cursor = TryFireWorkRobotLaser(
-                    slot, state, next, WorkRobotLaserUpRight,
-                    WorkRobotLaserUpRightAnimation, cameraX, cameraY);
+                    slot, state, next, WorkRobotLaserDefinitions.UpRight,
+                    WorkRobotInstructionProgramDefinitions.FacingRightShotLaserUpRight,
+                    cameraX, cameraY);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_TryShootingLaserUpLeft:
                 cursor = TryFireWorkRobotLaser(
-                    slot, state, next, WorkRobotLaserUpLeft,
-                    WorkRobotLaserUpLeftAnimation, cameraX, cameraY);
+                    slot, state, next, WorkRobotLaserDefinitions.UpLeft,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftShotLaserUpLeft,
+                    cameraX, cameraY);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_TryShootingLaserRight:
                 cursor = TryFireWorkRobotLaser(
-                    slot, state, next, WorkRobotLaserHorizontal,
-                    WorkRobotLaserRightAnimation, cameraX, cameraY);
+                    slot, state, next, WorkRobotLaserDefinitions.Horizontal,
+                    WorkRobotInstructionProgramDefinitions.FacingRightShotLaserRight,
+                    cameraX, cameraY);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_TryShootingLaserLeft:
                 cursor = TryFireWorkRobotLaser(
-                    slot, state, next, WorkRobotLaserHorizontal,
-                    WorkRobotLaserLeftAnimation, cameraX, cameraY);
+                    slot, state, next, WorkRobotLaserDefinitions.Horizontal,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftShotLaserLeft,
+                    cameraX, cameraY);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_TryShootingLaserDownRight:
                 cursor = TryFireWorkRobotLaser(
-                    slot, state, next, WorkRobotLaserDownRight,
-                    WorkRobotLaserDownRightAnimation, cameraX, cameraY);
+                    slot, state, next, WorkRobotLaserDefinitions.DownRight,
+                    WorkRobotInstructionProgramDefinitions.FacingRightShotLaserDownRight,
+                    cameraX, cameraY);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_TryShootingLaserDownLeft:
                 cursor = TryFireWorkRobotLaser(
-                    slot, state, next, WorkRobotLaserDownLeft,
-                    WorkRobotLaserDownLeftAnimation, cameraX, cameraY);
+                    slot, state, next, WorkRobotLaserDefinitions.DownLeft,
+                    WorkRobotInstructionProgramDefinitions.FacingLeftShotLaserDownLeft,
+                    cameraX, cameraY);
                 return true;
             case WorkRobotInstructionCodes.Instruction_Robot_DecrementLaserCooldown:
                 DecrementWorkRobotLaserCooldown(state);
@@ -445,14 +435,14 @@ public sealed partial class RoomEnemySystem
         if (facingLeft)
         {
             robot.CurrentInstruction = samus.XPosition < robot.XPosition
-                ? WorkRobotLeftShotAhead
-                : WorkRobotLeftShotBehind;
+                ? WorkRobotInstructionProgramDefinitions.FacingLeftShotSamusAhead
+                : WorkRobotInstructionProgramDefinitions.FacingLeftShotSamusBehind;
         }
         else
         {
             robot.CurrentInstruction = samus.XPosition >= robot.XPosition
-                ? WorkRobotRightShotAhead
-                : WorkRobotRightShotBehind;
+                ? WorkRobotInstructionProgramDefinitions.FacingRightShotSamusAhead
+                : WorkRobotInstructionProgramDefinitions.FacingRightShotSamusBehind;
         }
         robot.InstructionTimer = 1;
         state.LaserCooldown = unchecked((ushort)(state.LaserCooldown + 0x0040));
@@ -468,18 +458,21 @@ public sealed partial class RoomEnemySystem
         if (_workRobotPaletteAnimationTimer != 0)
             return;
 
-        int recordAddress = 0xa8ccc1 + _workRobotPaletteAnimationTableOffset;
-        if (ReadWord(_bus!, recordAddress) == 0xffff)
-        {
-            _workRobotPaletteAnimationTableOffset = 0;
-            recordAddress = 0xa8ccc1;
-        }
+        _workRobotPaletteAnimationTableOffset =
+            WorkRobotPaletteTimingDefinitions.NormalizeByteOffset(
+                _workRobotPaletteAnimationTableOffset);
+        int record = _workRobotPaletteAnimationTableOffset /
+            WorkRobotPaletteTimingDefinitions.RecordByteCount;
 
         int destination = 128 +
-            ((_workRobotPaletteAnimationPaletteIndex >> 9) & 7) * 16 + 9;
-        for (int color = 0; color < 4; color++)
-            _cgram!.SetColor(destination + color, ReadWord(_bus!, recordAddress + color * 2));
-        _workRobotPaletteAnimationTimer = ReadWord(_bus!, recordAddress + 8);
+            ((_workRobotPaletteAnimationPaletteIndex >> 9) & 7) * 16 +
+            WorkRobotPaletteRomData.FirstAnimatedColor;
+        (TileArtwork?.WorkRobotPaletteCycle ?? throw new InvalidDataException(
+            "Work Robot palette animation requires installed artwork."))
+            .ApplyFrame(_cgram!, record, destination);
+        _workRobotPaletteAnimationTimer =
+            WorkRobotPaletteTimingDefinitions.DurationForByteOffset(
+                _workRobotPaletteAnimationTableOffset);
         _workRobotPaletteAnimationTableOffset = unchecked((ushort)(
             _workRobotPaletteAnimationTableOffset + 10));
     }

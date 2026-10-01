@@ -14,7 +14,7 @@ internal static partial class Program
         var installed = new OamBuffer();
         foreach (var frame in MapSpriteDefinitions.Frames)
         {
-            int pointer = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(bus,
+            int pointer = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
                 MenuPpuState.SpritemapPointerTableAddress + frame.NativeId * 2);
             foreach (ushort x in new ushort[] { 0, 1, 127, 255, 256, 511, 65535 })
             foreach (ushort y in new ushort[] { 0, 1, 127, 128, 223, 224, 255, 65535 })
@@ -27,7 +27,7 @@ internal static partial class Program
                     native.AddRawSmallSprite(12, 34, 56);
                     installed.AddRawSmallSprite(12, 34, 56);
                 }
-                native.AddOnScreenSpritemap(bus, pointer, x, y, (ushort)(palette << 9));
+                DrawImportedSpritemap(bus, native, pointer, x, y, (ushort)(palette << 9));
                 original.Sprites.Draw(frame.NativeId, installed, x, y, (ushort)(palette << 9));
                 AssertEqual(native.NextByteOffset, installed.NextByteOffset, "map sprite count/capacity matches native");
                 native.FinalizeFrame(); installed.FinalizeFrame();
@@ -52,7 +52,7 @@ internal static partial class Program
         }
         var vram = new SnesVram(); original.Sprites.LoadArtworkTo(vram, MapSpriteFormat.FileSelectDestination);
         AssertTrue(vram.Bytes.Slice(MapSpriteFormat.FileSelectDestination, MapSpriteFormat.ByteCount).SequenceEqual(
-            RomDataReader.ReadFixedBank(bus, MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount)), "map OBJ PNG round-trips native characters exactly");
+            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount)), "map OBJ PNG round-trips native characters exactly");
         VerifyInstalledFileSelectMenu(bus, new MapSpriteReadGuard(bus), original, original);
 
         Directory.CreateDirectory(overrides);
@@ -114,9 +114,11 @@ internal static partial class Program
             var guard = new MapSpriteReadGuard(bus);
             var system = new Bank80SystemState(); system.SetAreaMapAcquired(AreaId.WreckedShip);
             system.LoadExploredMapBytes(Enumerable.Repeat((byte)255, 7 * 256).ToArray());
-            var marker = new FileSelectStationMarker(bus, AreaId.WreckedShip, 0);
+            var marker = new FileSelectStationMarker(bus, AreaId.WreckedShip, 0,
+                original.SaveMarkers);
             var room = new FileSelectRoomMapGraphics(guard, system, AreaId.WreckedShip, mapPresentation: original);
-            var nativeRoom = new FileSelectRoomMapGraphics(bus, system, AreaId.WreckedShip);
+            var nativeRoom = new FileSelectRoomMapGraphics(bus, system,
+                AreaId.WreckedShip, mapPresentation: original);
             var before = nativeRoom.Render(0, 0, marker);
             AssertTrue(before.AsSpan().SequenceEqual(room.Render(0, 0, marker)), "stock map sprite pixels match with source reads blocked");
             room.BindMapPresentation(replacement);
@@ -125,7 +127,8 @@ internal static partial class Program
             room = DebuggerObjectGraphSerializer.Deserialize<FileSelectRoomMapGraphics>(capture);
             room.BindMapPresentation(original);
             AssertTrue(before.AsSpan().SequenceEqual(room.Render(0, 0, marker)), "restored sprite resources bind current content");
-            var pauseNative = new PauseMenuState(bus, new SamusState(), system, AreaId.WreckedShip, 19, 20);
+            var pauseNative = new PauseMenuState(bus, new SamusState(), system,
+                AreaId.WreckedShip, 19, 20, mapPresentation: original);
             var pause = new PauseMenuState(guard, new SamusState(), system, AreaId.WreckedShip, 19, 20, mapPresentation: original);
             var pauseBefore = pauseNative.Render();
             AssertTrue(pauseBefore.AsSpan().SequenceEqual(pause.Render()), "pause map sprite pixels match with source reads blocked");
@@ -136,7 +139,17 @@ internal static partial class Program
         }
     }
 
-    private sealed class MapSpriteReadGuard : ISnesAddressSpace
+    /// <summary>
+    /// Import-only spritemap oracle shared by map and pause-UI parity checks. Gameplay
+    /// OAM cannot read immutable cartridge sprites after installation.
+    /// </summary>
+    private static void DrawImportedSpritemap(ISnesAddressSpace bus, OamBuffer oam,
+        int address, ushort originX, ushort originY, ushort paletteBits,
+        bool originIsOnScreen = true) => ImportedSpritemapOracle.DrawGeneric(
+            CartridgeImportSource.Require(bus), oam, address, originX, originY,
+            paletteBits, originIsOnScreen);
+
+    private sealed class MapSpriteReadGuard : ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> forbidden = new();
@@ -148,13 +161,32 @@ internal static partial class Program
             foreach (var frame in MapSpriteDefinitions.Frames)
             {
                 int entry = MenuPpuState.SpritemapPointerTableAddress + frame.NativeId * 2;
-                int pointer = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(source, entry);
-                Add(entry, 2); Add(pointer, 2 + 5 * RomDataReader.ReadWordFixedBank(source, pointer));
+                int pointer = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), entry);
+                Add(entry, 2); Add(pointer, 2 + 5 * RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), pointer));
             }
             void Add(int start, int count) { for (int index = 0; index < count; index++) forbidden.Add(start + index); }
         }
-        public byte ReadByte(int address) => forbidden.Contains(address)
-            ? throw new InvalidOperationException($"Installed map read migrated sprite data at {address:X6}.") : source.ReadByte(address);
+        private void RejectSpriteSource(int address)
+        {
+            if (forbidden.Contains(address))
+                throw new InvalidOperationException($"Installed map read migrated sprite data at {address:X6}.");
+        }
+        public byte ReadByte(int address)
+        {
+            RejectSpriteSource(address);
+            return source.ReadByte(address);
+        }
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectSpriteSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Map-sprite guard source does not expose WRAM.")).ReadWorkRamByte(address);
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Map-sprite guard source does not expose SRAM.")).ReadSaveRamByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

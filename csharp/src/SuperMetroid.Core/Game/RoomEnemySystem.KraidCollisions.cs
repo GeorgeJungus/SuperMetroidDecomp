@@ -53,7 +53,7 @@ public sealed partial class RoomEnemySystem
         int hitCount = 0;
         foreach (SamusProjectileSlot shot in projectiles.Slots.Reverse())
         {
-            if (!shot.IsActive)
+            if (!shot.HasEnemyCollisionPayload)
                 continue;
 
             ushort projectileType = shot.Type;
@@ -69,7 +69,7 @@ public sealed partial class RoomEnemySystem
 
                 if (packedProjectileType.IsChargedBeam)
                     state.MouthFlags |= 1;
-                byte vulnerability = ReadProjectileVulnerability(bus, body, projectileType);
+                byte vulnerability = ReadProjectileVulnerability(body, projectileType);
                 int damage = (projectileDamage >> 1) * (vulnerability & 0x7f);
                 if (damage != 0)
                 {
@@ -113,18 +113,8 @@ public sealed partial class RoomEnemySystem
         ushort hitboxPointer,
         SamusProjectileSlot shot)
     {
-        short left, top, bottom;
-        if (KraidMouthHitboxes.IsDefined(hitboxPointer))
-            (left, top, _, bottom) = KraidMouthHitboxes.Resolve(hitboxPointer);
-        else
-        {
-            // Non-catalog pointers can address mutable low-bank memory. Preserve
-            // that address-space behavior rather than coercing them to a fixed box.
-            int address = 0xa70000 | hitboxPointer;
-            left = unchecked((short)ReadWord(_bus!, address));
-            top = unchecked((short)ReadWord(_bus!, address + 2));
-            bottom = unchecked((short)ReadWord(_bus!, address + 6));
-        }
+        (short left, short top, short bottom) =
+            KraidMouthHitboxes.ResolveCollision(_bus!, hitboxPointer);
         int leftBoundary = body.XPosition + left;
         int topBoundary = body.YPosition + top;
         int bottomBoundary = body.YPosition + bottom;

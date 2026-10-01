@@ -152,38 +152,17 @@ public static class SamusMovementRomData
     /// <summary>Liquid damage, splashes, footsteps, and atmospheric-effect animation data.</summary>
     public static class Environment
     {
-        /// <summary>Running animation frames that emit a footstep atmospheric effect.</summary>
-        public const int RunningFootstepFrames = 0x90a424;
-
-        /// <summary>Movement-type table selecting grounded versus airborne water splashes.</summary>
-        public const int WaterSplashTypes = 0x9081a4;
-
-        /// <summary>Crateria room-index table selecting special footstep types.</summary>
-        public const int CrateriaFootstepTypes = 0x90edc9;
-
-        /// <summary>Per-frame fractional lava damage.</summary>
-        public const int LavaSubdamagePerFrame = 0x909e8b;
-
-        /// <summary>Per-frame whole lava damage.</summary>
-        public const int LavaDamagePerFrame = 0x909e8d;
-
-        /// <summary>Per-frame fractional acid damage.</summary>
-        public const int AcidSubdamagePerFrame = 0x909e8f;
-
-        /// <summary>Per-frame whole acid damage.</summary>
-        public const int AcidDamagePerFrame = 0x909e91;
-
-        /// <summary>Room-index flags controlling rain and other atmospheric effects.</summary>
-        public const int RoomAtmosphericEffectFlags = 0x91f0f3;
-
-        /// <summary>Animation-timer-list pointers indexed by atmospheric-effect type.</summary>
-        public const int AtmosphericAnimationTimerListPointers = 0x908b93;
-
-        /// <summary>Animation frame counts indexed by atmospheric-effect type.</summary>
-        public const int AtmosphericAnimationFrameCounts = 0x908bef;
-
         /// <summary>Direct OAM attribute-list pointers indexed by atmospheric-effect type.</summary>
         public const int AtmosphericSpriteAttributeListPointers = 0x908bff;
+
+        /// <summary>Four words per authored direct small-OBJ effect list at $90:8C0F/$90:8C17.</summary>
+        public const int DirectAtmosphericFrameCount = 4;
+
+        /// <summary>Retail type-one direct small-OBJ attribute list at $90:8C0F.</summary>
+        public const ushort TypeOneAtmosphericAttributes = 0x8c0f;
+
+        /// <summary>Retail shared type-four/six/seven attribute list at $90:8C17.</summary>
+        public const ushort SharedAtmosphericAttributes = 0x8c17;
     }
 
     /// <summary>Bank-$94 slope response and alignment tables shared by movement/collision.</summary>
@@ -193,6 +172,7 @@ public static class SamusMovementRomData
         public const int HorizontalMultipliers = 0x948586;
 
         /// <summary>Sixteen-pixel height profiles indexed by non-square slope shape.</summary>
+        /// <remarks>Physical alias of <see cref="SlopeHeightDefinitions.Read"/>. Proof: #625 / #914.</remarks>
         public const int AlignmentHeights = 0x948b2b;
     }
 }

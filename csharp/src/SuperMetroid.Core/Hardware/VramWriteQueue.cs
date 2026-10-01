@@ -90,10 +90,10 @@ public sealed class VramWriteQueue
     /// Executes every queued transfer in insertion order, then clears the table just as
     /// the NMI consumer does at <c>$80:8CC9</c>.
     /// </summary>
-    public void DrainTo(SnesVram vram, ISnesAddressSpace bus, IVramAssetProvider? assets = null)
+    public void DrainTo(SnesVram vram, ISnesMutableMemory memory, IVramAssetProvider? assets = null)
     {
         ArgumentNullException.ThrowIfNull(vram);
-        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(memory);
 
         // Use an index rather than foreach to make append-during-drain behavior explicit:
         // this object is single-threaded like the original main-loop/NMI handshake.
@@ -101,7 +101,15 @@ public sealed class VramWriteQueue
         {
             VramWriteEntry entry = _entries[index];
             if (entry.AssetId == VramAssetId.None)
-                vram.ExecuteQueuedWrite(bus, entry.SourceAddress, entry.SizeInBytes, entry.EncodedVramDestination);
+            {
+                if (assets is IInstalledArtworkTransferSource artwork &&
+                    artwork.TryResolve(entry.SourceAddress, entry.SizeInBytes,
+                        out ReadOnlyMemory<byte> selected))
+                    vram.ExecuteQueuedAssetWrite(selected.Span, entry.EncodedVramDestination);
+                else
+                    vram.ExecuteQueuedMemoryWrite(memory, entry.SourceAddress, entry.SizeInBytes,
+                        entry.EncodedVramDestination);
+            }
             else
             {
                 if (assets is null) throw new InvalidOperationException($"Queued VRAM asset {entry.AssetId} has no bound provider.");

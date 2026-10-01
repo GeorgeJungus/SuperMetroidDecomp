@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -11,26 +11,38 @@ internal sealed class EndingLogo
     private readonly IntroDiscoverySprite[] actors = new IntroDiscoverySprite[4];
     private readonly int[] speeds = [EndingLogoDefinitions.InitialSpeed, EndingLogoDefinitions.InitialSpeed];
     private readonly bool[] settled = new bool[2];
+    [NonSerialized] private EndingPaletteCatalog? paletteArtwork;
     public bool CrossfadeStarted { get; private set; }
     public int PaletteStep { get; private set; }
     public bool Completed => PaletteStep == EndingLogoDefinitions.PaletteSteps;
 
-    public EndingLogo(ISnesAddressSpace bus, SnesCgram cgram, Action landed)
+    public EndingLogo(ISnesAddressSpace bus, SnesCgram cgram, Action landed,
+        EndingPaletteCatalog? paletteArtwork = null)
     {
         this.bus = bus;
         this.landed = landed;
+        this.paletteArtwork = paletteArtwork;
         for (int i = 0; i < actors.Length; i++)
         {
             var origin = EndingLogoDefinitions.Origin(i);
-            ushort list = RomDataReader.ReadWordFixedBank(bus,
-                IntroCinematicRomData.Banks.CinematicCode | (EndingLogoDefinitions.Actors[i] + 4));
-            actors[i] = new IntroDiscoverySprite(origin.X, origin.Y, SnesObjPalettes.Index7.Raw, list);
+            EndingLogoActorDefinition definition = EndingLogoDefinitions.Actor(i);
+            actors[i] = new IntroDiscoverySprite(
+                origin.X,
+                origin.Y,
+                SnesObjPalettes.Index7.Raw,
+                definition.InstructionList);
+            actors[i].PreInstructionPointerForDiscovery(definition.PreInstruction);
         }
         for (int i = 0; i < 16; i++) cgram.SetColor(16 + i, 0);
-        cgram.LoadFromBus(bus, EndingLogoDefinitions.InitialPalette, 16, 240);
+        (paletteArtwork ?? throw new InvalidOperationException(
+            "Ending logo requires installed palette artwork."))
+            [EndingPaletteId.LogoInitial].LoadTo(cgram, 0, 16, 240);
     }
 
-    public void Step(SnesCgram cgram)
+    /// <summary>Restored scene state keeps its current CGRAM; only future transfers change.</summary>
+    public void BindPaletteArtwork(EndingPaletteCatalog? value) => paletteArtwork = value;
+
+    public void Step(SnesCgram cgram, Func<ushort, ushort>? instructionWord = null)
     {
         if (Completed) throw new InvalidOperationException("Completed logo must hand off to percentage text.");
         // The cinematic function runs before sprite instructions, so the first palette
@@ -39,18 +51,18 @@ internal sealed class EndingLogo
         {
             for (int palette = 0; palette < 2; palette++)
             {
-                int pointer = RomDataReader.ReadWordFixedBank(bus,
-                    EndingLogoDefinitions.PaletteTable + PaletteStep * 4 + palette * 2);
                 for (int i = 15; i >= 0; i--)
                     cgram.SetColor((palette == 0 ? 16 : 240) + i,
-                        RomDataReader.ReadWordFixedBank(bus, (IntroCinematicRomData.Banks.Spritemaps << 16) | (pointer - (15 - i) * 2)));
+                        (paletteArtwork ?? throw new InvalidOperationException(
+                            "Ending logo requires installed palette artwork."))
+                            [EndingPaletteId.LogoCrossfade].Color((PaletteStep * 2 + palette) * 16 + i));
             }
             if (++PaletteStep == EndingLogoDefinitions.PaletteSteps) return;
         }
         for (int i = 0; i < actors.Length; i++)
         {
             if (i < 2 && !settled[i]) MoveHalf(i);
-            actors[i].Step(bus, Instruction);
+            actors[i].Step(bus, Instruction, instructionWord);
         }
     }
 
@@ -77,12 +89,13 @@ internal sealed class EndingLogo
         return cursor;
     }
 
-    public OamBuffer Draw()
+    public OamBuffer Draw(EndingLogoSpritePresentation? installedArt = null)
     {
         var oam = new OamBuffer(); oam.BeginFrame();
         if (!Completed)
             foreach (var actor in actors)
-                actor.Draw(bus, oam, EndingLogoDefinitions.Camera, EndingLogoDefinitions.Camera);
+                actor.Draw(bus, oam, EndingLogoDefinitions.Camera,
+                    EndingLogoDefinitions.Camera, installedArt);
         oam.FinalizeFrame(); return oam;
     }
 }

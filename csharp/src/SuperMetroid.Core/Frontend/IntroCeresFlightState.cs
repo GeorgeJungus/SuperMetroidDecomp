@@ -2,20 +2,12 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>Initial native Mode 7 leg of Samus's flight toward Ceres station.</summary>
 internal sealed class IntroCeresFlightState
 {
-    private const int PaletteAddress = 0x8ce5e9;
-    private const int Mode7CharacterAddress = 0x95a82f;
-    private const int Mode7TilemapAddress = 0x96fe69;
-    private const int ObjectCharacterAddress = 0x96d10a;
-    private const ushort SpaceColonyTilemapWord = 0x5c00;
-    private const ushort SpaceColonyCharacterWord = 0x6000;
-
     // `$8C:D629` writes one English character into BG1 every $10 frames. These are
     // complete SNES tilemap words: bit $2000 selects BG1's high-priority plane and the
     // low ten bits select the already-resident character from the cinematic OBJ set.
@@ -37,16 +29,12 @@ internal sealed class IntroCeresFlightState
     private readonly ISnesAddressSpace bus;
     private readonly SnesVram vram = new();
     private readonly SnesCgram cgram = new();
-    private readonly byte[] tilemap;
+    private byte[] tilemap;
+    [NonSerialized] private CeresFlightSpritePresentation? spriteArtwork;
+    [NonSerialized] private CeresFlightActorLayout? actorLayout;
     private readonly ushort[] spaceColonyTilemap = new ushort[0x400];
-    private readonly IntroDiscoverySprite stars = new(
-        xPosition: 0x0070,
-        yPosition: 0x0057,
-        paletteBits: SnesObjPalettes.Index4.PaletteBits,
-        instructionPointer: CinematicCodePointers.Lists.CeresStars)
-    {
-        GeneralTimer = 0xfc00,
-    };
+    private readonly IntroDiscoverySprite stars =
+        CreateActor(CeresFlightActorDefinitions.FrontStars);
 
     private ushort backgroundX = 0xffb8;
     private ushort backgroundXSubPosition;
@@ -65,25 +53,56 @@ internal sealed class IntroCeresFlightState
     private bool spaceColonyHoldStarted;
     private int fadeDelay;
 
-    public IntroCeresFlightState(ISnesAddressSpace bus)
+    public IntroCeresFlightState(ISnesAddressSpace bus, CeresFlightArtworkCatalog? artwork = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+        spriteArtwork = artwork?.Sprites;
+        actorLayout = artwork?.Actors;
 
-        byte[] characters = RomDataReader.Decompress(bus, Mode7CharacterAddress, maximumOutputBytes: 0x4000);
-        tilemap = RomDataReader.Decompress(bus, Mode7TilemapAddress, maximumOutputBytes: 0x1000);
-        byte[] objectCharacters = RomDataReader.Decompress(bus, ObjectCharacterAddress, maximumOutputBytes: 0x4000);
-        RequireMinimum(characters, 0x4000, "gunship/Ceres Mode 7 characters");
-        RequireMinimum(tilemap, 0x0300, "gunship front Mode 7 tilemap");
-        RequireMinimum(objectCharacters, 0x4000, "space/Ceres OBJ characters");
+        CeresFlightArtworkCatalog content = artwork ?? throw new InvalidOperationException(
+            "Ceres approach requires installed cinematic artwork.");
+        byte[] characters = content.Mode7Characters.ToArray();
+        tilemap = content.Mode7Maps.ToArray();
+        byte[] objectCharacters = content.ObjectCharacters.ToArray();
+        RequireMinimum(characters, CeresFlightRomData.Vram.Mode7CharacterByteCount,
+            "gunship/Ceres Mode 7 characters");
+        RequireMinimum(tilemap, CeresFlightRomData.Vram.Mode7MapByteCount,
+            "gunship front/rear Mode 7 tilemaps");
+        RequireMinimum(objectCharacters, CeresFlightRomData.Vram.ObjectCharacterByteCount,
+            "space/Ceres OBJ characters");
 
         // $BCCD writes all $4000 character bytes to $2119, fills every corresponding low
         // byte with tile $8C, then overwrites only the front-view map's first $300 bytes.
-        vram.LoadMode7CharacterBytes(characters.AsSpan(0, 0x4000));
-        vram.FillMode7MapBytes(0x8c, 0x4000);
-        vram.LoadMode7MapBytes(tilemap.AsSpan(0, 0x0300));
-        vram.LoadBytes(0xc000, objectCharacters.AsSpan(0, 0x4000));
-        cgram.LoadFromBus(bus, PaletteAddress);
+        vram.LoadMode7CharacterBytes(characters.AsSpan(0,
+            CeresFlightRomData.Vram.Mode7CharacterByteCount));
+        vram.FillMode7MapBytes(CeresFlightRomData.Vram.Mode7BlankMapTile,
+            CeresFlightRomData.Vram.Mode7MapFillWordCount);
+        vram.LoadMode7MapBytes(tilemap.AsSpan(0,
+            CeresFlightRomData.Vram.Mode7MapSliceByteCount));
+        vram.LoadBytes(CeresFlightRomData.Vram.ObjectCharacterDestinationByte,
+            objectCharacters.AsSpan(0, CeresFlightRomData.Vram.ObjectCharacterByteCount));
+        content.Palette.LoadTo(cgram);
         Phase = IntroCeresFlightPhase.WaitForMusicQueue;
+    }
+
+    /// <summary>Reapplies current external art and palette without resetting the live flight phase.</summary>
+    public void BindArtwork(CeresFlightArtworkCatalog? artwork)
+    {
+        spriteArtwork = artwork?.Sprites;
+        actorLayout = artwork?.Actors;
+        if (artwork is null) return;
+        tilemap = artwork.Mode7Maps.ToArray();
+        vram.LoadMode7CharacterBytes(artwork.Mode7Characters.Span);
+        vram.FillMode7MapBytes(CeresFlightRomData.Vram.Mode7BlankMapTile,
+            CeresFlightRomData.Vram.Mode7MapFillWordCount);
+        int mapOffset = Phase is IntroCeresFlightPhase.WaitForMusicQueue or
+            IntroCeresFlightPhase.FlyingIntoCamera
+            ? 0 : CeresFlightRomData.Vram.Mode7MapSliceByteCount;
+        vram.LoadMode7MapBytes(tilemap.AsSpan(mapOffset,
+            CeresFlightRomData.Vram.Mode7MapSliceByteCount));
+        vram.LoadBytes(CeresFlightRomData.Vram.ObjectCharacterDestinationByte,
+            artwork.ObjectCharacters.Span);
+        artwork.Palette.LoadTo(cgram);
     }
 
     public IntroCeresFlightPhase Phase { get; private set; }
@@ -136,7 +155,7 @@ internal sealed class IntroCeresFlightState
             IntroCeresFlightPhase.FadeOut)
             StepRearViewActors();
         else if (Phase != IntroCeresFlightPhase.Finished)
-            stars.Step(bus);
+            stars.Step(bus, instructionWord: CeresFlightSpriteInstructionDefinitions.ReadWord);
     }
 
     public Rgba32[] Render()
@@ -199,7 +218,8 @@ internal sealed class IntroCeresFlightState
         var layers = new List<RenderLayer> { new ObjPriorityRenderLayer(0) };
         if (Phase is IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut or IntroCeresFlightPhase.Finished)
         {
-            var caption = new Bg4BppRenderLayer(SpaceColonyTilemapWord, SpaceColonyCharacterWord, 0, 0, 32, 32, false);
+            var caption = new Bg4BppRenderLayer(CeresFlightRomData.Layers.SpaceColonyTilemapWord,
+                CeresFlightRomData.Layers.SpaceColonyCharacterWord, 0, 0, 32, 32, false);
             layers.Add(caption);
             layers.Add(new ObjPriorityRenderLayer(1));
             layers.Add(caption with { Priority = true });
@@ -226,8 +246,9 @@ internal sealed class IntroCeresFlightState
         var oam = new OamBuffer();
         oam.BeginFrame();
         if (Phase is IntroCeresFlightPhase.FlyingTowardCeres or IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut)
-            foreach (IntroDiscoverySprite actor in rearViewActors) actor.Draw(bus, oam);
-        else stars.Draw(bus, oam);
+            foreach (IntroDiscoverySprite actor in rearViewActors)
+                actor.Draw(bus, oam, installedArt: spriteArtwork);
+        else stars.Draw(bus, oam, installedArt: spriteArtwork);
         oam.FinalizeFrame();
         return oam;
     }
@@ -237,29 +258,34 @@ internal sealed class IntroCeresFlightState
         // $BE22 queues the second $300-byte map immediately behind the front view in the
         // same decompressed stream. Only low bytes change; the shared character plane and
         // the surrounding tile-$8C star field remain resident.
-        vram.LoadMode7MapBytes(tilemap.AsSpan(0x0300, 0x0300));
+        vram.LoadMode7MapBytes(tilemap.AsSpan(CeresFlightRomData.Vram.Mode7MapSliceByteCount,
+            CeresFlightRomData.Vram.Mode7MapSliceByteCount));
         backgroundX = 0xffe0;
         backgroundXSubPosition = 0;
         backgroundY = 0xff80;
         backgroundYSubPosition = 0;
         angle = SnesAngle.FromTableIndex(0x20);
 
-        // These five slots are the exact $BE3B-$BE5C spawn order. Their list pointers and
-        // initial positions come from definitions $CF39/$CE85/$CE8B/$CE91/$CF0F; keeping
-        // each as the shared bank-$8B interpreter preserves its ROM spritemap selection.
-        rearViewActors =
-        [
-            CreateRearActor(0x0050, 0x009f, SnesObjPalettes.Index4,
-                CinematicCodePointers.Lists.CeresExplosionLargeAsteroids),
-            CreateRearActor(0x0074, 0x00a0, SnesObjPalettes.Index6,
-                CinematicCodePointers.Lists.CeresUnderAttack),
-            CreateRearActor(0x0080, 0x0060, SnesObjPalettes.Index4,
-                CinematicCodePointers.Lists.CeresSmallAsteroids),
-            CreateRearActor(0x00e0, 0x0057, SnesObjPalettes.Index4,
-                CinematicCodePointers.Lists.CeresPurpleSpaceVortex),
-            CreateRearActor(0xffe0, 0x0057, SnesObjPalettes.Index4,
-                CinematicCodePointers.Lists.CeresStars),
-        ];
+        // These five slots are the exact $BE3B-$BE5C spawn order. Their visual lists
+        // remain cartridge streams; the compiled definitions supply callback identity,
+        // initializer results and the physical motion applied by StepRearViewActors.
+        rearViewActors = Enumerable.Range(0, CeresFlightActorDefinitions.RearViewActorCount)
+            .Select(index =>
+            {
+                CeresFlightActorDefinition definition =
+                    CeresFlightActorDefinitions.RearViewActor(index);
+                if (actorLayout is { } layout)
+                {
+                    CeresFlightActorPlacement placement = layout[index];
+                    definition = definition with
+                    {
+                        X = checked((ushort)placement.X),
+                        Y = checked((ushort)placement.Y),
+                    };
+                }
+                return CreateActor(definition);
+            })
+            .ToArray();
 
         // CGADSUB=$31 adds the fixed colour to BG1, OBJ, and backdrop. $BE09 begins at
         // white and $BFDA removes one five-bit component step per frame until black.
@@ -269,11 +295,19 @@ internal sealed class IntroCeresFlightState
         Phase = IntroCeresFlightPhase.FlyingTowardCeres;
     }
 
-    private static IntroDiscoverySprite CreateRearActor(
-        ushort x,
-        ushort y,
-        SnesObjAttributeWord palette,
-        ushort instructionPointer) => new(x, y, palette, instructionPointer);
+    private static IntroDiscoverySprite CreateActor(CeresFlightActorDefinition definition)
+    {
+        var actor = new IntroDiscoverySprite(
+            definition.X,
+            definition.Y,
+            definition.Attributes,
+            definition.InstructionList)
+        {
+            GeneralTimer = definition.InitialTimer,
+        };
+        actor.PreInstructionPointerForDiscovery(definition.ActivePreInstruction);
+        return actor;
+    }
 
     private void StepFlyingTowardCeres()
     {
@@ -337,7 +371,8 @@ internal sealed class IntroCeresFlightState
         (int column, ushort tile) = SpaceColonyLetters[spaceColonyLetterIndex++];
         const int CaptionRow = 0x18;
         spaceColonyTilemap[CaptionRow * 32 + column] = tile;
-        vram.ExecuteWordTransfer(spaceColonyTilemap, SpaceColonyTilemapWord, 1);
+        vram.ExecuteWordTransfer(spaceColonyTilemap,
+            CeresFlightRomData.Layers.SpaceColonyTilemapWord, 1);
     }
 
     private void StepFadeOut()
@@ -370,8 +405,8 @@ internal sealed class IntroCeresFlightState
         Rgba32[] caption = SnesBgTilemapRenderer.Render4BppViewport(
             vram,
             cgram,
-            SpaceColonyTilemapWord,
-            SpaceColonyCharacterWord,
+            CeresFlightRomData.Layers.SpaceColonyTilemapWord,
+            CeresFlightRomData.Layers.SpaceColonyCharacterWord,
             horizontalScroll: 0,
             verticalScroll: 0,
             width: 256,
@@ -387,23 +422,19 @@ internal sealed class IntroCeresFlightState
         for (int index = 0; index < rearViewActors.Length; index++)
         {
             IntroDiscoverySprite actor = rearViewActors[index];
-            switch (index)
+            CeresFlightActorDefinition definition =
+                CeresFlightActorDefinitions.RearViewActor(index);
+            if (actor.PreInstructionPointer != definition.ActivePreInstruction)
             {
-                case 0:
-                    AddWrappedX(actor, 0x4000); // $BF35: +0.4000, modulo $200.
-                    break;
-                case 1:
-                    AddWrappedX(actor, 0x1000); // $BF5F: +0.1000, modulo $200.
-                    break;
-                case 2:
-                    AddWrappedX(actor, 0x0800); // $BF89: +0.0800, modulo $200.
-                    break;
-                case 3:
-                case 4:
-                    AddSignedX(actor, unchecked((int)0xffff_e000)); // $BFC6: -0.2000.
-                    break;
+                throw new InvalidDataException(
+                    $"Ceres flight actor {index} names invalid pre-instruction " +
+                    $"$8B:{actor.PreInstructionPointer:X4}.");
             }
-            actor.Step(bus);
+            if (definition.WrapX)
+                AddWrappedX(actor, unchecked((ushort)definition.HorizontalDelta));
+            else
+                AddSignedX(actor, definition.HorizontalDelta);
+            actor.Step(bus, instructionWord: CeresFlightSpriteInstructionDefinitions.ReadWord);
         }
     }
 
@@ -457,7 +488,15 @@ internal sealed class IntroCeresFlightState
     {
         // BEBE adds $0080 to a signed 8.8 speed, then applies that same growing delta to
         // the star actor and both Mode 7 offsets. This is why the ship rush feels diagonal.
-        stars.GeneralTimer = unchecked((ushort)(stars.GeneralTimer + 0x0080));
+        if (stars.PreInstructionPointer !=
+            CeresFlightActorDefinitions.FrontStars.ActivePreInstruction)
+        {
+            throw new InvalidDataException(
+                $"Ceres front stars name invalid pre-instruction " +
+                $"$8B:{stars.PreInstructionPointer:X4}.");
+        }
+        stars.GeneralTimer = unchecked((ushort)(stars.GeneralTimer +
+            CeresFlightActorDefinitions.FrontStarAcceleration));
         ushort velocity = stars.GeneralTimer;
         ushort starX = stars.XPosition;
         ushort starXSub = stars.XSubPosition;

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -131,12 +132,12 @@ public sealed partial class RoomEnemySystem
         for (int color = 0; color < 16; color++)
             _cgram!.SetColor(
                 112 + color,
-                ReadWord(_bus!, EnemyRomTablePointers.Kraid.DeathArmPaletteWords + color * 2));
+                ReadKraidColor(KraidPaletteSource.DeathArm, color));
         _slots[1].CurrentInstruction = KraidArmRetractedInstruction;
         _slots[1].InstructionTimer = 1;
         body.VariableA = (ushort)KraidAiFunction.DeathFadeOut;
-        body.VariableB = 0x976c;
-        body.VariableC = KraidHeadTimers.Death;
+        body.VariableB = KraidHeadInstructionDefinitions.DeathContinuation;
+        body.VariableC = KraidHeadInstructionDefinitions.DeathEntryTimer;
         state.RoomBackgroundFadeStep = 0;
         foreach (int slot in new[] { 2, 3, 4, 6, 7 })
         {
@@ -228,9 +229,6 @@ public sealed partial class RoomEnemySystem
         if ((uint)transferIndex >= KraidBackgroundRomData.StandardBg3TransferCount)
             throw new ArgumentOutOfRangeException(nameof(transferIndex));
 
-        int sourceAddress = checked(
-            KraidBackgroundRomData.StandardBg3TilesAddress +
-            transferIndex * KraidBackgroundRomData.StandardBg3TransferBytes);
         ushort destinationWord = checked((ushort)(
             KraidBackgroundRomData.StandardBg3VramWord +
             transferIndex * (KraidBackgroundRomData.StandardBg3TransferBytes / 2)));
@@ -240,21 +238,15 @@ public sealed partial class RoomEnemySystem
         // records so NMI owns visibility. Isolated enemy audits have no NMI/queue owner;
         // executing that one frame's transfer directly preserves the identical bytes and
         // keeps their per-frame sequencing observable without fabricating a host queue.
+        HudTileAtlas hud = HudTileArtwork ?? throw new InvalidDataException(
+            "Installed Kraid death restoration has no standard BG3 artwork.");
         if (vramWriteQueue is not null)
-        {
-            vramWriteQueue.Enqueue(
-                KraidBackgroundRomData.StandardBg3TransferBytes,
-                sourceAddress,
-                destinationWord);
-        }
+            vramWriteQueue.EnqueueAsset(
+                KraidBackgroundRomData.StandardBg3AssetForQuarter(transferIndex),
+                KraidBackgroundRomData.StandardBg3TransferBytes, destinationWord);
         else
-        {
-            _vram!.ExecuteQueuedWrite(
-                _bus!,
-                sourceAddress,
-                KraidBackgroundRomData.StandardBg3TransferBytes,
+            _vram!.ExecuteQueuedAssetWrite(hud.KraidRestoreQuarter(transferIndex).Span,
                 destinationWord);
-        }
 
         state.DeathBg3TransferCount++;
         body.VariableA = (ushort)next;

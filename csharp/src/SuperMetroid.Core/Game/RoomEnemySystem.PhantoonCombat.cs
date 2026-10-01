@@ -9,15 +9,13 @@ namespace SuperMetroid.Core.Game;
 public sealed partial class RoomEnemySystem
 {
     private const ushort PhantoonInvulnerableBodyInstruction =
-        PhantoonInstructionLists.InvulnerableBody;
+        PhantoonInstructionProgramDefinitions.InvulnerableBody;
     private const ushort PhantoonEyeHitboxBodyInstruction =
-        PhantoonInstructionLists.EyeHitboxBody;
+        PhantoonInstructionProgramDefinitions.EyeHitboxBody;
     private const ushort PhantoonFullHitboxBodyInstruction =
-        PhantoonInstructionLists.FullHitboxBody;
-    private const ushort PhantoonEyeClosedInstruction = PhantoonInstructionLists.EyeClosed;
-    private const ushort PhantoonEyeCenteredInstruction = PhantoonInstructionLists.EyeCentered;
-    private const int PhantoonEyeDirectionTable = 0xa7d40d;
-    private const int PhantoonFadeOutPalette = 0xa7ca41;
+        PhantoonInstructionProgramDefinitions.FullHitboxBody;
+    private const ushort PhantoonEyeCloseInstruction = PhantoonInstructionProgramDefinitions.EyeClose;
+    private const ushort PhantoonEyeCenteredInstruction = PhantoonInstructionProgramDefinitions.EyeballCentered;
 
     /// <summary>Ports the eye-open vulnerable window at $A7:D60D.</summary>
     private void RunPhantoonEyeTracking(
@@ -34,7 +32,7 @@ public sealed partial class RoomEnemySystem
             {
                 body.VariableF = (ushort)PhantoonAiFunction.NoOperation;
                 InstallPhantoonInstruction(body, PhantoonInvulnerableBodyInstruction);
-                InstallPhantoonInstruction(state.Eye!, PhantoonInstructionLists.EyeOpening);
+                InstallPhantoonInstruction(state.Eye!, PhantoonInstructionProgramDefinitions.EyeCloseAndPickNewPattern);
                 body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
 
                 // This flag makes PickNewPhantoonPattern choose the initial flame-rain
@@ -78,7 +76,7 @@ public sealed partial class RoomEnemySystem
         state.SemiTransparencyLayerFlags |= 0x4000;
         InstallPhantoonInstruction(body, PhantoonInvulnerableBodyInstruction);
         RoomEnemySlot eye = state.Eye!;
-        InstallPhantoonInstruction(eye, PhantoonEyeClosedInstruction);
+        InstallPhantoonInstruction(eye, PhantoonEyeCloseInstruction);
         body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
         eye.VariableF = 0;
         state.Tentacles!.VariableB = 0;
@@ -190,7 +188,7 @@ public sealed partial class RoomEnemySystem
         body.VariableF = (ushort)PhantoonAiFunction.FadeOutDuringFlameRain;
         state.Eye!.VariableF = 0;
         InstallPhantoonInstruction(body, PhantoonInvulnerableBodyInstruction);
-        InstallPhantoonInstruction(state.Eye, PhantoonEyeClosedInstruction);
+        InstallPhantoonInstruction(state.Eye, PhantoonEyeCloseInstruction);
         body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
         state.SemiTransparencyLayerFlags |= 0x4000;
     }
@@ -307,7 +305,7 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        InstallPhantoonInstruction(state.Eye, PhantoonEyeClosedInstruction);
+        InstallPhantoonInstruction(state.Eye, PhantoonEyeCloseInstruction);
         state.Eye.VariableF = 0;
         body.VariableF = (ushort)PhantoonAiFunction.FadeOutAfterRage;
     }
@@ -402,6 +400,10 @@ public sealed partial class RoomEnemySystem
             body.YPosition = 216;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "Retains instance ownership inside the native Phantoon phase dispatcher without forcing unrelated phase methods static.")]
     private void PointPhantoonEyeAtSamus(
         RoomEnemySlot body,
         RoomEnemySlot eye,
@@ -421,7 +423,7 @@ public sealed partial class RoomEnemySystem
 
         InstallPhantoonInstruction(
             eye,
-            ReadWord(_bus!, PhantoonEyeDirectionTable + direction * 2));
+            PhantoonPatternDefinitions.EyeInstruction(direction));
     }
 
     private void AdvancePhantoonFadeOut(
@@ -445,7 +447,8 @@ public sealed partial class RoomEnemySystem
         for (int color = 0; color < 16; color++)
         {
             ushort current = _cgram!.Colors[112 + color];
-            ushort target = ReadWord(_bus!, PhantoonFadeOutPalette + color * 2);
+            ushort target = (TileArtwork?.PhantoonColors ?? throw new InvalidDataException(
+                "Phantoon fade palette requires installed artwork.")).ResolveFadeOut(color);
             _cgram.SetColor(
                 112 + color,
                 CalculatePhantoonTransitionColor(numerator, denominator, current, target));

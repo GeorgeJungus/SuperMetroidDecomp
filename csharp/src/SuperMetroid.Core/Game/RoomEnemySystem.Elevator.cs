@@ -53,8 +53,6 @@ public sealed partial class RoomEnemySystem
     internal const ushort ElevatorDefinition = 0xd73f;
 
     private const ushort ElevatorNothingSpritemap = 0x804d;
-    private const ushort ElevatorInstructionList = 0x94d6;
-    private const int ElevatorInputMaskTable = 0xa394e2;
     private const int ElevatorSpeedFixed = 0x00018000;
     private const ushort ElevatorDepartureSoundLibrary1 = 0x0032;
     private const ushort ElevatorDepartureSoundLibrary3 = 0x000b;
@@ -162,7 +160,7 @@ public sealed partial class RoomEnemySystem
         slot.SpritemapPointer = ElevatorNothingSpritemap;
         slot.InstructionTimer = 1;
         slot.Timer = 0;
-        slot.CurrentInstruction = ElevatorInstructionList;
+        slot.CurrentInstruction = ElevatorInstructionProgramDefinitions.Loop;
         slot.Parameter1 = unchecked((ushort)(slot.Parameter1 * 2));
         state.RestingYPosition = slot.YPosition;
 
@@ -238,17 +236,8 @@ public sealed partial class RoomEnemySystem
         ushort newlyPressedControllerInput,
         SamusProjectileSystem? samusProjectiles)
     {
-        if (state.DirectionTableByteOffset > 2 ||
-            (state.DirectionTableByteOffset & 1) != 0)
-        {
-            throw new InvalidDataException(
-                $"Elevator direction offset ${state.DirectionTableByteOffset:X4} exceeds " +
-                "$A3:94E2's two-word input table.");
-        }
-
-        ushort requiredInput = ReadWord(
-            _bus!,
-            ElevatorInputMaskTable + state.DirectionTableByteOffset);
+        ushort requiredInput =
+            ElevatorActorDefinitions.RequiredDirectionInput(state.DirectionTableByteOffset);
         if ((newlyPressedControllerInput & requiredInput) == 0)
         {
             ElevatorFlags = 0;
@@ -262,6 +251,14 @@ public sealed partial class RoomEnemySystem
         QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, ElevatorDepartureSoundLibrary3), maximumQueued: 6);
         QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, ElevatorDepartureSoundLibrary1), maximumQueued: 6);
         samus.ApplyForwardFacingPoseSetup(_bus!);
+        // Command seven replaces both physical movement/input pointers. An uncrashed
+        // spark keeps its boost counter as the out-of-bounds elevator Blue Suit, while an
+        // admitted Flash keeps only its independent palette timer. Neither movement owner
+        // may resume after elevator travel; the command restores ordinary pose input.
+        samus.Shinespark.RelinquishMovementHandler();
+        samus.ShinesparkPoseInputLocked = false;
+        samus.CrystalFlash.RelinquishMovementHandler();
+        samus.CrystalFlashPoseInputLocked = false;
         samus.InputLocked = true;
         samus.PrimeGraphics(_bus!);
         samusProjectiles?.Reset();

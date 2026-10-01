@@ -4,17 +4,16 @@ using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// Cartridge-backed title-sequence state owned by game state one.
+/// Title-sequence state owned by game state one.
 /// </summary>
 /// <remarks>
-/// This ports the visible state chain at <c>$8B:9A22-$8B:A35A</c>. Art, palette,
-/// spritemaps, and the animated baby-Metroid character data are read from the ROM. Host
-/// code supplies only the controller word and consumes the composed framebuffer.
+/// This ports the visible state chain at <c>$8B:9A22-$8B:A35A</c>. Installed sessions
+/// supply extracted graphics, palette, and gradient presentation. No cartridge
+/// image is mapped during the title sequence.
 /// </remarks>
 public sealed class TitleSequenceState
 {
@@ -26,6 +25,9 @@ public sealed class TitleSequenceState
     private readonly OamBuffer oam = new();
     private readonly ControllerInputState controller = new();
     private readonly byte[] babyMetroidCharacters;
+    [NonSerialized] private TitleGradientPresentation? titleGradientPresentation;
+    [NonSerialized] private TitlePalettePresentation? titlePalettePresentation;
+    [NonSerialized] private TitleGraphicsPresentation? titleGraphicsPresentation;
 
     private TitleSequencePhase phase;
     private int phaseTimer;
@@ -48,15 +50,33 @@ public sealed class TitleSequenceState
     private bool fadingToDemo;
 
     /// <summary>Creates the native initial title setup performed by <c>$8B:9B68</c>.</summary>
-    public TitleSequenceState(ISnesAddressSpace bus, CartridgeAudioState? audio = null)
-        : this(bus, audio, queueOpeningMusic: true)
+    public TitleSequenceState(
+        ISnesAddressSpace bus,
+        CartridgeAudioState? audio = null,
+        TitleGradientPresentation? titleGradientPresentation = null,
+        TitlePalettePresentation? titlePalettePresentation = null,
+        TitleGraphicsPresentation? titleGraphicsPresentation = null)
+        : this(bus, audio, queueOpeningMusic: true, titleGradientPresentation, titlePalettePresentation, titleGraphicsPresentation)
     {
     }
 
-    private TitleSequenceState(ISnesAddressSpace bus, CartridgeAudioState? audio, bool queueOpeningMusic)
+    private TitleSequenceState(
+        ISnesAddressSpace bus,
+        CartridgeAudioState? audio,
+        bool queueOpeningMusic,
+        TitleGradientPresentation? titleGradientPresentation,
+        TitlePalettePresentation? titlePalettePresentation,
+        TitleGraphicsPresentation? titleGraphicsPresentation)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.audio = audio;
+        this.titleGradientPresentation = titleGradientPresentation;
+        this.titlePalettePresentation = titlePalettePresentation;
+        this.titleGraphicsPresentation = titleGraphicsPresentation ?? throw new InvalidOperationException(
+            "Title sequence requires installed graphics presentation assets.");
+        if (titlePalettePresentation is null)
+            throw new InvalidOperationException(
+                "Title sequence requires installed palette presentation assets.");
         if (queueOpeningMusic)
         {
             audio?.QueueMusicDelayed8(
@@ -67,16 +87,10 @@ public sealed class TitleSequenceState
 
         // `$8B:9B87` expands these four independent streams to bank-$7F. Recreate the
         // subsequent DMA destinations rather than keeping an invented host texture format.
-        byte[] mode7Characters = RomDataReader.Decompress(
-            bus,
-            TitleSequenceRomData.Assets.Mode7CharactersAddress);
-        byte[] mode7Map = RomDataReader.Decompress(bus, TitleSequenceRomData.Assets.Mode7MapAddress);
-        byte[] objectCharacters = RomDataReader.Decompress(
-            bus,
-            TitleSequenceRomData.Assets.ObjectCharactersAddress);
-        babyMetroidCharacters = RomDataReader.Decompress(
-            bus,
-            TitleSequenceRomData.Assets.BabyMetroidCharactersAddress);
+        byte[] mode7Characters = titleGraphicsPresentation.Mode7Characters.ToArray();
+        byte[] mode7Map = titleGraphicsPresentation.Mode7Map.ToArray();
+        byte[] objectCharacters = titleGraphicsPresentation.ObjectCharacters.ToArray();
+        babyMetroidCharacters = titleGraphicsPresentation.BabyCharacters.ToArray();
 
         LoadMode7InterleavedVram(mode7Characters, mode7Map);
         vram.LoadBytes(
@@ -86,7 +100,7 @@ public sealed class TitleSequenceState
                 Math.Min(
                     TitleSequenceRomData.Vram.ObjectCharacterByteCount,
                     objectCharacters.Length)));
-        cgram.LoadFromBus(bus, TitleSequenceRomData.Assets.PaletteAddress);
+        titlePalettePresentation.Apply(cgram);
         ResetConsolePaletteFx();
 
         // The Year object's pre-instruction forces full brightness on the first
@@ -123,13 +137,49 @@ public sealed class TitleSequenceState
     public bool DemoRequested { get; private set; }
 
     /// <summary>State $2C's player-cancelled return skips the introductory title cards.</summary>
-    internal static TitleSequenceState ReturnFromDemo(ISnesAddressSpace bus, CartridgeAudioState audio)
+    internal static TitleSequenceState ReturnFromDemo(
+        ISnesAddressSpace bus,
+        CartridgeAudioState audio,
+        TitleGradientPresentation? titleGradientPresentation = null,
+        TitlePalettePresentation? titlePalettePresentation = null,
+        TitleGraphicsPresentation? titleGraphicsPresentation = null)
     {
-        var title = new TitleSequenceState(bus, audio, queueOpeningMusic: false);
+        var title = new TitleSequenceState(
+            bus,
+            audio,
+            queueOpeningMusic: false,
+            titleGradientPresentation,
+            titlePalettePresentation,
+            titleGraphicsPresentation);
         title.EnterImmediateTitleObjects();
         title.brightness = 0;
         title.phase = TitleSequencePhase.TitleScreenFadeIn;
         return title;
+    }
+
+    /// <summary>Rebinds the host-selected presentation after debugger-state restoration.</summary>
+    internal void BindTitleGradient(TitleGradientPresentation? presentation) =>
+        titleGradientPresentation = presentation;
+
+    /// <summary>Rebinds installed sprite compositions after debugger-state restoration.</summary>
+    internal void BindTitleGraphics(TitleGraphicsPresentation? presentation) =>
+        titleGraphicsPresentation = presentation;
+
+    /// <summary>Rebinds installed title colors after debugger-state restoration.</summary>
+    internal void BindTitlePalette(TitlePalettePresentation? presentation)
+    {
+        titlePalettePresentation = presentation;
+        // EnterImmediateTitleObjects already overlaid these two cells before a saved
+        // title-screen state was captured. Reapply the currently installed colors so
+        // loading that state cannot pin the previous installation's glyph colors.
+        if (phase is TitleSequencePhase.TitleScreenFadeIn or
+            TitleSequencePhase.TitleScreen or TitleSequencePhase.TitleScreenFadeOut)
+        {
+            cgram.SetColor(TitleSequenceRomData.Palette.CopyrightWhiteIndex,
+                presentation?.SkipCopyrightWhite ?? TitleSequenceRomData.Palette.CopyrightWhite);
+            cgram.SetColor(TitleSequenceRomData.Palette.CopyrightRedIndex,
+                presentation?.SkipCopyrightRed ?? TitleSequenceRomData.Palette.CopyrightRed);
+        }
     }
 
     /// <summary>Runs one accepted title-sequence frame.</summary>
@@ -273,7 +323,9 @@ public sealed class TitleSequenceState
         StepBabyMetroidAnimation();
         // The title calls the same bank-$8D interpreter as rooms. Its two console
         // programs own their colors and timers; the host must not synthesize a blink.
-        consolePaletteFx.Step(bus, cgram, 0, 0, false, false);
+        consolePaletteFx.Step(bus, cgram,
+            titlePalettePresentation ?? throw new InvalidOperationException(
+                "Title palette FX requires installed title colors."), 0, 0, false, false);
         // Native skip reconstruction follows PaletteFxHandler for this frame. Restart
         // only here, not when the subsequent fade-in arms the title idle countdown.
         if (rebuildConsolePaletteFxAfterStep)
@@ -337,7 +389,7 @@ public sealed class TitleSequenceState
             var palettes = new byte[background.Length];
             SnesObjRenderer.RenderResolved(oam, vram, cgram,
                 TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector, objects, new byte[background.Length], palettes: palettes);
-            var gradient = TitleGradient.Decode(bus, (ushort)zoom);
+            ReadOnlySpan<TitleGradientLine> gradient = ResolveTitleGradient();
             for (int pixel = 0; pixel < background.Length; pixel++)
                 background[pixel] = TitleGradientColorMath.Apply(background[pixel], gradient[pixel / 256],
                     palettes[pixel] == byte.MaxValue ? null : palettes[pixel]);
@@ -363,34 +415,35 @@ public sealed class TitleSequenceState
                     0, scale, 128, 128, unchecked((short)mode7X), unchecked((short)mode7Y))
                 : null,
             TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector,
-            checked((byte)brightness), gradientEnabled ? TitleGradient.Decode(bus, (ushort)zoom) : default);
+            checked((byte)brightness), gradientEnabled ? ResolveTitleGradient() : default);
+    }
+
+    private ReadOnlySpan<TitleGradientLine> ResolveTitleGradient()
+    {
+        if (titleGradientPresentation is null)
+            throw new InvalidOperationException(
+                "Title rendering requires the installed title-gradient asset.");
+        return titleGradientPresentation.Resolve((ushort)zoom);
     }
 
     private void PrepareRenderOam()
     {
+        TitleGraphicsPresentation artwork = titleGraphicsPresentation
+            ?? throw new InvalidOperationException("Title sprites require installed title artwork.");
         oam.BeginFrame();
         if (activeSpritemap != TitleSequenceRomData.Sprites.Blank)
         {
             // Cinematic drawing calls `$81:879F`, whose `chr_r22` replaces palette bits
             // after masking the ROM attributes with `$F1FF`. It does not add a base tile;
             // confusing it with the enemy loader makes the title art uniformly blue.
-            oam.AddOnScreenSpritemap(
-                bus,
-                (int)new SnesAddress(TitleSequenceRomData.Sprites.Bank, activeSpritemap),
-                activeOriginX,
-                activeOriginY,
-                activeCharacterOffset);
+            artwork.DrawSprite(activeSpritemap, oam,
+                activeOriginX, activeOriginY, activeCharacterOffset);
         }
 
         if (phase is >= TitleSequencePhase.CopyrightFade and <= TitleSequencePhase.TitleScreenFadeOut)
         {
-            oam.AddOnScreenSpritemap(
-                bus,
-                (int)new SnesAddress(
-                    TitleSequenceRomData.Sprites.Bank,
-                    TitleSequenceRomData.Sprites.NintendoCopyright),
-                TitleSequenceRomData.Sprites.CopyrightX,
-                TitleSequenceRomData.Sprites.CopyrightY,
+            artwork.DrawSprite(TitleSequenceRomData.Sprites.NintendoCopyright, oam,
+                TitleSequenceRomData.Sprites.CopyrightX, TitleSequenceRomData.Sprites.CopyrightY,
                 TitleSequenceRomData.Sprites.CopyrightPalette.Raw);
         }
 
@@ -485,10 +538,10 @@ public sealed class TitleSequenceState
         // the Nintendo copyright spritemap after restoring CGRAM's upper half.
         cgram.SetColor(
             TitleSequenceRomData.Palette.CopyrightWhiteIndex,
-            TitleSequenceRomData.Palette.CopyrightWhite);
+            titlePalettePresentation?.SkipCopyrightWhite ?? TitleSequenceRomData.Palette.CopyrightWhite);
         cgram.SetColor(
             TitleSequenceRomData.Palette.CopyrightRedIndex,
-            TitleSequenceRomData.Palette.CopyrightRed);
+            titlePalettePresentation?.SkipCopyrightRed ?? TitleSequenceRomData.Palette.CopyrightRed);
         activeSpritemap = TitleSequenceRomData.Sprites.SuperMetroidLogo;
         activeOriginX = TitleSequenceRomData.Sprites.LogoX;
         activeOriginY = TitleSequenceRomData.Sprites.LogoY;
@@ -558,7 +611,7 @@ public sealed class TitleSequenceState
         }
     }
 
-    private ushort ReadWord(int address) => (ushort)(bus.ReadByte(address) | (bus.ReadByte(AddWithinBank(address, 1)) << 8));
+    private static ushort ReadWord(int address) => TitleSequenceInstructionDefinitions.ReadWord(address);
 
     private static int AddWithinBank(int address, int bytes) =>
         (int)SnesAddress.FromBusAddress(address).AddWithinBank(bytes);

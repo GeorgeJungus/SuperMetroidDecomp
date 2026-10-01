@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Game;
@@ -15,9 +16,28 @@ namespace SuperMetroid.Core.Game;
 public sealed class SamusShinesparkState
 {
     [NonSerialized] private SamusPowerBombExplosionState? _audioPowerBomb;
+    [NonSerialized] private SamusProjectileSystem? _projectiles;
+    [NonSerialized] private bool _chargeCancellationSoundRequested;
+    [NonSerialized] private bool _chargeCancellationSoundSuppressed;
 
-    /// <summary>Rebinds the live sound guard before movement/palette production, including restored states.</summary>
-    internal void BindPowerBombAudio(SamusPowerBombExplosionState powerBomb) => _audioPowerBomb = powerBomb;
+    /// <summary>
+    /// Rebinds the live projectile and sound owners before movement/palette production,
+    /// including restored states. These references are routing, not cartridge state.
+    /// </summary>
+    internal void BindProjectileOwners(
+        SamusProjectileSystem projectiles,
+        SamusPowerBombExplosionState powerBomb)
+    {
+        _projectiles = projectiles;
+        _audioPowerBomb = powerBomb;
+    }
+
+    /// <summary>
+    /// Compatibility seam for focused producer tests that only exercise the sound guard.
+    /// Ordinary gameplay binds both owners through <see cref="BindProjectileOwners"/>.
+    /// </summary>
+    internal void BindPowerBombAudio(SamusPowerBombExplosionState powerBomb) =>
+        _audioPowerBomb = powerBomb;
 
     /// <summary>Native queue guard captured at the stored-shine warning call, not at publication.</summary>
     public bool StoredShineWarningSoundSuppressed { get; private set; }
@@ -46,8 +66,39 @@ public sealed class SamusShinesparkState
     /// <summary>Fractional word paired with <see cref="VerticalAccelerationSpeed"/>.</summary>
     public ushort VerticalAccelerationSubspeed { get; private set; }
 
+    /// <summary>
+    /// Mirrors suit HDMA writes to shared WRAM $0DEC/$0DEE (substate/light-beam
+    /// position), which $90:D1FF later reads as the spark acceleration pair.
+    /// A suspended windup must not retain its pre-pickup 7.0000 initializer.
+    /// </summary>
+    internal void ApplySuitPickupScratch(ushort substate, ushort lightBeamPosition)
+    {
+        VerticalAccelerationSpeed = substate;
+        VerticalAccelerationSubspeed = lightBeamPosition;
+    }
+
     /// <summary>Debugger-readable replacement for the installed bank-$90 handler pointer.</summary>
     public ShinesparkPhase Phase { get; private set; }
+
+    /// <summary>
+    /// Relinquishes the movement-handler pointer when bank $90 installs normal movement.
+    /// It does not clear the independently owned palette timer, boost counter, or echoes;
+    /// Draygon's unconditional release at $90:E2DE relies on that distinction.
+    /// </summary>
+    internal void RelinquishMovementHandler() => Phase = ShinesparkPhase.Inactive;
+
+    /// <summary>
+    /// CrystalFlash ($90:D5A2) replaces both the movement pointer and shared special
+    /// palette words. The new owner holds those words; do not resume this old owner
+    /// after Flash finishes. Extra run speed and the boost counter are not cleared.
+    /// </summary>
+    internal void RelinquishToCrystalFlash()
+    {
+        Phase = ShinesparkPhase.Inactive;
+        ShineTimer = 0;
+        PaletteType = 0;
+        PaletteFrameOffset = 0;
+    }
 
     /// <summary>Set at stored timer 170, matching SFX queue three `$0C`.</summary>
     public bool StoredShineWarningSoundRequested { get; set; }
@@ -84,6 +135,20 @@ public sealed class SamusShinesparkState
         CrashSoundRequested = false;
         return requested;
     }
+
+    /// <summary>
+    /// Consumes <c>Projectile_Func7_Shinespark</c>'s library-one <c>$02</c> request,
+    /// emitted only when windup cancels a charge whose counter reached sixteen.
+    /// </summary>
+    public bool ConsumeChargeCancellationSoundRequest()
+    {
+        bool requested = _chargeCancellationSoundRequested;
+        _chargeCancellationSoundRequested = false;
+        return requested;
+    }
+
+    /// <summary>Producer-time Power Bomb guard for the pending charge-cancellation call.</summary>
+    public bool ChargeCancellationSoundSuppressed => _chargeCancellationSoundSuppressed;
 
     /// <summary>High byte of native `$0AAE` while the two crash echoes orbit Samus.</summary>
     public byte CrashSubphase { get; private set; }
@@ -186,7 +251,7 @@ public sealed class SamusShinesparkState
     public void BeginWindup(SamusState samus)
     {
         ArgumentNullException.ThrowIfNull(samus);
-        if (Phase != ShinesparkPhase.Stored || ShineTimer == 0)
+        if (samus.SharedShineTimer == 0)
             throw new InvalidOperationException("Shinespark windup requires a live stored shine.");
 
         InitializeWindup(samus);
@@ -201,6 +266,30 @@ public sealed class SamusShinesparkState
 
     private void InitializeWindup(SamusState samus)
     {
+        // Projectile_Func7_Shinespark checks $0CD0 before clearing it. A charge that has
+        // reached the draw-time sound threshold first queues library-one $02; shorter
+        // charges are still torn down without a sound call. The live projectile owner
+        // contains the flare layers and previous-counter word, while Samus mirrors $0CD0
+        // for movement decisions. Keep both views synchronized at this native seam.
+        ushort cancelledCharge = samus.ProjectileFlareCounter;
+        if (cancelledCharge != 0)
+        {
+            _projectiles?.CancelChargeForShinespark();
+            samus.ProjectileFlareCounter = 0;
+            if (cancelledCharge >= SamusProjectileRomData.Beams.ChargeSoundStartCounter)
+            {
+                _chargeCancellationSoundRequested = true;
+                _chargeCancellationSoundSuppressed = _audioPowerBomb?.IsActive == true;
+            }
+        }
+
+        // $90:CFFA replaces the movement and palette pointers. Flash's live
+        // $0A68 can admit this launch even after its movement was interrupted.
+        samus.CrystalFlash.RelinquishMovementHandler();
+        samus.CrystalFlash.RelinquishPaletteHandler();
+        // A Reserve-Mode X-Ray HDMA object survives, but directional spark setup replaces
+        // the same shared special-palette dispatcher with handler six.
+        samus.Xray.RelinquishPaletteHandler();
 
         // These are literal native writes. Stage four remains published during windup even
         // though base speed is zero and the extra component becomes exactly 8.0000.
@@ -233,7 +322,8 @@ public sealed class SamusShinesparkState
     /// Installs the handler selected by <c>SamusFunc_F468_Shinespark</c> at
     /// <c>$91:F80F</c> for poses `$C9-$CE`.
     /// </summary>
-    public void BeginDirectionalLaunch(ISnesAddressSpace bus, SamusState samus, byte targetPose)
+    public void BeginDirectionalLaunch(ISnesAddressSpace bus, SamusState samus, byte targetPose,
+        bool deferPoseChange = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
@@ -255,15 +345,26 @@ public sealed class SamusShinesparkState
                 $"Pose ${targetPose:X2} is not one of the six directional shinespark poses."),
         };
 
-        samus.Pose = targetPose;
-        samus.RefreshCollisionRadii(bus);
-        samus.InitializeAnimation(bus, initialFrame: 0);
+        samus.ShinesparkPoseInputLocked = true;
+        samus.AutoJumpInputPending = false;
+        if (!deferPoseChange)
+            ApplyDirectionalLaunchPose(bus, samus, targetPose);
         samus.HorizontalSpeed.ResetSpeedEchoPositionsForShinespark();
         LaunchSoundRequested = true;
         LaunchSoundSuppressed = _audioPowerBomb?.IsActive == true;
     }
 
+    /// <summary>Commits the interrupted launch pose after the current frame's animation.</summary>
+    internal static void ApplyDirectionalLaunchPose(ISnesAddressSpace bus, SamusState samus, byte pose)
+    {
+        samus.Pose = pose;
+        samus.RefreshCollisionRadii(bus);
+        samus.InitializeAnimation(bus, initialFrame: 0);
+    }
+
     /// <summary>Runs one installed special-handler frame from <c>$90:D068-$D2B9</c>.</summary>
+    /// <param name="gameTimeFrames">Native gameplay-clock word used by echo sampling, independent of NMI collision parity.</param>
+    /// <param name="deferTimeoutPoseChange">The runtime commits interrupted poses after animation; standalone movement callers may commit immediately.</param>
     public ShinesparkMovementResult Step(
         ISnesAddressSpace bus,
         RoomLevelData level,
@@ -272,7 +373,9 @@ public sealed class SamusShinesparkState
         ushort projectileCounter = 0,
         RoomPlmSystem? plms = null,
         bool playerInvincibilityEnabled = false,
-        SamusProjectileSystem? projectiles = null)
+        SamusProjectileSystem? projectiles = null,
+        ushort gameTimeFrames = 0,
+        bool deferTimeoutPoseChange = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(level);
@@ -285,16 +388,20 @@ public sealed class SamusShinesparkState
             NativeWordCounterStep timer = NativeWordCounter.Decrement(StartStopTimer);
             StartStopTimer = timer.Value;
             bool timedOut = timer.IsZeroOrNegative;
+            byte? pendingLaunchPose = null;
             if (timedOut)
             {
                 byte verticalPose = samus.IsFacingLeft(bus)
                     ? SamusPoseIds.ShinesparkVerticalLeftPose
                     : SamusPoseIds.ShinesparkVerticalRightPose;
-                BeginDirectionalLaunch(bus, samus, verticalPose);
+                BeginDirectionalLaunch(bus, samus, verticalPose, deferTimeoutPoseChange);
+                if (deferTimeoutPoseChange)
+                    pendingLaunchPose = verticalPose;
             }
 
             return new ShinesparkMovementResult(
-                phaseAtStart, null, null, timedOut, false, false, false);
+                phaseAtStart, null, null, timedOut, false, false, false,
+                PendingLaunchPose: pendingLaunchPose);
         }
 
         if (Phase is not (ShinesparkPhase.Horizontal or
@@ -320,7 +427,7 @@ public sealed class SamusShinesparkState
         // Each active handler samples echoes before motion. Runtime suppresses its ordinary
         // post-motion producer while this special handler owns the frame.
         samus.HorizontalSpeed.CaptureSpeedEchoPosition(
-            nmiFrameCounter,
+            gameTimeFrames,
             samus.XPosition,
             samus.YPosition);
 
@@ -362,7 +469,9 @@ public sealed class SamusShinesparkState
     /// Runs palette handler one or six from <c>$91:D6F7</c>, including normal restoration
     /// when its signed countdown expires.
     /// </summary>
-    public bool UpdatePalette(ISnesAddressSpace bus, SnesCgram cgram, ushort equippedItems)
+    public bool UpdatePalette(ISnesAddressSpace bus, SnesCgram cgram, ushort equippedItems,
+        SamusSuitColorCatalog? suitColors = null,
+        SamusFullBodyCycleColorCatalog? cycleColors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
@@ -384,24 +493,21 @@ public sealed class SamusShinesparkState
             PaletteFrameOffset = 0;
             if (Phase == ShinesparkPhase.Stored)
                 Phase = ShinesparkPhase.Inactive;
-            LoadNormalSuitPalette(bus, cgram, equippedItems);
+            SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
             return true;
         }
 
         ushort suitOffset = equippedItems.GetSuitPaletteTableOffset();
-        int tableAddress = PaletteType == 1
-            ? SamusPaletteRomData.FullBodyCycles.StoredShineLists
-            : SamusPaletteRomData.FullBodyCycles.ActiveShinesparkLists;
-        ushort listPointer = ReadWord(bus, tableAddress + suitOffset);
-        ushort palettePointer = ReadWord(
-            bus,
-            SamusPaletteRomData.Banks.Movement |
-                unchecked((ushort)(listPointer + PaletteFrameOffset)));
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | palettePointer,
-            colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-            destinationIndex: SamusPaletteRomData.Common.SamusObjPaletteStart);
+        bool catalogued = PaletteType == 1
+            ? SamusPaletteRomData.FullBodyCycles.TryStoredShinePalettePointer(
+                suitOffset, PaletteFrameOffset, out ushort palettePointer)
+            : SamusPaletteRomData.FullBodyCycles.TryActiveShinesparkPalettePointer(
+                suitOffset, PaletteFrameOffset, out palettePointer);
+        if (!catalogued)
+            throw new InvalidDataException(
+                $"Shinespark palette type {PaletteType} offset {PaletteFrameOffset} is not compiled.");
+        (cycleColors ?? throw new InvalidOperationException(
+            "Shinespark palette requires installed color assets.")).Apply(cgram, palettePointer);
 
         ushort exclusiveLimit = PaletteType == 1 ? (ushort)12 : (ushort)8;
         PaletteFrameOffset = unchecked((ushort)(PaletteFrameOffset + 2));
@@ -419,7 +525,8 @@ public sealed class SamusShinesparkState
         samus.HorizontalSpeed.ExtraRunSpeed = 0;
         samus.HorizontalSpeed.ExtraRunSubspeed = 0;
         samus.HorizontalSpeed.SpeedBoostCounter = 0;
-        samus.HorizontalSpeed.ContactDamageIndex = 0;
+        // EndSuperJump retains this frame's contact damage. The shared frame
+        // prologue clears it before the newly installed crash handler runs next.
         samus.HurtFlashCounter = 0;
         bool facingLeft = samus.IsFacingLeft(bus);
         FirstCrashEchoAngle = SnesAngle.FromTableIndex(facingLeft ? (byte)32 : (byte)224);
@@ -594,6 +701,8 @@ public sealed class SamusShinesparkState
     /// <summary>Commits the crash's transitional standing pose after this frame's animation.</summary>
     public static void ApplyCrashFinishPose(ISnesAddressSpace bus, SamusState samus)
     {
+        // Transitional command two restores the normal input handler as well as beta.
+        samus.ShinesparkPoseInputLocked = false;
         byte standingPose = samus.IsFacingLeft(bus)
             ? SamusPoseIds.FacingLeftNormalPose
             : SamusPoseIds.FacingRightNormalPose;
@@ -771,13 +880,12 @@ public sealed class SamusShinesparkState
         samus.Kinematics.YSpeed = unchecked((ushort)(speed >> 16));
         samus.Kinematics.YSubspeed = unchecked((ushort)speed);
 
-        // Samus_ClampSpeedHi preserves the fractional word while replacing only the whole
-        // word at or above fourteen. Negation then converts the magnitude to an upward move.
-        if (unchecked((short)(samus.Kinematics.YSpeed - 14)) >= 0)
-            samus.Kinematics.YSpeed = 14;
-        int upwardDisplacement = unchecked(-(int)Compose(
-            samus.Kinematics.YSpeed,
-            samus.Kinematics.YSubspeed));
+        // The native clamp operates on a temporary displacement, not stored velocity.
+        // Keep accumulating the wrapped speed words even after movement reaches its cap.
+        uint displacementSpeed = unchecked((short)(samus.Kinematics.YSpeed - 14)) >= 0
+            ? Compose(14, samus.Kinematics.YSubspeed)
+            : speed;
+        int upwardDisplacement = unchecked(-(int)displacementSpeed);
         upwardDisplacement = SamusExtraDisplacement.AddToVerticalSpeedDisplacement(
             samus.Kinematics,
             upwardDisplacement);
@@ -816,25 +924,6 @@ public sealed class SamusShinesparkState
     }
 
     private static uint Compose(ushort high, ushort low) => ((uint)high << 16) | low;
-
-    private static void LoadNormalSuitPalette(
-        ISnesAddressSpace bus,
-        SnesCgram cgram,
-        ushort equippedItems)
-    {
-        ushort palette = ReadWord(
-            bus,
-            SamusPaletteRomData.Common.NormalSuitPointers +
-                equippedItems.GetSuitPaletteTableOffset());
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | palette,
-            colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-            destinationIndex: SamusPaletteRomData.Common.SamusObjPaletteStart);
-    }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 
     /// <summary>
     /// Mutable storage corresponding to one of native fixed projectile slots three/four.
@@ -900,7 +989,8 @@ public readonly record struct ShinesparkMovementResult(
     bool EndedByCollision,
     bool EndedByLowEnergy,
     bool EnergyDrained,
-    bool CrashSequenceFinished = false);
+    bool CrashSequenceFinished = false,
+    byte? PendingLaunchPose = null);
 
 /// <summary>Immutable debugger view of one departing crash-echo projectile.</summary>
 public readonly record struct ShinesparkReleasedEcho(

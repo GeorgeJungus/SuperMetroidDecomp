@@ -1,8 +1,8 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rom;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Frontend;
@@ -14,24 +14,22 @@ internal sealed class IntroBabyDiscoveryState
 {
     private readonly ISnesAddressSpace bus;
     private readonly CartridgeAudioState? audio;
+    private readonly Func<ushort, ushort> demoWordReader;
     private readonly DemoInputState demo = new();
     private readonly List<IntroEggParticle> eggParticles = [];
     private readonly List<IntroEggSlimeDrop> slimeDrops = [];
-    private readonly IntroDiscoverySprite egg = new(
-        xPosition: 0x0070,
-        yPosition: 0x009b,
-        paletteBits: IntroCinematicRomData.Objects.DiscoveryPalette.Raw,
-        instructionPointer: CinematicCodePointers.Lists.MetroidEgg);
-    private readonly IntroDiscoverySprite confusedBaby = new(
-        xPosition: 0x0070,
-        yPosition: 0x009b,
-        paletteBits: IntroCinematicRomData.Objects.DiscoveryPalette.Raw,
-        instructionPointer: CinematicCodePointers.Lists.ConfusedBabyMetroid);
+    private readonly IntroDiscoverySprite egg;
+    private readonly IntroDiscoverySprite confusedBaby;
 
-    public IntroBabyDiscoveryState(ISnesAddressSpace bus, CartridgeAudioState? audio = null, SamusState? existingSamus = null)
+    public IntroBabyDiscoveryState(ISnesAddressSpace bus, CartridgeAudioState? audio = null,
+        SamusState? existingSamus = null, Func<ushort, ushort>? demoWordReader = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.audio = audio;
+        this.demoWordReader = demoWordReader ?? IntroBabyDiscoveryInputDefinitions.ReadWord;
+
+        egg = CreateActor(IntroBabyActorDefinitions.Egg);
+        confusedBaby = CreateActor(IntroBabyActorDefinitions.ConfusedBaby);
 
         // Native scene setup reuses Samus WRAM, including transition history. Standalone
         // diagnostics may start with a fresh owner, but the full intro carries it forward.
@@ -47,12 +45,13 @@ internal sealed class IntroBabyDiscoveryState
 
         // $8B:AFDF copies exactly $300 bytes into a room declared 32x16 blocks. The final
         // 128 foreground words and all BTS bytes retain the earlier zero initialization.
-        byte[] source = RomDataReader.ReadFixedBank(bus, 0x8cc083, 0x0300);
+        byte[] source = IntroBabyDiscoveryCollisionDefinitions.CopySourceBytes();
         Level = CreateLevel(source);
 
         demo.Clear();
         demo.Enable();
-        demo.LoadObject(bus, 0x877e);
+        demo.LoadObject(bus, IntroBabyDiscoveryInputDefinitions.HeaderStart,
+            definitionWord: this.demoWordReader);
     }
 
     public SamusState Samus { get; }
@@ -70,7 +69,8 @@ internal sealed class IntroBabyDiscoveryState
         demo.Step(
             bus,
             preInstruction: (_, pointer) => RunDemoPreInstruction(pointer, introCrossfadeTimer),
-            specialInstruction: HandleDemoInstruction);
+            specialInstruction: HandleDemoInstruction,
+            instructionWord: demoWordReader);
 
         // The native intro-demo alpha publishes the current pose's collision radius
         // before input/movement, rather than requiring pose setters to publish early.
@@ -85,9 +85,12 @@ internal sealed class IntroBabyDiscoveryState
 
         // The egg's $A8E8 pre-instruction tests Samus's post-movement X during the later
         // cinematic-sprite pass. It permanently redirects the list once X is below $A9.
-        if (!EggHatchingStarted && unchecked((short)(Samus.XPosition - 0x00a9)) < 0)
+        if (egg.PreInstructionPointer == IntroBabyActorDefinitions.Egg.PreInstruction &&
+            unchecked((short)(Samus.XPosition - 0x00a9)) < 0)
         {
             egg.Redirect(CinematicCodePointers.Lists.MetroidEggHatching);
+            egg.PreInstructionPointerForDiscovery(
+                CinematicCodePointers.CinematicSpriteObject_PreInstruction_NoOp);
             EggHatchingStarted = true;
         }
 
@@ -99,12 +102,14 @@ internal sealed class IntroBabyDiscoveryState
         {
             egg.Redirect(CinematicCodePointers.Lists.Delete);
         }
-        egg.Step(bus, HandleEggInstruction);
+        egg.Step(bus, HandleEggInstruction,
+            IntroBabyDiscoveryInstructionDefinitions.ReadWord);
 
         // The baby slot follows the egg slot in the native descending actor traversal, so
         // it observes the egg's freshly advanced list pointer in this same frame.
         StepConfusedBaby(introCrossfadeTimer);
-        confusedBaby.Step(bus, HandleConfusedBabyInstruction);
+        confusedBaby.Step(bus, HandleConfusedBabyInstruction,
+            IntroBabyDiscoveryInstructionDefinitions.ReadWord);
 
         foreach (IntroEggParticle particle in eggParticles)
             particle.Step(bus);
@@ -112,16 +117,18 @@ internal sealed class IntroBabyDiscoveryState
             slimeDrop.Step(bus);
     }
 
-    public void DrawActors(OamBuffer oam)
+    public void DrawActors(OamBuffer oam,
+        IntroEggEffectSpritePresentation? eggEffectArt = null,
+        IntroDiscoveryActorSpritePresentation? actorArt = null)
     {
         // IntroSamusDisplayFlag=+1 makes cinematic objects enter OAM before Samus. The egg
         // was spawned before the confused-baby object and retains its own list and timer.
-        egg.Draw(bus, oam);
-        confusedBaby.Draw(bus, oam);
+        egg.Draw(bus, oam, installedArt: actorArt);
+        confusedBaby.Draw(bus, oam, installedArt: actorArt);
         foreach (IntroEggParticle particle in eggParticles)
-            particle.Draw(bus, oam);
+            particle.Draw(bus, oam, eggEffectArt);
         foreach (IntroEggSlimeDrop slimeDrop in slimeDrops)
-            slimeDrop.Draw(bus, oam);
+            slimeDrop.Draw(bus, oam, eggEffectArt);
     }
 
     private void RunDemoPreInstruction(ushort pointer, ushort introCrossfadeTimer)
@@ -176,8 +183,8 @@ internal sealed class IntroBabyDiscoveryState
             case CinematicCodePointers.Instruction_SpawnMetroidEggParticles:
                 // The six JSR Spawn calls at $A918..A94C use definitions CECD through CEEB
                 // and init parameters zero through five, in this exact order.
-                for (byte index = 0; index < 6; index++)
-                    eggParticles.Add(new IntroEggParticle(bus, index));
+                for (byte index = 0; index < IntroEggEffectDefinitions.ParticleCount; index++)
+                    eggParticles.Add(new IntroEggParticle(index));
                 audio?.QueueSound(
                     IntroCinematicRomData.Objects.EggHatch,
                     maximumQueued: IntroCinematicRomData.Objects.MaximumQueuedSounds);
@@ -220,7 +227,7 @@ internal sealed class IntroBabyDiscoveryState
     {
         switch (confusedBaby.PreInstructionPointer)
         {
-            case 0:
+            case IntroBabyActorDefinitions.ConfusedBabyInitialPreInstruction:
                 // $BA5E watches the egg's *next* instruction pointer. CB79 is the first
                 // fully-hatched frame list, so the baby starts moving on that exact handoff.
                 if (egg.InstructionPointer >= CinematicCodePointers.Lists.MetroidEggHatchedFrame2)
@@ -269,7 +276,7 @@ internal sealed class IntroBabyDiscoveryState
         // reaches this scanline once. Four init parameters select four distinct arcs.
         if (confusedBaby.YPosition == 0x0091 && slimeDrops.Count == 0)
         {
-            for (byte index = 0; index < 4; index++)
+            for (byte index = 0; index < IntroEggEffectDefinitions.SlimeDropCount; index++)
             {
                 slimeDrops.Add(new IntroEggSlimeDrop(
                     confusedBaby.XPosition,
@@ -375,6 +382,17 @@ internal sealed class IntroBabyDiscoveryState
             sprite.YPosition = whole;
             sprite.YSubPosition = fraction;
         }
+    }
+
+    private static IntroDiscoverySprite CreateActor(IntroBabyActorDefinition definition)
+    {
+        var actor = new IntroDiscoverySprite(
+            definition.X,
+            definition.Y,
+            definition.PaletteBits,
+            definition.InstructionList);
+        actor.PreInstructionPointerForDiscovery(definition.PreInstruction);
+        return actor;
     }
 
     private static RoomLevelData CreateLevel(ReadOnlySpan<byte> source)

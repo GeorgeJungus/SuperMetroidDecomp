@@ -109,23 +109,6 @@ public sealed partial class RoomEnemySystem
     internal const ushort MagdolliteTouchAi = EnemyAiCodePointers.BankA8.MagdolliteTouch;
     internal const ushort MagdolliteShotAi = EnemyAiCodePointers.BankA8.MagdolliteShot;
 
-    private const ushort MagdolliteLeftIdleList = 0xac9c;
-    private const ushort MagdolliteLeftThrowList = 0xacb0;
-    private const ushort MagdolliteLeftAttackList = 0xacde;
-    private const ushort MagdolliteLeftReturnList = 0xad0c;
-    private const ushort MagdolliteRightIdleList = 0xad3c;
-    private const ushort MagdolliteRightThrowList = 0xad50;
-    private const ushort MagdolliteRightAttackList = 0xad7e;
-    private const ushort MagdolliteRightReturnList = 0xadac;
-    private const ushort MagdolliteBodyBaseList = 0xaddc;
-    private const ushort MagdolliteOverlayIdleList = 0xae0c;
-
-    private const int MagdollitePaletteTable = 0xa8ac1c;
-    private const int MagdolliteRiseThresholdTable = 0xa8af55;
-    private const int MagdolliteBodyListTable = 0xa8af67;
-    private const int MagdolliteVerticalOffsetTable = 0xa8af79;
-    private const ushort MagdolliteMaximumRise = 108;
-
     private readonly MagdolliteEnemyState?[] _magdolliteStates =
         new MagdolliteEnemyState?[MaximumEnemyCount];
     private ushort _magdollitePaletteAnimationTimer;
@@ -224,8 +207,8 @@ public sealed partial class RoomEnemySystem
         if (samusIsLeft)
             state.FacingMarker = 1;
         state.DesiredInstructionList = state.FacingMarker != 0
-            ? MagdolliteLeftIdleList
-            : MagdolliteRightIdleList;
+            ? MagdolliteInstructionProgramDefinitions.LeftIdle
+            : MagdolliteInstructionProgramDefinitions.RightIdle;
         InstallMagdolliteInstructionList(slot, state);
         state.Function = MagdolliteEnemyFunction.HeadWaiting;
     }
@@ -238,7 +221,7 @@ public sealed partial class RoomEnemySystem
         state.InstalledInstructionList = 0;
         state.BodyReachedApex = false;
         state.BodyWakeRequested = true;
-        state.DesiredInstructionList = MagdolliteBodyBaseList;
+        state.DesiredInstructionList = MagdollitePhaseDefinitions.Phase(0).BodyInstructionList;
         InstallMagdolliteInstructionList(slot, state);
         slot.YPosition = unchecked((ushort)(slot.YPosition + 32));
         state.Function = MagdolliteEnemyFunction.BodyDormant;
@@ -253,7 +236,7 @@ public sealed partial class RoomEnemySystem
         state.InitializationOriginX = slot.XPosition;
         state.InstalledInstructionList = 0;
         state.AttackTimer = 0;
-        state.DesiredInstructionList = MagdolliteOverlayIdleList;
+        state.DesiredInstructionList = MagdolliteInstructionProgramDefinitions.PillarCap;
         InstallMagdolliteInstructionList(slot, state);
         slot.YPosition = unchecked((ushort)(slot.YPosition + 32));
         state.Function = MagdolliteEnemyFunction.OverlayWaitingForAttack;
@@ -321,8 +304,8 @@ public sealed partial class RoomEnemySystem
         bool samusIsRight = !IsNegative16(unchecked((ushort)(samus.XPosition - head.XPosition)));
         state.FacingMarker = samusIsRight ? (ushort)1 : (ushort)0;
         state.DesiredInstructionList = samusIsRight
-            ? MagdolliteRightIdleList
-            : MagdolliteLeftIdleList;
+            ? MagdolliteInstructionProgramDefinitions.RightIdle
+            : MagdolliteInstructionProgramDefinitions.LeftIdle;
         InstallMagdolliteInstructionList(head, state);
 
         (_, _, RoomEnemySlot overlay) = RequireMagdolliteComposite(head);
@@ -336,8 +319,8 @@ public sealed partial class RoomEnemySystem
             return;
 
         state.DesiredInstructionList = samusIsRight
-            ? MagdolliteRightAttackList
-            : MagdolliteLeftAttackList;
+            ? MagdolliteInstructionProgramDefinitions.RightSubmerge
+            : MagdolliteInstructionProgramDefinitions.LeftSubmerge;
         InstallMagdolliteInstructionList(head, state);
         state.Function = MagdolliteEnemyFunction.HeadWaitingForAttackAnimation;
     }
@@ -366,8 +349,8 @@ public sealed partial class RoomEnemySystem
         bool samusIsRight = samus is not null &&
             !IsNegative16(unchecked((ushort)(samus.XPosition - head.XPosition)));
         state.DesiredInstructionList = samusIsRight
-            ? MagdolliteRightReturnList
-            : MagdolliteLeftReturnList;
+            ? MagdolliteInstructionProgramDefinitions.RightEmerge
+            : MagdolliteInstructionProgramDefinitions.LeftEmerge;
         InstallMagdolliteInstructionList(head, state);
         state.Function = MagdolliteEnemyFunction.HeadWaitingForReturnAnimation;
     }
@@ -383,8 +366,8 @@ public sealed partial class RoomEnemySystem
         bool samusIsRight = samus is not null &&
             !IsNegative16(unchecked((ushort)(samus.XPosition - head.XPosition)));
         state.DesiredInstructionList = samusIsRight
-            ? MagdolliteRightIdleList
-            : MagdolliteLeftIdleList;
+            ? MagdolliteInstructionProgramDefinitions.RightIdle
+            : MagdolliteInstructionProgramDefinitions.LeftIdle;
         InstallMagdolliteInstructionList(head, state);
         state.Function = MagdolliteEnemyFunction.HeadWaiting;
     }
@@ -421,13 +404,12 @@ public sealed partial class RoomEnemySystem
 
         ushort upwardDistance = unchecked((ushort)-state.VerticalWholeDisplacement);
         int phaseIndex = state.BodyPhaseOffset >> 1;
-        ushort bodyToOverlayOffset = ReadWord(
-            _bus!,
-            MagdolliteVerticalOffsetTable + phaseIndex * 2);
-        bool roseMaximum = !IsNegative16(upwardDistance - MagdolliteMaximumRise);
+        MagdollitePhaseDefinition phase = MagdollitePhaseDefinitions.Phase(phaseIndex);
+        bool roseMaximum = !IsNegative16(
+            upwardDistance - MagdollitePhaseDefinitions.MaximumRise);
         bool rosePastSamus = samus is not null && IsNegative16(unchecked((ushort)(
-            body.YPosition - bodyToOverlayOffset - samus.YPosition)));
-        ushort threshold = ReadWord(_bus!, MagdolliteRiseThresholdTable + phaseIndex * 2);
+            body.YPosition - phase.OverlayYOffset - samus.YPosition)));
+        ushort threshold = phase.DistanceThreshold;
 
         if (roseMaximum || rosePastSamus)
         {
@@ -443,9 +425,8 @@ public sealed partial class RoomEnemySystem
 
         state.BodyPhaseOffset = unchecked((ushort)(state.BodyPhaseOffset + 2));
         body.YPosition = unchecked((ushort)(body.YPosition + 8));
-        state.DesiredInstructionList = ReadWord(
-            _bus!,
-            MagdolliteBodyListTable + (state.BodyPhaseOffset >> 1) * 2);
+        state.DesiredInstructionList = MagdollitePhaseDefinitions
+            .Phase(state.BodyPhaseOffset >> 1).BodyInstructionList;
         InstallMagdolliteInstructionList(body, state);
     }
 
@@ -473,15 +454,14 @@ public sealed partial class RoomEnemySystem
 
         ushort downwardDistanceRemaining = unchecked((ushort)-state.VerticalWholeDisplacement);
         int priorPhaseIndex = unchecked((ushort)(state.BodyPhaseOffset - 2)) >> 1;
-        ushort threshold = ReadWord(_bus!, MagdolliteRiseThresholdTable + priorPhaseIndex * 2);
+        ushort threshold = MagdollitePhaseDefinitions.Phase(priorPhaseIndex).DistanceThreshold;
         if (!IsNegative16(downwardDistanceRemaining - threshold))
             return;
 
         state.BodyPhaseOffset = unchecked((ushort)(state.BodyPhaseOffset - 2));
         body.YPosition = unchecked((ushort)(body.YPosition - 8));
-        state.DesiredInstructionList = ReadWord(
-            _bus!,
-            MagdolliteBodyListTable + (state.BodyPhaseOffset >> 1) * 2);
+        state.DesiredInstructionList = MagdollitePhaseDefinitions
+            .Phase(state.BodyPhaseOffset >> 1).BodyInstructionList;
         InstallMagdolliteInstructionList(body, state);
     }
 
@@ -505,7 +485,7 @@ public sealed partial class RoomEnemySystem
         {
             (_, RoomEnemySlot body, _) = RequireMagdolliteComposite(overlay);
             MagdolliteEnemyState bodyState = RequireMagdolliteState(body);
-            state.DesiredInstructionList = MagdolliteOverlayIdleList;
+            state.DesiredInstructionList = MagdolliteInstructionProgramDefinitions.PillarCap;
             InstallMagdolliteInstructionList(overlay, state);
             bodyState.Function = MagdolliteEnemyFunction.BodyFalling;
             state.Function = MagdolliteEnemyFunction.OverlayTrackingFallingBody;
@@ -529,8 +509,8 @@ public sealed partial class RoomEnemySystem
             bool samusIsRight = samus is not null &&
                 !IsNegative16(unchecked((ushort)(samus.XPosition - overlay.XPosition)));
             state.DesiredInstructionList = samusIsRight
-                ? MagdolliteRightThrowList
-                : MagdolliteLeftThrowList;
+                ? MagdolliteInstructionProgramDefinitions.RightThrow
+                : MagdolliteInstructionProgramDefinitions.LeftThrow;
             state.BodyPhaseOffset = samusIsRight ? (ushort)1 : (ushort)0;
             InstallMagdolliteInstructionList(overlay, state);
             state.Function = MagdolliteEnemyFunction.OverlayWaitingForThrowAnimation;
@@ -539,9 +519,9 @@ public sealed partial class RoomEnemySystem
         }
         else
         {
-            overlay.YPosition = unchecked((ushort)(body.YPosition - ReadWord(
-                _bus!,
-                MagdolliteVerticalOffsetTable + (bodyState.BodyPhaseOffset >> 1) * 2)));
+            ushort offset = MagdollitePhaseDefinitions
+                .Phase(bodyState.BodyPhaseOffset >> 1).OverlayYOffset;
+            overlay.YPosition = unchecked((ushort)(body.YPosition - offset));
         }
 
         UpdateMagdolliteHeadRadius(overlay);
@@ -560,9 +540,9 @@ public sealed partial class RoomEnemySystem
         }
         else
         {
-            overlay.YPosition = unchecked((ushort)(body.YPosition - ReadWord(
-                _bus!,
-                MagdolliteVerticalOffsetTable + (bodyState.BodyPhaseOffset >> 1) * 2)));
+            ushort offset = MagdollitePhaseDefinitions
+                .Phase(bodyState.BodyPhaseOffset >> 1).OverlayYOffset;
+            overlay.YPosition = unchecked((ushort)(body.YPosition - offset));
         }
 
         UpdateMagdolliteHeadRadius(overlay);
@@ -643,11 +623,13 @@ public sealed partial class RoomEnemySystem
         _magdollitePaletteAnimationTimer = 8;
         _magdollitePaletteAnimationIndex = unchecked((ushort)(
             _magdollitePaletteAnimationIndex + 1));
-        int paletteFrame = _magdollitePaletteAnimationIndex & 3;
-        int source = MagdollitePaletteTable + paletteFrame * 32 + 9 * 2;
-        int destination = (_magdollitePaletteBaseByteOffset >> 1) + 9;
-        for (int color = 0; color < 4; color++)
-            _cgram!.SetColor(destination + color, ReadWord(_bus!, source + color * 2));
+        int paletteFrame = _magdollitePaletteAnimationIndex &
+            (MagdollitePaletteRomData.FrameCount - 1);
+        int destination = (_magdollitePaletteBaseByteOffset >> 1) +
+            MagdollitePaletteRomData.FirstAnimatedColor;
+        (TileArtwork?.MagdollitePaletteCycle ?? throw new InvalidDataException(
+            "Magdollite palette animation requires installed artwork."))
+            .ApplyFrame(_cgram!, paletteFrame, destination);
     }
 
     /// <summary>
@@ -676,9 +658,9 @@ public sealed partial class RoomEnemySystem
                     IsNegative16(cameraY + 256 - slot.YPosition);
                 if (!offScreen)
                 {
-                    LastMagdolliteSoundEffect = ReadWord(
-                        _bus!,
-                        0xa80000 | unchecked((ushort)(cursor + 2)));
+                    LastMagdolliteSoundEffect = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                 }
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;

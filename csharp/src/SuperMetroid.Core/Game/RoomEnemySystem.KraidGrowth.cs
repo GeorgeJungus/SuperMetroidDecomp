@@ -15,17 +15,12 @@ public sealed partial class RoomEnemySystem
         body.VariableF = 180;
         state.Parts[0].NextFunction = KraidAiFunction.GrowReleaseCamera;
 
-        ushort nextTilemap = ReadWord(
-            _bus!, 0xa70000 | unchecked((ushort)(body.VariableB + 2)));
-        int byteSelector = nextTilemap switch
-        {
-            0x97c8 => 50,
-            0x9ac8 => 42,
-            0x9dc8 => 34,
-            _ => 26,
-        };
-        body.VariableB = unchecked((ushort)(byteSelector - 0x6926));
-        body.VariableC = KraidHeadTimers.GrowthResume(byteSelector);
+        ushort nextTilemap = KraidHeadInstructionDefinitions.ResolveFrameTilemap(
+            _bus!, body.VariableB);
+        KraidHeadResumeDefinition resume =
+            KraidHeadInstructionDefinitions.GrowthResume(nextTilemap);
+        body.VariableB = resume.Pointer;
+        body.VariableC = resume.Timer;
         EarthquakeType = 4;
         EarthquakeTimer = 340;
 
@@ -83,11 +78,12 @@ public sealed partial class RoomEnemySystem
             case KraidAiFunction.GrowFinishBg2Update:
                 body.VariableA = (ushort)KraidAiFunction.GrowDrawRoomBackground;
                 RoomEnemySlot foot = _slots[5];
-                foot.CurrentInstruction = KraidInstructionLists.Ilist_86ED;
+                foot.CurrentInstruction = KraidFootInstructionProgramDefinitions.Neutral;
                 foot.InstructionTimer = 1;
                 for (int lintSlot = 2; lintSlot <= 4; lintSlot++)
                 {
-                    _slots[lintSlot].CurrentInstruction = KraidInstructionLists.Ilist_8B04;
+                    _slots[lintSlot].CurrentInstruction =
+                        KraidLintInstructionLists.Ilist_8B04;
                     _slots[lintSlot].SpritemapPointer = 0x8c6c;
                 }
                 TransferKraidBottomTilemap(state);
@@ -102,11 +98,7 @@ public sealed partial class RoomEnemySystem
                 // initializes palette-six fading. Without it, BG1's authored repeating
                 // room-background blocks decode an uninitialized character as transparent,
                 // exposing Kraid BG2's `$0338` filler rectangle above his head.
-                _vram!.ExecuteQueuedWrite(
-                    _bus!,
-                    KraidBackgroundRomData.RoomBackgroundTileAddress,
-                    KraidBackgroundRomData.RoomBackgroundTileBytes,
-                    KraidBackgroundRomData.RoomBackgroundTileVramWord);
+                UploadKraidRoomBackgroundTiles();
                 return;
 
             case KraidAiFunction.GrowFadeInRoomBackground:
@@ -129,8 +121,7 @@ public sealed partial class RoomEnemySystem
                 ushort current = _cgram!.Colors[96 + color];
                 ushort target = fadeToBlack
                     ? (ushort)0
-                    : ReadWord(
-                        _bus!, EnemyRomTablePointers.Kraid.RoomBackgroundPaletteWords + color * 2);
+                    : ReadKraidColor(KraidPaletteSource.RoomBackdrop, color);
                 _cgram.SetColor(96 + color, TransitionKraidColor(step, current, target));
             }
             state.RoomBackgroundFadeStep = unchecked((ushort)(step + 1));
@@ -180,7 +171,7 @@ public sealed partial class RoomEnemySystem
             nail.VariableF = unchecked((ushort)(64 + nailIndex * 64));
         }
         _slots[1].VariableC = 1;
-        body.VariableB = 0x96da;
+        body.VariableB = KraidHeadInstructionDefinitions.RoarContinuation;
         state.TargetX = 288;
         RoomEnemySlot foot = _slots[5];
         foot.VariableA = (ushort)KraidAiFunction.FootSecondPhaseWalkToStart;

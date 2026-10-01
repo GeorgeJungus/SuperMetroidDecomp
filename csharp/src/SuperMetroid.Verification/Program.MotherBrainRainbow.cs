@@ -118,6 +118,7 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
 /// </summary>
 static void VerifyMotherBrainRainbowBeamAttackSequence()
 {
+    VerifyMotherBrainBodyInstructionPrograms();
     var bus = new TestAddressSpace();
     // Retail $A9:8FE5 transfers start at Baby graphics +$400, not its base address.
     bus.WriteBytes(0xa98fe5,
@@ -509,8 +510,8 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
     WriteTestWord(unknownInstructionBus, 0xa99000, 0xffff);
     var unknownBody = new MotherBrainBodyAnimationState();
     unknownBody.SetInstructionList(0x9000);
-    AssertThrows<InvalidOperationException>(() => unknownBody.Step(unknownInstructionBus),
-        "unknown Mother Brain animation command is an explicit translation seam");
+    AssertThrows<InvalidDataException>(() => unknownBody.Step(unknownInstructionBus),
+        "uncompiled Mother Brain body pointer fails at the compiled-mechanics boundary");
 
     // Now drive the entire `$B8EB-$B983` repeat cycle with the body interpreter after each
     // AI call. This validates both independent timers and their three native fallthroughs.
@@ -761,9 +762,10 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
 
     int finalChargeCalls = 0;
     MotherBrainRainbowBeamAttackStepResult firstTile = default;
+    var guardedBabyTileBus = new MotherBrainBabyTileRecordReadGuard(bus);
     while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.ChargeFinalRainbowBeam)
     {
-        firstTile = finalAttack.Step(bus, finalSamus, 0, 0);
+        firstTile = finalAttack.Step(guardedBabyTileBus, finalSamus, 0, 0);
         finalAttack.Body.Step(bus);
         finalChargeCalls++;
     }
@@ -781,7 +783,7 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
     MotherBrainRainbowBeamAttackStepResult spawnCall = firstTile;
     while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.LoadBabyMetroidTiles)
     {
-        spawnCall = finalAttack.Step(bus, finalSamus, 0, 0);
+        spawnCall = finalAttack.Step(guardedBabyTileBus, finalSamus, 0, 0);
         finalAttack.Body.Step(bus);
         if (spawnCall.SpriteTileTransfer is { } transfer)
             transfers.Add(transfer);

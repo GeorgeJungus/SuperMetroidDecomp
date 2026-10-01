@@ -26,6 +26,17 @@ public sealed partial class SamusProjectileSystem
         => CancelCharge();
 
     /// <summary>
+    /// Applies <c>Projectile_Func7_Shinespark</c>'s flare teardown at $90:CFFA.
+    /// Unlike HUD selection, the cartridge clears the live charge and its animation
+    /// without rewriting the previous-frame sampling word.
+    /// </summary>
+    internal void CancelChargeForShinespark()
+    {
+        FlareCounter = 0;
+        ClearFlareAnimationState();
+    }
+
+    /// <summary>
     /// Native Samus command four ($90:F19B/$90:F19E): consume Pseudo Screw charge,
     /// clear its visible flare and restore the normal suit palette. Unlike HUD
     /// cancellation, this does not rewrite the previous-charge sampling word.
@@ -36,7 +47,7 @@ public sealed partial class SamusProjectileSystem
         FlareCounter = 0;
         samus.ProjectileFlareCounter = 0;
         ClearFlareAnimationState();
-        LoadNormalSuitPalette(bus, cgram, samus.EquippedItems);
+        LoadNormalSuitPalette(bus, cgram, samus);
     }
 
     private void CancelCharge()
@@ -69,13 +80,11 @@ public sealed partial class SamusProjectileSystem
             return (slot, sound, sound == 0 ? (byte)0 : (byte)15);
         }
 
-        // Retail owns twelve low-nibble beam combinations: power through ice+wave+plasma.
-        // Spazer and plasma are mutually exclusive in normal inventory state, which is why
-        // indices `$C-$F` have no tile, palette, projectile-data, sound, or dispatch entry.
+        // Retail inventory normally owns twelve low-nibble combinations, but the native
+        // routine never validates that domain before indexing its adjacent tables. Invalid
+        // equipment combinations are observable cartridge behavior used by advanced beam
+        // glitches, so this producer must preserve the raw four-bit index.
         SamusBeamLoadoutWord beamLoadout = samus.EquippedBeams;
-        int beamType = beamLoadout.CombinationIndex;
-        if ((uint)beamType >= 12)
-            return (null, 0, 0);
 
         bool chargeEquipped = beamLoadout.HasAny(SamusBeamFlags.Charge);
         bool held = (controllerInput & shoot) != 0;
@@ -189,7 +198,12 @@ public sealed partial class SamusProjectileSystem
     private (int? Slot, ushort Sound, byte MaximumQueued) CompleteBeamRelease(
         (int? Slot, ushort Sound) firing)
     {
-        if (firing.Sound != 0)
+        // FireChargedBeam's success path queues the indexed sound value even when an
+        // out-of-domain beam combination reads zero from the adjacent table. Allocation,
+        // not a nonzero sound command, distinguishes that success from the shared failure
+        // tail which cancels an audible charge. Murder Beam is the observable index-15
+        // case: it allocates a persistent projectile while requesting no new sound.
+        if (firing.Slot is not null)
             return (firing.Slot, firing.Sound, MaximumQueued: 15);
 
         return PreviousBeamChargeCounter >=
@@ -238,7 +252,7 @@ public sealed partial class SamusProjectileSystem
 
         byte direction = samus.PoseTransitionShotDirection != 0
             ? unchecked((byte)samus.PoseTransitionShotDirection)
-            : ReadPoseByte(bus, samus.Pose, PoseDirectionOffset);
+            : samus.ReadShotDirection(bus);
 
         if (!new SamusProjectileDirectionWord(direction).IsValidInitialDirection)
         {
@@ -261,21 +275,19 @@ public sealed partial class SamusProjectileSystem
 
         // `$93:8000` indexes a data-table pointer by beam type, stores damage, chooses the
         // direction-specific list, samples its initial radii, and arms a one-frame timer.
-        ushort dataPointer = ReadWord(
-            bus,
+        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(
             (charged
                 ? SamusProjectileRomData.Beams.ChargedDataPointers
                 : SamusProjectileRomData.Beams.UnchargedDataPointers) + beamType * 2);
-        slot.Damage = ReadWord(bus, SamusProjectileRomData.Banks.Projectile | dataPointer);
-        slot.InstructionPointer = ReadWord(
-            bus,
+        slot.Damage = SamusProjectileDamageDefinitions.Read(SamusProjectileRomData.Banks.Projectile | dataPointer);
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
             SamusProjectileRomData.Banks.Projectile |
                 unchecked((ushort)(dataPointer + 2 + direction * 2)));
-        slot.XRadius = bus.ReadByte(
+        slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.ProjectileNumber,
                 unchecked((ushort)(slot.InstructionPointer + 4))));
-        slot.YRadius = bus.ReadByte(
+        slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.ProjectileNumber,
                 unchecked((ushort)(slot.InstructionPointer + 5))));
@@ -284,19 +296,15 @@ public sealed partial class SamusProjectileSystem
         // A fresh press takes the ordinary table path. Held auto-fire without a new edge
         // uses $19 instead, preserving the native distinction between the compiled rows.
         byte cooldown = charged
-            ? SamusProjectileCooldownDefinitions.ReadByte(bus,
+            ? SamusProjectileCooldownDefinitions.ReadByte(
                 SamusProjectileRomData.Beams.UnchargedCooldowns +
                 SamusProjectileRomData.Beams.ChargedRowOffset + beamType)
             : (controllerNewInput & shoot) != 0
-                ? SamusProjectileCooldownDefinitions.ReadByte(bus, SamusProjectileRomData.Beams.UnchargedCooldowns + beamType)
-                : SamusProjectileCooldownDefinitions.ReadByte(bus, SamusProjectileRomData.Beams.AutoFireCooldowns + beamType);
+                ? SamusProjectileCooldownDefinitions.ReadByte(SamusProjectileRomData.Beams.UnchargedCooldowns + beamType)
+                : SamusProjectileCooldownDefinitions.ReadByte(SamusProjectileRomData.Beams.AutoFireCooldowns + beamType);
         sharedProjectiles.SetSharedCooldown(cooldown);
 
-        ushort sound = ReadWord(
-            bus,
-            (charged
-                ? SamusProjectileRomData.Beams.ChargedSounds
-                : SamusProjectileRomData.Beams.UnchargedSounds) + beamType * 2);
+        ushort sound = SamusProjectileSoundRoutingDefinitions.Resolve(charged, beamType);
         if (charged)
             ChargedShotGlowTimer = 4;
 
@@ -314,16 +322,10 @@ public sealed partial class SamusProjectileSystem
         {
             // The cartridge installs the callback only after muzzle collision. Do not
             // infer it from Wave bits: the table is the dispatcher, including overreads.
-            ushort callback = ReadWord(bus, (charged
-                ? SamusBeamPreInstructionCodes.ChargedTable
-                : SamusBeamPreInstructionCodes.UnchargedTable) + slot.PackedType.BeamCombinationIndex * sizeof(ushort));
-            slot.PreInstruction = callback switch
-            {
-                SamusBeamPreInstructionCodes.NoWave => SamusProjectilePreInstruction.NoWaveBeam,
-                SamusBeamPreInstructionCodes.WaveThreeFrameTrail => SamusProjectilePreInstruction.WaveBeamThreeFrameTrail,
-                SamusBeamPreInstructionCodes.WaveFourFrameTrail => SamusProjectilePreInstruction.WaveBeamFourFrameTrail,
-                _ => throw new NotSupportedException($"Beam callback $90:{callback:X4} is not translated."),
-            };
+            SamusBeamCallbackDefinition callback =
+                SamusBeamCallbackDefinitions.Resolve(charged, beamType);
+            slot.PreInstruction = callback.Translated ?? throw new NotSupportedException(
+                $"Beam callback $90:{callback.NativePointer:X4} is not translated.");
             InitializePowerBeamVelocity(bus, slot);
         }
         return (slotIndex, sound);
@@ -355,7 +357,7 @@ public sealed partial class SamusProjectileSystem
 
         SamusProjectileSlot slot = _slots[slotIndex];
         slot.ClearFields();
-        slot.Direction = ReadPoseByte(bus, samus.Pose, PoseDirectionOffset);
+        slot.Direction = samus.ReadShotDirection(bus);
         if (!slot.PackedDirection.IsValidInitialDirection)
         {
             ProjectileCounter = unchecked((ushort)(ProjectileCounter - 1));
@@ -372,19 +374,17 @@ public sealed partial class SamusProjectileSystem
         // with 1000 before the first instruction record executes.
         slot.Type = 0x9018;
         const int hyperBeamType = 8;
-        ushort dataPointer = ReadWord(
-            bus,
+        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(
             SamusProjectileRomData.Beams.ChargedDataPointers + hyperBeamType * 2);
-        slot.Damage = ReadWord(bus, SamusProjectileRomData.Banks.Projectile | dataPointer);
-        slot.InstructionPointer = ReadWord(
-            bus,
+        slot.Damage = SamusProjectileDamageDefinitions.Read(SamusProjectileRomData.Banks.Projectile | dataPointer);
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
             SamusProjectileRomData.Banks.Projectile |
                 unchecked((ushort)(dataPointer + 2 + slot.PackedDirection.DirectionIndex * 2)));
-        slot.XRadius = bus.ReadByte(
+        slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.ProjectileNumber,
                 unchecked((ushort)(slot.InstructionPointer + 4))));
-        slot.YRadius = bus.ReadByte(
+        slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.ProjectileNumber,
                 unchecked((ushort)(slot.InstructionPointer + 5))));
@@ -413,9 +413,8 @@ public sealed partial class SamusProjectileSystem
         _flareTimers[0] = _flareTimers[1] = _flareTimers[2] = 3;
         FlareCounter = 0x8000;
 
-        ushort sound = ReadWord(
-            bus,
-            SamusProjectileRomData.Beams.ChargedSounds + hyperBeamType * 2);
+        ushort sound = SamusProjectileSoundRoutingDefinitions.Resolve(
+            charged: true, hyperBeamType);
         return (slotIndex, sound);
     }
 
@@ -457,7 +456,7 @@ public sealed partial class SamusProjectileSystem
 
         SamusProjectileSlot slot = _slots[slotIndex];
         slot.ClearFields();
-        slot.Direction = ReadPoseByte(bus, samus.Pose, PoseDirectionOffset);
+        slot.Direction = samus.ReadShotDirection(bus);
         if (!slot.PackedDirection.IsValidInitialDirection)
             return (null, 0);
 
@@ -477,19 +476,17 @@ public sealed partial class SamusProjectileSystem
         // keeping both calls makes the one-frame ignition transition directly inspectable.
         InitializeDirectionalVelocity(bus, slot, baseSpeed: 0);
 
-        ushort dataPointer = ReadWord(
-            bus,
+        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(
             SamusProjectileRomData.NonBeam.DataPointers + samus.SelectedHudItem * 2);
-        slot.Damage = ReadWord(bus, SamusProjectileRomData.Banks.Projectile | dataPointer);
-        slot.InstructionPointer = ReadWord(
-            bus,
+        slot.Damage = SamusProjectileDamageDefinitions.Read(SamusProjectileRomData.Banks.Projectile | dataPointer);
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
             SamusProjectileRomData.Banks.Projectile |
                 unchecked((ushort)(dataPointer + 2 + slot.PackedDirection.DirectionIndex * 2)));
-        slot.XRadius = bus.ReadByte(
+        slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.ProjectileNumber,
                 unchecked((ushort)(slot.InstructionPointer + 4))));
-        slot.YRadius = bus.ReadByte(
+        slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(
             (int)new SnesAddress(
                 SamusProjectileRomData.Banks.ProjectileNumber,
                 unchecked((ushort)(slot.InstructionPointer + 5))));
@@ -499,9 +496,18 @@ public sealed partial class SamusProjectileSystem
             : SamusProjectilePreInstruction.Missile;
 
         // Retail constants embedded beside the bank-$90 producer: missile sound library-one
-        // effect three and ten-frame shared cooldown. Empty ammo auto-deselects the HUD item.
+        // effect three and ten-frame shared cooldown. A Select press made while Item Cancel
+        // is held records a one-shot auto-cancel index; a successful missile consumes that
+        // request before the ordinary empty-ammo fallback. Murder Beam uses this exact path
+        // to begin charging safely while the missile cooldown suppresses its unsafe initial
+        // uncharged shot.
         sharedProjectiles.SetSharedCooldown(isSuperMissile ? (ushort)20 : (ushort)10);
-        if ((isSuperMissile ? samus.SuperMissiles : samus.Missiles) == 0)
+        if (samus.AutoCancelHudItemIndex != 0)
+        {
+            samus.SelectedHudItem = 0;
+            samus.AutoCancelHudItemIndex = 0;
+        }
+        else if ((isSuperMissile ? samus.SuperMissiles : samus.Missiles) == 0)
             samus.SelectedHudItem = 0;
         return (slotIndex, isSuperMissile ? (ushort)4 : (ushort)3);
     }
@@ -511,14 +517,14 @@ public sealed partial class SamusProjectileSystem
         SamusState samus,
         SamusProjectileSlot slot)
     {
-        byte poseYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(bus, samus.Pose);
+        byte poseYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(samus.Pose);
         SamusMovementType movementType = samus.ReadMovementType(bus);
 
         // `$90:BA94` uses the running/moonwalk origin table for movement type one and for
         // the two diagonally-up moonwalk poses $75/$76. Every other pose uses the default.
         bool runningOrigin = movementType == SamusMovementType.Running ||
             samus.Pose is SamusPoseIds.MoonwalkAimUpLeftPose or SamusPoseIds.MoonwalkAimUpRightPose;
-        var origin = SamusProjectileOriginDefinitions.Read(bus, runningOrigin, slot.Direction);
+        var origin = SamusProjectileOriginDefinitions.Read(runningOrigin, slot.Direction);
         slot.XPosition = unchecked((ushort)(samus.XPosition + origin.X));
         slot.YPosition = unchecked((ushort)(samus.YPosition + origin.Y - poseYOffset));
     }
@@ -531,7 +537,6 @@ public sealed partial class SamusProjectileSystem
         bool diagonal = direction is 1 or 3 or 6 or 8;
         int rowOffset = slot.PackedType.BeamCombinationIndex * SamusProjectileRomData.Beams.InitialSpeedRowBytes;
         short speed = unchecked((short)SamusProjectileMotionDefinitions.ReadWord(
-            bus,
             (diagonal
                 ? SamusProjectileRomData.Beams.DiagonalSpeeds
                 : SamusProjectileRomData.Beams.HorizontalVerticalSpeeds) + rowOffset));
@@ -546,7 +551,9 @@ public sealed partial class SamusProjectileSystem
     {
         slot.XSubposition = 0;
         slot.YSubposition = 0;
-        (slot.XVelocity, slot.YVelocity) = SamusProjectileInheritance.ReadVelocity(bus, slot.Direction, baseSpeed);
+        ISnesMutableMemory memory = bus as ISnesMutableMemory ??
+            throw new InvalidOperationException("Projectile inheritance requires live WRAM.");
+        (slot.XVelocity, slot.YVelocity) = SamusProjectileInheritance.ReadVelocity(memory, slot.Direction, baseSpeed);
     }
 
 }

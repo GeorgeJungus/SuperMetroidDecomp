@@ -20,9 +20,9 @@ internal static partial class Program
         foreach (PauseWireframeKind kind in Enum.GetValues<PauseWireframeKind>())
         {
             byte[] expected = Enumerable.Repeat((byte)0x5a, 2048).ToArray();
-            ushort pointer = RomDataReader.ReadWordFixedBank(bus, 0x82b25f + (int)kind * 2);
+            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x82b25f + (int)kind * 2);
             for (int row = 0; row < 17; row++)
-                RomDataReader.ReadFixedBank(bus, 0x820000 | (pointer + row * 16), 16).CopyTo(expected, 472 + row * 64);
+                RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), 0x820000 | (pointer + row * 16), 16).CopyTo(expected, 472 + row * 64);
             byte[] actual = Enumerable.Repeat((byte)0x5a, 2048).ToArray();
             original.PauseWireframes.ApplyTo(actual, kind);
             AssertTrue(expected.AsSpan().SequenceEqual(actual), "all 136 native wireframe words and untouched surrounding bytes match");
@@ -45,7 +45,8 @@ internal static partial class Program
                 ushort equipped = (ushort)(items | (gravity ? (ushort)SamusEquipmentFlags.GravitySuit : 0));
                 var samus = new SamusState { CollectedItems = equipped, EquippedItems = equipped, CollectedBeams = (ushort)SamusBeamFlags.Charge };
                 var native = new PauseMenuState(bus, new SamusState { CollectedItems = equipped, EquippedItems = equipped, CollectedBeams = samus.CollectedBeams },
-                    new Bank80SystemState(), AreaId.Maridia, 5, 5);
+                    new Bank80SystemState(), AreaId.Maridia, 5, 5,
+                    mapPresentation: original);
                 var pause = new PauseMenuState(guard, samus, new Bank80SystemState(), AreaId.Maridia, 5, 5, mapPresentation: original);
                 for (int tick = 0; tick < 72; tick++)
                 {
@@ -124,7 +125,7 @@ internal static partial class Program
         }
     }
 
-    private sealed class PauseWireframeReadGuard : ISnesAddressSpace
+    private sealed class PauseWireframeReadGuard : ISnesAddressSpace, IImportCartridgeSource
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> blocked = [];
@@ -133,11 +134,13 @@ internal static partial class Program
             this.source = source;
             for (int kind = 0; kind < 4; kind++)
             {
-                int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(source, 0x82b25f + kind * 2);
+                int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), 0x82b25f + kind * 2);
                 for (int i = 0; i < 272; i++) blocked.Add(pointer + i);
             }
             for (int i = 0; i < 8; i++) blocked.Add(0x82b25f + i);
         }
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address) => blocked.Contains(address)
             ? throw new InvalidOperationException($"Installed pause read wireframe art at {address:X6}.") : source.ReadByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);

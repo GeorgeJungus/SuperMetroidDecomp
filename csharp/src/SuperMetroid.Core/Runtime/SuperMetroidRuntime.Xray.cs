@@ -5,6 +5,15 @@ namespace SuperMetroid.Core.Runtime;
 
 public sealed partial class SuperMetroidRuntime
 {
+    [NonSerialized] private XrayRevealVisualCatalog? xrayRevealVisuals;
+
+    /// <summary>Installed X-ray art, rebound by the host after debugger-state restore.</summary>
+    public XrayRevealVisualCatalog? XrayRevealVisuals
+    {
+        get => xrayRevealVisuals;
+        set => xrayRevealVisuals = value;
+    }
+
     /// <summary>
     /// Executes the BG1 capture/reveal-building portion of native setup, before the
     /// setup counter advances. WRAM owns these buffers, so state saves retain the exact
@@ -21,15 +30,18 @@ public sealed partial class SuperMetroidRuntime
                 // not current VRAM: each page was read on a different setup call.
                 var captured = new SnesVram();
                 var bytes = new byte[XrayTilemapLayout.BufferWords * 2];
-                for (int i = 0; i < bytes.Length; i++) bytes[i] = _addressSpace.ReadByte(XraySetupMemory.SavedBg1 + i);
+                ISnesMutableMemory memory = MutableMemory;
+                for (int i = 0; i < bytes.Length; i++)
+                    bytes[i] = memory.ReadWorkRamByte(XraySetupMemory.SavedBg1 + i);
                 captured.LoadBytes(SnesPpuLayout.GameplayBg1TilemapWord * 2, bytes);
                 ushort x = BackgroundScroll.Layer1XPosition;
                 ushort y = BackgroundScroll.Layer1YPosition;
-                var map = XrayRevealTilemap.Build(_addressSpace, level, captured,
+                var map = XrayRevealTilemap.Build(level, captured,
                     unchecked((ushort)(x + BackgroundScroll.Bg1XOffset)),
-                    unchecked((ushort)(y + BackgroundScroll.Bg1YOffset)), x, y, (byte)room.AreaIndex);
+                    unchecked((ushort)(y + BackgroundScroll.Bg1YOffset)), x, y,
+                    (byte)room.AreaIndex, xrayRevealVisuals);
                 XrayRevealOverlays.Apply(_addressSpace, level, map, Plms.Collectibles, System,
-                    room.State.XrayPointer, x, y);
+                    room.State.XrayPointer, x, y, xrayRevealVisuals);
                 for (int i = 0; i < map.Length; i++) WriteXrayWord(XraySetupMemory.RevealTilemap + i * 2, map[i]);
                 break;
         }

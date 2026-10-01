@@ -1,9 +1,268 @@
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
 internal static partial class Program
 {
+    private static void VerifyElevatorPlatformPlmDefinitions(SuperMetroidAddressSpace rom)
+    {
+        static ushort Word(ISnesAddressSpace bus, ushort address) =>
+            unchecked((ushort)(bus.ReadByte(0x840000 | address) |
+                bus.ReadByte(0x840000 | unchecked((ushort)(address + 1))) << 8));
+
+        foreach ((ushort address, ushort value) in ElevatorPlatformPlmDefinitions.ProgramWords)
+        {
+            AssertEqual(Word(rom, address), value,
+                $"elevator platform program word $84:{address:X4} matches cartridge");
+            AssertTrue(ElevatorPlatformPlmDefinitions.TryReadMechanicsWord(
+                    address, out ushort installed) && installed == value,
+                $"elevator platform program word $84:{address:X4} is installed");
+        }
+        AssertTrue(!ElevatorPlatformPlmDefinitions.TryReadMechanicsWord(
+                unchecked((ushort)(ElevatorPlatformPlmDefinitions.InstructionLoop - 2)),
+                out _),
+            "elevator program does not claim preceding cartridge data");
+
+        foreach (RoomPlmShotBlockDrawDefinitions.DrawList draw in
+                 ElevatorPlatformPlmDefinitions.DrawLists)
+        {
+            ushort cursor = draw.Pointer;
+            foreach (RoomPlmShotBlockDrawDefinitions.Run run in draw.Runs.Span)
+            {
+                AssertEqual(Word(rom, cursor), run.DirectionAndCount,
+                    $"elevator draw ${draw.Pointer:X4} run count at ${cursor:X4}");
+                cursor += 2;
+                foreach (ushort levelWord in run.LevelWords.Span)
+                {
+                    AssertEqual(Word(rom, cursor), levelWord,
+                        $"elevator draw ${draw.Pointer:X4} level word at ${cursor:X4}");
+                    cursor += 2;
+                }
+                AssertEqual(rom.ReadByte(0x840000 | cursor),
+                    unchecked((byte)run.NextX),
+                    $"elevator draw ${draw.Pointer:X4} next X at ${cursor:X4}");
+                AssertEqual(rom.ReadByte(0x840000 | unchecked((ushort)(cursor + 1))),
+                    unchecked((byte)run.NextY),
+                    $"elevator draw ${draw.Pointer:X4} next Y at ${cursor + 1:X4}");
+                cursor += 2;
+            }
+            AssertEqual((ushort)0, Word(rom, unchecked((ushort)(cursor - 2))),
+                $"elevator draw ${draw.Pointer:X4} terminates with a zero relative offset");
+        }
+        Console.WriteLine("Elevator platform PLM: native instruction loop and three complete draw lists match cartridge.");
+    }
+
+    private static void VerifyDoorClosingPlmDefinitions(SuperMetroidAddressSpace rom)
+    {
+        static ushort ReadWord(ISnesAddressSpace source, int address) =>
+            (ushort)(source.ReadByte(address) | source.ReadByte(address + 1) << 8);
+
+        for (byte direction = 0; direction < DoorClosingPlmRomData.DirectionCount; direction++)
+        {
+            DoorClosingPlmDefinition definition =
+                DoorClosingPlmRomData.GetDefinition(direction);
+            ushort expectedHeader = ReadWord(
+                rom,
+                DoorClosingPlmRomData.HeaderTableAddress + direction * sizeof(ushort));
+            AssertEqual(expectedHeader, definition.Header,
+                $"door-closing direction {direction} header matches cartridge");
+            ushort expectedList = expectedHeader == 0
+                ? (ushort)0
+                : ReadWord(rom, 0x840000 | unchecked((ushort)(expectedHeader + 2)));
+            AssertEqual(expectedList, definition.InitialInstructionList,
+                $"door-closing direction {direction} initial list matches cartridge");
+
+            var plms = new RoomPlmSystem();
+            RoomLevelData level = CreateRoom(
+                4,
+                4,
+                new ushort[16],
+                new byte[16],
+                blockDefinitions: new byte[0x400 * 8]);
+            var door = new CartridgeDoorHeader(
+                Pointer: 0,
+                DestinationRoomPointer: 0,
+                BitFlags: 0,
+                Orientation: direction,
+                PlmX: 1,
+                PlmY: 1,
+                DestinationScreenX: 0,
+                DestinationScreenY: 0,
+                SamusDistance: 0,
+                SetupCodePointer: 0);
+            bool spawned = plms.TrySpawnDoorClosingPlm(
+                new TestAddressSpace(), level, door, new Bank80SystemState());
+            AssertEqual(expectedHeader != 0, spawned,
+                $"door-closing direction {direction} fallback admission matches cartridge");
+            if (expectedHeader == 0)
+                continue;
+            RoomPlmSlotSnapshot slot = plms.PopulationSlots.Single();
+            AssertEqual(expectedHeader, slot.HeaderPointer,
+                $"door-closing direction {direction} installs compiled header");
+            AssertEqual(expectedList, slot.InstructionPointer,
+                $"door-closing direction {direction} installs compiled initial list");
+        }
+
+        AssertThrows<InvalidDataException>(
+            () => DoorClosingPlmRomData.GetDefinition(DoorClosingPlmRomData.DirectionCount),
+            "out-of-range door-closing direction fails loudly");
+        VerifyResidentDoorClosingDefinitions(rom);
+        VerifyMotherBrainEscapeGateCompiledDefinitions(rom);
+        VerifyEscapeGateVisuals(rom);
+        VerifySequentialRoomPlmPopulationLoader();
+        Console.WriteLine(
+            "Door-closing definitions: all twelve fallback and eighteen resident selections match.");
+    }
+
+    /// <summary>
+    /// Verifies the fixed header+4 relationship for every resident grey/coloured door,
+    /// then exercises the real room-population and transition redirect with that source
+    /// word deliberately absent from the sparse bus.
+    /// </summary>
+    private static void VerifyResidentDoorClosingDefinitions(SuperMetroidAddressSpace rom)
+    {
+        static ushort ReadWord(ISnesAddressSpace source, int address) =>
+            (ushort)(source.ReadByte(address) | source.ReadByte(address + 1) << 8);
+
+        AssertEqual(ResidentDoorClosingDefinitions.Count,
+            ResidentDoorClosingDefinitions.All.Length,
+            "resident-door definition count");
+
+        int definitionIndex = 0;
+        foreach (ResidentDoorClosingDefinition definition in
+                 ResidentDoorClosingDefinitions.All)
+        {
+            ushort expected = ReadWord(
+                rom,
+                0x840000 | unchecked((ushort)(definition.Header + 4)));
+            AssertEqual(expected, definition.ClosingInstructionList,
+                $"resident door $84:{definition.Header:X4} closing list matches cartridge");
+            AssertEqual(expected,
+                ResidentDoorClosingDefinitions.Resolve(definition.Header),
+                $"resident door $84:{definition.Header:X4} resolves by identity");
+
+            // Typed placement metadata supplies the first list only. The transition
+            // must obtain its second list from the resident-door definition catalog,
+            // not from an arbitrary address space or a header+4 fixture byte.
+            var bus = new TestAddressSpace();
+            const ushort population = 0x9000;
+            byte blockX = (byte)(1 + definitionIndex % 4);
+            byte blockY = (byte)(1 + definitionIndex / 4);
+            var decoded = new RoomPlmPopulationDefinition(population,
+            [
+                // Two directional caps are not placed in any retail room population,
+                // so they are absent from the 70-header population catalog. Decode
+                // their setup/first-list metadata here, in the import-side oracle.
+                new RoomPlmPlacement(new RoomPlmHeaderDefinition(definition.Header,
+                    ReadWord(rom, 0x840000 | definition.Header),
+                    ReadWord(rom, 0x840000 | unchecked((ushort)(definition.Header + 2)))),
+                    blockX, blockY, 0x8000), // Negative argument always closes.
+            ]);
+
+            RoomLevelData level = CreateRoom(
+                8,
+                8,
+                new ushort[64],
+                new byte[64],
+                blockDefinitions: new byte[0x400 * 8]);
+            var system = new Bank80SystemState();
+            var plms = new RoomPlmSystem();
+            AssertEqual(1, plms.LoadRoomPopulation(
+                    bus,
+                    level,
+                    level.CreateBackgroundStreamer(),
+                    new SnesVram(),
+                    decoded,
+                    system,
+                    AreaId.Crateria,
+                    () => new SamusState(),
+                    () => false),
+                $"resident door $84:{definition.Header:X4} loads through production setup");
+
+            var enteringDoor = new CartridgeDoorHeader(
+                Pointer: 0,
+                DestinationRoomPointer: 0,
+                BitFlags: 0,
+                Orientation: 5,
+                PlmX: blockX,
+                PlmY: blockY,
+                DestinationScreenX: 0,
+                DestinationScreenY: 0,
+                SamusDistance: 0,
+                SetupCodePointer: 0);
+            AssertTrue(plms.TrySpawnDoorClosingPlm(bus, level, enteringDoor, system),
+                $"resident door $84:{definition.Header:X4} accepts transition redirect");
+            AssertEqual(expected, plms.PopulationSlots.Single().InstructionPointer,
+                $"resident door $84:{definition.Header:X4} installs compiled closing list");
+            definitionIndex++;
+        }
+
+        AssertThrows<InvalidDataException>(
+            () => ResidentDoorClosingDefinitions.Resolve(RoomPlmHeaders.BlueDoorFacingLeft),
+            "nonresident blue-door collision header is outside resident closing domain");
+    }
+
+    private static void VerifySpeedBoosterEscapeStageDefinitions(
+        SuperMetroidAddressSpace rom)
+    {
+        static ushort ReadWord(ISnesAddressSpace source, int address) =>
+            (ushort)(source.ReadByte(address) | source.ReadByte(address + 1) << 8);
+
+        for (int index = 0; index < SpeedBoosterEscapePlmProgramDefinitions.WordCount; index++)
+        {
+            ushort address = checked((ushort)(SpeedBoosterEscapePlmProgramDefinitions.Start + index * 2));
+            AssertTrue(SpeedBoosterEscapePlmProgramDefinitions.TryReadMechanicsWord(
+                    address, out ushort compiled),
+                $"Speed Booster escape instruction ${address:X4} is compiled");
+            AssertEqual(ReadWord(rom, 0x840000 | address), compiled,
+                $"Speed Booster escape instruction ${address:X4} matches cartridge");
+        }
+        AssertTrue(!SpeedBoosterEscapePlmProgramDefinitions.TryReadMechanicsWord(
+                checked((ushort)(SpeedBoosterEscapePlmProgramDefinitions.Start - 2)), out _),
+            "Speed Booster escape instruction owner excludes the preceding routine");
+        AssertTrue(!SpeedBoosterEscapePlmProgramDefinitions.TryReadMechanicsWord(
+                checked((ushort)(SpeedBoosterEscapePlmProgramDefinitions.Start +
+                    SpeedBoosterEscapePlmProgramDefinitions.WordCount * 2)), out _),
+            "Speed Booster escape instruction owner excludes the following setup routine");
+
+        for (ushort offset = 0;
+             offset < SpeedBoosterEscapeStageDefinitions.TerminatorOffset;
+             offset += SpeedBoosterEscapeStageDefinitions.RecordByteCount)
+        {
+            SpeedBoosterEscapeStageDefinition definition =
+                SpeedBoosterEscapeStageDefinitions.Resolve(offset)!.Value;
+            int source = SpeedBoosterEscapeStageDefinitions.TableAddress + offset;
+            AssertEqual(ReadWord(rom, source), definition.TargetSamusX,
+                $"Speed Booster escape stage ${offset:X2} target X matches cartridge");
+            AssertEqual(ReadWord(rom, source + 2), definition.MaximumFxY,
+                $"Speed Booster escape stage ${offset:X2} maximum FX Y matches cartridge");
+            AssertEqual(ReadWord(rom, source + 4), definition.PackedYVelocity,
+                $"Speed Booster escape stage ${offset:X2} velocity matches cartridge");
+        }
+
+        AssertEqual(SpeedBoosterEscapeStageDefinitions.Terminator,
+            ReadWord(rom, SpeedBoosterEscapeStageDefinitions.TableAddress +
+                SpeedBoosterEscapeStageDefinitions.TerminatorOffset),
+            "Speed Booster escape terminal word matches cartridge");
+        AssertTrue(SpeedBoosterEscapeStageDefinitions.Resolve(
+                SpeedBoosterEscapeStageDefinitions.TerminatorOffset) is null,
+            "Speed Booster escape terminal offset resolves to event completion");
+        AssertThrows<InvalidDataException>(
+            () => SpeedBoosterEscapeStageDefinitions.Resolve(1),
+            "unaligned Speed Booster escape stage offset fails loudly");
+        AssertThrows<InvalidDataException>(
+            () => SpeedBoosterEscapeStageDefinitions.Resolve(24),
+            "out-of-range Speed Booster escape stage offset fails loudly");
+
+        // This fresh bus contains the PLM program and FX fixture, but deliberately omits
+        // $84:B876-$B889. The production controller must finish all three physical stages.
+        VerifySpeedBoosterEscapePlm(new TestAddressSpace());
+        Console.WriteLine(
+            "Speed Booster escape definitions: three physical stages and the terminal event match.");
+    }
+
     /// <summary>
     /// Locks the single bank-$8F parser, descending physical IDs, synchronous slot reuse,
     /// elevator animation, and all requested station setup/contact families to bounded
@@ -13,6 +272,7 @@ internal static partial class Program
     {
         var bus = new TestAddressSpace();
         SeedRoomPlmPopulationRom(bus);
+        bus.WriteBytes(0x8f9100, [0x80]); // Dormant scroll fixture owns an empty terminated program.
         const ushort population = 0x9000;
         bus.WriteBytes(0x8f0000 | population, [
             // First resident takes native slot 39.
@@ -49,7 +309,7 @@ internal static partial class Program
             level,
             streamer,
             new SnesVram(),
-            population,
+            RoomPlmPopulationImporter.Read(bus, population),
             system,
             areaIndex: AreaId.Crateria,
             getSamus: () => samus,
@@ -77,6 +337,8 @@ internal static partial class Program
             "energy setup installs BTS $49");
         AssertTrue(plms.TryNotifyStationTouch(level.GetBlockIndex(21, 8), 0x49),
             "generic BTS dispatcher locates energy-station parent");
+        AssertTrue(samus.InputLocked,
+            "station access setup runs command six before its first PLM handler pass");
         plms.Step(bus, level, streamer, 0, 0, 0);
         AssertTrue(samus.InputLocked,
             "station access command locks Samus during six-plus-$60 insertion");
@@ -95,6 +357,7 @@ internal static partial class Program
         VerifySaveStationConfirmation(bus);
         VerifyNativeOutOfBoundsPopulationSetupOrder(bus);
         VerifyMetroidsClearedStatePlm(bus);
+        VerifyShaktoolRoomPlm();
         VerifyMotherBrainEscapeRoomGate(bus);
         VerifyBombTorizoGreyDoorClosingReentry(bus);
         VerifyStandardGreyDoorClosingFallthrough(bus);
@@ -106,9 +369,9 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Reproduces the exact `$BAF4` resident-door path from room `$9804`: the transition
-    /// redirects it to secondary list `$BA4C`, Bombs admit the closing draw, and its final
-    /// Goto returns to first list `$BA7F` without escaping into the generic `$8A72` path.
+    /// Reproduces the `$BAF4` resident-door path from room `$9804` using the
+    /// compiled retail instructions with a synthetic population/header. Bombs
+    /// admit the closing animation, then its final Goto returns to `$BA7F`.
     /// </summary>
     private static void VerifyBombTorizoGreyDoorClosingReentry(TestAddressSpace bus)
     {
@@ -120,12 +383,6 @@ internal static partial class Program
         const ushort roomArgument = 0x081b;
         const ushort initialList = 0xba7f;
         const ushort closingList = 0xba4c;
-        const ushort closingDraw = 0xa683;
-        const ushort lockedDraw = 0xa6d7;
-        const ushort closedBlueList = 0xc100;
-        const ushort activationList = 0xba93;
-        const ushort openTriggerList = 0xc110;
-        const ushort openingList = 0xc120;
 
         WriteWord(bus, 0x840000 | RoomPlmHeaders.BombTorizoGreyDoor, 0xc794);
         WriteWord(bus,
@@ -135,27 +392,9 @@ internal static partial class Program
             0x840000 | unchecked((ushort)(RoomPlmHeaders.BombTorizoGreyDoor + 4)),
             closingList);
 
-        WriteWord(bus, 0x840000 | unchecked((ushort)(initialList + 2)), closedBlueList);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(initialList + 6)), activationList);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(initialList + 12)), lockedDraw);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(activationList + 2)), openTriggerList);
-        bus.WriteBytes(0x840000 | unchecked((ushort)(openTriggerList + 2)),
-        [
-            0x01,
-            unchecked((byte)openingList),
-            unchecked((byte)(openingList >> 8)),
-        ]);
-
-        WriteWord(bus, 0x840000 | closingList,
-            RoomPlmInstructionCodes.GotoIfSamusHasNoBombs);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(closingList + 2)), closingList);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(closingList + 4)), 1);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(closingList + 6)), closingDraw);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(closingList + 8)),
-            RoomPlmInstructionCodes.Goto);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(closingList + 10)), initialList);
-        WriteOneBlockDraw(bus, closingDraw, 0xc123);
-        WriteOneBlockDraw(bus, lockedDraw, 0xc456);
+        // The PLM program and its draw pointers are compiled cartridge data. Do
+        // not inject a shortened stand-in at their native addresses: the timing
+        // and Bombs callback need to execute the same lists used in gameplay.
 
         bus.WriteBytes(0x8f0000 | population,
         [
@@ -181,7 +420,7 @@ internal static partial class Program
                 level,
                 streamer,
                 new SnesVram(),
-                population,
+                RoomPlmPopulationImporter.Read(bus, population),
                 system,
                 AreaId.Crateria,
                 () => samus,
@@ -211,21 +450,23 @@ internal static partial class Program
             enemyDeathQuota: 0,
             controllerNewInput: 0,
             collectedItems: samus.CollectedItems);
-        AssertEqual(0xc123, level.GetCollisionBlock(doorX, doorY).LevelWord,
+        AssertEqual(0x0482, level.GetCollisionBlock(doorX, doorY).LevelWord,
             "collected Bombs admit the secondary list's closing draw");
 
-        plms.Step(
-            bus, level, streamer, 0, 0, 0,
-            scrolls: null,
-            enemyDeaths: 0,
-            enemyDeathQuota: 0,
-            controllerNewInput: 0,
-            collectedItems: samus.CollectedItems);
+        for (int frame = 0; frame < 80 &&
+             plms.GreyDoors.Single().Phase == GreyDoorPhase.Closing; frame++)
+            plms.Step(
+                bus, level, streamer, 0, 0, 0,
+                scrolls: null,
+                enemyDeaths: 0,
+                enemyDeathQuota: 0,
+                controllerNewInput: 0,
+                collectedItems: samus.CollectedItems);
         AssertEqual(GreyDoorPhase.Locked, plms.GreyDoors.Single().Phase,
             "closing Goto hands the resident actor back to its grey-door family");
         AssertEqual(initialList, plms.PopulationSlots.Single().InstructionPointer,
             "rejoined actor retains the cartridge first-list pointer");
-        AssertEqual(0xc456, level.GetCollisionBlock(doorX, doorY).LevelWord,
+        AssertEqual(0xc4ae, level.GetCollisionBlock(doorX, doorY).LevelWord,
             "re-entry draws the locked grey-door frame in the same handler pass");
         AssertEqual(1, plms.ActiveCount,
             "rejoined Bomb Torizo door remains resident for the battle condition");
@@ -314,7 +555,7 @@ internal static partial class Program
                 level,
                 streamer,
                 new SnesVram(),
-                population,
+                RoomPlmPopulationImporter.Read(bus, population),
                 system,
                 AreaId.Brinstar,
                 () => new SamusState(),
@@ -370,15 +611,27 @@ internal static partial class Program
         WriteWord(bus,
             0x840000 | unchecked((ushort)(RoomPlmHeaders.WreckedShipAttic + 2)),
             RoomPlmInstructionLists.WreckedShipAttic);
-        WriteWord(bus,
-            0x840000 | RoomPlmInstructionLists.WreckedShipAttic,
-            RoomPlmInstructionCodes.InstallPreInstruction);
-        WriteWord(bus,
-            0x840000 | unchecked((ushort)(RoomPlmInstructionLists.WreckedShipAttic + 2)),
-            WreckedShipAtticPlmRomData.NoOpCallback);
-        WriteWord(bus,
-            0x840000 | unchecked((ushort)(RoomPlmInstructionLists.WreckedShipAttic + 4)),
-            RoomPlmInstructionCodes.Sleep);
+        SuperMetroidAddressSpace? rom = File.Exists("Super Metroid.smc")
+            ? SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc")
+            : null;
+        for (int index = 0; index < 3; index++)
+        {
+            ushort address = checked((ushort)(RoomPlmInstructionLists.WreckedShipAttic + index * 2));
+            AssertTrue(WreckedShipAtticPlmRomData.TryReadInstructionWord(address,
+                    out ushort compiled),
+                $"Wrecked Ship attic list word ${address:X4} is compiled");
+            if (rom is not null)
+            {
+                int source = 0x840000 | address;
+                AssertEqual((ushort)(rom.ReadByte(source) | rom.ReadByte(source + 1) << 8),
+                    compiled,
+                    $"Wrecked Ship attic list word ${address:X4} matches cartridge");
+            }
+            WriteWord(bus, 0x840000 | address, 0xdead);
+        }
+        AssertTrue(!WreckedShipAtticPlmRomData.TryReadInstructionWord(
+                checked((ushort)(RoomPlmInstructionLists.WreckedShipAttic + 6)), out _),
+            "Wrecked Ship attic list owner excludes its adjacent header");
         bus.WriteBytes(0x8f0000 | population,
         [
             0x05, 0xbb, blockX, blockY, 0x34, 0x12,
@@ -399,7 +652,7 @@ internal static partial class Program
                 level,
                 level.CreateBackgroundStreamer(),
                 new SnesVram(),
-                population,
+                RoomPlmPopulationImporter.Read(bus, population),
                 new Bank80SystemState(),
                 AreaId.WreckedShip,
                 () => new SamusState(),
@@ -428,73 +681,45 @@ internal static partial class Program
         AssertEqual(0x9123, level.GetCollisionBlock(blockX, blockY).LevelWord,
             "inert attic callback leaves authored terrain unchanged");
 
-        // The generic install opcode accepts a raw bank-$84 operand. Prove this family's
-        // dispatcher rejects a different callback on the next handler pass rather than
-        // treating an untranslated resident function as another harmless no-op.
-        WriteWord(bus,
-            0x840000 | unchecked((ushort)(RoomPlmInstructionLists.WreckedShipAttic + 2)),
-            0x9876);
-        var invalid = new RoomPlmSystem();
-        invalid.LoadRoomPopulation(
-            bus,
-            level,
-            streamer,
-            new SnesVram(),
-            population,
-            new Bank80SystemState(),
-            AreaId.WreckedShip,
-            () => new SamusState(),
-            () => false);
-        invalid.Step(bus, level, streamer, 0, 0, 0);
+        // A saved/corrupt live state can still supply an unsupported callback even
+        // though the compiled retail list cannot. Inject that state after install so
+        // the family dispatcher remains loudly exhaustive without reopening ROM reads.
+        Array slots = (Array)typeof(RoomPlmSystem).GetField("_slots",
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!.GetValue(plms)!;
+        object liveSlot = slots.GetValue(39)!;
+        liveSlot.GetType().GetProperty("PreInstruction")!.SetValue(liveSlot,
+            (ushort)0x9876);
         AssertThrows<InvalidDataException>(
-            () => invalid.Step(bus, level, streamer, 0, 0, 0),
+            () => plms.Step(bus, level, streamer, 0, 0, 0),
             "unknown Wrecked Ship attic pre-instruction fails loudly");
-        WriteWord(bus,
-            0x840000 | unchecked((ushort)(RoomPlmInstructionLists.WreckedShipAttic + 2)),
-            WreckedShipAtticPlmRomData.NoOpCallback);
     }
 
     /// <summary>
     /// Exercises setup $B89C and all three callbacks installed by the cartridge's $B88A
-    /// list. The fixture uses a real sixteen-byte FX record shape and ROM-backed stage table,
+    /// list. The fixture writes the explicit shared FX motion words and compiled stage records,
     /// so the test observes the same shared FX/event/earthquake owners as production.
     /// </summary>
     private static void VerifySpeedBoosterEscapePlm(TestAddressSpace bus)
     {
         const ushort population = 0x9620;
-        const ushort fxRecord = 0x9820;
         const int width = 16;
         const int height = 16;
 
         WriteWord(bus, 0x84b8ae, RoomPlmInstructionLists.SpeedBoosterEscape);
-        WriteWord(bus, 0x84b88a, RoomPlmInstructionCodes.InstallPreInstruction);
-        WriteWord(bus, 0x84b88c,
-            SpeedBoosterEscapePlmRomData.WaitForSpeedBoosterPreInstruction);
-        WriteWord(bus, 0x84b88e, RoomPlmInstructionCodes.Sleep);
-        WriteWord(bus, 0x84b890, RoomPlmInstructionCodes.InstallPreInstruction);
-        WriteWord(bus, 0x84b892,
-            SpeedBoosterEscapePlmRomData.WaitForSamusLeftPreInstruction);
-        WriteWord(bus, 0x84b894, RoomPlmInstructionCodes.Sleep);
-        WriteWord(bus, 0x84b896, RoomPlmInstructionCodes.InstallPreInstruction);
-        WriteWord(bus, 0x84b898,
-            SpeedBoosterEscapePlmRomData.AdvanceLavaPreInstruction);
-        WriteWord(bus, 0x84b89a, RoomPlmInstructionCodes.Sleep);
+        // Poison the old cartridge path: all three real handoffs must now use
+        // the compiled list even when a synthetic address space disagrees.
+        for (int index = 0; index < SpeedBoosterEscapePlmProgramDefinitions.WordCount; index++)
+        {
+            WriteWord(bus,
+                0x840000 | SpeedBoosterEscapePlmProgramDefinitions.Start + index * 2,
+                0xdead);
+        }
         bus.WriteBytes(0x8f0000 | population,
         [
             0xac, 0xb8, 0x01, 0x01, 0x00, 0x00,
             0x00, 0x00,
         ]);
-        WriteWord(bus, 0x840000 | SpeedBoosterEscapePlmRomData.StageTable, 0x072b);
-        WriteWord(bus, 0x84b878, 0x01bf);
-        WriteWord(bus, 0x84b87a, 0xff50);
-        WriteWord(bus, 0x84b87c, 0x050a);
-        WriteWord(bus, 0x84b87e, 0x0167);
-        WriteWord(bus, 0x84b880, 0xff20);
-        WriteWord(bus, 0x84b882, 0x0244);
-        WriteWord(bus, 0x84b884, 0x0100);
-        WriteWord(bus, 0x84b886, 0xff20);
-        WriteWord(bus, 0x84b888, 0x8000);
-
         RoomLevelData CreateLevel() => CreateRoom(
             width,
             height,
@@ -504,16 +729,8 @@ internal static partial class Program
 
         RoomLayer3FxState CreateFx(ushort baseY, ushort targetY, ushort velocity, byte timer)
         {
-            WriteWord(bus, 0x830000 | fxRecord, 0);
-            WriteWord(bus, 0x830000 | fxRecord + 2, baseY);
-            WriteWord(bus, 0x830000 | fxRecord + 4, targetY);
-            WriteWord(bus, 0x830000 | fxRecord + 6, velocity);
-            bus.WriteByte(0x830000 | fxRecord + 8, timer);
-            bus.WriteByte(0x830000 | fxRecord + 9, 0);
-            bus.WriteByte(0x830000 | fxRecord + 11, 2);
-            bus.WriteByte(0x830000 | fxRecord + 15, 0);
             var fx = new RoomLayer3FxState();
-            fx.Load(bus, new SnesVram(), new SnesCgram(), fxRecord, 0, 0);
+            fx.ApplyCartridgeMotionWrites(baseY, targetY, velocity, timer);
             return fx;
         }
 
@@ -530,7 +747,7 @@ internal static partial class Program
                     level,
                     level.CreateBackgroundStreamer(),
                     new SnesVram(),
-                    population,
+                    RoomPlmPopulationImporter.Read(bus, population),
                     system,
                     AreaId.Norfair,
                     () => samus,
@@ -662,10 +879,6 @@ internal static partial class Program
     {
         const ushort population = 0x96c0;
         const ushort malformedPopulation = 0x96e0;
-        const ushort offRoomList = 0x9700;
-        const ushort inRoomList = 0x9740;
-        const ushort offRoomDraw = 0x9780;
-        const ushort inRoomDraw = 0x9790;
         const int width = 16;
         const int height = 32;
         const int offRoomX = 1;
@@ -673,21 +886,12 @@ internal static partial class Program
         const int inRoomX = 2;
         const int inRoomY = 2;
 
-        SeedColoredDoorPopulationHeader(
-            bus,
-            RoomPlmHeaders.GreenDoorFacingRight,
-            offRoomList,
-            offRoomDraw);
-        SeedColoredDoorPopulationHeader(
-            bus,
-            RoomPlmHeaders.GreenDoorFacingLeft,
-            inRoomList,
-            inRoomDraw);
-        bus.WriteBytes(0x8f0000 | population,
+        var decoded = new RoomPlmPopulationDefinition(population,
         [
-            0x78, 0xc8, offRoomX, offRoomY, 0x27, 0x00,
-            0x72, 0xc8, inRoomX, inRoomY, 0x28, 0x00,
-            0x00, 0x00,
+            new RoomPlmPlacement(RoomPlmHeaderDefinitions.Get(RoomPlmHeaders.GreenDoorFacingRight),
+                offRoomX, offRoomY, 0x27),
+            new RoomPlmPlacement(RoomPlmHeaderDefinitions.Get(RoomPlmHeaders.GreenDoorFacingLeft),
+                inRoomX, inRoomY, 0x28),
         ]);
 
         RoomLevelData level = CreateRoom(
@@ -703,7 +907,7 @@ internal static partial class Program
                 level,
                 streamer,
                 new SnesVram(),
-                population,
+                decoded,
                 new Bank80SystemState(),
                 AreaId.Brinstar,
                 () => new SamusState(),
@@ -722,13 +926,13 @@ internal static partial class Program
         // Both resident actors execute their first draw. The off-room write remains in the
         // bounded native tail while the ordinary record updates logical terrain normally.
         plms.Step(bus, level, streamer, 0, 0, 0);
-        AssertEqual(0x8123, level.GetCollisionBlock(inRoomX, inRoomY).LevelWord,
+        AssertEqual(0xc004, level.GetCollisionBlock(inRoomX, inRoomY).LevelWord,
             "in-room record following the harmless tail actor still draws normally");
 
-        bus.WriteBytes(0x8f0000 | malformedPopulation,
+        var malformed = new RoomPlmPopulationDefinition(malformedPopulation,
         [
-            0x03, 0xb7, offRoomX, offRoomY, 0x00, 0x98,
-            0x00, 0x00,
+            new RoomPlmPlacement(RoomPlmHeaderDefinitions.Get(RoomPlmHeaders.ScrollTrigger),
+                offRoomX, offRoomY, 0x9800, new byte[] { 0x80 }),
         ]);
         AssertThrows<ArgumentOutOfRangeException>(
             () => new RoomPlmSystem().LoadRoomPopulation(
@@ -736,34 +940,12 @@ internal static partial class Program
                 level,
                 streamer,
                 new SnesVram(),
-                malformedPopulation,
+                malformed,
                 new Bank80SystemState(),
                 AreaId.Brinstar,
                 () => new SamusState(),
                 () => false),
             "off-room scroll owner fails when setup consumes a required logical block");
-    }
-
-    private static void SeedColoredDoorPopulationHeader(
-        TestAddressSpace bus,
-        ushort header,
-        ushort instructionList,
-        ushort drawPointer)
-    {
-        const ushort closedBlueList = 0x97a0;
-        const ushort hitList = 0x97b0;
-        const ushort openingList = 0x97c0;
-        WriteWord(bus, 0x840000 | unchecked((ushort)(header + 2)), instructionList);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(instructionList + 2)), closedBlueList);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(instructionList + 6)), hitList);
-        bus.WriteBytes(0x840000 | unchecked((ushort)(hitList + 2)),
-        [
-            0x01,
-            unchecked((byte)openingList),
-            unchecked((byte)(openingList >> 8)),
-        ]);
-        WriteWord(bus, 0x840000 | unchecked((ushort)(instructionList + 14)), drawPointer);
-        WriteOneBlockDraw(bus, drawPointer, 0x8123);
     }
 
     /// <summary>
@@ -788,7 +970,6 @@ internal static partial class Program
         WriteWord(bus, 0x84c8cc, RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosed);
         WriteWord(bus, 0x84c8ce, RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosing);
         WriteWord(bus, 0x84c8d0, 0xb3c1);
-        WriteWord(bus, 0x84c8d2, RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosing);
         bus.WriteBytes(0x8f0000 | population,
         [
             0xca, 0xc8, gateX, gateY, 0x00, 0x80,
@@ -808,6 +989,7 @@ internal static partial class Program
         WriteVerticalPlmDraw(bus, 0x9473, [0x80ff, 0x80ff, 0x80ff, 0x80ff]);
         WriteVerticalPlmDraw(bus, 0x947f, [0x830f, 0x80ff, 0x80ff, 0x830f]);
         WriteVerticalPlmDraw(bus, 0x948b, [0x830f, 0x8ae8, 0x82e8, 0x830f]);
+        var guarded = new MotherBrainEscapeGateReadGuard(bus);
 
         RoomLevelData ordinaryLevel = CreateRoom(
             width,
@@ -821,11 +1003,11 @@ internal static partial class Program
         var ordinary = new RoomPlmSystem();
         var system = new Bank80SystemState();
         AssertEqual(1, ordinary.LoadRoomPopulation(
-                bus,
+                guarded,
                 ordinaryLevel,
                 ordinaryStreamer,
                 new SnesVram(),
-                population,
+                RoomPlmPopulationImporter.Read(guarded, population),
                 system,
                 AreaId.Tourian,
                 () => new SamusState(),
@@ -838,12 +1020,12 @@ internal static partial class Program
         AssertEqual(RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosed,
             ordinary.PopulationSlots.Single().InstructionPointer,
             "ordinary entry retains C8CA's first closed-gate list");
-        ordinary.Step(bus, ordinaryLevel, ordinaryStreamer, 0, 0, 0);
+        ordinary.Step(guarded, ordinaryLevel, ordinaryStreamer, 0, 0, 0);
         AssertEqual(closedGateMiddleWord,
             ordinaryLevel.GetCollisionBlock(gateX, gateY + 1).LevelWord,
             "non-escape entry draws the cartridge's already-closed gate");
         for (int frame = 0; frame < 6; frame++)
-            ordinary.Step(bus, ordinaryLevel, ordinaryStreamer, 0, 0, 0);
+            ordinary.Step(guarded, ordinaryLevel, ordinaryStreamer, 0, 0, 0);
         AssertEqual(0, ordinary.ActiveCount,
             "non-escape closed-gate actor releases its slot after six authored frames");
 
@@ -857,11 +1039,11 @@ internal static partial class Program
         BackgroundTilemapStreamer escapeStreamer = escapeLevel.CreateBackgroundStreamer();
         var escape = new RoomPlmSystem();
         escape.LoadRoomPopulation(
-            bus,
+            guarded,
             escapeLevel,
             escapeStreamer,
             new SnesVram(),
-            population,
+            RoomPlmPopulationImporter.Read(guarded, population),
             system,
             AreaId.Tourian,
             () => new SamusState(),
@@ -877,7 +1059,7 @@ internal static partial class Program
             DestinationScreenY: 0,
             SamusDistance: 0x8000,
             SetupCodePointer: 0);
-        AssertTrue(escape.TrySpawnDoorClosingPlm(bus, escapeLevel, motherBrainExit, system),
+        AssertTrue(escape.TrySpawnDoorClosingPlm(guarded, escapeLevel, motherBrainExit, system),
             "direction-nine Mother Brain exit redirects the resident gate");
         AssertEqual(1, escape.ActiveCount,
             "resident escape gate is redirected in place rather than duplicated");
@@ -887,21 +1069,21 @@ internal static partial class Program
             escape.PopulationSlots.Single().InstructionPointer,
             "door transition selects C8CA's second instruction list");
 
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
         AssertEqual(openGateWord, escapeLevel.GetCollisionBlock(gateX, gateY).LevelWord,
             "closing frame one draws the fully open gate");
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
         AssertEqual(openGateWord, escapeLevel.GetCollisionBlock(gateX, gateY).LevelWord,
             "two-frame gate timer retains the open image on its countdown frame");
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
         AssertEqual(halfClosedGateTopWord, escapeLevel.GetCollisionBlock(gateX, gateY).LevelWord,
             "closing frame two draws the half-closed gate");
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
         AssertEqual(closedGateMiddleWord, escapeLevel.GetCollisionBlock(gateX, gateY + 1).LevelWord,
             "closing frame three installs the final solid gate collision");
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
-        escape.Step(bus, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
+        escape.Step(guarded, escapeLevel, escapeStreamer, 0, 0, 0);
         AssertEqual(0, escape.ActiveCount,
             "escape gate releases its slot after the final two-frame hold");
 
@@ -913,7 +1095,7 @@ internal static partial class Program
             blockDefinitions: new byte[0x400 * 8]);
         fallbackLevel.SetForegroundEntry(gateBlock, originalGateWord);
         var fallback = new RoomPlmSystem();
-        AssertTrue(fallback.TrySpawnDoorClosingPlm(bus, fallbackLevel, motherBrainExit, system),
+        AssertTrue(fallback.TrySpawnDoorClosingPlm(guarded, fallbackLevel, motherBrainExit, system),
             "special door without a resident cap spawns C8D0 fallback");
         AssertEqual(RoomPlmHeaders.MotherBrainEscapeRoomGateClosing,
             fallback.PopulationSlots.Single().HeaderPointer,
@@ -923,10 +1105,89 @@ internal static partial class Program
 
         var nonClosingDoor = motherBrainExit with { Orientation = 0 };
         var nonClosing = new RoomPlmSystem();
-        AssertTrue(!nonClosing.TrySpawnDoorClosingPlm(bus, fallbackLevel, nonClosingDoor, system),
+        AssertTrue(!nonClosing.TrySpawnDoorClosingPlm(guarded, fallbackLevel, nonClosingDoor, system),
             "directions zero through three retain the native no-closing-PLM branch");
         AssertEqual(0, nonClosing.ActiveCount,
             "non-closing door does not consume a PLM slot");
+        AssertEqual(0, guarded.ForbiddenReadAttempts,
+            "Mother Brain escape gate never rereads compiled programs or physical draws");
+    }
+
+    private sealed class MotherBrainEscapeGateReadGuard(ISnesAddressSpace source)
+        : ISnesAddressSpace, IImportCartridgeSource
+    {
+        internal int ForbiddenReadAttempts { get; private set; }
+
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
+        public byte ReadByte(int address)
+        {
+            if (address is >= 0x84bb34 and <= 0x84bb51 or
+                >= 0x849473 and <= 0x849496)
+            {
+                ForbiddenReadAttempts++;
+                throw new InvalidOperationException(
+                    $"Mother Brain escape gate reread compiled source ${address:X6}.");
+            }
+            return source.ReadByte(address);
+        }
+
+        public void WriteByte(int address, byte value) => source.WriteByte(address, value);
+    }
+
+    private static void VerifyMotherBrainEscapeGateCompiledDefinitions(
+        SuperMetroidAddressSpace rom)
+    {
+        for (int address = MotherBrainEscapeGatePlmProgramDefinitions.FirstAddress;
+             address <= MotherBrainEscapeGatePlmProgramDefinitions.LastAddress; address++)
+        {
+            AssertTrue(MotherBrainEscapeGatePlmProgramDefinitions.TryReadMechanicsByte(
+                    checked((ushort)address), out byte compiled),
+                $"escape-gate program claims byte $84:{address:X4}");
+            AssertEqual(rom.ReadByte(0x840000 | address), compiled,
+                $"escape-gate program byte $84:{address:X4} matches ROM");
+            if (address == MotherBrainEscapeGatePlmProgramDefinitions.LastAddress)
+                continue;
+            AssertTrue(MotherBrainEscapeGatePlmProgramDefinitions.TryReadMechanicsWord(
+                    checked((ushort)address), out ushort compiledWord),
+                $"escape-gate program claims word $84:{address:X4}");
+            ushort native = (ushort)(rom.ReadByte(0x840000 | address) |
+                rom.ReadByte(0x840000 | (address + 1)) << 8);
+            AssertEqual(native, compiledWord,
+                $"escape-gate program word $84:{address:X4} matches ROM");
+        }
+        AssertTrue(!MotherBrainEscapeGatePlmProgramDefinitions.TryReadMechanicsByte(0xbb33, out _),
+            "escape-gate program excludes preceding PLM header");
+        AssertTrue(!MotherBrainEscapeGatePlmProgramDefinitions.TryReadMechanicsByte(0xbb52, out _),
+            "escape-gate program excludes following pre-instruction machine code");
+
+        AssertEqual(3, MotherBrainEscapeGatePlmDrawDefinitions.All.Count(),
+            "escape gate owns open, half-closed and closed physical draws");
+        foreach (RoomPlmShotBlockDrawDefinitions.DrawList list in
+                 MotherBrainEscapeGatePlmDrawDefinitions.All)
+        {
+            AssertEqual(1, list.Runs.Length,
+                $"escape-gate draw ${list.Pointer:X4} has one vertical run");
+            RoomPlmShotBlockDrawDefinitions.Run run = list.Runs.Span[0];
+            AssertEqual(run.DirectionAndCount,
+                (ushort)(rom.ReadByte(0x840000 | list.Pointer) |
+                    rom.ReadByte(0x840000 | (list.Pointer + 1)) << 8),
+                $"escape-gate draw ${list.Pointer:X4} direction and count match ROM");
+            AssertEqual(4, run.LevelWords.Length,
+                $"escape-gate draw ${list.Pointer:X4} has four physical words");
+            for (int block = 0; block < run.LevelWords.Length; block++)
+            {
+                int address = 0x840000 | (list.Pointer + 2 + block * 2);
+                ushort native = (ushort)(rom.ReadByte(address) |
+                    rom.ReadByte(address + 1) << 8);
+                AssertEqual(native, run.LevelWords.Span[block],
+                    $"escape-gate draw ${list.Pointer:X4} block {block} matches ROM");
+            }
+            int terminator = 0x840000 | (list.Pointer + 10);
+            AssertEqual((ushort)0,
+                (ushort)(rom.ReadByte(terminator) | rom.ReadByte(terminator + 1) << 8),
+                $"escape-gate draw ${list.Pointer:X4} has zero offset terminator");
+        }
     }
 
     private static void WriteVerticalPlmDraw(
@@ -948,7 +1209,27 @@ internal static partial class Program
     {
         const ushort population = 0x9500;
         WriteWord(bus, 0x84db46, RoomPlmInstructionLists.SetMetroidsClearedStatesWhenRequired);
-        WriteWord(bus, 0x84db42, RoomPlmInstructionCodes.Sleep);
+        WriteWord(bus, 0x84db42, 0xdead);
+        AssertTrue(MetroidsClearedPlmRomData.TryReadInstructionWord(
+                RoomPlmInstructionLists.SetMetroidsClearedStatesWhenRequired,
+                out ushort compiledInstruction),
+            "Metroids-cleared resident list is compiled");
+        AssertEqual(RoomPlmInstructionCodes.Sleep, compiledInstruction,
+            "Metroids-cleared resident list sleeps instead of reading poisoned fixture data");
+        AssertTrue(!MetroidsClearedPlmRomData.TryReadInstructionWord(
+                checked((ushort)(RoomPlmInstructionLists.SetMetroidsClearedStatesWhenRequired + 2)),
+                out _),
+            "Metroids-cleared instruction owner excludes adjacent PLM header");
+        if (File.Exists("Super Metroid.smc"))
+        {
+            SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+                "Super Metroid.smc");
+            int source = 0x840000 | RoomPlmInstructionLists.SetMetroidsClearedStatesWhenRequired;
+            ushort nativeInstruction = (ushort)(rom.ReadByte(source) |
+                rom.ReadByte(source + 1) << 8);
+            AssertEqual(nativeInstruction, compiledInstruction,
+                "Metroids-cleared one-word list matches pinned cartridge");
+        }
         bus.WriteBytes(0x8f0000 | population,
         [
             0x44, 0xdb, 0x01, 0x01, 0x10, 0x00,
@@ -973,7 +1254,7 @@ internal static partial class Program
                 level,
                 streamer,
                 new SnesVram(),
-                population,
+                RoomPlmPopulationImporter.Read(bus, population),
                 system,
                 AreaId.Tourian,
                 () => new SamusState(),
@@ -1026,7 +1307,7 @@ internal static partial class Program
                 level,
                 streamer,
                 new SnesVram(),
-                invalidPopulation,
+                RoomPlmPopulationImporter.Read(bus, invalidPopulation),
                 new Bank80SystemState(),
                 AreaId.Tourian,
                 () => new SamusState(),
@@ -1034,7 +1315,87 @@ internal static partial class Program
             "odd Metroids-cleared room argument fails loudly");
     }
 
-    private static void VerifyOtherStationFamilies(TestAddressSpace bus)
+    /// <summary>
+    /// The hardcoded room-setup spawn and actual PLM handler must install the
+    /// compiled $B8D6 callback before the power-bomb and path-clear branches.
+    /// </summary>
+    private static void VerifyShaktoolRoomPlm()
+    {
+        var bus = new TestAddressSpace();
+        SuperMetroidAddressSpace? rom = File.Exists("Super Metroid.smc")
+            ? SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc")
+            : null;
+        for (int index = 0; index < 3; index++)
+        {
+            ushort address = checked((ushort)(ShaktoolRoomPlmRomData.InstructionList + index * 2));
+            AssertTrue(ShaktoolRoomPlmRomData.TryReadInstructionWord(address, out ushort compiled),
+                $"Shaktool room list word ${address:X4} is compiled");
+            if (rom is not null)
+            {
+                int source = 0x840000 | address;
+                AssertEqual((ushort)(rom.ReadByte(source) | rom.ReadByte(source + 1) << 8),
+                    compiled,
+                    $"Shaktool room list word ${address:X4} matches pinned cartridge");
+            }
+            WriteWord(bus, 0x840000 | address, 0xdead);
+        }
+        AssertTrue(!ShaktoolRoomPlmRomData.TryReadInstructionWord(
+                checked((ushort)(ShaktoolRoomPlmRomData.InstructionList + 6)), out _),
+            "Shaktool room list owner excludes adjacent setup code");
+
+        const ushort emptyPopulation = 0x9780;
+        WriteWord(bus, 0x8f0000 | emptyPopulation, 0);
+        RoomLevelData level = CreateRoom(32, 32, new ushort[32 * 32],
+            new byte[32 * 32], blockDefinitions: new byte[0x400 * 8]);
+        BackgroundTilemapStreamer streamer = level.CreateBackgroundStreamer();
+        RoomScrollGrid scrolls = RoomScrollGrid.LoadCompiled(bus,
+            new byte[RoomScrollGrid.StorageByteCount], 2, 2);
+        var samus = new SamusState();
+        var system = new Bank80SystemState();
+        var plms = new RoomPlmSystem();
+        AssertEqual(0, plms.LoadRoomPopulation(bus, level, streamer,
+                new SnesVram(), RoomPlmPopulationImporter.Read(bus, emptyPopulation), system, AreaId.Maridia,
+                () => samus, () => false,
+                hasEvent: system.HasEvent, setEvent: system.SetEvent),
+            "empty fixture reserves no PLM before Shaktool setup spawn");
+        AssertTrue(plms.TrySpawnShaktoolRoomController(scrolls),
+            "Shaktool room setup spawns its resident controller");
+        AssertEqual(RoomScrollState.Blue, scrolls.ReadState(0),
+            "Shaktool setup opens the first scroll cell");
+        AssertEqual(RoomScrollState.RedBoundary, scrolls.ReadState(3),
+            "Shaktool setup keeps later scroll cells red");
+
+        plms.Step(bus, level, streamer, 0, 0, 0,
+            scrolls: scrolls, enemyDeaths: 0, enemyDeathQuota: 0,
+            controllerNewInput: 0);
+        RoomPlmSlotSnapshot sleeping = plms.PopulationSlots.Single();
+        AssertEqual(ShaktoolRoomPlmRomData.PreInstruction, sleeping.PreInstruction,
+            "compiled list installs Shaktool room pre-instruction");
+        AssertEqual(checked((ushort)(ShaktoolRoomPlmRomData.InstructionList + 4)),
+            sleeping.InstructionPointer,
+            "compiled list sleeps on its last instruction");
+
+        plms.Step(bus, level, streamer, 0, 0, 0,
+            scrolls: scrolls, enemyDeaths: 0, enemyDeathQuota: 0,
+            controllerNewInput: 0, powerBombExplosionStatus: 1);
+        for (int cell = 0; cell < ShaktoolRoomPlmRomData.ScrollCellCount; cell++)
+            AssertEqual(RoomScrollState.Blue, scrolls.ReadState(cell),
+                $"Shaktool power bomb opens scroll cell {cell}");
+        AssertEqual(1, plms.ActiveCount,
+            "Shaktool controller remains resident until Samus passes the threshold");
+
+        samus.XPosition = checked((ushort)(ShaktoolRoomPlmRomData.ClearedPathXBoundary + 1));
+        plms.Step(bus, level, streamer, 0, 0, 0,
+            scrolls: scrolls, enemyDeaths: 0, enemyDeathQuota: 0,
+            controllerNewInput: 0);
+        AssertTrue(system.HasEvent(EventNumber.ShaktoolClearedPath),
+            "Shaktool path event follows the native X threshold");
+        AssertEqual(0, plms.ActiveCount,
+            "Shaktool controller deletes itself when the path event is set");
+    }
+
+    private static void VerifyOtherStationFamilies(TestAddressSpace bus,
+        RoomPlmStationVisualCatalog? visuals = null)
     {
         const ushort population = 0x9200;
         bus.WriteBytes(0x8f0000 | population, [
@@ -1053,13 +1414,13 @@ internal static partial class Program
         BackgroundTilemapStreamer streamer = level.CreateBackgroundStreamer();
         var system = new Bank80SystemState();
         var samus = new SamusState { Health = 99, MaxHealth = 99, Missiles = 0, MaxMissiles = 10 };
-        var plms = new RoomPlmSystem();
+        var plms = new RoomPlmSystem { StationVisuals = visuals };
         plms.LoadRoomPopulation(
             bus,
             level,
             streamer,
             new SnesVram(),
-            population,
+            RoomPlmPopulationImporter.Read(bus, population),
             system,
             areaIndex: AreaId.Norfair,
             getSamus: () => samus,
@@ -1079,10 +1440,18 @@ internal static partial class Program
 
         AssertTrue(plms.TryNotifyStationTouch(level.GetBlockIndex(7, 6), 0x47),
             "map access resolves parent");
+        AssertTrue(samus.InputLocked,
+            "map access setup locks Samus before the resident PLM advances");
         AssertTrue(plms.TryNotifyStationTouch(level.GetBlockIndex(13, 6), 0x4b),
             "missile access resolves parent");
         for (int frame = 0; frame < 102; frame++)
             plms.Step(bus, level, streamer, 0, 0, 0);
+        AssertEqual(0xb859, level.GetCollisionBlock(18, 6).LevelWord,
+            "compiled save-pod idle draw installs its physical floor word");
+        AssertEqual(0x005b, level.GetCollisionBlock(18, 2).LevelWord,
+            "compiled save-pod draw extends its shaft above the trigger");
+        AssertEqual(0x8059, level.GetCollisionBlock(18, 1).LevelWord,
+            "compiled save-pod draw installs its upper cap");
         AssertTrue(system.HasAreaMap(2), "map station marks current area acquired");
         AssertEqual(10, samus.Missiles, "missile station restores missiles");
         AssertEqual(2, plms.StationActivationEvents.Count,
@@ -1096,6 +1465,12 @@ internal static partial class Program
         // their shared Samus owner at the native endpoint instead of looping access sound.
         for (int frame = 0; frame < 18; frame++)
             plms.Step(bus, level, streamer, 0, 0, 0);
+        AssertEqual(0x8128, level.GetCollisionBlock(7, 6).LevelWord,
+            "map access retracts to its compiled right-side parent word");
+        AssertEqual(0x8528, level.GetCollisionBlock(4, 6).LevelWord,
+            "map access retracts its linked left-side block");
+        AssertEqual(0xb4c3, level.GetCollisionBlock(13, 6).LevelWord,
+            "missile access retracts to its compiled resource word");
         AssertTrue(!samus.InputLocked,
             "map/resource stations unlock Samus after post-message retraction");
 
@@ -1122,7 +1497,10 @@ internal static partial class Program
 
         StationActivationEvent completion = default;
         bool completionPublished = false;
-        for (int frame = 0; frame < 32 && !completionPublished; frame++)
+        int completionFrame = -1;
+        int maximumSaveAnimationFrames =
+            SaveStationAnimationDefinitions.SaveAnimationLoops * 8 + 8;
+        for (int frame = 0; frame < maximumSaveAnimationFrames && !completionPublished; frame++)
         {
             plms.Step(bus, level, streamer, 0, 0, 0);
             if (frame == 0)
@@ -1134,9 +1512,13 @@ internal static partial class Program
             {
                 completion = plms.StationActivationEvents.Single();
                 completionPublished = true;
+                completionFrame = frame;
             }
         }
         AssertTrue(completionPublished, "save animation reaches completion message");
+        AssertEqual(SaveStationAnimationDefinitions.SaveAnimationLoops * 8 - 4,
+            completionFrame,
+            "save animation publishes completion after all 21 alternating native loops");
         AssertEqual(GameplayMessageIds.SaveCompleted, completion.MessageBoxIndex,
             "save animation publishes game-saved message only after its draw loop");
         plms.CompleteSaveStation(completion);
@@ -1157,9 +1539,8 @@ internal static partial class Program
         RoomLevelData level,
         int saveBlockIndex)
     {
-        // Empty room population plus the retail-shaped seven-word $86:E6D2 definition.
-        // The frame list is shortened to one visible map followed by the shared delete
-        // opcode; spawn coordinates and shared interpreter ownership remain unchanged.
+        // The native control stream is compiled. Constructed artwork is supplied by
+        // operand identity, rather than shortening a bank-$86 program on a fake bus.
         bus.WriteBytes(0xa19600, [0xff, 0xff]);
         bus.WriteBytes(0x86e6d2,
         [
@@ -1197,6 +1578,26 @@ internal static partial class Program
             samus: new SamusState());
         enemies.SpawnSaveStationElectricity(saveBlockIndex, level.WidthInBlocks);
 
+        var visible = new SpriteVisualPart
+        {
+            OffsetX = 0, OffsetY = 0, TileColumn = 1, TileRow = 0,
+            Size = 8, Priority = 1, Palette = 0, FlipX = false, FlipY = false,
+        };
+        HashSet<ushort> electricityOperands = Enumerable.Range(0,
+            SaveStationElectricityInstructionProgramDefinitions.PresentationWordCount)
+            .Select(SaveStationElectricityInstructionProgramDefinitions.PresentationWordAddress).ToHashSet();
+        var artworkDocument = new EnemyProjectileSpritemapDocument
+        {
+            Version = EnemyProjectileSpritemapDefinitions.Version,
+            Frames = EnemyProjectileSpritemapDefinitions.Frames.ToDictionary(frame => frame.Item2, _ => Array.Empty<SpriteVisualPart>()),
+            ProgramFrames = EnemyProjectilePresentationFrameDefinitions.All.ToArray().ToDictionary(
+                frame => frame.Name, frame => electricityOperands.Contains(frame.OperandAddress) ? new[] { visible } : Array.Empty<SpriteVisualPart>()),
+        };
+        enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(
+            new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(),
+            projectileSpritemaps: EnemyProjectileSpritemapCatalog.Load(new MemoryStream(
+                EnemyProjectileSpritemapCatalog.Write(artworkDocument))));
+
         RoomEnemyProjectileSlot electricity = enemies.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.SaveStationElectricity);
         AssertEqual(0x0130, electricity.XPosition,
@@ -1205,8 +1606,10 @@ internal static partial class Program
             "save electricity starts two blocks above the station PLM");
 
         enemies.StepEnemyProjectiles(level, samus: null);
-        AssertEqual(0xb562, electricity.SpritemapPointer,
-            "save electricity runs through the shared bank-$86 frame-list interpreter");
+        AssertEqual(SaveStationElectricityInstructionProgramDefinitions.PresentationWordAddress(0),
+            electricity.PresentationOperandAddress, "save electricity selects its first installed frame through the compiled interpreter");
+        AssertEqual(EnemyProjectileSpritemapDefinitions.BlankSpritemap, electricity.SpritemapPointer,
+            "installed program artwork does not retain a cartridge spritemap pointer");
         var oam = new OamBuffer();
         oam.BeginFrame();
         enemies.DrawEnemyProjectiles(oam, cameraX: 0x0100, cameraY: 0);
@@ -1241,7 +1644,7 @@ internal static partial class Program
                 level,
                 level.CreateBackgroundStreamer(),
                 new SnesVram(),
-                population,
+                RoomPlmPopulationImporter.Read(bus, population),
                 new Bank80SystemState(),
                 0,
                 () => new SamusState(),
@@ -1263,6 +1666,27 @@ internal static partial class Program
 
     private static void VerifySaveStationConfirmation(TestAddressSpace bus)
     {
+        GameplayMessageTitleCell[] Cells(int count, ushort first) => Enumerable.Range(0, count)
+            .Select(index => new GameplayMessageTitleCell { Raw = unchecked((ushort)(first + index)) }).ToArray();
+        var notices = new GameplayMessageNoticeDocument
+        {
+            Version = GameplayMessageNoticeDefinitions.Version,
+            Border = Cells(GameplayMessageRomData.Layout.TilemapWidth, 0x3801),
+            Notices = GameplayMessageNoticeDefinitions.MessageIds.ToArray().ToDictionary(id => id.ToString(), id =>
+                new GameplayMessageNotice
+                {
+                    RowCount = GameplayMessageNoticeDefinitions.ContentRows(id),
+                    Template = Cells(GameplayMessageNoticeDefinitions.ContentRows(id) * GameplayMessageRomData.Layout.TilemapWidth, 0x2800),
+                    Text = [new GameplayMessageTextRegion { Row = 0, Column = 0, Width = 4,
+                        Alignment = GameplayMessageNoticeDefinitions.LeftAlignment, Text = "TEST", Palette = 0 }],
+                    YesSelection = GameplayMessageNoticeDefinitions.IsSaveConfirmation(id) ? Cells(32, 0x5100) : null,
+                    NoSelection = GameplayMessageNoticeDefinitions.IsSaveConfirmation(id) ? Cells(32, 0x5200) : null,
+                }),
+        };
+        using var noticeJson = new MemoryStream();
+        GameplayMessageNoticePresentation.Write(noticeJson, notices);
+        noticeJson.Position = 0;
+        GameplayMessageNoticePresentation presentation = GameplayMessageNoticePresentation.Load(noticeJson);
         const int definitions = 0x85869b;
         int message23 = definitions + (0x17 - 1) * 6;
         WriteWord(bus, message23, 0x8436);
@@ -1288,6 +1712,7 @@ internal static partial class Program
             WriteWord(bus, 0x859900 + word * 2, unchecked((ushort)(0x2a00 + word)));
 
         var message = new GameplayMessageBoxState();
+        message.BindPresentation(null, notices: presentation);
         message.Begin(bus, GameplayMessageIds.SaveConfirmation);
         for (int guard = 0;
              message.Phase != GameplayMessageBoxPhase.AwaitingInput && guard < 32;
@@ -1338,40 +1763,11 @@ internal static partial class Program
         WriteWord(bus, 0x84b6d5, 0xad62);
         WriteWord(bus, 0x84b6ed, 0xae4c);
         WriteWord(bus, 0x84b771, 0xafe8);
-        WriteWord(bus, 0x84b6d9, 0xad86);
-        WriteWord(bus, 0x84b6e5, 0xadf1);
-        WriteWord(bus, 0x84b6f1, 0xae7b);
-
-        WriteWord(bus, 0x84ad8b, 0xa200);
-        WriteWord(bus, 0x84ad8f, 0xa206);
-        WriteWord(bus, 0x84adfa, 0xa20c);
-        WriteWord(bus, 0x84adfe, 0xa212);
-        WriteWord(bus, 0x84ae84, 0xa218);
-        WriteWord(bus, 0x84ae88, 0xa21e);
-        for (ushort draw = 0xa200; draw <= 0xa21e; draw += 6)
-            WriteOneBlockDraw(bus, draw, unchecked((ushort)(0xb100 + draw - 0xa200)));
-
-        // Elevator's four cartridge frames and station idle draw triples.
+        // Elevator's four synthetic frames. Station timing, pointer selection, and
+        // draw payloads are compiled, so this sparse bus carries none of those bytes.
         SeedTimedDrawLoop(bus, 0xafb6, 4, 4, 0xa100);
         WriteWord(bus, 0x84afc6, 0x8724);
         WriteWord(bus, 0x84afc8, 0xafb6);
-        SeedTimedDrawLoop(bus, 0xad66, 6, 3, 0xa140);
-        SeedTimedDrawLoop(bus, 0xad76, 2, 3, 0xa160);
-        SeedTimedDrawLoop(bus, 0xadc6, 6, 3, 0xa180);
-        SeedTimedDrawLoop(bus, 0xae50, 6, 3, 0xa1a0);
-        WriteWord(bus, 0x84afe8, 1);
-        WriteWord(bus, 0x84afea, 0xa1c0);
-        WriteOneBlockDraw(bus, 0xa1c0, 0xb180);
-
-        // Save list `$AFF7-$B006`: the fixture uses two alternating loops rather than the
-        // retail region's $10/$15 so the complete coroutine remains a small unit test.
-        bus.WriteBytes(0x84aff9, [0x02]);
-        WriteWord(bus, 0x84affa, 4);
-        WriteWord(bus, 0x84affc, 0xa1c6);
-        WriteWord(bus, 0x84affe, 4);
-        WriteWord(bus, 0x84b000, 0xa1cc);
-        WriteOneBlockDraw(bus, 0xa1c6, 0xb181);
-        WriteOneBlockDraw(bus, 0xa1cc, 0xb182);
     }
 
     private static void SeedTimedDrawLoop(

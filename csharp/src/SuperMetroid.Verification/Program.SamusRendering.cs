@@ -28,7 +28,9 @@ static void VerifySamusRenderingSlice()
     var vram = new SnesVram();
     var oam = new OamBuffer();
 
-        SamusState.LoadPowerSuitPalette(bus, cgram);
+    SamusSuitColorCatalog suitColors = SamusSuitColorCatalog.Load(
+        new MemoryStream(SuperMetroid.AssetExtraction.SamusSuitColorExtractor.Extract(bus)));
+    SamusState.LoadPowerSuitPalette(bus, cgram, suitColors);
     AssertEqual(0x3800, cgram.Colors[192], "Samus power-suit palette color zero at CGRAM 192");
     AssertEqual(0x000d, cgram.Colors[207], "Samus power-suit palette color fifteen at CGRAM 207");
 
@@ -74,40 +76,42 @@ static void VerifySamusRenderingSlice()
     AssertEqual(5, samus.AnimationFrame, "$FE,$04 loops low-health standing sequence");
     AssertEqual(0xfe, samus.LastAnimationDelayCommand!.Value, "low-health backward-loop command");
 
-    // Complete the otherwise-unused `$FA/$FC` instruction slots with direct bytecode
-    // fixtures. These poses are not admitted gameplay routes, but they are valid retail
-    // interpreter records and must preserve the same command-three publication seam.
-    const byte unusedInstructionPose = 0x20;
-    WriteTestWord(bus, 0x91b010 + unusedInstructionPose * 2, 0xf000);
+    // Pose $FD overreads the native pointer table and selects $91:0302, a mutable
+    // low-bank WRAM alias. This is the cartridge-faithful way to supply otherwise
+    // unreachable `$FA/$FC` command bytes after pose delay streams became compiled
+    // mechanics: editing the bank-$91 pointer table no longer changes its definition.
+    // Advance through the production death-animation entry point, which shares the
+    // delay interpreter but does not require valid gameplay movement metadata for $FD.
+    const byte unusedInstructionPose = 0xfd;
     var unusedInstructionSamus = new SamusState { Pose = unusedInstructionPose };
 
     // `$FA gg aa` selects `gg` only when both vertical speed halves are zero.
-    bus.WriteBytes(0x91f000, [0x01, 0xfa, 0x31, 0x32]);
+    bus.WriteBytes(0x910302, [0x01, 0xfa, 0x31, 0x32]);
     unusedInstructionSamus.InitializeAnimation(bus);
-    unusedInstructionSamus.AnimateNoFx(bus);
+    unusedInstructionSamus.AnimateDeathFrame(bus);
     AssertEqual(0xfa, unusedInstructionSamus.LastAnimationDelayCommand!.Value,
         "unused vertical-speed instruction reaches `$FA`");
     AssertEqual((byte?)0x31, unusedInstructionSamus.PendingTransitionalPose,
         "$FA` zero Y speed selects first pose byte");
     unusedInstructionSamus.Kinematics.YSubspeed = 1;
     unusedInstructionSamus.InitializeAnimation(bus);
-    unusedInstructionSamus.AnimateNoFx(bus);
+    unusedInstructionSamus.AnimateDeathFrame(bus);
     AssertEqual((byte?)0x32, unusedInstructionSamus.PendingTransitionalPose,
         "$FA` nonzero Y subspeed selects second pose byte");
 
     // `$FC eeee gg aa` uses a little-endian equipment word and distinct pose bytes.
-    bus.WriteBytes(0x91f000, [0x01, 0xfc, 0x02, 0x00, 0x41, 0x42]);
+    bus.WriteBytes(0x910302, [0x01, 0xfc, 0x02, 0x00, 0x41, 0x42]);
     unusedInstructionSamus.Kinematics.YSubspeed = 0;
     unusedInstructionSamus.EquippedItems = 0;
     unusedInstructionSamus.InitializeAnimation(bus);
-    unusedInstructionSamus.AnimateNoFx(bus);
+    unusedInstructionSamus.AnimateDeathFrame(bus);
     AssertEqual(0xfc, unusedInstructionSamus.LastAnimationDelayCommand!.Value,
         "unused equipment instruction reaches `$FC`");
     AssertEqual((byte?)0x41, unusedInstructionSamus.PendingTransitionalPose,
         "$FC` unequipped branch selects first pose byte");
     unusedInstructionSamus.EquippedItems = 0x0002;
     unusedInstructionSamus.InitializeAnimation(bus);
-    unusedInstructionSamus.AnimateNoFx(bus);
+    unusedInstructionSamus.AnimateDeathFrame(bus);
     AssertEqual((byte?)0x42, unusedInstructionSamus.PendingTransitionalPose,
         "$FC` equipped branch selects second pose byte");
 
@@ -270,10 +274,15 @@ static void VerifySamusRenderingSlice()
     ]);
 
     // Reset the unrelated flicker inputs before exercising the complete `$90:86EE/$870C`
-    // bottom-half matrix. The named cases cover every comparison boundary in the native
-    // code rather than checking only the common morph pose that first exposed the gap.
+    // bottom-half matrix using authored pose/movement pairs. Movement type $0C has no
+    // authored pose record, so production correctly cannot reach that dispatcher slot.
     samus.InvincibilityTimer = 0;
     samus.KnockbackTimer = 0;
+    // Every diagnostic pose below must have a valid upper-LoROM tile-animation record.
+    // A zero pointer would address $92:0000, which the actual cartridge does not map.
+    // Keep tile selection constant so this matrix tests body-half routing only.
+    for (int frame = 0; frame < 4; frame++)
+        bus.WriteBytes(0x92e100 + frame * 4, [7, 12, 0xff, 0]);
     foreach ((byte pose, byte movementType, ushort frame, int expectedSprites, string name) in new[]
     {
         ((byte)0xd7, (byte)0x0a, (ushort)0, 1, "$D7 frame zero top-only"),
@@ -285,18 +294,22 @@ static void VerifySamusRenderingSlice()
         ((byte)0xdb, (byte)0x0f, (ushort)0, 2, "$DB frame-zero split"),
         ((byte)0xdc, (byte)0x0f, (ushort)1, 1, "$DC nonzero frame top-only"),
         ((byte)0xdd, (byte)0x0f, (ushort)1, 1, "$DD pre-frame-two top-only"),
-        ((byte)0xf0, (byte)0x0f, (ushort)2, 2, "$F0 frame-two split"),
+        ((byte)0xdd, (byte)0x0f, (ushort)2, 2, "$DD frame-two transition split"),
+        ((byte)0xf0, (byte)0x1a, (ushort)2, 2, "$F0 held body split"),
         ((byte)0xf1, (byte)0x0f, (ushort)0, 2, "$F1 aimed transition always split"),
-        ((byte)0x60, (byte)0x07, (ushort)0, 1, "unused type-seven top-only"),
-        ((byte)0x61, (byte)0x09, (ushort)0, 1, "unused type-nine top-only"),
-        ((byte)0x62, (byte)0x0b, (ushort)0, 2, "unused type-B split"),
-        ((byte)0x63, (byte)0x0c, (ushort)0, 2, "unused type-C split"),
+        ((byte)0x20, (byte)0x07, (ushort)0, 1, "unused type-seven top-only"),
+        ((byte)0x33, (byte)0x09, (ushort)0, 1, "unused type-nine top-only"),
+        ((byte)0x5d, (byte)0x0b, (ushort)0, 2, "unused type-B split"),
         ((byte)0x65, (byte)0x0d, (ushort)0, 2, "unused type-D pose $65 frame-zero split"),
         ((byte)0x66, (byte)0x0d, (ushort)1, 1, "unused type-D pose $66 later top-only"),
-        ((byte)0x67, (byte)0x0d, (ushort)1, 2, "other unused type-D pose remains split"),
+        ((byte)0x63, (byte)0x0d, (ushort)1, 2, "other unused type-D pose remains split"),
     })
     {
         WritePoseDefinition(bus, pose, [8, movementType, 0xff, 0xff, 0, 0, 16, 0]);
+        WriteTestWord(bus,
+            SamusRenderingRomData.TileTransfers.AnimationDefinitionListPointers + pose * 2,
+            0xe100);
+        AssertEqual(movementType, (byte)SamusState.ReadMovementType(bus, pose), "Rendering fixture uses native movement identity");
         WriteTestWord(bus, 0x929263 + pose * 2, 0);
         WriteTestWord(bus, 0x92945d + pose * 2, 0);
         samus.Pose = pose;
@@ -308,10 +321,10 @@ static void VerifySamusRenderingSlice()
     }
 
     // `$90:864E` contains exactly 28 bottom-half handlers, and the complete retail
-    // `$91:B629-$BD0F` pose table never stores a movement byte above `$1B`. A synthetic
-    // larger value is malformed metadata, not an untranslated draw selector.
-    WritePoseDefinition(bus, 0x64, [8, 0x1c, 0xff, 0xff, 0, 0, 16, 0]);
-    samus.Pose = 0x64;
+    // `$91:B629-$BD0F` pose table never stores a movement byte above `$1B`. Pose `$FD`'s
+    // exact adjacent-code observation is `$8B`, so it is malformed metadata rather than
+    // an untranslated draw selector.
+    samus.Pose = 0xfd;
     samus.AnimationFrame = 0;
     AssertThrows<InvalidDataException>(
         () => samus.ReadMovementType(bus),
@@ -340,6 +353,9 @@ static void VerifySamusRenderingSlice()
         "morph transition frame one reads signed minus-two table byte");
 
     WritePoseDefinition(bus, 0x39, [8, 0x0f, 0xff, 0xff, 9, 0, 16, 0]);
+    WriteTestWord(bus,
+        SamusRenderingRomData.TileTransfers.AnimationDefinitionListPointers + 0x39 * 2,
+        0xe100);
     WriteTestWord(bus, 0x929263 + 0x39 * 2, 0);
     WriteTestWord(bus, 0x92945d + 0x39 * 2, 0);
     samus.Pose = 0x39;
@@ -354,6 +370,9 @@ static void VerifySamusRenderingSlice()
     // remain generic, but frame two and later use Y-1. Keep frame two here because pose `$00`
     // already carries a deliberately different graphics offset in the fixture above.
     samus.Pose = SamusPoseIds.ForwardFacingPowerSuitPose;
+    WriteTestWord(bus,
+        SamusRenderingRomData.TileTransfers.AnimationDefinitionListPointers + samus.Pose * 2,
+        0xe100);
     samus.AnimationFrame = 2;
     samus.YPosition = 0x0086;
     oam.BeginFrame();
@@ -374,6 +393,9 @@ static void VerifySamusRenderingSlice()
         0,
     ]);
     WritePoseDefinition(bus, 0xa4, [8, 0, 0xff, 0xff, 9, 0, 21, 0]);
+    WriteTestWord(bus,
+        SamusRenderingRomData.TileTransfers.AnimationDefinitionListPointers + 0xa4 * 2,
+        0xe100);
     WriteTestWord(bus, 0x929263 + 0xa4 * 2, 0);
     WriteTestWord(bus, 0x92945d + 0xa4 * 2, 0);
     samus.Pose = 0xa4;
@@ -451,11 +473,6 @@ static void VerifySamusArmCannon()
 {
     var bus = new TestAddressSpace();
     SeedPoseOneSamusData(bus);
-
-    // The retail item table says missiles open the cover while no HUD item closes it.
-    // Entries two through five are included to catch a shifted or shortened lookup even
-    // though this focused timeline switches only between entries zero and one.
-    bus.WriteBytes(0x90c7d9, [0, 1, 1, 0, 1, 0]);
 
     // Pose $01 points to a compact normal record: selector two, draw mode two (after the
     // body), then signed X/Y pairs. Animation frame zero therefore uses (+7,-3).
@@ -683,16 +700,13 @@ static void VerifySamusHurtFlashPalette()
     var bus = new TestAddressSpace();
     var cgram = new SnesCgram();
 
-    // Power/Varia/Gravity table entries are bank-$9B pointers. Use Gravity in the primary
-    // run and seed all sixteen words distinctly so a partial ten-color copy cannot pass.
-    WriteTestWord(bus, 0x91d727, 0x9400);
-    WriteTestWord(bus, 0x91d729, 0x9440);
-    WriteTestWord(bus, 0x91d72b, 0x9480);
+    // Use the compiled Power/Varia/Gravity pointer identities. Seed all sixteen
+    // colors distinctly so a partial ten-color copy cannot pass.
     for (int color = 0; color < 16; color++)
     {
         WriteTestWord(bus, 0x9b9400 + color * 2, unchecked((ushort)(0x0100 + color)));
-        WriteTestWord(bus, 0x9b9440 + color * 2, unchecked((ushort)(0x0200 + color)));
-        WriteTestWord(bus, 0x9b9480 + color * 2, unchecked((ushort)(0x0300 + color)));
+        WriteTestWord(bus, 0x9b9520 + color * 2, unchecked((ushort)(0x0200 + color)));
+        WriteTestWord(bus, 0x9b9800 + color * 2, unchecked((ushort)(0x0300 + color)));
         WriteTestWord(bus, 0x9ba380 + color * 2, unchecked((ushort)(0x4000 + color)));
         WriteTestWord(bus, 0x9ba3a0 + color * 2, unchecked((ushort)(0x5000 + color)));
     }
@@ -730,7 +744,7 @@ static void VerifySamusHurtFlashPalette()
             normalPaletteCalls++;
             AssertEqual(SamusHurtFlashPaletteAction.NormalSuitRestore, step.Action,
                 $"even hurt call {call} restores equipment palette");
-            AssertEqual(0x9b9480, step.PaletteAddress!.Value,
+            AssertEqual(0x9b9800, step.PaletteAddress!.Value,
                 $"hurt call {call} gives Gravity priority over Varia");
             for (int color = 0; color < 16; color++)
             {

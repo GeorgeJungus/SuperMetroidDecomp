@@ -43,7 +43,7 @@ public sealed partial class RoomEnemySystem
         RoomEnemySlot body,
         RidleyEnemyState state)
     {
-        SetRidleyInstruction(body, RidleyInstructionLists.Ilist_E6C8);
+        SetRidleyInstruction(body, RidleyInstructionProgramDefinitions.DeathRoar);
         state.Function = RidleyAiFunction.NorfairDeathExplosions;
         state.FunctionTimer = 32;
     }
@@ -164,13 +164,10 @@ public sealed partial class RoomEnemySystem
         if (state.DeathExplosionCount >= 10)
             state.DeathExplosionCount = 0;
 
-        int offsetAddress = 0xa6c66e + state.DeathExplosionCount * 4;
-        ushort x = unchecked((ushort)(body.XPosition + unchecked((short)ReadWord(
-            _bus!,
-            offsetAddress))));
-        ushort y = unchecked((ushort)(body.YPosition + unchecked((short)ReadWord(
-            _bus!,
-            offsetAddress + 2))));
+        RidleyDeathExplosionPlacement placement =
+            RidleyExplosionDefinitions.DeathExplosionPlacement(state.DeathExplosionCount);
+        ushort x = unchecked((ushort)(body.XPosition + placement.XOffset));
+        ushort y = unchecked((ushort)(body.YPosition + placement.YOffset));
         SpawnRidleyDust(x, y, variant: 3);
         state.LastDeathSoundEffect = 0x0024;
     }

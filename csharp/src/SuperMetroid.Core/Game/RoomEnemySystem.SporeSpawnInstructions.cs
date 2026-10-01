@@ -7,11 +7,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const int SporeSpawnHealthPaletteSource = 0xa5e379;
-    private const int SporeSpawnDeathSpritePaletteSource = 0xa5e3f9;
-    private const int SporeSpawnDeathLevelPaletteSource = 0xa5e4f9;
-    private const int SporeSpawnDeathBackgroundPaletteSource = 0xa5e5d9;
-
     private bool TryProcessSporeSpawnInstruction(
         RoomEnemySlot body,
         ushort opcode,
@@ -36,13 +31,15 @@ public sealed partial class RoomEnemySystem
                 return true;
 
             case SporeSpawnInstructionCodes.Instruction_SporeSpawn_SetMaxXRadiusAndAngleDelta:
-                state.MaximumXRadius = ReadWord(_bus!, 0xa50000 | next);
-                state.AngleDelta = ReadWord(_bus!, 0xa50000 | unchecked((ushort)(next + 2)));
+                state.MaximumXRadius = ReadEnemyInstructionMechanicsWord(body, next);
+                state.AngleDelta = ReadEnemyInstructionMechanicsWord(
+                    body,
+                    unchecked((ushort)(next + 2)));
                 cursor = unchecked((ushort)(next + 4));
                 return true;
 
             case SporeSpawnInstructionCodes.Instruction_SporeSpawn_SporeGenerationFlagInY:
-                state.SporeGenerationFlag = ReadWord(_bus!, 0xa50000 | next);
+                state.SporeGenerationFlag = ReadEnemyInstructionMechanicsWord(body, next);
                 cursor = unchecked((ushort)(next + 2));
                 return true;
 
@@ -56,7 +53,8 @@ public sealed partial class RoomEnemySystem
                 return true;
 
             case SporeSpawnInstructionCodes.Instruction_SporeSpawn_QueueSFXInY_Lib2_Max6:
-                LastSporeSpawnSoundEffectLibrary2 = ReadWord(_bus!, 0xa50000 | next);
+                LastSporeSpawnSoundEffectLibrary2 =
+                    ReadEnemyInstructionMechanicsWord(body, next);
                 cursor = unchecked((ushort)(next + 2));
                 return true;
 
@@ -66,20 +64,20 @@ public sealed partial class RoomEnemySystem
                 return true;
 
             case SporeSpawnInstructionCodes.Instruction_SporeSpawn_FunctionInY:
-                state.Function = (SporeSpawnFunction)ReadWord(_bus!, 0xa50000 | next);
+                state.Function = (SporeSpawnFunction)ReadEnemyInstructionMechanicsWord(body, next);
                 cursor = unchecked((ushort)(next + 2));
                 return true;
 
             case SporeSpawnInstructionCodes.Instruction_SporeSpawn_LoadDeathSequencePalette:
                 LoadSporeSpawnDeathPalette(
-                    ReadWord(_bus!, 0xa50000 | next),
+                    ReadEnemyInstructionMechanicsWord(body, next),
                     targetOnly: false);
                 cursor = unchecked((ushort)(next + 2));
                 return true;
 
             case SporeSpawnInstructionCodes.Instruction_SporeSpawn_LoadDeathSequenceTargetPalette:
                 LoadSporeSpawnDeathPalette(
-                    ReadWord(_bus!, 0xa50000 | next),
+                    ReadEnemyInstructionMechanicsWord(body, next),
                     targetOnly: true);
                 cursor = unchecked((ushort)(next + 2));
                 return true;
@@ -102,11 +100,14 @@ public sealed partial class RoomEnemySystem
     /// <summary>Ports <c>SporeSpawn_Func_7</c> at $A5:EE4A.</summary>
     private void LoadSporeSpawnHealthPalette(ushort sourceByteOffset)
     {
-        for (int color = 0; color < 16; color++)
+        int frame = SporeSpawnColorRomData.FrameFromByteOffset(
+            sourceByteOffset, SporeSpawnColorRomData.HealthFrameCount);
+        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
             _cgram!.SetColor(
-                144 + color,
-                ReadWord(_bus!, SporeSpawnHealthPaletteSource + sourceByteOffset + color * 2));
+                SporeSpawnColorRomData.SpriteDestination + color,
+                (TileArtwork?.SporeSpawnColors ?? throw new InvalidDataException(
+                    "Spore Spawn health palette requires installed artwork.")).ResolveHealth(frame, color));
         }
     }
 
@@ -115,35 +116,37 @@ public sealed partial class RoomEnemySystem
         SporeSpawnEnemyState state = _sporeSpawn ?? throw new InvalidOperationException(
             "Spore Spawn palette instruction ran without the boss state.");
         CopySporeSpawnPaletteRow(
-            SporeSpawnDeathSpritePaletteSource,
+            SporeSpawnDeathPaletteLayer.Sprite,
             sourceByteOffset,
-            destination: 144,
             state,
             targetOnly);
         CopySporeSpawnPaletteRow(
-            SporeSpawnDeathLevelPaletteSource,
+            SporeSpawnDeathPaletteLayer.Level,
             sourceByteOffset,
-            destination: 64,
             state,
             targetOnly);
         CopySporeSpawnPaletteRow(
-            SporeSpawnDeathBackgroundPaletteSource,
+            SporeSpawnDeathPaletteLayer.Background,
             sourceByteOffset,
-            destination: 112,
             state,
             targetOnly);
     }
 
     private void CopySporeSpawnPaletteRow(
-        int source,
+        SporeSpawnDeathPaletteLayer layer,
         ushort sourceByteOffset,
-        int destination,
         SporeSpawnEnemyState state,
         bool targetOnly)
     {
-        for (int color = 0; color < 16; color++)
+        int frame = SporeSpawnColorRomData.FrameFromByteOffset(sourceByteOffset,
+            layer == SporeSpawnDeathPaletteLayer.Sprite
+                ? SporeSpawnColorRomData.DeathSpriteFrameCount
+                : SporeSpawnColorRomData.DeathSceneFrameCount);
+        int destination = SporeSpawnColorRomData.DeathDestination(layer);
+        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
-            ushort value = ReadWord(_bus!, source + sourceByteOffset + color * 2);
+            ushort value = (TileArtwork?.SporeSpawnColors ?? throw new InvalidDataException(
+                "Spore Spawn death palette requires installed artwork.")).ResolveDeath(layer, frame, color);
             if (targetOnly)
                 state.WriteTargetColor(destination + color, value);
             else

@@ -203,13 +203,13 @@ static void VerifyVramWriteQueue()
     queue.Enqueue(sizeInBytes: 4, sourceAddress: 0x7e2000, encodedVramDestination: 0x8001);
     AssertEqual(VramWriteQueue.EntryByteCount * 2, queue.TailInBytes, "two packed VRAM queue tails");
 
-    // This transfer crosses $80:FFFF. DMA keeps bank $80 fixed, so its second byte must
-    // come from $80:0000 rather than the linear address $81:0000.
-    bus.WriteByte(0x80ffff, 0xa0);
-    bus.WriteByte(0x800000, 0xa1);
-    queue.Enqueue(sizeInBytes: 2, sourceAddress: 0x80ffff, encodedVramDestination: 0x0100);
+    // This transfer crosses $7E:FFFF. DMA keeps bank $7E fixed, so its second byte
+    // comes from $7E:0000 rather than the linear address $7F:0000.
+    bus.WriteByte(0x7effff, 0xa0);
+    bus.WriteByte(0x7e0000, 0xa1);
+    queue.Enqueue(sizeInBytes: 2, sourceAddress: 0x7effff, encodedVramDestination: 0x0100);
 
-    queue.DrainTo(vram, bus);
+    queue.DrainTo(vram, ReferenceMutableMemory.From(bus));
 
     // The later column transfer intentionally overwrites the first pair at word one. This
     // proves insertion order is preserved, while word two retains the ordinary transfer.
@@ -235,15 +235,17 @@ static void VerifyVramWriteQueue()
     var dirtyVram = new byte[SnesVram.ByteCount];
     Array.Fill(dirtyVram, (byte)0x7e);
     fullDmaVram.LoadBytes(0, dirtyVram);
-    bus.WriteByte(0x80fffe, 0xa0);
-    bus.WriteByte(0x80ffff, 0xa1);
-    bus.WriteByte(0x800000, 0xa2);
-    bus.WriteByte(0x800001, 0xa3);
-    bus.WriteByte(0x80fffc, 0xfe);
-    bus.WriteByte(0x80fffd, 0xff);
-    fullDmaVram.ExecuteHardwareDmaWrite(
+    // A full 64-KiB transfer must stay in a fully mapped source bank. The
+    // separate routing check below covers a ROM-bank wrap into the WRAM mirror.
+    bus.WriteByte(0x7efffe, 0xa0);
+    bus.WriteByte(0x7effff, 0xa1);
+    bus.WriteByte(0x7e0000, 0xa2);
+    bus.WriteByte(0x7e0001, 0xa3);
+    bus.WriteByte(0x7efffc, 0xfe);
+    bus.WriteByte(0x7efffd, 0xff);
+    fullDmaVram.ExecuteHardwareMemoryDmaWrite(
         bus,
-        sourceAddress: 0x80fffe,
+        sourceAddress: 0x7efffe,
         dmaSize: 0,
         encodedDestination: 0);
     AssertEqual(0xa0, fullDmaVram.ReadByte(0), "DAS-zero first source byte");
@@ -412,6 +414,35 @@ static void VerifyControllerInputLatch()
         "exact-Right comparison rejects opposed horizontal input");
     AssertEqual(SnesButton.Left, directional.NewlyPressedButtons,
         "typed newly-pressed view reports only the added direction");
+
+    // A real SNES controller cannot close both contacts, but adapter/SMV words can. The
+    // cartridge latches that raw chord without normalizing it to neutral. Added directions
+    // remain independent rising edges, which is observable in L+R movement techniques.
+    ushort opposedDirections = (ushort)(SnesButton.Left | SnesButton.Right);
+    var simultaneous = new ControllerInputState();
+    simultaneous.Latch(opposedDirections);
+    AssertEqual(opposedDirections, simultaneous.Current,
+        "simultaneous Left+Right survives the raw controller latch");
+    AssertEqual(opposedDirections, simultaneous.NewlyPressed,
+        "simultaneous first press publishes both direction edges");
+    simultaneous.Latch(opposedDirections);
+    AssertEqual(0, simultaneous.NewlyPressed,
+        "stable simultaneous directions do not repeat as new input");
+    simultaneous.Latch((ushort)(opposedDirections | (ushort)SnesButton.Up));
+    AssertEqual((ushort)SnesButton.Up, simultaneous.NewlyPressed,
+        "elevator direction remains a new edge while Left+Right stays held");
+
+    var leftThenBoth = new ControllerInputState();
+    leftThenBoth.Latch((ushort)SnesButton.Left);
+    leftThenBoth.Latch(opposedDirections);
+    AssertEqual((ushort)SnesButton.Right, leftThenBoth.NewlyPressed,
+        "adding Right to held Left publishes only the Right edge");
+
+    var rightThenBoth = new ControllerInputState();
+    rightThenBoth.Latch((ushort)SnesButton.Right);
+    rightThenBoth.Latch(opposedDirections);
+    AssertEqual((ushort)SnesButton.Left, rightThenBoth.NewlyPressed,
+        "adding Left to held Right publishes only the Left edge");
     AssertThrows<InvalidDataException>(
         () => directional.Latch(0x0001),
         "controller latch rejects non-controller low bits");
@@ -525,18 +556,27 @@ static void VerifyFrameRuntime()
 /// </summary>
 static void VerifySuperMetroidAddressSpace()
 {
-    var rom = new byte[SuperMetroidAddressSpace.RetailRomByteCount];
+    var rom = new byte[SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.RetailRomByteCount];
     rom[0x000000] = 0x80;
     rom[0x008000] = 0x81;
     rom[0x200000] = 0xc0;
-    var bus = new SuperMetroidAddressSpace(rom);
+    var bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
 
     // Banks $00 and $80 are timing mirrors of the first physical 32 KiB ROM bank.
     AssertEqual(0x80, bus.ReadByte(0x008000), "slow-bank first LoROM byte");
     AssertEqual(0x80, bus.ReadByte(0x808000), "FastROM mirror first LoROM byte");
     AssertEqual(0x81, bus.ReadByte(0x818000), "next FastROM bank advances $8000 bytes");
     AssertEqual(0xc0, bus.ReadByte(0xc08000), "bank C0 maps to physical ROM $200000");
-    AssertEqual(0x200000, SuperMetroidAddressSpace.ToRomOffset(0xc08000), "native RomPtr mask mapping");
+    var cartridge = bus;
+    AssertEqual(0x80, cartridge.ReadCartridgeByte(0x808000),
+        "import-only ROM reader returns the pinned upper-window byte");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => cartridge.ReadCartridgeByte(0x7e8000),
+        "import-only ROM reader rejects the physical WRAM bank");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => cartridge.ReadCartridgeByte(0x001234),
+        "import-only ROM reader rejects lower-window RAM mirrors");
+    AssertEqual(0x200000, SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.ToRomOffset(0xc08000), "native RomPtr mask mapping");
 
     bus.WriteByte(0x7e1234, 0x55);
     AssertEqual(0x55, bus.ReadByte(0x001234), "bank 00 low WRAM mirror");
@@ -544,14 +584,45 @@ static void VerifySuperMetroidAddressSpace()
     bus.WriteByte(0x7f1234, 0x66);
     AssertEqual(0x66, bus.ReadByte(0x7f1234), "second physical WRAM bank");
     AssertEqual(0x55, bus.ReadByte(0x7e1234), "WRAM banks remain independent");
+    var mutable = bus;
+    AssertEqual(0x55, mutable.ReadWorkRamByte(0x7e1234),
+        "typed WRAM read returns the physical first bank");
+    AssertEqual(0x66, mutable.ReadWorkRamByte(0x7f1234),
+        "typed WRAM read returns the physical second bank");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => mutable.ReadWorkRamByte(0x808000),
+        "typed WRAM read rejects cartridge ROM");
+    AssertEqual(0x55, mutable.ReadWorkRamByte(0x001234),
+        "typed WRAM read preserves the low bank-$00 mirror");
+    AssertEqual(0x55, mutable.ReadWorkRamByte(0x801234),
+        "typed WRAM read preserves the low bank-$80 mirror");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => mutable.ReadWorkRamByte(0x002000),
+        "typed WRAM read rejects hardware registers outside the mirror");
 
     bus.WriteByte(0x700123, 0x77);
     AssertEqual(0x77, bus.ReadByte(0x702123), "8 KiB SRAM offset mirror");
     AssertEqual(0x77, bus.ReadByte(0xf00123), "8 KiB SRAM bank mirror");
+    AssertEqual(0x77, mutable.ReadSaveRamByte(0x702123),
+        "typed SRAM read retains the physical 8 KiB mirror");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => mutable.ReadSaveRamByte(0x7e1234),
+        "typed SRAM read rejects WRAM");
+    AssertThrows<ArgumentOutOfRangeException>(
+        () => mutable.ReadSaveRamByte(0x708000),
+        "typed SRAM read rejects the bank's cartridge upper window");
+
+    var noCartridge = SuperMetroidAddressSpace.CreateWithoutCartridge();
+    noCartridge.WriteByte(0x7e1234, 0x98);
+    AssertEqual(0x98, ((ISnesMutableMemory)noCartridge).ReadWorkRamByte(0x7e1234),
+        "typed WRAM read works without a cartridge allocation");
+    AssertThrows<InvalidOperationException>(
+        () => ((IImportCartridgeSource)noCartridge).ReadCartridgeByte(0x808000),
+        "missing cartridge cannot be masked by the import-only reader");
 
     AssertThrows<InvalidOperationException>(() => bus.WriteByte(0x808000, 0), "ROM writes rejected");
     AssertThrows<InvalidOperationException>(() => bus.ReadByte(0x004000), "unimplemented register/expansion read rejected");
-    AssertThrows<ArgumentOutOfRangeException>(() => SuperMetroidAddressSpace.ToRomOffset(0x800000), "lower LoROM offset rejected");
+    AssertThrows<ArgumentOutOfRangeException>(() => SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.ToRomOffset(0x800000), "lower LoROM offset rejected");
 
     Console.WriteLine("  Bus: LoROM, WRAM, SRAM mirrors and protection agree.");
 }
@@ -574,7 +645,7 @@ static void VerifyOamSpritemapPacking()
     ]);
 
     oam.BeginFrame();
-    oam.AddOnScreenSpritemap(bus, 0x808000, originX: 0x00fe, originY: 0x0001, paletteBits: 0x0a00);
+    DrawImportedSpritemap(bus, oam, 0x808000, originX: 0x00fe, originY: 0x0001, paletteBits: 0x0a00);
 
     OamEntry first = oam.GetEntry(0);
     AssertEqual(0x103, first.X, "OAM first 9-bit X");
@@ -604,7 +675,7 @@ static void VerifyOamSpritemapPacking()
     // A positive Y offset reaching $E0 takes the explicit X=$180/Y=$E0 hide path.
     bus.WriteBytes(0x808100, [0x01, 0x00, 0x00, 0x00, 0x20, 0x01, 0x00]);
     oam.BeginFrame();
-    oam.AddOnScreenSpritemap(bus, 0x808100, originX: 0, originY: 0x00c0, paletteBits: 0);
+    DrawImportedSpritemap(bus, oam, 0x808100, originX: 0, originY: 0x00c0, paletteBits: 0);
     OamEntry clipped = oam.GetEntry(0);
     AssertEqual(0x180, clipped.X, "vertically clipped OAM X park position");
     AssertEqual(0xe0, clipped.Y, "vertically clipped OAM Y park position");
@@ -619,8 +690,8 @@ static void VerifyOamSpritemapPacking()
         0xf0, 0x01, 0x02, 0xfe, 0x21,
     ]);
     oam.BeginFrame();
-    oam.AddEnemyProjectileSpritemap(
-        bus,
+    DrawImportedEnemyProjectileSpritemap(
+        bus, oam,
         bank8dSpritemapPointer: 0x9800,
         originX: 0x00fe,
         originY: 0x0001,
@@ -642,8 +713,8 @@ static void VerifyOamSpritemapPacking()
     // An origin at Y=$FFFF selects `$81:8C7F`'s opposite carry rule. The negative piece
     // remains above screen and is parked, while +2 crosses into visible Y=$01.
     oam.BeginFrame();
-    oam.AddEnemyProjectileSpritemap(
-        bus,
+    DrawImportedEnemyProjectileSpritemap(
+        bus, oam,
         bank8dSpritemapPointer: 0x9800,
         originX: 0,
         originY: 0xffff,
@@ -665,8 +736,8 @@ static void VerifyOamSpritemapPacking()
         0xf0, 0x01, 0x02, 0xfe, 0x21,
     ]);
     oam.BeginFrame();
-    oam.AddEnemySpritemap(
-        bus,
+    DrawImportedEnemySpritemap(
+        bus, oam,
         bank: 0xa2,
         spritemapPointer: 0x9000,
         originX: 0x00fe,
@@ -692,8 +763,8 @@ static void VerifyOamSpritemapPacking()
     // boundary rules: an on-screen origin parks a negative piece that failed to carry,
     // while an off-screen origin admits only the positive piece that did carry to Y=$01.
     oam.BeginFrame();
-    oam.AddEnemySpritemap(
-        bus,
+    DrawImportedEnemySpritemap(
+        bus, oam,
         bank: 0xa2,
         spritemapPointer: 0x9000,
         originX: 0,
@@ -708,8 +779,8 @@ static void VerifyOamSpritemapPacking()
         "extended enemy on-screen origin retains positive piece");
 
     oam.BeginFrame();
-    oam.AddEnemySpritemap(
-        bus,
+    DrawImportedEnemySpritemap(
+        bus, oam,
         bank: 0xa2,
         spritemapPointer: 0x9000,
         originX: 0,
@@ -724,7 +795,7 @@ static void VerifyOamSpritemapPacking()
         "extended enemy off-screen origin admits positive piece crossing onto screen");
 
     Console.WriteLine(
-        "  OAM: spritemap packing, enemy/enemy-projectile arithmetic, extended clipping, wrap, and finalization agree.");
+        "  OAM: imported spritemap packing, enemy arithmetic, clipping, wrap, and finalization agree.");
 }
 
 /// <summary>

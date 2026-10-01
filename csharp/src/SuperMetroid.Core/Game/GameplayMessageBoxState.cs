@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 
@@ -23,6 +24,9 @@ namespace SuperMetroid.Core.Game;
 public sealed class GameplayMessageBoxState
 {
     private ushort[] _tilemap = [];
+    [NonSerialized] private GameplayMessageTitlePresentation? titlePresentation;
+    [NonSerialized] private GameplayMessagePanelPresentation? panelPresentation;
+    [NonSerialized] private GameplayMessageNoticePresentation? noticePresentation;
     private readonly ControllerInputState _controller = new();
     private ISnesAddressSpace? _activeBus;
     private int _nextOpeningRadiusPixels;
@@ -31,6 +35,8 @@ public sealed class GameplayMessageBoxState
     private bool _gunshipCompletion;
     private bool _savingSoundRequested;
     private int _savingFramesRemaining;
+    private ushort _shootBinding = (ushort)SnesButton.X;
+    private ushort _runBinding = (ushort)SnesButton.B;
 
     /// <summary>Consumes $85:811B's one-shot saving sound, independently of gameplay publication.</summary>
     public bool ConsumeSavingSoundRequest()
@@ -84,6 +90,33 @@ public sealed class GameplayMessageBoxState
     public bool ConfirmationSelectionChangedThisFrame { get; private set; }
 
     /// <summary>
+    /// Rebinds host-owned editable content after installation reload or debugger-state restore.
+    /// An active supported title is rebuilt without resetting its coroutine phase.
+    /// </summary>
+    public void BindPresentation(
+        GameplayMessageTitlePresentation? presentation,
+        GameplayMessagePanelPresentation? panels = null,
+        GameplayMessageNoticePresentation? notices = null)
+    {
+        titlePresentation = presentation;
+        panelPresentation = panels;
+        noticePresentation = notices;
+        if (notices?.Contains(MessageId) == true)
+        {
+            _tilemap = notices.Build(MessageId);
+            if (IsSaveConfirmation)
+                notices.ApplySelection(MessageId, _tilemap, ConfirmationSelectionYes);
+        }
+        else if (panels?.Contains(MessageId) == true)
+        {
+            _tilemap = panels.Build(MessageId);
+            PatchInstalledPanelButton(MessageId);
+        }
+        else if (presentation?.Contains(MessageId) == true)
+            _tilemap = presentation.Build(MessageId);
+    }
+
+    /// <summary>
     /// Starts one ordinary gameplay message using its native config and tilemap records.
     /// Bindings are parameters because the options menu may remap them; their defaults are
     /// the words installed by <c>NewSaveFile</c>.
@@ -108,74 +141,20 @@ public sealed class GameplayMessageBoxState
         if (IsActive)
             throw new InvalidOperationException("A gameplay message box is already active.");
 
-        int definition = GameplayMessageRomData.Assets.DefinitionTable +
-            (rawMessageId - 1) * GameplayMessageRomData.Layout.DefinitionBytes;
-        ushort modifyFunction = ReadWord(bus, definition);
-        ushort drawFunction = ReadWord(bus, definition + 2);
-        ushort contentPointer = ReadWord(bus, definition + 4);
-        ushort nextContentPointer = ReadWord(bus, definition + 10);
-        int contentByteCount = nextContentPointer - contentPointer;
-        if (contentByteCount <= 0 ||
-            (contentByteCount % (GameplayMessageRomData.Layout.TilemapWidth * 2)) != 0)
+        _shootBinding = shootBinding;
+        _runBinding = runBinding;
+        if (noticePresentation?.Contains(messageId) == true)
+            _tilemap = noticePresentation.Build(messageId);
+        else if (panelPresentation?.Contains(messageId) == true)
         {
-            throw new InvalidDataException(
-                $"Message {messageId} content ${contentPointer:X4}-${nextContentPointer:X4} " +
-                "does not contain complete 32-word rows.");
+            _tilemap = panelPresentation.Build(messageId);
+            PatchInstalledPanelButton(messageId);
         }
-
-        int borderAddress;
-        switch (drawFunction)
-        {
-            case GameplayMessageRomData.Routines.DrawSmallTilemap:
-                borderAddress = GameplayMessageRomData.Assets.SmallBorder;
-                break;
-            case GameplayMessageRomData.Routines.DrawLargeTilemap:
-                borderAddress = GameplayMessageRomData.Assets.LargeBorder;
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Message {messageId} names unsupported draw routine $85:{drawFunction:X4}.");
-        }
-
-        // `$85:8289` and `$85:825A` select the small and large *border artwork*.
-        // Neither routine fixes the content height. Both tail-call `$85:82C1`, whose
-        // copy length is the difference between this definition's content pointer and
-        // the following definition's pointer. Message $14 (the map-station message) is
-        // the important retail counterexample: it deliberately uses the small border
-        // routine around three content rows. Treating "small" as "one row" made valid
-        // cartridge data fail as soon as the first map station opened.
-        int contentRows = contentByteCount / (GameplayMessageRomData.Layout.TilemapWidth * 2);
-
-        _tilemap = new ushort[
-            (contentRows + GameplayMessageRomData.Layout.BorderRows) *
-            GameplayMessageRomData.Layout.TilemapWidth];
-        for (int column = 0; column < GameplayMessageRomData.Layout.TilemapWidth; column++)
-        {
-            ushort borderWord = ReadWord(bus, borderAddress + column * 2);
-            _tilemap[column] = borderWord;
-            _tilemap[_tilemap.Length - GameplayMessageRomData.Layout.TilemapWidth + column] =
-                borderWord;
-        }
-        for (int word = 0; word < contentByteCount / 2; word++)
-            _tilemap[GameplayMessageRomData.Layout.TilemapWidth + word] = ReadWord(
-                bus,
-                GameplayMessageRomData.Assets.BankBase | (contentPointer + word * 2));
-
-        switch (modifyFunction)
-        {
-            case GameplayMessageRomData.Routines.PatchShootButton:
-                PatchConfiguredButton(messageId, shootBinding);
-                break;
-            case GameplayMessageRomData.Routines.PatchRunButton:
-                PatchConfiguredButton(messageId, runBinding);
-                break;
-            case GameplayMessageRomData.Routines.SetupSmall:
-            case GameplayMessageRomData.Routines.SetupLarge:
-                break;
-            default:
-                throw new InvalidDataException(
-                    $"Message {messageId} names unsupported setup routine $85:{modifyFunction:X4}.");
-        }
+        else if (titlePresentation?.Contains(messageId) == true)
+            _tilemap = titlePresentation.Build(messageId);
+        else
+            throw new InvalidOperationException(
+                $"Gameplay message {messageId} requires installed presentation assets.");
 
         MessageId = messageId;
         _activeBus = bus;
@@ -345,26 +324,13 @@ public sealed class GameplayMessageBoxState
     {
         if (!IsSaveConfirmation && MessageId != GameplayMessageId.None)
             return;
-        ISnesAddressSpace source = _activeBus
-            ?? throw new InvalidOperationException(
-                "Save confirmation cursor changed without its cartridge address space.");
-        if (_tilemap.Length <
-            GameplayMessageRomData.Layout.SaveSelectionDestinationWord +
-            GameplayMessageRomData.Layout.SaveSelectionRowWords)
+        if (noticePresentation?.Contains(MessageId) == true)
         {
-            throw new InvalidDataException(
-                "Save confirmation tilemap is too short for the native selected YES/NO row.");
+            noticePresentation.ApplySelection(
+                MessageId, _tilemap, ConfirmationSelectionYes);
+            return;
         }
-
-        int sourceWord = ConfirmationSelectionYes
-            ? GameplayMessageRomData.Layout.SaveSelectionYesSourceWord
-            : GameplayMessageRomData.Layout.SaveSelectionNoSourceWord;
-        for (int word = 0; word < GameplayMessageRomData.Layout.SaveSelectionRowWords; word++)
-        {
-            _tilemap[GameplayMessageRomData.Layout.SaveSelectionDestinationWord + word] = ReadWord(
-                source,
-                GameplayMessageRomData.Assets.SaveSelectionTilemap + (sourceWord + word) * 2);
-        }
+        throw new InvalidOperationException("Save confirmation requires installed notice artwork.");
     }
 
     private void PatchConfiguredButton(GameplayMessageId messageId, ushort binding)
@@ -377,6 +343,25 @@ public sealed class GameplayMessageBoxState
         }
 
         _tilemap[byteOffset / 2] = ResolveButtonTilemapWord(binding);
+    }
+
+    private void PatchInstalledPanelButton(GameplayMessageId messageId)
+    {
+        switch (GameplayMessagePanelDefinitions.ButtonBinding(messageId))
+        {
+            case GameplayMessagePanelButtonBinding.Shoot:
+                PatchConfiguredButton(messageId, _shootBinding);
+                break;
+            case GameplayMessagePanelButtonBinding.Run:
+                PatchConfiguredButton(messageId, _runBinding);
+                break;
+            case GameplayMessagePanelButtonBinding.None:
+                throw new InvalidDataException(
+                    $"Installed gameplay-message panel {messageId} has no compiled button binding.");
+            default:
+                throw new InvalidDataException(
+                    $"Unknown gameplay-message panel binding for {messageId}.");
+        }
     }
 
     private static ushort ResolveButtonTilemapWord(ushort binding)
@@ -393,8 +378,6 @@ public sealed class GameplayMessageBoxState
         return GameplayMessageRomData.Buttons.UnknownGlyph.Raw;
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 }
 
 /// <summary>Coroutine phase for <see cref="GameplayMessageBoxState"/>.</summary>

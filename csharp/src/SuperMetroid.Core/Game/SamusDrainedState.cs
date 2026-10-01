@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -16,6 +17,15 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed class SamusDrainedState
 {
+    [NonSerialized] private SamusHyperBeamColorCatalog? presentationColors;
+
+    /// <summary>Host-owned Hyper Beam palette artwork, excluded from debugger-state serialization.</summary>
+    public SamusHyperBeamColorCatalog? PresentationColors
+    {
+        get => presentationColors;
+        set => presentationColors = value;
+    }
+
     // Controller zero and command `$17` both call LoadSamusSuitPalette immediately. The
     // runtime's software-CGRAM pass occurs later in the same frame, so this one-shot latch
     // preserves that ordering without passing a rendering device into movement commands.
@@ -57,6 +67,13 @@ public sealed class SamusDrainedState
     /// native WRAM's function pointer does.
     /// </summary>
     public DrainedGetUpHandler GetUpHandler { get; private set; }
+
+    /// <summary>
+    /// Another owner replaced the physical movement pointer and pose before drained art
+    /// installed its falling callback. The actor may continue its own AI, but this Samus
+    /// handler marker must not shadow the replacement after that owner completes.
+    /// </summary>
+    internal void RelinquishMovementHandler() => Phase = DrainedSamusPhase.Inactive;
 
     /// <summary>
     /// Ports Samus command five at <c>$90:F38E</c>: install the able-to-stand timer handler,
@@ -166,12 +183,15 @@ public sealed class SamusDrainedState
     /// <remarks>
     /// While command `$16`'s `$8000` flag is set, this handler has absolute priority over
     /// charge, Speed Booster, shinespark, Crystal Flash, and X-ray palettes. It loads one
-    /// complete 16-color bank-$9B Hyper Beam palette before touching either timer. The Baby
+    /// complete 16-color Hyper Beam palette before touching either timer. Installed
+    /// artwork supplies those colors; a missing catalog is an error, not a native-byte
+    /// fallback. The Baby
     /// independently raises <see cref="SpecialPaletteFrame"/> from one through ten; that
     /// value becomes the delay between advances of the ten-entry palette index.
     /// </remarks>
     /// <returns>True when this state owned the current frame's Samus palette dispatch.</returns>
-    public bool UpdatePalette(ISnesAddressSpace bus, SnesCgram cgram, ushort equippedItems)
+    public bool UpdatePalette(ISnesAddressSpace bus, SnesCgram cgram, ushort equippedItems,
+        SamusSuitColorCatalog? suitColors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
@@ -181,16 +201,7 @@ public sealed class SamusDrainedState
             // `$90:F3E9` and `$91:E56B` choose Gravity before Varia, then Power. The table
             // stores byte offsets 0/2/4 rather than a host enum, matching every other Samus
             // palette restoration path in bank `$91`.
-            ushort suitOffset = (equippedItems & 0x0020) != 0 ? (ushort)4 :
-                (equippedItems & 0x0001) != 0 ? (ushort)2 : (ushort)0;
-            ushort palettePointer = ReadWord(
-                bus,
-                SamusPaletteRomData.Common.NormalSuitPointers + suitOffset);
-            cgram.LoadFromBus(
-                bus,
-                SamusPaletteRomData.Banks.Palette | palettePointer,
-                SamusPaletteRomData.Common.ColorsPerObjPalette,
-                SamusPaletteRomData.Common.SamusObjPaletteStart);
+            SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
             _suitPaletteRestoreRequested = false;
             return true;
         }
@@ -198,17 +209,15 @@ public sealed class SamusDrainedState
         if (!RainbowPaletteEnabled)
             return false;
 
-        // `$91:D96F` doubles the palette number, reads one of ten bank-$9B pointers, and
-        // copies all $20 bytes to sprite palette four before decrementing the shared timer.
-        ushort pointer = ReadWord(
-            bus,
-            SamusPaletteRomData.FullBodyCycles.HyperBeamPointers +
-                (ChargePaletteIndex % SamusPaletteRomData.FullBodyCycles.HyperBeamPaletteCount) * 2);
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | pointer,
-            SamusPaletteRomData.Common.ColorsPerObjPalette,
-            SamusPaletteRomData.Common.SamusObjPaletteStart);
+        // `$91:D96F` doubles the palette number, selects one of ten complete palette
+        // frames, and copies all sixteen colors before decrementing the shared timer.
+        int paletteFrame = ChargePaletteIndex %
+            SamusPaletteRomData.FullBodyCycles.HyperBeamPaletteCount;
+        if (presentationColors is null)
+            throw new InvalidOperationException("Drained Samus requires installed Hyper Beam colors.");
+        for (int index = 0; index < SamusHyperBeamColorFormat.ColorsPerFrame; index++)
+            cgram.SetColor(SamusPaletteRomData.Common.SamusObjPaletteStart + index,
+                presentationColors.Resolve(paletteFrame, index));
 
         NativeWordCounterStep timer = NativeWordCounter.Decrement(CommonPaletteTimer);
         CommonPaletteTimer = timer.Value;
@@ -274,6 +283,12 @@ public sealed class SamusDrainedState
                 $"Drained falling command requires pose $E8/$E9, not ${samus.Pose:X2}.");
         }
 
+        // Command `$F7` writes `$90:94CB` into the single physical movement-handler word.
+        // It therefore replaces either kind of special owner: an ordinary uncrashed spark
+        // retains its boost words as Blue Suit, while Crystal Flash retains its independent
+        // palette/input state as Shinespark Suit. Neither old movement routine may resume.
+        samus.Shinespark.RelinquishMovementHandler();
+        samus.CrystalFlash.RelinquishMovementHandler();
         Phase = DrainedSamusPhase.Falling;
     }
 
@@ -421,8 +436,6 @@ public sealed class SamusDrainedState
         samus.Kinematics.YSubspeed = 0;
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) => unchecked((ushort)(
-        bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 }
 
 /// <summary>Named host equivalents for the otherwise opaque drain pose/handler state.</summary>

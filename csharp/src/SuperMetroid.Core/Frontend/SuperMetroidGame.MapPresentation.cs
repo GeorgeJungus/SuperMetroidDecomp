@@ -15,7 +15,22 @@ public sealed partial class SuperMetroidGame
     {
         mapPresentation = catalog;
         if (runtime is not null) runtime.MapPresentation = catalog;
+        ceresDestruction?.BindFixedColors(catalog?.PowerBombFixedColors);
+        ceresDestruction?.BindPaletteFxColors(catalog?.RoomPaletteFx);
         pauseMenu?.BindMapPresentation(catalog);
         fileSelectMap?.BindMapPresentation(catalog);
+        gameOver?.BindMapPresentation(catalog);
+        options?.BindMapPresentation(catalog);
+        fileSelect?.BindMapPresentation(catalog);
+        title?.BindTitleGradient(catalog?.TitleGradient);
+        title?.BindTitleGraphics(catalog?.TitleGraphics);
+        title?.BindTitlePalette(catalog?.TitlePalette);
+        if (intro is not null) intro.NarrationPresentation = catalog?.IntroNarration;
+        intro?.BindIntroFont(catalog?.IntroFont);
+        intro?.BindSamusHurtColors(catalog?.SamusHurtColors);
+        endingCredits?.BindEndingText(catalog?.EndingText);
+        endingCredits?.BindPaletteFxColors(catalog?.RoomPaletteFx);
+        endingCredits?.BindEndingFont(catalog?.EndingFont);
+        endingCredits?.BindStaffCredits(catalog?.StaffCredits);
     }
 }

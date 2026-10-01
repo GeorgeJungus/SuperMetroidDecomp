@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Game;
 
@@ -12,11 +12,35 @@ namespace SuperMetroid.Core.Game;
 /// timer loaded by <c>$89:AB82</c>. This owner retains those words even when that effect's
 /// renderer is not translated yet, allowing bank-$84 PLMs to make their native shared-state
 /// writes without inventing another representation for the corresponding bank-$88 state.
-/// The translated BG3 effects are lava, acid, water, Landing Site rain, and Climb fog.
+/// The translated BG3 effects are lava, acid, water, spores, Landing Site rain, and Climb fog.
 /// </remarks>
 public sealed class RoomLayer3FxState
 {
     private readonly RoomFxAnimatedTilesState animatedTiles = new();
+    [NonSerialized] private RoomFxAnimatedTileAtlas? animatedTileArtwork;
+    [NonSerialized] private RoomFxLayer3TilemapCatalog? layer3Tilemaps;
+    [NonSerialized] private RoomFxPaletteBlendCatalog? paletteBlendColors;
+
+    /// <summary>Current host-owned liquid/rain frame art; never stored in debugger state.</summary>
+    public RoomFxAnimatedTileAtlas? AnimatedTileArtwork
+    {
+        get => animatedTileArtwork;
+        set => animatedTileArtwork = value;
+    }
+
+    /// <summary>Current host-owned BG3 effect tilemaps; never stored in debugger state.</summary>
+    public RoomFxLayer3TilemapCatalog? Layer3Tilemaps
+    {
+        get => layer3Tilemaps;
+        set => layer3Tilemaps = value;
+    }
+
+    /// <summary>Current host-owned room-FX blend colors; never stored in debugger state.</summary>
+    public RoomFxPaletteBlendCatalog? PaletteBlendColors
+    {
+        get => paletteBlendColors;
+        set => paletteBlendColors = value;
+    }
     private ushort verticalAccumulator;
     private ushort horizontalAccumulator;
     private ushort horizontalVelocity;
@@ -33,6 +57,9 @@ public sealed class RoomLayer3FxState
     private short waterSurfaceScreenY;
     private ushort lavaAcidBg2WaveTimer;
     private int lavaAcidBg2WavePhase;
+    // The spawned BG3 HDMA object's first pass installs its pre-instruction;
+    // subsequent passes execute it before the main-loop RNG call.
+    private bool lavaAcidBg3PreInstructionInstalled;
     private LiquidRisePhase liquidRisePhase;
     private readonly List<RoomFxSoundRequest> soundRequests = [];
     [NonSerialized] private SamusPowerBombExplosionState? audioPowerBomb;
@@ -68,7 +95,7 @@ public sealed class RoomLayer3FxState
 
     /// <summary>Whether the translated effect supplies a gameplay-region BG3 plane.</summary>
     public bool IsRenderable => Type is
-        RoomFxType.Lava or RoomFxType.Acid or RoomFxType.Water or RoomFxType.Rain or RoomFxType.Fog;
+        RoomFxType.Lava or RoomFxType.Acid or RoomFxType.Water or RoomFxType.Rain or RoomFxType.Fog or RoomFxType.Spores;
 
     /// <summary>Live liquid surface used by bank-$88 after rising/tide processing.</summary>
     public ushort CurrentYPosition { get; private set; } = ushort.MaxValue;
@@ -121,80 +148,35 @@ public sealed class RoomLayer3FxState
         if (fxPointer == 0)
             return;
 
-        ushort record = RoomFxRomData.SelectRecord(bus, fxPointer, doorPointer);
+        ushort record = RoomFxRecordDefinitions.Select(fxPointer, doorPointer);
         if (record == 0)
             return;
+        RoomFxRecordDefinition definition = RoomFxRecordDefinitions.Get(record);
 
-        BaseYPosition = RoomFxRomData.ReadRecordWord(
-            bus,
-            record,
-            RoomFxRomData.Record.BaseYPositionOffset);
-        TargetYPosition = RoomFxRomData.ReadRecordWord(
-            bus,
-            record,
-            RoomFxRomData.Record.TargetYPositionOffset);
-        PackedYVelocity = RoomFxRomData.ReadRecordWord(
-            bus,
-            record,
-            RoomFxRomData.Record.YVelocityOffset);
-        Timer = RoomFxRomData.ReadRecordByte(
-            bus,
-            record,
-            RoomFxRomData.Record.TimerOffset);
-        LiquidOptions = RoomFxRomData.ReadRecordByte(
-            bus,
-            record,
-            RoomFxRomData.Record.LiquidOptionsOffset);
+        BaseYPosition = definition.BaseYPosition;
+        TargetYPosition = definition.TargetYPosition;
+        PackedYVelocity = definition.PackedYVelocity;
+        Timer = definition.Timer;
+        LiquidOptions = definition.LiquidOptions;
         CurrentYPosition = BaseYPosition;
 
         Type = RoomFxTypes.FromCartridge(
-            RoomFxRomData.ReadRecordByte(bus, record, RoomFxRomData.Record.TypeOffset),
+            definition.Type,
             $"bank-$83 FX record ${record:X4}");
         LayerBlendConfiguration = LayerBlendingConfigurations.FromCartridge(
-            RoomFxRomData.ReadRecordByte(
-                bus,
-                record,
-                RoomFxRomData.Record.Layer3LayerBlendConfigurationOffset),
+            definition.Layer3LayerBlend,
             $"bank-$83 FX record ${record:X4}");
         animatedTiles.Load(bus, Type);
-        byte paletteBlend = RoomFxRomData.ReadRecordByte(
-            bus,
-            record,
-            RoomFxRomData.Record.PaletteBlendOffset);
-        if (paletteBlend == 0)
-        {
-            // LoadFXHeader clears only target-palette color $1B when no blend is selected.
-            cgram.SetColor(RoomFxRomData.Layer3.EmptyPaletteColorIndex, 0);
-        }
-        else
-        {
-            int source = RoomFxRomData.Tables.PaletteBlendColors + (paletteBlend >> 1) * 2;
-            cgram.LoadFromBus(
-                bus,
-                source,
-                colorCount: RoomFxRomData.Layer3.PaletteBlendColorCount,
-                destinationIndex: RoomFxRomData.Layer3.PaletteBlendDestinationIndex);
-        }
+        ApplyPaletteBlend(bus, cgram, definition.PaletteBlend);
 
         if (Type == RoomFxType.Fireflea)
             FirefleaRoomFx.Initialize(bus);
         if (!IsRenderable)
             return;
 
-        int typeIndex = ((byte)Type) >> 1;
-        ushort tilemapPointer = ReadWord(
-            bus,
-            RoomFxRomData.Tables.Layer3TilemapPointers + typeIndex * 2);
-        if (tilemapPointer == 0)
-        {
-            throw new InvalidDataException(
-                $"Renderable room FX type ${(byte)Type:X2} has no bank-$8A tilemap pointer.");
-        }
-        vram.ExecuteHardwareDmaWrite(
-            bus,
-            RoomFxRomData.Banks.Tilemaps | tilemapPointer,
-            RoomFxRomData.Layer3.TilemapByteCount,
-            RoomFxRomData.Layer3.TilemapDestinationWord);
+        vram.ExecuteQueuedAssetWrite((layer3Tilemaps ?? throw new InvalidOperationException(
+                "Renderable room FX requires installed layer-3 tilemaps."))
+            .Resolve(Type).Span, RoomFxRomData.Layer3.TilemapDestinationWord);
 
         if (Type == RoomFxType.Water)
         {
@@ -223,6 +205,29 @@ public sealed class RoomLayer3FxState
         }
     }
 
+    /// <summary>
+    /// Runs the shared-state portion of $88:B3B0 before main-loop RNG generation.
+    /// $88:C3E9 installs the callback on the first HDMA pass; $88:B44A-B44E swaps
+    /// the shared RNG bytes on subsequent unfrozen passes, even off screen.
+    /// Visual/VRAM updates remain in <see cref="Step"/> at their existing owner seam.
+    /// </summary>
+    public void AdvanceHdmaSharedState(Bank80SystemState system, bool timeIsFrozen)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        if (Type is not (RoomFxType.Lava or RoomFxType.Acid))
+            return;
+        if (!lavaAcidBg3PreInstructionInstalled)
+        {
+            lavaAcidBg3PreInstructionInstalled = true;
+            return;
+        }
+        if (!timeIsFrozen)
+        {
+            ushort random = system.RandomNumber;
+            system.SetRandomNumber(unchecked((ushort)((random << 8) | (random >> 8))));
+        }
+    }
+
     /// <summary>Runs the active bank-$88 pre-instruction and rain animtile handler.</summary>
     public void Step(
         ISnesAddressSpace bus,
@@ -242,7 +247,9 @@ public sealed class RoomLayer3FxState
         if (Type == RoomFxType.Fireflea)
         {
             LayerBlendConfiguration = LayerBlendingConfiguration.Fireflea;
-            FirefleaRoomFx.Step(bus, timeIsFrozen, firefleaDarknessLevel);
+            FirefleaRoomFx.Step(bus, bus as ISnesMutableMemory ??
+                throw new InvalidOperationException("Fireflea FX requires live WRAM."),
+                timeIsFrozen, firefleaDarknessLevel);
             return;
         }
         if (!IsRenderable || timeIsFrozen)
@@ -251,7 +258,7 @@ public sealed class RoomLayer3FxState
         // The shared bank-$87 handler runs independently of the bank-$88 HDMA
         // pre-instruction. In particular, lava/acid need this transfer before their BG3
         // tilemap can name anything other than stale standard-HUD characters.
-        animatedTiles.Step(bus, vram);
+        animatedTiles.Step(bus, vram, artwork: animatedTileArtwork);
 
         if (Type is RoomFxType.Lava or RoomFxType.Acid)
         {
@@ -277,6 +284,16 @@ public sealed class RoomLayer3FxState
             horizontalAccumulator = unchecked((ushort)(
                 horizontalAccumulator + horizontalVelocity));
             previousCameraX = cameraX;
+            return;
+        }
+
+        if (Type == RoomFxType.Spores)
+        {
+            // $88:DA47 samples each signed accumulator before adding its velocity.
+            // Unlike rain, spores are anchored to the current camera, not its delta.
+            VerticalScroll = unchecked((ushort)(cameraY + SignedHighByte(verticalAccumulator)));
+            verticalAccumulator = unchecked((ushort)(verticalAccumulator - RoomFxRomData.Spores.VerticalVelocity));
+            HorizontalScroll = unchecked((ushort)(cameraX + SignedHighByte(horizontalAccumulator)));
             return;
         }
 
@@ -374,21 +391,26 @@ public sealed class RoomLayer3FxState
     /// $89:AB02 LoadFxEntry reloads motion, blending and three colors, but does not restart
     /// HDMA, animated tiles, or the liquid's current motion phase as a room load would.
     /// </summary>
-    internal LayerBlendingConfiguration ApplyEntry(ISnesAddressSpace bus, SnesCgram cgram, ushort record)
+    internal LayerBlendingConfiguration ApplyEntry(ISnesAddressSpace bus, SnesCgram cgram,
+        ushort record)
     {
-        BaseYPosition = RoomFxRomData.ReadRecordWord(bus, record, RoomFxRomData.Record.BaseYPositionOffset);
-        TargetYPosition = RoomFxRomData.ReadRecordWord(bus, record, RoomFxRomData.Record.TargetYPositionOffset);
-        PackedYVelocity = RoomFxRomData.ReadRecordWord(bus, record, RoomFxRomData.Record.YVelocityOffset);
-        Timer = RoomFxRomData.ReadRecordByte(bus, record, RoomFxRomData.Record.TimerOffset);
-        LiquidOptions = RoomFxRomData.ReadRecordByte(bus, record, RoomFxRomData.Record.LiquidOptionsOffset);
+        RoomFxRecordDefinition definition = RoomFxRecordDefinitions.Get(record);
+        BaseYPosition = definition.BaseYPosition;
+        TargetYPosition = definition.TargetYPosition;
+        PackedYVelocity = definition.PackedYVelocity;
+        Timer = definition.Timer;
+        LiquidOptions = definition.LiquidOptions;
         LayerBlendConfiguration = LayerBlendingConfigurations.FromCartridge(
-            RoomFxRomData.ReadRecordByte(bus, record, RoomFxRomData.Record.Layer3LayerBlendConfigurationOffset), "LoadFxEntry");
-        byte blend = RoomFxRomData.ReadRecordByte(bus, record, RoomFxRomData.Record.PaletteBlendOffset);
-        if (blend == 0) cgram.SetColor(RoomFxRomData.Layer3.EmptyPaletteColorIndex, 0);
-        else cgram.LoadFromBus(bus, RoomFxRomData.Tables.PaletteBlendColors + (blend >> 1) * 2,
-            RoomFxRomData.Layer3.PaletteBlendColorCount, RoomFxRomData.Layer3.PaletteBlendDestinationIndex);
+            definition.Layer3LayerBlend, "LoadFxEntry");
+        ApplyPaletteBlend(bus, cgram, definition.PaletteBlend);
         return LayerBlendingConfigurations.FromCartridge(
-            RoomFxRomData.ReadRecordByte(bus, record, RoomFxRomData.Record.DefaultLayerBlendConfigurationOffset), "LoadFxEntry");
+            definition.DefaultLayerBlend, "LoadFxEntry");
+    }
+
+    private void ApplyPaletteBlend(ISnesAddressSpace bus, SnesCgram cgram, byte selection)
+    {
+        (paletteBlendColors ?? throw new InvalidOperationException(
+            "Room FX requires installed palette-blend colors.")).Apply(cgram, selection);
     }
 
     /// <summary>
@@ -681,6 +703,7 @@ public sealed class RoomLayer3FxState
         lavaAcidBg2WaveTimer = 0;
         lavaAcidBg2WavePhase = 0;
         liquidRisePhase = LiquidRisePhase.Dormant;
+        lavaAcidBg3PreInstructionInstalled = false;
         soundRequests.Clear();
         EarthquakeRequest = null;
         earthquakeSoundTimer = 0;
@@ -688,9 +711,6 @@ public sealed class RoomLayer3FxState
     }
 
     private static short SignedHighByte(ushort value) => unchecked((sbyte)(value >> 8));
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        RomDataReader.ReadWordFixedBank(bus, address);
 
     /// <summary>The mutually exclusive callbacks installed in the native rise-function word.</summary>
     private enum LiquidRisePhase

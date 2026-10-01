@@ -8,9 +8,10 @@ namespace SuperMetroid.AssetExtraction;
 
 /// <summary>
 /// Build-stage extractor for the game's exact SPC upload streams and their inspectable
-/// derivatives. The lossless <c>.spcu</c> files retain sequence and instrument data while a
-/// deduplicated, stable-ID WAV catalog supplies every runtime sample. This deliberately makes
-/// replacing a stock waveform independent from the managed sequencer and mixer.
+/// derivatives. Lossless <c>.spcu</c> files retain native provenance while decoded music/SFX
+/// programs and instrument records become editable definitions; a deduplicated stable-ID WAV
+/// catalog supplies every runtime sample. This deliberately makes authored audio replacement
+/// independent from the managed sequencer and mixer mechanics.
 /// </summary>
 public static class SpcAudioAssetExtractor
 {
@@ -28,7 +29,7 @@ public static class SpcAudioAssetExtractor
     }
 
     /// <summary>Extracts runtime audio directly from a user's cartridge, without raw files or an upstream checkout.</summary>
-    public static AudioAssetManifest Extract(SuperMetroidAddressSpace cartridge, string audioDirectory)
+    public static AudioAssetManifest Extract(CartridgeImportAddressSpace cartridge, string audioDirectory)
     {
         ArgumentNullException.ThrowIfNull(cartridge);
         return Extract(definition => SpcUploadStreamReader.Read(cartridge, definition.SnesAddress, includeExecutionAddress: true), audioDirectory);
@@ -93,12 +94,17 @@ public static class SpcAudioAssetExtractor
                 includeTrackPointers: true));
         }
 
+        IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries = ExtractSoundLibraries(
+            commonRam,
+            commonWritten,
+            out IReadOnlyList<AudioSoundProgramMetadata> soundPrograms);
         AudioAssetManifest manifest = new(
             AudioAssetManifest.CurrentFormatVersion,
             uploads,
             canonicalSamples.Metadata,
             banks,
-            ExtractSoundLibraries());
+            soundPrograms,
+            soundLibraries);
         File.WriteAllText(
             Path.Combine(audioDirectory, ExtractedAudioAssetCatalog.ManifestFileName),
             JsonSerializer.Serialize(manifest, AudioAssetJson.Options));
@@ -115,18 +121,37 @@ public static class SpcAudioAssetExtractor
         List<ushort> trackPointers = [];
         if (includeTrackPointers)
         {
-            trackPointers.Add(ReadWord(ram, SpcDriverData.Ram.DefaultMusicPointer));
-            for (int track = 1; track < MaximumTrackPointerCount; track++)
+            int tableAddress = SpcDriverData.Ram.DefaultMusicPointer;
+            int firstFollowingContent = SpcDriverData.ApuRamSize;
+            for (int track = 0; track < MaximumTrackPointerCount; track++)
             {
-                ushort pointer = ReadWord(ram, SpcDriverData.Ram.DefaultMusicPointer + track * 2);
-                if (pointer == 0 || !written[pointer])
+                int entryAddress = tableAddress + track * 2;
+                if (entryAddress >= firstFollowingContent)
                     break;
+                ushort pointer = ReadWord(ram, entryAddress);
+                if (pointer != 0 && !written[pointer])
+                    throw new InvalidDataException(
+                        $"{definition.Name} track {track} points outside uploaded content at ${pointer:X4}.");
                 trackPointers.Add(pointer);
+                // Music data may precede the table, but the first pointer at or above the
+                // table is the exact boundary immediately following its final entry. Stop
+                // there instead of misreading that track's phrase-flow words as more tracks.
+                if (pointer >= tableAddress && pointer < firstFollowingContent)
+                    firstFollowingContent = pointer;
             }
+            if (firstFollowingContent == SpcDriverData.ApuRamSize)
+                throw new InvalidDataException($"{definition.Name} track table has no following-content boundary.");
         }
+        SpcMusicDefinitionBundle music = includeTrackPointers
+            ? SpcMusicDefinitionCodec.DecodeBank(
+                definition.DataIndex,
+                trackPointers,
+                ram,
+                written)
+            : new([], [], []);
 
         List<AudioInstrumentMetadata> instruments = [];
-        int instrumentCount = InstrumentTableByteLength / SpcDriverData.Ram.InstrumentRecordSize;
+        int instrumentCount = SpcDriverData.Ram.InstrumentCount;
         for (int instrument = 0; instrument < instrumentCount; instrument++)
         {
             int address = SpcDriverData.Ram.InstrumentTable +
@@ -134,7 +159,7 @@ public static class SpcAudioAssetExtractor
             byte source = ram[address];
             instruments.Add(new AudioInstrumentMetadata(
                 instrument,
-                (source & 0x80) != 0,
+                (source & SpcDriverData.Instruments.NoiseMarker) != 0,
                 source,
                 ram[address + 1],
                 ram[address + 2],
@@ -176,13 +201,20 @@ public static class SpcAudioAssetExtractor
             definition.DataIndex,
             definition.SnesAddress,
             trackPointers,
+            music.Tracks,
+            music.Phrases,
+            music.Programs,
             instruments,
             samples);
     }
 
-    private static List<AudioSoundLibraryMetadata> ExtractSoundLibraries()
+    private static List<AudioSoundLibraryMetadata> ExtractSoundLibraries(
+        byte[] commonRam,
+        bool[] commonWritten,
+        out IReadOnlyList<AudioSoundProgramMetadata> programs)
     {
         List<AudioSoundLibraryMetadata> libraries = [];
+        Dictionary<ushort, AudioSoundProgramMetadata> programsByAddress = [];
         for (int library = 0; library < SpcSoundEffectTables.StreamPointerTables.Length; library++)
         {
             ushort[] pointers = SpcSoundEffectTables.StreamPointerTables[library];
@@ -190,11 +222,43 @@ public static class SpcAudioAssetExtractor
             List<AudioSoundEffectMetadata> effects = [];
             for (int index = 0; index < pointers.Length; index++)
             {
+                ushort streamPointer = pointers[index];
+                byte configuration = configurations[index];
+                int voiceCount = SpcSoundEffectTables.GetVoiceCount(library, configuration);
+                var channelPrograms = new string[voiceCount];
+                for (int channel = 0; channel < voiceCount; channel++)
+                {
+                    int pointerAddress = streamPointer + channel * 2;
+                    if (pointerAddress > ushort.MaxValue - 1 ||
+                        !commonWritten[pointerAddress] || !commonWritten[pointerAddress + 1])
+                    {
+                        throw new InvalidDataException(
+                            $"SFX library {library + 1} command ${index + 1:X2} channel {channel} " +
+                            $"pointer at ${pointerAddress:X4} is outside common uploaded content.");
+                    }
+                    ushort programAddress = ReadWord(commonRam, pointerAddress);
+                    if (!programsByAddress.TryGetValue(programAddress, out AudioSoundProgramMetadata? program))
+                    {
+                        string id = $"sfx-program-{programAddress:x4}";
+                        program = SpcSoundEffectProgramCodec.Decode(
+                            id,
+                            programAddress,
+                            commonRam,
+                            commonWritten);
+                        programsByAddress.Add(programAddress, program);
+                    }
+                    channelPrograms[channel] = program.Id;
+                }
                 effects.Add(new AudioSoundEffectMetadata(
-                    unchecked((byte)(index + 1)), pointers[index], configurations[index]));
+                    unchecked((byte)(index + 1)),
+                    $"sfx-{library + 1}-{index + 1:x2}",
+                    streamPointer,
+                    configuration,
+                    channelPrograms));
             }
             libraries.Add(new AudioSoundLibraryMetadata(library + 1, effects));
         }
+        programs = programsByAddress.Values.OrderBy(program => program.Address).ToArray();
         return libraries;
     }
 

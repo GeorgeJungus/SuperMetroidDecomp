@@ -29,10 +29,10 @@ internal static class ShitroidAudit
 
     public static int Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, RoomPointer) with
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, RoomPointer) with
         {
-            State = CartridgeRoomState.Load(bus, StatePointer),
+            State = SuperMetroid.AssetExtraction.CartridgeRoomStateImporter.Load(bus, StatePointer),
         };
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
         VerifyPopulationAndHeaders(bus, room);
@@ -205,6 +205,21 @@ internal static class ShitroidAudit
             throw new InvalidDataException($"Shitroid latch selected {shitroid.Function}.");
 
         ushort preDrainHealth = loaded.Samus.Health;
+        StepAndRecord(
+            bus,
+            assets.LevelData,
+            loaded,
+            frameCounter++,
+            visitedShitroidStates,
+            ref sawCloseWall,
+            ref sawOpenWall,
+            ref sawEntranceMusic);
+        if (preDrainHealth - loaded.Samus.Health != 4)
+        {
+            throw new InvalidDataException(
+                $"Unsuited Shitroid first drain tick must subtract four energy: " +
+                $"{preDrainHealth}->{loaded.Samus.Health}.");
+        }
         while (shitroid.Function is not ShitroidAiFunction.BeginPostDrainPause and
                not ShitroidAiFunction.PostDrainPause && frameCounter < 6000)
         {
@@ -369,7 +384,7 @@ internal static class ShitroidAudit
             ushort definitionPointer = ReadWord(bus, PopulationBank | cursor);
             ushort parameter1 = ReadWord(bus, PopulationBank | unchecked((ushort)(cursor + 12)));
             ushort parameter2 = ReadWord(bus, PopulationBank | unchecked((ushort)(cursor + 14)));
-            RoomEnemyDefinition definition = RoomEnemySystem.ReadDefinition(bus, definitionPointer);
+            RoomEnemyDefinition definition = SuperMetroid.AssetExtraction.RoomEnemyDefinitionImporter.Load(bus, definitionPointer);
             if (definitionPointer != expected.DefinitionPointer ||
                 parameter1 != expected.Parameter1 || parameter2 != expected.Parameter2 ||
                 definition.InitializationAiPointer != expected.InitializationAi ||
@@ -442,7 +457,9 @@ internal static class ShitroidAudit
 
         foreach (DeadSidehopperEnemyState state in loaded.Enemies.DeadSidehoppers
                      .Where(state => state is not null).Cast<DeadSidehopperEnemyState>())
-            VerifyRotTableEndpoints(bus, state.TablePointer, state.EntryCount);
+            VerifyRotTableEndpoints(bus as ISnesMutableMemory ??
+                throw new InvalidOperationException("Corpse rot audit requires live WRAM."),
+                state.TablePointer, state.EntryCount);
 
         foreach (DeadTourianCorpseEnemyState state in loaded.Enemies.DeadTourianCorpses
                      .Where(state => state is not null).Cast<DeadTourianCorpseEnemyState>())
@@ -456,7 +473,9 @@ internal static class ShitroidAudit
                     $"Dead {state.Species} variant/row mismatch: " +
                     $"{state.VariantIndex}/{state.EntryCount}.");
             }
-            VerifyRotTableEndpoints(bus, state.TablePointer, state.EntryCount);
+            VerifyRotTableEndpoints(bus as ISnesMutableMemory ??
+                throw new InvalidOperationException("Corpse rot audit requires live WRAM."),
+                state.TablePointer, state.EntryCount);
             foreach (RoomEnemySystem.DeadTourianCorpseGraphicsCopy copy in
                      state.Variant.InitialGraphicsCopies)
                 VerifyGraphicsCopy(bus, copy.SourceOffset, copy.DestinationOffset, copy.Length);
@@ -703,7 +722,7 @@ internal static class ShitroidAudit
         int frame,
         ushort cameraX = EncounterCameraX)
     {
-        loaded.VramWrites.DrainTo(loaded.Vram, bus);
+        loaded.VramWrites.DrainTo(loaded.Vram, ReferenceMutableMemory.From(bus));
         loaded.Enemies.StepFrame(
             cameraX,
             cameraY: 0,
@@ -799,17 +818,17 @@ internal static class ShitroidAudit
     }
 
     private static void VerifyRotTableEndpoints(
-        ISnesAddressSpace bus,
+        ISnesMutableMemory memory,
         ushort tablePointer,
         ushort entryCount)
     {
         CorpseRottingTableEntry first = CorpseRottingTableProcessor.ReadEntry(
-            bus,
+            memory,
             0x7e0000 | tablePointer,
             entryCount,
             0);
         CorpseRottingTableEntry last = CorpseRottingTableProcessor.ReadEntry(
-            bus,
+            memory,
             0x7e0000 | tablePointer,
             entryCount,
             entryCount - 1);

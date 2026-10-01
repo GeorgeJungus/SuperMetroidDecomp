@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 
 namespace SuperMetroid.Core.Game;
@@ -169,7 +170,6 @@ public sealed class SamusHorizontalSpeedState
         SamusMovementType movementType,
         ushort controllerInput,
         bool speedBoosterEquipped,
-        ISnesAddressSpace? bus = null,
         bool liquidImpeded = false)
     {
         const SnesButton dashButton = SnesButton.B;
@@ -196,7 +196,6 @@ public sealed class SamusHorizontalSpeedState
 
         if (speedBoosterEquipped)
         {
-            ArgumentNullException.ThrowIfNull(bus);
             if (!HasRunningMomentum)
             {
                 // `$90:976C-$9780` initializes the counter's authored low byte.
@@ -205,9 +204,7 @@ public sealed class SamusHorizontalSpeedState
                 HasRunningMomentum = true;
                 SpecialPaletteTimer = 1;
                 SpecialPaletteFrame = 0;
-                SpeedBoostCounter = SamusRunningCadenceDefinitions.ReadWord(
-                    bus,
-                    SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes);
+                SpeedBoostCounter = SamusRunningCadenceDefinitions.ReadResetWord(0);
             }
 
             if (unchecked((short)(ExtraRunSpeed - 7)) >= 0 &&
@@ -303,18 +300,16 @@ public sealed class SamusHorizontalSpeedState
         }
 
         byte stage = unchecked((byte)(tableSelection >> 8));
-        ushort nextLowByte = SamusRunningCadenceDefinitions.ReadWord(
-            bus,
-            SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes + stage * 2);
+        ushort nextLowByte = SamusRunningCadenceDefinitions.ReadResetWord(stage);
         SpeedBoostCounter = unchecked((ushort)((SpeedBoostCounter & 0xff00) | nextLowByte));
 
-        ushort delayList = SamusRunningCadenceDefinitions.ReadWord(
-            bus,
-            SamusMovementRomData.HorizontalMotion.SpeedBoostAnimationDelayListPointers + stage * 2);
+        ushort delayList = SamusRunningCadenceDefinitions.ReadSpeedBoostDelayListPointer(stage);
         animationFrame = 0;
         animationFrameTimer = unchecked((ushort)(
-            animationFrameBuffer + SamusRunningCadenceDefinitions.ReadByte(bus, (int)new SnesAddress(0x91, delayList))));
-        PublishBoostContactDamage();
+            animationFrameBuffer + SamusRunningCadenceDefinitions.ReadAnimationByte(bus, delayList, 0)));
+        // Animation runs after movement. Native stage advancement changes cadence
+        // and sound, not contact damage; the next movement epilogue publishes that.
+        // Publishing here enables boost damage one frame before the cartridge.
         return true;
     }
 
@@ -323,12 +318,8 @@ public sealed class SamusHorizontalSpeedState
     {
         ArgumentNullException.ThrowIfNull(bus);
         byte stage = unchecked((byte)(SpeedBoostCounter >> 8));
-        ushort delayList = SamusRunningCadenceDefinitions.ReadWord(
-            bus,
-            SamusMovementRomData.HorizontalMotion.SpeedBoostAnimationDelayListPointers + stage * 2);
-        int address = SamusMovementRomData.Banks.Pose |
-            unchecked((ushort)(delayList + byteIndex));
-        return SamusRunningCadenceDefinitions.ReadByte(bus, address);
+        ushort delayList = SamusRunningCadenceDefinitions.ReadSpeedBoostDelayListPointer(stage);
+        return SamusRunningCadenceDefinitions.ReadAnimationByte(bus, delayList, byteIndex);
     }
 
     /// <summary>
@@ -343,12 +334,14 @@ public sealed class SamusHorizontalSpeedState
         ushort animationFrame,
         ushort equippedItems,
         bool suppressActiveSpeedBoosterPalette = false,
-        bool bottomBoundarySubmerged = false)
+        bool bottomBoundarySubmerged = false,
+        SamusSuitColorCatalog? suitColors = null,
+        SamusFullBodyCycleColorCatalog? cycleColors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
 
-        bool paletteCopied = ApplyPendingNormalSuitPaletteRestore(bus, cgram, equippedItems);
+        bool paletteCopied = ApplyPendingNormalSuitPaletteRestore(bus, cgram, equippedItems, suitColors);
         ushort suitTableOffset = equippedItems.GetSuitPaletteTableOffset();
 
         // Stored-shine and shinespark handlers have priority in `$91:D6F7`. Cancellation's
@@ -385,11 +378,11 @@ public sealed class SamusHorizontalSpeedState
                 // Returning zero at `$91:D9EC` asks the outer palette dispatcher to copy
                 // the normal suit palette for Screw frames 1..26. Perform that copy here
                 // because CGRAM is the desktop runtime's directly visible palette buffer.
-                LoadNormalSuitPalette(bus, cgram, suitTableOffset);
+                LoadNormalSuitPalette(bus, cgram, equippedItems, suitColors);
                 return true;
             }
 
-            CopyAndAdvanceScrewAttackPalette(bus, cgram, suitTableOffset);
+            CopyAndAdvanceScrewAttackPalette(bus, cgram, suitTableOffset, cycleColors);
             return true;
         }
 
@@ -406,7 +399,7 @@ public sealed class SamusHorizontalSpeedState
                 return paletteCopied;
             }
 
-            CopyAndAdvanceScrewAttackPalette(bus, cgram, suitTableOffset);
+            CopyAndAdvanceScrewAttackPalette(bus, cgram, suitTableOffset, cycleColors);
             return true;
         }
 
@@ -422,21 +415,11 @@ public sealed class SamusHorizontalSpeedState
 
         SpecialPaletteTimer = 4;
 
-        // `$91:DAA9` selects a bank-$91 list for the active suit. The list entry selected by
-        // `$0ACE` is in turn a bank-$9B palette pointer. This double indirection is retained
-        // instead of copying the four retail addresses into C# constants.
-        ushort paletteList = ReadWord(
-            bus,
-            SamusPaletteRomData.FullBodyCycles.SpeedBoosterLists + suitTableOffset);
-        ushort palettePointer = ReadWord(
-            bus,
-            SamusPaletteRomData.Banks.Movement |
-                unchecked((ushort)(paletteList + SpecialPaletteFrame)));
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | palettePointer,
-            colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-            destinationIndex: SamusPaletteRomData.Common.SamusObjPaletteStart);
+        ushort palettePointer = SamusPaletteRomData.FullBodyCycles.ReadActiveSpeedBoosterPalettePointer(
+            suitTableOffset, SpecialPaletteFrame);
+        (cycleColors ?? throw new InvalidOperationException(
+            "Speed Booster palette requires installed Samus full-body cycle colors."))
+            .Apply(cgram, palettePointer);
 
         // Native advances offsets 0,2,4,6 and then pins six. No out-of-range lookup occurs
         // in reachable play because initialization and cancellation both reset the word.
@@ -458,18 +441,15 @@ public sealed class SamusHorizontalSpeedState
     /// replace their colors in the same frame; they must not erase a later charge flash.
     /// </summary>
     public bool ApplyPendingNormalSuitPaletteRestore(
-        ISnesAddressSpace bus, SnesCgram cgram, ushort equippedItems)
+        ISnesAddressSpace bus, SnesCgram cgram, ushort equippedItems,
+        SamusSuitColorCatalog? suitColors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
         if (!NormalSuitPaletteRestoreRequested)
             return false;
 
-        ushort normalPalette = ReadWord(bus,
-            SamusPaletteRomData.Common.NormalSuitPointers + equippedItems.GetSuitPaletteTableOffset());
-        cgram.LoadFromBus(bus, SamusPaletteRomData.Banks.Palette | normalPalette,
-            colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-            destinationIndex: SamusPaletteRomData.Common.SamusObjPaletteStart);
+        SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
         NormalSuitPaletteRestoreRequested = false;
         return true;
     }
@@ -478,22 +458,14 @@ public sealed class SamusHorizontalSpeedState
     private void CopyAndAdvanceScrewAttackPalette(
         ISnesAddressSpace bus,
         SnesCgram cgram,
-        ushort suitTableOffset)
+        ushort suitTableOffset,
+        SamusFullBodyCycleColorCatalog? cycleColors)
     {
-        // `$91:DA4A` contains one bank-$91 pointer list per suit. Each selected word is a
-        // bank-$9B address for a complete 16-color Samus palette, exactly like Speed Boost.
-        ushort paletteList = ReadWord(
-            bus,
-            SamusPaletteRomData.FullBodyCycles.ScrewAttackLists + suitTableOffset);
-        ushort palettePointer = ReadWord(
-            bus,
-            SamusPaletteRomData.Banks.Movement |
-                unchecked((ushort)(paletteList + SpecialPaletteFrame)));
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | palettePointer,
-            colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-            destinationIndex: SamusPaletteRomData.Common.SamusObjPaletteStart);
+        ushort palettePointer = SamusPaletteRomData.FullBodyCycles.ReadScrewAttackPalettePointer(
+            suitTableOffset, SpecialPaletteFrame);
+        (cycleColors ?? throw new InvalidOperationException(
+            "Screw Attack palette requires installed Samus full-body cycle colors."))
+            .Apply(cgram, palettePointer);
 
         // Offsets 0,2,4,6,8,10 form the six-frame cycle. The native CMP uses the current
         // offset, so ten wraps to zero only after its palette has been copied.
@@ -506,21 +478,15 @@ public sealed class SamusHorizontalSpeedState
     private static void LoadNormalSuitPalette(
         ISnesAddressSpace bus,
         SnesCgram cgram,
-        ushort suitTableOffset)
+        ushort equippedItems,
+        SamusSuitColorCatalog? suitColors)
     {
-        ushort normalPalette = ReadWord(
-            bus,
-            SamusPaletteRomData.Common.NormalSuitPointers + suitTableOffset);
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | normalPalette,
-            colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-            destinationIndex: SamusPaletteRomData.Common.SamusObjPaletteStart);
+        SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
     }
 
     /// <summary>
     /// Ports <c>Samus_UpdateSpeedEchoPos</c> at <c>$90:EEE7</c> for ordinary active boost.
-    /// The native game-time counter is one-to-one with accepted frames in this runtime.
+    /// The gameplay clock, not NMI count, selects the four-frame sampling phase.
     /// </summary>
     public bool CaptureSpeedEchoPosition(
         ushort gameTimeFrames,
@@ -557,7 +523,7 @@ public sealed class SamusHorizontalSpeedState
     /// </summary>
     /// <remarks>
     /// Native also clears two later crash-circle velocity bytes. Those bytes are not part
-    /// of the ordinary active-echo model yet; the four position words and alternating index
+    /// of the ordinary active-echo model yet; the X position words and alternating index
     /// below are the exact subset consumed by <see cref="CaptureSpeedEchoPosition"/> and
     /// the current renderer.
     /// </remarks>
@@ -568,6 +534,14 @@ public sealed class SamusHorizontalSpeedState
         SecondSpeedEchoXSpeed = 0;
         FirstSpeedEchoXPosition = 0;
         SecondSpeedEchoXPosition = 0;
+        // Launch marks slots empty through X alone. Native leaves the old Y words
+        // intact until the next gameplay-clock sample overwrites them.
+    }
+
+    /// <summary>Clears active echo storage during native ResetProjectileData ($90:AD22).</summary>
+    public void ResetSpeedEchoPositionsForRoomTransition()
+    {
+        ResetSpeedEchoPositionsForShinespark();
         FirstSpeedEchoYPosition = 0;
         SecondSpeedEchoYPosition = 0;
     }
@@ -647,16 +621,15 @@ public sealed class SamusHorizontalSpeedState
     /// the echoes outright and leaves the numeric run-speed pair until the next
     /// movement update observes the cleared momentum flag.
     /// </summary>
-    public void ReconcilePauseSpeedBoosterState(ISnesAddressSpace bus, bool speedBoosterEquipped)
+    public void ReconcilePauseSpeedBoosterState(bool speedBoosterEquipped)
     {
-        ArgumentNullException.ThrowIfNull(bus);
         if (speedBoosterEquipped)
         {
             if (HasRunningMomentum && SpeedBoostCounter == 0)
             {
                 SpecialPaletteTimer = 0;
                 SpecialPaletteFrame = 0;
-                SpeedBoostCounter = SamusRunningCadenceDefinitions.ReadWord(bus, SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes);
+                SpeedBoostCounter = SamusRunningCadenceDefinitions.ReadResetWord(0);
             }
             return;
         }
@@ -821,14 +794,27 @@ public sealed class SamusHorizontalSpeedState
             SamusHorizontalMotionDefinitions.TryResolveStandalone(address, out compiled))
             return compiled;
 
-        // Non-catalog addresses may be mutable low-bank aliases or native overreads.
+        // Bank $90's low half aliases live SNES memory rather than immutable cartridge ROM.
+        // Retain that native indirection for deliberately restored/corrupted pointer state,
+        // but never reinterpret unrelated high-bank code or presentation bytes as physics.
+        SnesAddress sourceAddress = SnesAddress.FromBusAddress(address);
+        if (sourceAddress.Bank != (byte)(SamusMovementRomData.Banks.Movement >> 16) ||
+            sourceAddress.IsUpperLoRomWindow)
+        {
+            throw new InvalidDataException(
+                $"Samus horizontal speed entry {sourceAddress} " +
+                "is not an authored mechanics record or mutable low-bank alias.");
+        }
+
+        ISnesMutableMemory memory = bus as ISnesMutableMemory ??
+            throw new InvalidOperationException("A wrapped speed table requires live WRAM.");
         return new SpeedTableEntry(
-            ReadWord(bus, address + 0),
-            ReadWord(bus, address + 2),
-            ReadWord(bus, address + 4),
-            ReadWord(bus, address + 6),
-            ReadWord(bus, address + 8),
-            ReadWord(bus, address + 10));
+            SnesWorkRam.ReadWord(memory, address + 0),
+            SnesWorkRam.ReadWord(memory, address + 2),
+            SnesWorkRam.ReadWord(memory, address + 4),
+            SnesWorkRam.ReadWord(memory, address + 6),
+            SnesWorkRam.ReadWord(memory, address + 8),
+            SnesWorkRam.ReadWord(memory, address + 10));
     }
 
     /// <summary>
@@ -1040,8 +1026,6 @@ public sealed class SamusHorizontalSpeedState
 
     private static uint Compose(ushort high, ushort low) => ((uint)high << 16) | low;
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 }
 
 /// <summary>One native 12-byte <c>SamusSpeedTableEntry</c> from cartridge bank $90.</summary>

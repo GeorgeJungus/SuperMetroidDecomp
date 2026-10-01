@@ -1,20 +1,20 @@
+
 namespace SuperMetroid.Core.Game;
 
-/// <summary>ROM-table loading, per-column erasure, and BG2 distortion for both melts.</summary>
+/// <summary>Installed melt artwork, compiled transfer scheduling, per-column erasure and BG2 distortion.</summary>
 public sealed partial class RoomEnemySystem
 {
-    private const int CrocomireMeltingTable = 0xa49bc5;
-    private const int CrocomireMeltingXOrderTable = 0xa49697;
-
-    private static ReadOnlySpan<byte> CrocomireEraseColumnMasks =>
-    [0x7f, 0xbf, 0xdf, 0xef, 0xf7, 0xfb, 0xfd, 0xfe];
-
     private void InitializeCrocomireMeltingTilemap(
         CrocomireEnemyState state,
         int tilemapAddress,
         ushort bodyInstructionList)
     {
         CrocomireDeathState death = RequireCrocomireDeath();
+        // Resolve the complete resource before advancing the phase or touching actors,
+        // scratch buffers or VRAM. Recoverable host errors must not partially start a melt.
+        var artwork = TileArtwork?.CrocomireMelting ?? throw new InvalidDataException(
+            "Crocomire melting requires installed tilemap artwork.");
+        ReadOnlySpan<ushort> tilemap = artwork.Tilemap(tilemapAddress);
         death.PixelsToErasePerColumn = 48;
         death.TargetHeightOrSkeletonTileIndex = 48;
         state.DeathSequenceIndex += 2;
@@ -22,7 +22,9 @@ public sealed partial class RoomEnemySystem
 
         if (state.Tongue is { } tongue)
         {
-            InstallCrocomireInstructionList(tongue, CrocomireMeltingTongueList);
+            InstallCrocomireInstructionList(
+                tongue,
+                CrocomireTongueInstructionProgramDefinitions.Melting);
             tongue.Properties = tongue.Properties.Replace(
                 EnemyProperties.ProcessInstructions |
                     EnemyProperties.ProcessOffScreen |
@@ -37,17 +39,8 @@ public sealed partial class RoomEnemySystem
 
         Span<ushort> working = death.MutableBg2WorkingTilemap;
         working.Fill(CrocomireBlankBg2Tile);
-        int copiedWords = 0;
-        while (copiedWords < 0x0400)
-        {
-            ushort word = ReadWord(_bus!, tilemapAddress + copiedWords * 2);
-            if (word == 0xffff)
-                break;
-            working[32 + copiedWords] = word;
-            copiedWords++;
-        }
-        if (copiedWords == 0x0400)
-            throw new InvalidDataException("Crocomire melting tilemap has no $FFFF terminator.");
+        int copiedWords = tilemap.Length;
+        tilemap.CopyTo(working[32..]);
 
         // $A4:93BE receives byte count `tilemap bytes + $0400`, so the initial upload also
         // includes 512 blank leading words and retains blank space after the compact image.
@@ -58,51 +51,26 @@ public sealed partial class RoomEnemySystem
     private void InitializeCrocomireMeltingGraphics(CrocomireEnemyState state)
     {
         CrocomireDeathState death = RequireCrocomireDeath();
+        CrocomireMeltingPass pass = CrocomireMeltingTransferDefinitions.Header(
+            death.MeltingTableOffset);
+        var artwork = TileArtwork?.CrocomireMelting ?? throw new InvalidDataException(
+            "Crocomire melting requires installed graphics artwork.");
+
+        // Both assets have already passed geometry/padding validation during installation.
+        // CopyPassTo checks scratch capacity before its first write. Only then publish the
+        // new phase and distortion state; no cartridge reader is available as a fallback.
+        artwork.CopyPassTo(pass.HeaderOffset, death.MutableMeltingGraphics);
         FillCrocomireBg2ScrollTable(CrocomireBg2VerticalScroll);
         state.DeathSequenceIndex += 2;
         death.DistortionStep = 0x0100;
         death.MeltingColumnCursor = 0;
 
-        int headerOffset = death.MeltingTableOffset;
-        death.MaximumAdjustedDestinationY = ReadWord(
-            _bus!,
-            CrocomireMeltingTable + headerOffset);
+        death.MaximumAdjustedDestinationY = pass.MaximumAdjustedDestinationY;
         death.AdjustedDestinationY = death.MaximumAdjustedDestinationY;
-        death.DistortionEndY = ReadWord(
-            _bus!,
-            CrocomireMeltingTable + headerOffset + 2);
-        int wordsToCopy = ReadWord(
-            _bus!,
-            CrocomireMeltingTable + headerOffset + 4);
-        byte sourceBank = _bus!.ReadByte(CrocomireMeltingTable + headerOffset + 6);
+        death.DistortionEndY = pass.DistortionEndY;
 
-        int cursor = headerOffset + 8;
-        Span<byte> graphics = death.MutableMeltingGraphics;
-        while (ReadWord(_bus!, CrocomireMeltingTable + cursor) != 0xffff)
-        {
-            ushort source = ReadWord(_bus!, CrocomireMeltingTable + cursor);
-            ushort destination = ReadWord(_bus!, CrocomireMeltingTable + cursor + 2);
-            int destinationOffset = unchecked((ushort)(destination - 0x4000));
-
-            // The assembly seeds the counter with $0200 and loops through zero, copying
-            // $0201 words. Preserve that overlap; it is visible in the scratch image and is
-            // explicitly documented beside the retail routine.
-            int byteCount = checked((wordsToCopy + 1) * 2);
-            if (destinationOffset < 0 || destinationOffset + byteCount > graphics.Length)
-            {
-                throw new InvalidDataException(
-                    $"Crocomire melting copy ${sourceBank:X2}:{source:X4} exceeds its scratch image.");
-            }
-            for (int byteIndex = 0; byteIndex < byteCount; byteIndex++)
-            {
-                graphics[destinationOffset + byteIndex] = _bus.ReadByte(
-                    (sourceBank << 16) | unchecked((ushort)(source + byteIndex)));
-            }
-            cursor += 4;
-        }
-
-        // The terminator is followed by the first eight-byte VRAM transfer record.
-        death.MeltingTableOffset = unchecked((ushort)(cursor + 2));
+        // Keep the native cursor so serialized mid-melt states resume at the same record.
+        death.MeltingTableOffset = pass.TransferStartOffset;
         death.MeltingTransferOffset = 0;
         death.MutableMeltingColumnHeights.Clear();
     }
@@ -111,25 +79,25 @@ public sealed partial class RoomEnemySystem
     {
         CrocomireDeathState death = RequireCrocomireDeath();
         int recordOffset = death.MeltingTableOffset + death.MeltingTransferOffset;
-        if (ReadWord(_bus!, CrocomireMeltingTable + recordOffset) == 0xffff)
+        if (!CrocomireMeltingTransferDefinitions.TryUpload(
+            recordOffset, out CrocomireMeltingUpload upload))
         {
             state.DeathSequenceIndex += 2;
             death.MeltingTransferOffset = 0;
             return;
         }
 
-        UploadCrocomireMeltingRecord(recordOffset);
+        UploadCrocomireMeltingRecord(upload);
         death.MeltingTransferOffset += 8;
     }
 
-    private void UploadCrocomireMeltingRecord(int recordOffset)
+    private void UploadCrocomireMeltingRecord(CrocomireMeltingUpload upload)
     {
         CrocomireDeathState death = RequireCrocomireDeath();
-        int address = CrocomireMeltingTable + recordOffset;
-        int byteCount = ReadWord(_bus!, address);
-        ushort destinationWord = ReadWord(_bus!, address + 2);
-        byte sourceBank = _bus!.ReadByte(address + 4);
-        ushort source = ReadWord(_bus!, address + 6);
+        int byteCount = upload.ByteCount;
+        ushort destinationWord = upload.DestinationWord;
+        byte sourceBank = upload.SourceBank;
+        ushort source = upload.SourceWord;
         if (sourceBank != 0x7e)
         {
             throw new InvalidDataException(
@@ -204,17 +172,12 @@ public sealed partial class RoomEnemySystem
             // coordinates while the distortion coefficient finishes its last few frames.
             // Returning success is important: it keeps the HDMA contraction running; false
             // would skip directly to the next death state several frames too early.
-            if (cursor > 48)
+            if (cursor >= CrocomireMeltingDefinitions.ColumnCount)
             {
                 death.MeltingColumnCursor = unchecked((ushort)cursor);
                 return true;
             }
-            if (cursor >= CrocomireDeathState.MeltingColumnCount)
-            {
-                death.MeltingColumnCursor = 0;
-                return false;
-            }
-            xColumn = _bus!.ReadByte(CrocomireMeltingXOrderTable + cursor);
+            xColumn = CrocomireMeltingDefinitions.SelectColumn(cursor);
             if (heights[xColumn] < death.TargetHeightOrSkeletonTileIndex)
                 break;
             cursor++;
@@ -223,7 +186,7 @@ public sealed partial class RoomEnemySystem
 
         // The shipped routine masks by [table index & 7], not [selected X & 7]. This is one
         // of its documented indexing bugs and materially changes the dissolve silhouette.
-        byte mask = CrocomireEraseColumnMasks[cursor & 7];
+        byte mask = CrocomireMeltingDefinitions.SelectMask(cursor);
         int remaining = death.PixelsToErasePerColumn;
         do
         {
@@ -241,12 +204,15 @@ public sealed partial class RoomEnemySystem
         } while (--remaining != 0);
 
         int recordOffset = death.MeltingTableOffset + death.MeltingTransferOffset;
-        if (ReadWord(_bus!, CrocomireMeltingTable + recordOffset) == 0xffff)
+        if (!CrocomireMeltingTransferDefinitions.TryUpload(
+            recordOffset, out CrocomireMeltingUpload upload))
         {
             death.MeltingTransferOffset = 0;
             recordOffset = death.MeltingTableOffset;
+            if (!CrocomireMeltingTransferDefinitions.TryUpload(recordOffset, out upload))
+                throw new InvalidDataException("Crocomire melt pass has no first transfer.");
         }
-        UploadCrocomireMeltingRecord(recordOffset);
+        UploadCrocomireMeltingRecord(upload);
         death.MeltingTransferOffset += 8;
         return true;
     }
@@ -282,10 +248,8 @@ public sealed partial class RoomEnemySystem
         death.MeltingHdmaActive = false;
         state.DeathSequenceIndex += 2;
 
-        int offset = death.MeltingTableOffset;
-        while (ReadWord(_bus!, CrocomireMeltingTable + offset) != 0xffff)
-            offset += 8;
-        death.MeltingTableOffset = unchecked((ushort)(offset + 2));
+        death.MeltingTableOffset = CrocomireMeltingTransferDefinitions.Transfers(
+            death.MeltingTableOffset).NextHeaderOffset;
         death.MeltingTransferOffset = 0;
     }
 

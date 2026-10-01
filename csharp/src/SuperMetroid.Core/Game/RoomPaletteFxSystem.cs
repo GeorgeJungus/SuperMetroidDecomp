@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Game;
 
@@ -53,6 +53,25 @@ public sealed class RoomPaletteFxSystem
         slots.Any(slot => slot.Id == definition);
 
     /// <summary>
+    /// Installs a constructed instruction program for focused interpreter verification
+    /// without overwriting a retail palette-FX definition or instruction list.
+    /// </summary>
+    internal void SpawnConstructedProgramForVerification(ushort instructionPointer)
+    {
+        PaletteFxSlot slot = slots[^1];
+        if (slot.Id != 0)
+        {
+            throw new InvalidOperationException(
+                "The constructed palette-FX verification slot is already occupied.");
+        }
+
+        slot.Id = ushort.MaxValue;
+        slot.PreInstruction = PaletteFxPreInstructionCodes.Null;
+        slot.InstructionPointer = instructionPointer;
+        slot.InstructionTimer = 1;
+    }
+
+    /// <summary>
     /// Spawns a non-room palette object through the same native allocator/interpreter used
     /// by room FX. Samus's load appearance uses definitions $E1F4/$E1F8/$E1FC and must not
     /// be reimplemented as a host-side tint.
@@ -94,39 +113,36 @@ public sealed class RoomPaletteFxSystem
             return;
         int areaIndex = AreaIds.ToIndex(area);
 
-        ushort record = RoomFxRomData.SelectRecord(bus, fxPointer, doorPointer);
+        ushort record = RoomFxRecordDefinitions.Select(fxPointer, doorPointer);
         if (record == 0)
             return;
 
-        // FxDef offsets $0D/$0E are independent palette-FX and animtile bitsets. Reading
-        // only the former is deliberate; a separate bank-$87 owner must consume the latter.
-        byte paletteFxBits = RoomFxRomData.ReadRecordByte(
-            bus,
-            record,
-            RoomFxRomData.Record.PaletteFxBitsetOffset);
+        // Palette FX and animated tiles have separate owners and bitsets.
+        byte paletteFxBits = RoomFxRecordDefinitions.Get(record).PaletteFxBitset;
         if (paletteFxBits == 0)
             return;
 
-        ushort areaList = ReadWord(
-            bus,
-            RoomFxRomData.Tables.AreaPaletteFxObjectListPointers + areaIndex * 2);
         for (int bit = 0; bit < SlotCount; bit++)
         {
             if ((paletteFxBits & (1 << bit)) == 0)
                 continue;
 
-            ushort definition = ReadWord(
-                bus,
-                RoomFxRomData.Banks.RoomDefinitions |
-                    unchecked((ushort)(areaList + bit * 2)));
+            ushort definition = RoomPaletteFxDefinitions.GetAreaDefinition(areaIndex, bit);
             Spawn(bus, definition, equippedItems, areaMiniBossDefeated);
         }
     }
 
     /// <summary>Runs one native <c>PaletteFXObject_Handler</c> pass in descending slot order.</summary>
+    /// <remarks>
+    /// Colors are a required execution dependency, not an optional bind operation.
+    /// Every caller, including a restored owner, must supply its current installed
+    /// presentation on every step. Construction creates only serializable program
+    /// state; it cannot hide an unbound color source until a later instruction.
+    /// </remarks>
     public void Step(
         ISnesAddressSpace bus,
         SnesCgram cgram,
+        IPaletteFxColorSource colors,
         ushort samusY,
         ushort equippedItems,
         bool enemyZeroIsDead,
@@ -137,6 +153,7 @@ public sealed class RoomPaletteFxSystem
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
+        ArgumentNullException.ThrowIfNull(colors);
         audioPowerBomb = powerBomb;
 
         // PaletteFXObject_Handler owns a new publication window on every game frame.
@@ -169,7 +186,7 @@ public sealed class RoomPaletteFxSystem
             if (slot.InstructionTimer != 0)
                 continue;
 
-            ExecuteProgram(bus, cgram, slot);
+            ExecuteProgram(bus, cgram, colors, slot);
         }
     }
 
@@ -194,14 +211,15 @@ public sealed class RoomPaletteFxSystem
         if (slot is null)
             return;
 
+        RoomPaletteFxDefinition compiled = RoomPaletteFxDefinitions.Get(definition);
         slot.Id = definition;
         slot.ColorByteIndex = 0;
         slot.PreInstruction = PaletteFxPreInstructionCodes.Null;
-        slot.InstructionPointer = ReadBank8dWord(bus, unchecked((ushort)(definition + 2)));
+        slot.InstructionPointer = compiled.InitialInstructionList;
         slot.InstructionTimer = 1;
         slot.Timer = 0;
 
-        ushort setup = ReadBank8dWord(bus, definition);
+        ushort setup = compiled.SetupCallback;
         switch (setup)
         {
             case PaletteFxSetupCodes.Null:
@@ -256,7 +274,8 @@ public sealed class RoomPaletteFxSystem
                 return;
 
             case PaletteFxPreInstructionCodes.SwitchAboveY380:
-                if (samusY < 0x0380)
+                if (samusY <
+                    CrateriaLightningPaletteFxProgramMechanicsDefinitions.VerticalSwitchSamusY)
                 {
                     slot.InstructionTimer = 1;
                     slot.InstructionPointer = PaletteFxInstructionListPointers.AboveY380;
@@ -264,7 +283,8 @@ public sealed class RoomPaletteFxSystem
                 return;
 
             case PaletteFxPreInstructionCodes.SwitchAboveY380Second:
-                if (samusY < 0x0380)
+                if (samusY <
+                    CrateriaLightningPaletteFxProgramMechanicsDefinitions.VerticalSwitchSamusY)
                 {
                     slot.InstructionTimer = 1;
                     slot.InstructionPointer = PaletteFxInstructionListPointers.AboveY380Second;
@@ -277,7 +297,7 @@ public sealed class RoomPaletteFxSystem
                 return;
 
             case PaletteFxPreInstructionCodes.Heat:
-                RunHeatPreInstruction(bus, slot, equippedItems, samus, nmiFrameCounter);
+                RunHeatPreInstruction(slot, equippedItems, samus, nmiFrameCounter);
                 return;
 
             case PaletteFxPreInstructionCodes.InspectAdjacentSlot:
@@ -307,7 +327,6 @@ public sealed class RoomPaletteFxSystem
     /// the animation index consumed here on the following descending-slot pass.
     /// </summary>
     private void RunHeatPreInstruction(
-        ISnesAddressSpace bus,
         PaletteFxSlot slot,
         ushort equippedItems,
         SamusState? samus,
@@ -334,20 +353,16 @@ public sealed class RoomPaletteFxSystem
             return;
 
         previousSamusInHeatPaletteIndex = samusInHeatPaletteIndex;
-        ushort table = equippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-            ? PaletteFxHeatData.GravitySuitListPointerTable
-            : equippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                ? PaletteFxHeatData.VariaSuitListPointerTable
-                : PaletteFxHeatData.PowerSuitListPointerTable;
         slot.InstructionTimer = 1;
-        slot.InstructionPointer = ReadBank8dWord(
-            bus,
-            unchecked((ushort)(table + samusInHeatPaletteIndex * 2)));
+        slot.InstructionPointer = PaletteFxHeatInstructionListDefinitions.ResolveForEquippedItems(
+            equippedItems,
+            samusInHeatPaletteIndex);
     }
 
     private void ExecuteProgram(
         ISnesAddressSpace bus,
         SnesCgram cgram,
+        IPaletteFxColorSource colors,
         PaletteFxSlot slot)
     {
         ushort cursor = slot.InstructionPointer;
@@ -357,7 +372,7 @@ public sealed class RoomPaletteFxSystem
             if ((word & 0x8000) == 0)
             {
                 slot.InstructionTimer = word;
-                WritePaletteRecord(bus, cgram, slot, unchecked((ushort)(cursor + 2)));
+                WritePaletteRecord(bus, cgram, colors, slot, unchecked((ushort)(cursor + 2)));
                 return;
             }
 
@@ -392,9 +407,7 @@ public sealed class RoomPaletteFxSystem
                     // The assembly writes only the low byte addressed by the physical
                     // object index. The high byte was cleared at spawn and remains intact.
                     slot.Timer = (ushort)((slot.Timer & 0xff00) |
-                        bus.ReadByte(
-                            RoomFxRomData.Banks.PaletteFx |
-                            unchecked((ushort)(cursor + 2))));
+                        ReadBank8dByte(bus, unchecked((ushort)(cursor + 2))));
                     cursor = unchecked((ushort)(cursor + 3));
                     break;
 
@@ -457,13 +470,14 @@ public sealed class RoomPaletteFxSystem
     private static void WritePaletteRecord(
         ISnesAddressSpace bus,
         SnesCgram cgram,
+        IPaletteFxColorSource colors,
         PaletteFxSlot slot,
         ushort cursor)
     {
         ushort colorByteIndex = slot.ColorByteIndex;
         for (int guard = 0; guard < 256; guard++)
         {
-            ushort word = ReadBank8dWord(bus, cursor);
+            ushort word = ReadPaletteRecordWord(cursor, colors);
             if ((word & 0x8000) == 0)
             {
                 if ((colorByteIndex & 1) != 0 || colorByteIndex >= SnesCgram.ByteCount)
@@ -520,14 +534,43 @@ public sealed class RoomPaletteFxSystem
             $"Palette-FX object $8D:{slot.Id:X4} did not terminate its color record.");
     }
 
-    private static ushort ReadBank8dWord(ISnesAddressSpace bus, ushort pointer) =>
-        ReadWord(bus, RoomFxRomData.Banks.PaletteFx | pointer);
+    private static ushort ReadBank8dWord(ISnesAddressSpace bus, ushort pointer)
+    {
+        if (RoomPaletteFxProgramMechanicsDefinitions.TryReadMechanicsWord(
+                pointer,
+                out ushort compiled))
+        {
+            return compiled;
+        }
 
-    private static byte ReadBank8dByte(ISnesAddressSpace bus, ushort pointer) =>
-        bus.ReadByte(RoomFxRomData.Banks.PaletteFx | pointer);
+        throw new InvalidDataException(
+            $"Palette-FX mechanics word $8D:{pointer:X4} has no compiled definition.");
+    }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        RomDataReader.ReadWordFixedBank(bus, address);
+    /// <summary>Reads a mixed color/wait record through its explicitly supplied presentation.</summary>
+    private static ushort ReadPaletteRecordWord(ushort pointer, IPaletteFxColorSource colors)
+    {
+        if (RoomPaletteFxProgramMechanicsDefinitions.TryReadMechanicsWord(pointer, out ushort compiled))
+            return compiled;
+        if (colors.TryReadColor(pointer, out ushort color))
+            return color;
+
+        throw new InvalidDataException(
+            $"Palette-FX word $8D:{pointer:X4} has no compiled mechanics or installed color definition.");
+    }
+
+    private static byte ReadBank8dByte(ISnesAddressSpace bus, ushort pointer)
+    {
+        if (RoomPaletteFxProgramMechanicsDefinitions.TryReadMechanicsByte(
+                pointer,
+                out byte compiled))
+        {
+            return compiled;
+        }
+
+        throw new InvalidDataException(
+            $"Palette-FX byte $8D:{pointer:X4} has no compiled mechanics definition.");
+    }
 
     private sealed class PaletteFxSlot
     {

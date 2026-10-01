@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -17,19 +18,18 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed partial class BabyMetroidCutsceneState
 {
-    // These are literal bank-$A9 instruction-list addresses. They are public debugger
-    // witnesses, not arbitrary host animation IDs.
-    public const ushort InitialInstructionList = 0xcfa2;
-    public const ushort DrainingMotherBrainInstructionList = 0xcfb8;
-    public const ushort CeilingToSamusMovementTable = 0xca24;
+    /// <summary>
+    /// Public debugger witness for <c>InstList_BabyMetroid_Initial</c> at $A9:CFA2.
+    /// </summary>
+    public const ushort InitialInstructionList =
+        MotherBrainBabyInstructionProgramDefinitions.Initial;
 
-    // The movement records store native bank-$A9 code pointers, not a host enum. Keeping
-    // their literal values lets the route reader reject corrupt or wrong-region ROM data
-    // instead of silently assigning visually plausible acceleration.
-    private const ushort GradualAccelerationExtraEightFunction = 0xf45f;
-    private const ushort GradualAccelerationExtraTenFunction = 0xf466;
-    private const ushort LatchOntoSamusFunction = 0xca66;
-
+    /// <summary>
+    /// Public debugger witness for <c>InstList_BabyMetroid_DrainingMotherBrain</c> at
+    /// $A9:CFB8.
+    /// </summary>
+    public const ushort DrainingMotherBrainInstructionList =
+        MotherBrainBabyInstructionProgramDefinitions.DrainingMotherBrain;
     // `$A9:93BB-$93CA` is shared by Mother Brain's brain shake and the latched Baby.
     // `Enemy.frameCounter & 6` is a byte offset into these four 16-bit entries.
     private static ReadOnlySpan<short> ShakingXOffsets => [0, -1, 0, 1];
@@ -43,15 +43,6 @@ public sealed partial class BabyMetroidCutsceneState
 
     private static ReadOnlySpan<short> DeathExplosionYOffsets =>
         [-24, 20, -30, -3, -13, 18, -32, 8, -10, 19];
-
-    // Killing the Baby restores Mother Brain's attack graphics over the four OBJ rows that
-    // `$A9:8FE5` temporarily replaced. These are the literal `$A9:8FC7` source/destination
-    // records consumed one per `$CCC0` call.
-    private static ReadOnlySpan<uint> MotherBrainAttackTileSources =>
-        [0xb7a000, 0xb7a200, 0xb7a400, 0xb7a600];
-
-    private static ReadOnlySpan<ushort> MotherBrainAttackTileDestinations =>
-        [0x7c00, 0x7d00, 0x7e00, 0x7f00];
 
     // Enemy header `$A0:ECBF` declares width/height `$24`. Despite the header macro's
     // friendly names, `$A0:8AFF/$8B05` copy those words directly into the enemy slot's
@@ -460,7 +451,7 @@ public sealed partial class BabyMetroidCutsceneState
                     samus.Drained.PutCrouchingOrFalling(bus, samus);
                     samusCrouchingRequested = true;
                     Phase = BabyMetroidCutscenePhase.MoveToSamus;
-                    MovementTablePointer = CeilingToSamusMovementTable;
+                    MovementTablePointer = BabyMetroidRouteDefinitions.FirstRecordPointer;
                 }
                 break;
             }
@@ -474,16 +465,14 @@ public sealed partial class BabyMetroidCutsceneState
                 HealthBasedPaletteEnabled = true;
                 ambientCrySoundQueued = (randomNumber & 0x0fff) >= 0x0fa0;
 
-                // `$CA24-$CA64` is eight overlapping records. Bytes +0/+2 are the target,
-                // +4 is the acceleration-divisor-table index, +6 is a wrapper function,
-                // and +8 is either the following record's X coordinate or, on the final
-                // record, the signed `$CA66` function pointer. Reading this from the bus is
-                // intentional: the private cartridge remains the authority for route data.
-                int recordAddress = 0xa90000 | MovementTablePointer;
-                ushort targetX = ReadWord(bus, recordAddress);
-                ushort targetY = ReadWord(bus, recordAddress + 2);
-                ushort divisorIndex = ReadWord(bus, recordAddress + 4);
-                ushort movementFunction = ReadWord(bus, recordAddress + 6);
+                // `$CA24-$CA64` is eight overlapping records. The fixed targets, divisor
+                // indexes, and callback identities are compiled mechanics definitions;
+                // sprite/instruction presentation remains separately cartridge-backed.
+                BabyMetroidRouteRecord record =
+                    BabyMetroidRouteDefinitions.GetRecord(MovementTablePointer);
+                ushort targetX = record.TargetX;
+                ushort targetY = record.TargetY;
+                ushort divisorIndex = record.AccelerationDivisorIndex;
 
                 // `$F56A` is `[10,0F,...,01]`; every retail `$CA24` record uses index zero,
                 // but implementing all legal indices costs nothing and catches malformed
@@ -494,13 +483,8 @@ public sealed partial class BabyMetroidCutsceneState
                         $"Baby route ${MovementTablePointer:X4} has invalid divisor index ${divisorIndex:X4}.");
                 }
                 ushort accelerationDivisor = unchecked((ushort)(0x0010 - divisorIndex));
-                ushort wrongWayExtra = movementFunction switch
-                {
-                    GradualAccelerationExtraEightFunction => 0x0008,
-                    GradualAccelerationExtraTenFunction => 0x0010,
-                    _ => throw new InvalidDataException(
-                        $"Baby route ${MovementTablePointer:X4} names unknown movement function ${movementFunction:X4}."),
-                };
+                ushort wrongWayExtra = BabyMetroidRouteDefinitions.GetWrongWayOffScreenXSpeed(
+                    record.MovementFunction);
 
                 GraduallyAccelerateTowardsPoint(
                     targetX,
@@ -516,10 +500,10 @@ public sealed partial class BabyMetroidCutsceneState
                 // +8 word with `$CA66`, so BMI installs the next AI function instead.
                 if (CollidesWithRectangle(targetX, targetY, 4, 4))
                 {
-                    ushort nextWord = ReadWord(bus, recordAddress + 8);
+                    ushort nextWord = record.FollowingWord;
                     if ((nextWord & 0x8000) != 0)
                     {
-                        if (nextWord != LatchOntoSamusFunction)
+                        if (nextWord != BabyMetroidRouteDefinitions.LatchOntoSamusFunction)
                         {
                             throw new InvalidDataException(
                                 $"Baby route terminates at unexpected function ${nextWord:X4}.");
@@ -696,7 +680,8 @@ public sealed partial class BabyMetroidCutsceneState
                     // clears velocity, remembers the shake origin, and falls through into
                     // the first of 17 fatal-blow shake calls.
                     GraphicsOffset = 0x10a0;
-                    SetInstructionList(0xcfce);
+                    SetInstructionList(
+                        MotherBrainBabyInstructionProgramDefinitions.TakingFatalBlow);
                     XVelocity = 0;
                     YVelocity = 0;
                     Phase = BabyMetroidCutscenePhase.TakeFinalBlow;
@@ -778,17 +763,21 @@ public sealed partial class BabyMetroidCutsceneState
                 if ((FunctionTimer & 0x8000) != 0)
                 {
                     int transferIndex = AttackTileTransferIndex;
-                    if ((uint)transferIndex >= (uint)MotherBrainAttackTileSources.Length)
+                    MotherBrainSpecialSpriteSheetDefinition attack =
+                        MotherBrainSpecialSpriteArtworkDefinitions.Attack;
+                    if ((uint)transferIndex >= (uint)attack.PageCount)
                         throw new InvalidOperationException("Mother Brain attack-tile transfer list is already complete.");
 
                     attackTileTransfer = new MotherBrainSpriteTileTransferRequest(
                         EntryIndex: AttackTileTransferIndex,
-                        Size: 0x0200,
-                        SourceAddress: MotherBrainAttackTileSources[transferIndex],
-                        VramDestination: MotherBrainAttackTileDestinations[transferIndex]);
+                        Size: MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
+                        SourceAddress: unchecked((uint)(attack.SourceAddress +
+                            transferIndex * MotherBrainSpecialSpriteSheetDefinition.PageByteCount)),
+                        VramDestination: unchecked((ushort)(attack.FirstDestinationWord +
+                            transferIndex * MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride)));
                     AttackTileTransferIndex++;
 
-                    if (AttackTileTransferIndex == MotherBrainAttackTileSources.Length)
+                    if (AttackTileTransferIndex == attack.PageCount)
                     {
                         // ProcessSpriteTilesTransfers observes the zero terminator after
                         // publishing entry four. Native falls straight into `$CCDE`, so the

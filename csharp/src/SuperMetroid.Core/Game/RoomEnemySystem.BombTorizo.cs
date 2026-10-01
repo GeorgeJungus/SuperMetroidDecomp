@@ -82,9 +82,10 @@ public readonly record struct TorizoOrbDropRequest(
     ushort ItemDropChancesPointer);
 
 /// <summary>
-/// Cartridge-faithful translation of enemy definition $EEFF. Animation duration, extended
-/// spritemaps, branches, and attack selection remain in the original bank-$AA instruction
-/// lists; this file translates only the native callbacks those lists invoke.
+/// Cartridge-faithful translation of enemy definition $EEFF. Bomb Torizo's dormant
+/// entry and Golden Torizo's first entry through sleep are compiled separately;
+/// later animation, branch, and attack lists still use their original bank-$AA
+/// instructions. This file translates their callbacks.
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
@@ -158,7 +159,7 @@ public sealed partial class RoomEnemySystem
             // reaches that same counterattack bit.
             if ((torizo.Parameter2 & 0x1000) == 0)
                 state.CapturedProjectileFamily = SamusBombProjectileSystem.NormalBombType;
-            torizo.Parameter2 |= 0x2000;
+            torizo.Parameter2 |= GoldenTorizoBehavioralProperties.Stunned;
         }
 
         ApplyCommonNormalBombDamage(torizo, bomb, runGenericDeath: false);
@@ -365,20 +366,18 @@ public sealed partial class RoomEnemySystem
         if ((selector & 0x40) != 0)
             selector = 56;
         int sourceWord = selector * 2;
+        var colors = TileArtwork?.AuxiliaryColors ?? throw new InvalidDataException(
+            "Golden Torizo health palettes require installed artwork.");
         for (int color = 0; color < 16; color++)
         {
             _cgram!.SetColor(
                 144 + color,
-                ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.Torizo.BodyPaletteFxColors +
-                        (sourceWord + color) * 2));
+                colors.Resolve(SuperMetroid.Core.Assets.EnemyAuxiliaryPalette.GoldenTorizoBody,
+                    sourceWord / 16, color));
             _cgram.SetColor(
                 160 + color,
-                ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.Torizo.BellyPaletteFxColors +
-                        (sourceWord + color) * 2));
+                colors.Resolve(SuperMetroid.Core.Assets.EnemyAuxiliaryPalette.GoldenTorizoBelly,
+                    sourceWord / 16, color));
         }
     }
 

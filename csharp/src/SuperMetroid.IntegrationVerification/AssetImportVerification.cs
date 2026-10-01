@@ -42,6 +42,50 @@ try
     GameInstallation installed = GameAssetInstaller.Install(input, root);
     Check(File.ReadAllBytes(input).AsSpan().SequenceEqual(headered), "original selected ROM is preserved");
     Check(File.ReadAllBytes(installed.RomPath).AsSpan().SequenceEqual(rom), "installed ROM strips only the copier header");
+    Check(GameAssetInstaller.TryOpenExtractedContent(root) is not null,
+        "complete extracted content is recognized with its source-revision receipt");
+    string heldRom = Path.Combine(temporary, "temporarily-held-installed-rom.smc");
+    File.Move(installed.RomPath, heldRom);
+    try
+    {
+        GameInstallation? romFreeContent = GameAssetInstaller.TryOpenExtractedContent(root);
+        Check(romFreeContent is not null && romFreeContent.LoadAudio().CanonicalSampleCount == 112,
+            "installed presentation assets remain usable without the private ROM copy");
+        Check(GameAssetInstaller.OpenOrRepair(root) is not null,
+            "normal host startup accepts complete extracted content without a ROM copy");
+        SuperMetroidAddressSpace romFreeMemory = (romFreeContent ??
+            throw new InvalidOperationException("Complete ROM-free installation was not reopened."))
+            .OpenRuntimeAddressSpace();
+        Check(romFreeMemory.GetType().GetProperty("Rom") is null &&
+            romFreeMemory.WorkRam.Length == SuperMetroidAddressSpace.WorkRamByteCount &&
+            romFreeMemory.SaveRam.Length == SuperMetroidAddressSpace.SaveRamByteCount,
+            "installed runtime starts with mutable memory but no cartridge allocation");
+        using (var romFreeSession = new SuperMetroid.Android.AndroidSessionData(root))
+        {
+            Check(romFreeSession.Bus.GetType().GetProperty("Rom") is null,
+                "installed Android host boots from extracted assets with no ROM copy");
+            for (int frame = 0; frame < 90; frame++)
+            {
+                romFreeSession.Game.SetAudioAcknowledgements(
+                    romFreeSession.Audio.ReadAcknowledgements());
+                var captured = romFreeSession.Game.StepCaptured(0, frame + 1,
+                    romFreeSession.Generation);
+                romFreeSession.Audio.RenderFrame(captured.Frame.AudioCommands);
+            }
+            string saved = romFreeSession.SaveSlot(0);
+            string loaded = romFreeSession.LoadSlot(0);
+            Check(saved.Contains("slot 0", StringComparison.OrdinalIgnoreCase) &&
+                loaded.Contains("slot 0", StringComparison.OrdinalIgnoreCase) &&
+                romFreeSession.Bus.GetType().GetProperty("Rom") is null,
+                "installed Android state save/load retains cartridge-free memory");
+        }
+        Check(GameAssetInstaller.EnsureInstalled(root) is null,
+            "repair requires a ROM even though validated extracted content can boot");
+    }
+    finally
+    {
+        File.Move(heldRom, installed.RomPath);
+    }
     var catalog = ExtractedAudioAssetCatalog.Load(installed.AudioDirectory);
     Check(catalog.CanonicalSampleCount == 112 && catalog.SourceMappingCount == 935, "all canonical samples and source aliases extracted");
     Console.WriteLine($"PASS installed runtime resources: {catalog.CanonicalSampleCount} WAV samples, {catalog.SourceMappingCount} aliases.");
@@ -82,11 +126,24 @@ try
     string settings = Path.Combine(root, "SuperMetroid.ini");
     File.WriteAllText(settings, SuperMetroidGameOptionsIni.DefaultFileContents);
     string save = Path.Combine(root, "SuperMetroid.save.json");
-    GameSaveFileStore.WriteAtomic(new SuperMetroidAddressSpace(rom), save);
+    GameSaveFileStore.WriteAtomic(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), save);
     byte[] saveBefore = File.ReadAllBytes(save);
     string waveform = Directory.GetFiles(Path.Combine(installed.AudioDirectory, "samples"), "*.wav")[0];
     byte[] waveBefore = File.ReadAllBytes(waveform);
     File.WriteAllBytes(waveform, "broken wave"u8.ToArray());
+    Check(GameAssetInstaller.TryOpenExtractedContent(root) is null,
+        "a damaged extracted asset is not mistaken for valid ROM-free content");
+    File.Move(installed.RomPath, heldRom);
+    try
+    {
+        Check(GameAssetInstaller.OpenOrRepair(root) is null,
+            "startup rejects damaged extracted content when no ROM can repair it");
+        Reject<InvalidDataException>(() => installed.OpenRuntimeAddressSpace());
+    }
+    finally
+    {
+        File.Move(heldRom, installed.RomPath);
+    }
     File.Delete(input);
     Check(GameAssetInstaller.EnsureInstalled(root) is not null, "repair works after the original selected document is gone");
     Check(File.ReadAllBytes(waveform).AsSpan().SequenceEqual(waveBefore), "damaged waveform is regenerated exactly");
@@ -123,7 +180,8 @@ try
             var captured = session.Game.StepCaptured(0, frame + 1, session.Generation);
             session.Audio.RenderFrame(captured.Frame.AudioCommands);
         }
-        Check(session.Bus.Rom.SequenceEqual(rom), "Android session boots from the shared import layout without APK assets");
+        Check(session.Bus.GetType().GetProperty("Rom") is null,
+            "Android session boots from extracted content without retaining cartridge bytes");
     }
     Console.WriteLine("PASS ROM import, header normalization, exact audio parity, non-seekable input, cancellation, repair, recovery, and Android startup.");
     return 0;

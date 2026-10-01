@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -9,7 +10,7 @@ internal static class CeilingWrapRoomAudit
 {
     public static int RunRuntime(string rom)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -36,7 +37,7 @@ internal static class CeilingWrapRoomAudit
 
     public static int Run(string rom, ushort beams = 5)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -65,7 +66,7 @@ internal static class CeilingWrapRoomAudit
             var plms = new RoomPlmSystem();
             var streamer = level.CreateBackgroundStreamer(0);
             plms.LoadRoomPopulation(bus, level, streamer, new SnesVram(),
-                runtime.ActiveRoom!.State.PlmPointer, new Bank80SystemState(),
+                RoomPlmPopulationImporter.Read(bus, runtime.ActiveRoom!.State.PlmPointer), new Bank80SystemState(),
                 runtime.ActiveRoom.AreaIndex, () => samus, () => false);
             var shots = new SamusProjectileSystem();
             var bombs = new SamusBombProjectileSystem();

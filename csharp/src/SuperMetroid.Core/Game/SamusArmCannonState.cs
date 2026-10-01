@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -15,6 +16,10 @@ namespace SuperMetroid.Core.Game;
 public sealed class SamusArmCannonState
 {
     private ushort _previousSelectedHudItem;
+
+    /// <summary>Host-owned visual data; rebound after a restored debugger state.</summary>
+    [field: NonSerialized]
+    public SamusArmCannonArtworkCatalog? Artwork { get; set; }
 
     /// <summary>Low byte of WRAM `$0AA6`: zero closed, one open/opening.</summary>
     public byte OpenFlag { get; private set; }
@@ -46,8 +51,12 @@ public sealed class SamusArmCannonState
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
-        if (samus.SelectedHudItem > 5)
-            throw new InvalidDataException($"HUD item {samus.SelectedHudItem} is outside native range 0..5.");
+        if (samus.SelectedHudItem >= SamusArmCannonDefinitions.HudItemCount)
+        {
+            throw new InvalidDataException(
+                $"HUD item {samus.SelectedHudItem} is outside native range " +
+                $"0..{SamusArmCannonDefinitions.HudItemCount - 1}.");
+        }
 
         bool itemChanged = samus.SelectedHudItem != _previousSelectedHudItem;
         if (itemChanged)
@@ -63,16 +72,11 @@ public sealed class SamusArmCannonState
 
         ushort frameBefore = Frame;
         bool transitionStarted = false;
-        if (CloseFlag != 0 || (transitionStarted = TryStartTransition(bus, samus.SelectedHudItem)))
+        if (CloseFlag != 0 || (transitionStarted = TryStartTransition(samus.SelectedHudItem)))
             AdvanceFrame();
 
-        ushort drawingData = ReadWord(
-            bus,
-            SamusRenderingRomData.ArmCannon.PoseDrawingDataPointers + samus.Pose * 2);
-        DrawingMode = bus.ReadByte(
-            (int)new SnesAddress(
-                SamusRenderingRomData.Banks.MovementNumber,
-                unchecked((ushort)(drawingData + 1))));
+        ushort drawingData = PoseDrawingData(bus, samus.Pose);
+        DrawingMode = ReadDrawingByte(bus, unchecked((ushort)(drawingData + 1)));
         return new SamusArmCannonUpdateResult(
             itemChanged,
             transitionStarted,
@@ -107,36 +111,31 @@ public sealed class SamusArmCannonState
         if (Frame == 0 || (samus.InvincibilityTimer != 0 && (nmiFrameCounter & 1) != 0))
             return new SamusArmCannonDrawResult(false, false, Frame);
 
-        ushort drawingData = ReadWord(
-            bus,
-            SamusRenderingRomData.ArmCannon.PoseDrawingDataPointers + samus.Pose * 2);
-        byte firstSelector = bus.ReadByte((int)new SnesAddress(
-            SamusRenderingRomData.Banks.MovementNumber,
-            drawingData));
+        ushort drawingData = PoseDrawingData(bus, samus.Pose);
+        byte firstSelector = ReadDrawingByte(bus, drawingData);
         bool frameDependentSelector = (firstSelector & 0x80) != 0;
         byte selector = frameDependentSelector && samus.AnimationFrame != 0
-            ? unchecked((byte)(bus.ReadByte((int)new SnesAddress(
-                SamusRenderingRomData.Banks.MovementNumber,
-                unchecked((ushort)(drawingData + 2)))) & 0x7f))
+            ? unchecked((byte)(ReadDrawingByte(bus,
+                unchecked((ushort)(drawingData + 2))) & 0x7f))
             : unchecked((byte)(firstSelector & 0x7f));
         if (selector >= SamusRenderingRomData.ArmCannon.DirectionCount)
             throw new InvalidDataException($"Arm-cannon direction selector {selector} is outside 0..9.");
 
         ushort offsetsBase = unchecked((ushort)(drawingData +
             (frameDependentSelector ? 4 : 2)));
-        int offsetAddress = SamusRenderingRomData.Banks.Movement | unchecked((ushort)(
-            offsetsBase + samus.AnimationFrame * 2));
-        sbyte xOffset = unchecked((sbyte)bus.ReadByte(offsetAddress));
-        sbyte yOffset = unchecked((sbyte)bus.ReadByte(offsetAddress + 1));
+        ushort offsetAddress = unchecked((ushort)(offsetsBase + samus.AnimationFrame * 2));
+        sbyte xOffset = unchecked((sbyte)ReadDrawingByte(bus, offsetAddress));
+        sbyte yOffset = unchecked((sbyte)ReadDrawingByte(bus,
+            unchecked((ushort)(offsetAddress + 1))));
         sbyte graphicsYOffset = samus.ReadGraphicsYOffset(bus);
 
         short screenX = unchecked((short)(samus.XPosition + xOffset - layer1X));
         short screenY = unchecked((short)(
             samus.YPosition + yOffset - graphicsYOffset - layer1Y));
         bool spriteWritten = screenX >= 0 && screenX < 256 && screenY >= 0 && screenY < 256;
-        ushort attributes = ReadWord(
-            bus,
-            SamusRenderingRomData.ArmCannon.SpriteAttributes + selector * 2);
+        SamusArmCannonArtworkCatalog artwork = Artwork ?? throw new InvalidOperationException(
+            "Arm cannon requires installed artwork.");
+        ushort attributes = artwork.SpriteAttributes(selector);
         if (spriteWritten)
         {
             oam.AddRawSmallSprite(
@@ -148,13 +147,7 @@ public sealed class SamusArmCannonState
         // Selector -> one of four orientation lists -> current cover frame -> bank-$9A
         // source. Entry zero is intentionally null but cannot be reached because Frame zero
         // returned above. Destination `$61F0` is the tile-$1F slot used by the OAM word.
-        ushort tileList = ReadWord(
-            bus,
-            SamusRenderingRomData.ArmCannon.TileListPointers + selector * 2);
-        ushort tileSource = ReadWord(
-            bus,
-            SamusRenderingRomData.Banks.Movement |
-                unchecked((ushort)(tileList + Frame * 2)));
+        ushort tileSource = artwork.TileSource(selector, Frame);
         vramWrites.Enqueue(
             sizeInBytes: SamusRenderingRomData.ArmCannon.TileUploadByteCount,
             sourceAddress: SamusRenderingRomData.Banks.CharacterData | tileSource,
@@ -171,13 +164,12 @@ public sealed class SamusArmCannonState
             screenY);
     }
 
-    private bool TryStartTransition(ISnesAddressSpace bus, ushort selectedHudItem)
+    private bool TryStartTransition(ushort selectedHudItem)
     {
         if (ToggleFlag < 2)
             return false;
 
-        byte desiredOpenFlag = bus.ReadByte(
-            SamusRenderingRomData.ArmCannon.OpenFlags + selectedHudItem);
+        byte desiredOpenFlag = SamusArmCannonDefinitions.DesiredOpenFlag(selectedHudItem);
         if (OpenFlag == desiredOpenFlag)
             return false;
 
@@ -189,6 +181,14 @@ public sealed class SamusArmCannonState
         CloseFlag = 1;
         return true;
     }
+
+    private ushort PoseDrawingData(ISnesAddressSpace bus, int pose) =>
+        (Artwork ?? throw new InvalidOperationException(
+            "Arm cannon requires installed drawing definitions.")).PoseDrawingData(pose);
+
+    private byte ReadDrawingByte(ISnesAddressSpace bus, ushort address) =>
+        (Artwork ?? throw new InvalidOperationException(
+            "Arm cannon requires installed drawing definitions.")).ReadDrawingByte(address);
 
     private void AdvanceFrame()
     {
@@ -220,13 +220,6 @@ public sealed class SamusArmCannonState
         CloseFlag = 0;
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address)
-    {
-        SnesAddress source = SnesAddress.FromBusAddress(address);
-        return unchecked((ushort)(
-            bus.ReadByte((int)source) |
-            (bus.ReadByte((int)source.AddWithinBank(1)) << 8)));
-    }
 }
 
 /// <summary>Debugger witness from the once-per-frame arm-cannon state update.</summary>

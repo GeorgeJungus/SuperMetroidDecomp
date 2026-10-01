@@ -101,11 +101,13 @@ public sealed class MotherBrainBodyAnimationState
         // until a duration/spritemap pair or a command that stops processing is encountered.
         for (int commandCount = 0; commandCount < 32; commandCount++)
         {
-            ushort word = ReadWord(bus, InstructionPointer);
+            ushort word = MotherBrainBodyInstructionProgramDefinitions.ReadMechanicsWord(
+                InstructionPointer);
             if ((word & 0x8000) == 0)
             {
                 InstructionTimer = word;
-                SpritemapPointer = ReadWord(bus, unchecked((ushort)(InstructionPointer + 2)));
+                SpritemapPointer = MotherBrainBodyInstructionProgramDefinitions.ReadVisualSelector(
+                    unchecked((ushort)(InstructionPointer + 2)));
                 InstructionPointer = unchecked((ushort)(InstructionPointer + 4));
                 loadedFrame = true;
                 return CreateResult();
@@ -294,13 +296,6 @@ public sealed class MotherBrainBodyAnimationState
             Bg2YScroll);
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, ushort address)
-    {
-        int cpuAddress = InstructionBank | address;
-        byte low = bus.ReadByte(cpuAddress);
-        byte high = bus.ReadByte(InstructionBank | unchecked((ushort)(address + 1)));
-        return (ushort)(low | (high << 8));
-    }
 }
 
 /// <summary>Debugger witness for one bank-$A0 enemy-instruction processing stage.</summary>

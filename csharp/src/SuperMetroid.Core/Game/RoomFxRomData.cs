@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Game;
 
@@ -50,7 +49,6 @@ public static class RoomFxRomData
         public const int Layer3TilemapPointers = 0x83abf0;
         public const int TypeFunctionPointers = 0x83ac18;
         public const int AreaPaletteFxObjectListPointers = 0x83ac46;
-        public const int AreaAnimatedTileObjectListPointers = 0x83ac56;
         public const int PaletteBlendColors = 0x89aa02;
     }
 
@@ -153,6 +151,15 @@ public static class RoomFxRomData
         /// </summary>
         public static ReadOnlySpan<ushort> HorizontalVelocities =>
             [0xfa00, 0x0600, 0xfc00, 0x0400];
+    }
+
+    /// <summary>FX type $08's literal scroll and source-blending operands.</summary>
+    public static class Spores
+    {
+        /// <summary>$88:DA73 adds $FFC0 to BG3's signed 8.8 Y accumulator.</summary>
+        public const ushort VerticalVelocity = 0x0040;
+        /// <summary>$88:80AB writes CGADSUB=$32: BG2, OBJ palettes 4-7 and backdrop, not BG1.</summary>
+        public const byte ColorMathSources = 0x32;
     }
 
     /// <summary>Bank-$88 water-surface HDMA constants at <c>$88:C3FF-$C644</c>.</summary>
@@ -305,7 +312,7 @@ public static class RoomFxRomData
         /// The sixth entry is a deliberate native fall-through used near the room bottom.
         /// </summary>
         public static ReadOnlySpan<ushort> LandChunkOffsets =>
-            [0xb180, 0xb980, 0xc180, 0xc980, 0xd180, 0xb180];
+            ScrollingSkyChunkPointerDefinitions.Land[..6];
 
         /// <summary>The 23 eight-byte rows beginning at bank-$88 scrolling-sky data.</summary>
         public static ReadOnlySpan<SkyScrollSection> Sections => SectionRows;
@@ -371,51 +378,4 @@ public static class RoomFxRomData
         }
     }
 
-    /// <summary>
-    /// Selects the first default or door-specific record using the cartridge's linear walk.
-    /// </summary>
-    /// <returns>The bank-local record pointer, or zero when the list terminator is reached.</returns>
-    public static ushort SelectRecord(
-        ISnesAddressSpace bus,
-        ushort fxPointer,
-        ushort doorPointer)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        ushort record = fxPointer;
-        for (int guard = 0; guard < 256; guard++)
-        {
-            ushort candidateDoor = RomDataReader.ReadWordFixedBank(
-                bus,
-                Banks.RoomDefinitions | unchecked((ushort)(record + Record.DoorPointerOffset)));
-            if (candidateDoor == 0 || candidateDoor == doorPointer)
-                return record;
-            if (candidateDoor == Record.TerminatorDoorPointer)
-                return 0;
-            record = unchecked((ushort)(record + Record.ByteCount));
-        }
-
-        throw new InvalidDataException(
-            $"Room FX list $83:{fxPointer:X4} did not terminate for door $83:{doorPointer:X4}.");
-    }
-
-    /// <summary>Reads one byte from a selected bank-$83 FX record.</summary>
-    public static byte ReadRecordByte(ISnesAddressSpace bus, ushort record, int fieldOffset)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        if ((uint)fieldOffset >= Record.ByteCount)
-            throw new ArgumentOutOfRangeException(nameof(fieldOffset));
-        return bus.ReadByte(
-            Banks.RoomDefinitions | unchecked((ushort)(record + fieldOffset)));
-    }
-
-    /// <summary>Reads one little-endian word from a selected bank-$83 FX record.</summary>
-    public static ushort ReadRecordWord(ISnesAddressSpace bus, ushort record, int fieldOffset)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        if ((uint)fieldOffset > Record.ByteCount - sizeof(ushort))
-            throw new ArgumentOutOfRangeException(nameof(fieldOffset));
-        return RomDataReader.ReadWordFixedBank(
-            bus,
-            Banks.RoomDefinitions | unchecked((ushort)(record + fieldOffset)));
-    }
 }

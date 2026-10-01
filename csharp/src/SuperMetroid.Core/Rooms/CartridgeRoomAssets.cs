@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Rooms;
 
@@ -42,13 +42,20 @@ public sealed class CartridgeRoomAssets
     public TilesetDefinition Tileset { get; }
 
     /// <summary>Reads every compressed input named by the selected room and graphics set.</summary>
-    public static CartridgeRoomAssets Load(ISnesAddressSpace bus, CartridgeRoomHeader header)
+    public static CartridgeRoomAssets Load(ISnesAddressSpace bus, CartridgeRoomHeader header,
+        RoomCharacterAtlasCatalog? characterArt = null,
+        RoomStaticPaletteCatalog? paletteArt = null,
+        RoomMetatileCatalog? metatileArt = null,
+        RoomVisualLayoutCatalog? visualLayouts = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(header);
-        TilesetDefinition tileset = ReadTileset(bus, header.State.GraphicsSet);
+        if (characterArt is null || paletteArt is null || metatileArt is null || visualLayouts is null)
+            throw new InvalidOperationException(
+                "Room loading requires installed character, palette, metatile, and visual-layout assets.");
+        TilesetDefinition tileset = RoomTilesetDefinitions.Get(header.State.GraphicsSet);
 
-        byte[] roomBlockDefinitions = RomDataReader.Decompress(bus, tileset.BlockDefinitionsAddress);
+        byte[] roomBlockDefinitions = metatileArt.Get(tileset.BlockDefinitionsAddress).Transfer.ToArray();
         byte[] blockDefinitions;
         if (header.AreaIndex == AreaId.Ceres)
         {
@@ -58,9 +65,7 @@ public sealed class CartridgeRoomAssets
         }
         else
         {
-            byte[] creDefinitions = RomDataReader.Decompress(
-                bus,
-                RoomAssetRomData.Tilesets.CreBlockDefinitionsAddress);
+            byte[] creDefinitions = metatileArt.Cre.Transfer.ToArray();
             blockDefinitions = new byte[creDefinitions.Length + roomBlockDefinitions.Length];
             creDefinitions.CopyTo(blockDefinitions, 0);
             roomBlockDefinitions.CopyTo(blockDefinitions, creDefinitions.Length);
@@ -73,16 +78,21 @@ public sealed class CartridgeRoomAssets
                 "bytes of block definitions; native blocks are eight bytes each.");
         }
 
-        byte[] levelStream = RomDataReader.Decompress(bus, header.State.CompressedLevelDataAddress);
-        RoomLevelData levelData = ParseLevelData(header, levelStream, blockDefinitions);
+        // Installed visual layouts imply a retail room source. Its collision/BTS and
+        // native overread allocation are immutable application data; only the low
+        // visual tile bits come from the separately replaceable layout catalog.
+        byte[] levelStream = RoomLevelStreamDefinitions.Get(
+            header.State.CompressedLevelDataAddress).ToArray();
+        RoomLevelData levelData = ParseLevelData(header, levelStream, blockDefinitions,
+            visualLayouts.Get(header.State.CompressedLevelDataAddress));
         RoomScrollGrid scrolls = LoadScrolls(bus, header);
         return new CartridgeRoomAssets(
             header,
             levelData,
             scrolls,
-            RomDataReader.Decompress(bus, RoomAssetRomData.Tilesets.CreCharactersAddress),
-            RomDataReader.Decompress(bus, tileset.CharacterAddress),
-            RomDataReader.Decompress(bus, tileset.PaletteAddress),
+            characterArt.Cre.Transfer.ToArray(),
+            characterArt.Get(tileset.CharacterAddress).Transfer.ToArray(),
+            paletteArt.Get(tileset.PaletteAddress).Transfer.ToArray(),
             tileset);
     }
 
@@ -109,29 +119,11 @@ public sealed class CartridgeRoomAssets
             destinationIndex: 0);
     }
 
-    private static TilesetDefinition ReadTileset(ISnesAddressSpace bus, byte graphicsSet)
-    {
-        ushort pointer = RomDataReader.ReadWordFixedBank(
-            bus,
-            RoomAssetRomData.Tilesets.PointerTableAddress + graphicsSet * sizeof(ushort));
-        int address = RoomAssetRomData.Tilesets.DefinitionBank | pointer;
-        return new TilesetDefinition(
-            pointer,
-            BlockDefinitionsAddress: RomDataReader.ReadLongFixedBank(
-                bus,
-                address + RoomAssetRomData.Tilesets.BlockDefinitionsAddressOffset),
-            CharacterAddress: RomDataReader.ReadLongFixedBank(
-                bus,
-                address + RoomAssetRomData.Tilesets.CharacterAddressOffset),
-            PaletteAddress: RomDataReader.ReadLongFixedBank(
-                bus,
-                address + RoomAssetRomData.Tilesets.PaletteAddressOffset));
-    }
-
     private static RoomLevelData ParseLevelData(
         CartridgeRoomHeader header,
         byte[] levelStream,
-        byte[] blockDefinitions)
+        byte[] blockDefinitions,
+        RoomVisualLayout? visualLayout)
     {
         int widthInBlocks = checked(header.WidthInScreens * 16);
         int visibleHeightInBlocks = checked(header.HeightInScreens * 16);
@@ -218,26 +210,16 @@ public sealed class CartridgeRoomAssets
             blockDefinitions,
             streamingAllocation,
             header.DoorListPointer,
-            streamingBackground);
+            streamingBackground,
+            visualLayout);
     }
 
     private static RoomScrollGrid LoadScrolls(ISnesAddressSpace bus, CartridgeRoomHeader header)
-    {
-        short scrollPointer = unchecked((short)header.State.ScrollPointer);
-        return scrollPointer < 0
-            ? RoomScrollGrid.LoadExplicit(
-                bus,
-                RoomAssetRomData.Tilesets.DefinitionBank | header.State.ScrollPointer,
-                header.WidthInScreens,
-                header.HeightInScreens)
-            : RoomScrollGrid.CreateImplicit(
-                bus,
-                header.WidthInScreens,
-                header.HeightInScreens,
-                RoomScrollStates.FromCartridge(
-                    unchecked((byte)(header.State.ScrollPointer + 1)),
-                    $"implicit scroll word ${header.State.ScrollPointer:X4}"));
-    }
+        => RoomScrollDefinitions.CreateGrid(
+            bus,
+            header.State.ScrollPointer,
+            header.WidthInScreens,
+            header.HeightInScreens);
 
     private static ushort[] ReadWords(ReadOnlySpan<byte> bytes)
     {

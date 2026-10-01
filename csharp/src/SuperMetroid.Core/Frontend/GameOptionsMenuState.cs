@@ -3,7 +3,6 @@ using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -15,6 +14,7 @@ public sealed class GameOptionsMenuState
     private readonly MenuPpuState ppu;
     private readonly OamBuffer oam = new();
     private readonly ControllerInputState controller = new();
+    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
     private readonly byte[] primaryTilemap;
     private readonly byte[] controllerEnglishTilemap;
     private readonly byte[] controllerJapaneseTilemap;
@@ -34,20 +34,30 @@ public sealed class GameOptionsMenuState
         ControllerBindings? controllerBindings = null,
         bool iconCancelEnabled = false,
         bool moonwalkEnabled = false,
-        bool japaneseText = false)
+        bool japaneseText = false,
+        AreaMapPresentationCatalog? mapPresentation = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.audio = audio;
-        ppu = new MenuPpuState(bus);
+        this.mapPresentation = mapPresentation ?? throw new InvalidOperationException(
+            "Options menu requires installed presentation assets.");
+        ppu = new MenuPpuState(bus, mapPresentation.Tiles, mapPresentation.Palettes,
+            mapPresentation.WorldArtwork, mapPresentation.Sprites, loadInitialBackground: false);
+        mapPresentation.GameOptions.LoadBackground(ppu.Vram);
 
         // `$82:EC77-$ECA3` expands these five consecutive one-screen resources. Keeping
         // each decompressed page independent mirrors their WRAM allocation and prevents a
         // language toggle from mutating the other language's source page.
-        primaryTilemap = DecompressOptionsPage(GameOptionsRomData.Pages.Primary);
-        controllerEnglishTilemap = DecompressOptionsPage(GameOptionsRomData.Pages.ControllerEnglish);
-        controllerJapaneseTilemap = DecompressOptionsPage(GameOptionsRomData.Pages.ControllerJapanese);
-        specialEnglishTilemap = DecompressOptionsPage(GameOptionsRomData.Pages.SpecialEnglish);
-        specialJapaneseTilemap = DecompressOptionsPage(GameOptionsRomData.Pages.SpecialJapanese);
+        primaryTilemap = Page(GameOptionsPresentationDefinitions.PrimaryPage,
+            GameOptionsRomData.Pages.Primary);
+        controllerEnglishTilemap = Page(GameOptionsPresentationDefinitions.ControllerEnglishPage,
+            GameOptionsRomData.Pages.ControllerEnglish);
+        controllerJapaneseTilemap = Page(GameOptionsPresentationDefinitions.ControllerJapanesePage,
+            GameOptionsRomData.Pages.ControllerJapanese);
+        specialEnglishTilemap = Page(GameOptionsPresentationDefinitions.SpecialEnglishPage,
+            GameOptionsRomData.Pages.SpecialEnglish);
+        specialJapaneseTilemap = Page(GameOptionsPresentationDefinitions.SpecialJapanesePage,
+            GameOptionsRomData.Pages.SpecialJapanese);
 
         ControllerBindings = (controllerBindings ?? Input.ControllerBindings.Default)
             .RequireRetailPermutation();
@@ -58,6 +68,35 @@ public sealed class GameOptionsMenuState
         ApplyLanguagePaletteBits();
         LoadVisiblePage();
         Phase = GameOptionsPhase.FadeIn;
+
+        byte[] Page(string name, GameOptionsPageResource resource) =>
+            mapPresentation.GameOptions.CreatePage(name);
+    }
+
+    /// <summary>Rebinds host-owned visual assets after a debugger-state restore.</summary>
+    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    {
+        mapPresentation = catalog ?? throw new InvalidOperationException(
+            "Options menu requires installed presentation assets.");
+        ppu.BindWorldArtwork(bus, catalog.WorldArtwork);
+        ppu.BindMapTiles(bus, catalog.Tiles);
+        ppu.BindMapSprites(bus, catalog.Sprites);
+        ppu.BindMapPalettes(bus, catalog.Palettes);
+        catalog.GameOptions.LoadBackground(ppu.Vram);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.PrimaryPage), primaryTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.ControllerEnglishPage), controllerEnglishTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.ControllerJapanesePage), controllerJapaneseTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.SpecialEnglishPage), specialEnglishTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.SpecialJapanesePage), specialJapaneseTilemap);
+        ApplyLanguagePaletteBits();
+        LoadVisiblePage();
+
+        static void Copy(byte[] source, byte[] destination)
+        {
+            if (source.Length != destination.Length)
+                throw new InvalidDataException("Rebound options page size changed.");
+            source.CopyTo(destination, 0);
+        }
     }
 
     /// <summary>Current menu row within the active page.</summary>
@@ -203,19 +242,13 @@ public sealed class GameOptionsMenuState
     private void PrepareRenderOam()
     {
         oam.BeginFrame();
-        // Each native page replaces the heading actor while the dissolve is black.
-        // The controller actor's pre-instruction also follows BG1's page scroll.
-        (ushort border, ushort x) = page switch
-        {
-            GameOptionsPage.Primary => (GameOptionsRomData.Spritemaps.OptionModeBorder, GameOptionsRomData.Spritemaps.OptionModeBorderX),
-            GameOptionsPage.Controller => (GameOptionsRomData.Spritemaps.ControllerModeBorder, GameOptionsRomData.Spritemaps.ControllerModeBorderX),
-            GameOptionsPage.Special => (GameOptionsRomData.Spritemaps.SpecialModeBorder, GameOptionsRomData.Spritemaps.SpecialModeBorderX),
-            _ => throw new InvalidOperationException($"Unknown options page {page}."),
-        };
-        ushort y = unchecked((ushort)(GameOptionsRomData.Spritemaps.OptionModeBorderY - bg1VerticalScroll));
-        DrawMenuSpritemap(border, x, y);
-        (ushort cursorX, ushort cursorY) = CursorPosition();
-        DrawMenuSpritemap(GameOptionsRomData.Spritemaps.MissileFrameIds[missileFrame], cursorX, cursorY);
+        var content = mapPresentation ?? throw new InvalidOperationException(
+            "Options cursor requires installed presentation assets.");
+        string pageName = PresentationPageName(page);
+        content.GameOptions.DrawHeading(oam, pageName, bg1VerticalScroll);
+        (ushort authoredCursorX, ushort authoredCursorY) = CursorPosition();
+        content.GameOptions.DrawCursor(oam, missileFrame,
+            new(authoredCursorX, authoredCursorY));
         oam.FinalizeFrame();
     }
 
@@ -402,23 +435,19 @@ public sealed class GameOptionsMenuState
 
     private void ApplyLanguagePaletteBits()
     {
-        foreach (GameOptionsLanguagePaletteRegion region in GameOptionsRomData.LanguagePaletteRegions)
-        {
-            bool selected = JapaneseText == region.HighlightWhenJapanese;
-            ReplacePaletteIndex(
-                primaryTilemap,
-                region.ByteOffset,
-                region.ByteCount,
-                selected
-                    ? GameOptionsRomData.TilePalettes.Selected
-                    : GameOptionsRomData.TilePalettes.Unselected);
-        }
+        (mapPresentation ?? throw new InvalidOperationException(
+            "Options language requires installed presentation assets."))
+            .GameOptions.ApplyLanguage(primaryTilemap, JapaneseText);
     }
 
     private void ApplySpecialPaletteBits()
     {
-        ApplySpecialToggle(visibleTilemap, GameOptionsRomData.SpecialToggles.IconCancel, IconCancelEnabled);
-        ApplySpecialToggle(visibleTilemap, GameOptionsRomData.SpecialToggles.Moonwalk, MoonwalkEnabled);
+        var content = mapPresentation ?? throw new InvalidOperationException(
+            "Options toggles require installed presentation assets.");
+        content.GameOptions.ApplySpecialToggle(visibleTilemap,
+            GameOptionsPresentationDefinitions.IconCancelToggle, IconCancelEnabled);
+        content.GameOptions.ApplySpecialToggle(visibleTilemap,
+            GameOptionsPresentationDefinitions.MoonwalkToggle, MoonwalkEnabled);
     }
 
     private static void ApplySpecialToggle(
@@ -444,70 +473,33 @@ public sealed class GameOptionsMenuState
 
     private void ApplyControllerLabels()
     {
-        ReadOnlySpan<ushort> sourcePointers = GameOptionsRomData.ControllerLabels.Sources;
-        ReadOnlySpan<ushort> destinationOffsets = GameOptionsRomData.ControllerLabels.Destinations;
+        var content = mapPresentation ?? throw new InvalidOperationException(
+            "Controller labels require installed presentation assets.");
         for (int action = 0; action < GameOptionsRomData.Rows.ControllerActionCount; action++)
         {
             int button = Input.ControllerBindings.AssignableButtons.IndexOf(ControllerBindings[action]);
-            if (button < 0)
-                button = 0; // Matches LoadControllerOptionsFromControllerBindings' X fallback.
-            int source = GameOptionsRomData.MenuBank | sourcePointers[button];
-            int destination = destinationOffsets[action];
-
-            // Each ROM label is a 3x2 tile rectangle. OptionsMenuFunc6 writes its two rows
-            // 32 tilemap words apart, not as one contiguous six-word run.
-            for (int row = 0; row < GameOptionsRomData.ControllerLabels.HeightInTiles; row++)
-            {
-                for (int column = 0; column < GameOptionsRomData.ControllerLabels.WidthInTiles; column++)
-                {
-                    ushort tile = RomDataReader.ReadWordFixedBank(
-                        bus,
-                        source +
-                        (row * GameOptionsRomData.ControllerLabels.WidthInTiles + column) * 2);
-                    WriteWord(
-                        visibleTilemap,
-                        destination +
-                        (row * GameOptionsRomData.MenuTilemapWidth + column) * 2,
-                        tile);
-                }
-            }
+            content.GameOptions.ApplyControllerLabel(visibleTilemap, action,
+                button < 0 ? 0 : button);
         }
     }
 
     private (ushort X, ushort Y) CursorPosition()
     {
-        // Scroll phases have null native position-table entries. The selector moves
-        // off screen until the page settles; only the heading follows the BG scroll.
-        if (Phase is GameOptionsPhase.ScrollControllerDown or GameOptionsPhase.ScrollControllerUp)
-            return (GameOptionsRomData.Cursors.HiddenX, GameOptionsRomData.Cursors.HiddenY);
-        return page switch
+        // These transitions have null entries in the native cursor-position table.
+        // Preserve the cursor actor in OAM but move it offscreen until selection resumes.
+        if (Phase is GameOptionsPhase.DissolveOut or GameOptionsPhase.DissolveIn or
+            GameOptionsPhase.ScrollControllerDown or GameOptionsPhase.ScrollControllerUp or
+            GameOptionsPhase.FadeOutToIntro)
         {
-            GameOptionsPage.Primary =>
-                (GameOptionsRomData.Cursors.PrimaryX,
-                    GameOptionsRomData.Cursors.PrimaryY[SelectedItem]),
-            GameOptionsPage.Controller =>
-                (GameOptionsRomData.Cursors.ControllerX,
-                    GameOptionsRomData.Cursors.ControllerY[SelectedItem]),
-            GameOptionsPage.Special =>
-                (GameOptionsRomData.Cursors.SpecialX,
-                    GameOptionsRomData.Cursors.SpecialY[SelectedItem]),
-            _ => throw new InvalidOperationException($"Unknown options page {page}."),
-        };
-    }
-
-    private byte[] DecompressOptionsPage(GameOptionsPageResource resource)
-    {
-        byte[] tilemap = RomDataReader.Decompress(
-            bus,
-            resource.Address,
-            maximumOutputBytes: GameOptionsRomData.TilemapByteCount);
-        if (tilemap.Length != GameOptionsRomData.TilemapByteCount)
-        {
-            throw new InvalidDataException(
-                $"The {resource.Description} options screen expanded to " +
-                $"${tilemap.Length:X} bytes, expected ${GameOptionsRomData.TilemapByteCount:X}.");
+            MapLabelPoint hidden = (mapPresentation ?? throw new InvalidOperationException(
+                "Options cursor requires installed presentation assets."))
+                .GameOptions.HiddenCursor;
+            return (checked((ushort)hidden.X), checked((ushort)hidden.Y));
         }
-        return tilemap;
+        MapLabelPoint point = (mapPresentation ?? throw new InvalidOperationException(
+            "Options cursor requires installed presentation assets."))
+            .GameOptions.CursorPosition(PresentationPageName(page), SelectedItem);
+        return (checked((ushort)point.X), checked((ushort)point.Y));
     }
 
     private static void ReplacePaletteIndex(
@@ -523,26 +515,22 @@ public sealed class GameOptionsMenuState
         }
     }
 
-    private void DrawMenuSpritemap(ushort id, ushort x, ushort y)
-    {
-        ushort pointer = RomDataReader.ReadWordFixedBank(
-            bus,
-            MenuPpuState.SpritemapPointerTableAddress + id * 2);
-        oam.AddOnScreenSpritemap(
-            bus,
-            GameOptionsRomData.MenuBank | pointer,
-            x,
-            y,
-            MenuPpuState.ObjectPaletteBits);
-    }
-
     private void StepMissile()
     {
         if (--missileTimer != 0)
             return;
         missileFrame = (missileFrame + 1) % GameOptionsRomData.Spritemaps.MissileFrameIds.Length;
-        missileTimer = GameOptionsRomData.Spritemaps.MissileFrameDuration;
+        missileTimer = mapPresentation?.GameOptions.CursorFrameDuration ??
+            GameOptionsRomData.Spritemaps.MissileFrameDuration;
     }
+
+    private static string PresentationPageName(GameOptionsPage value) => value switch
+    {
+        GameOptionsPage.Primary => GameOptionsPresentationDefinitions.PrimaryMenu,
+        GameOptionsPage.Controller => GameOptionsPresentationDefinitions.ControllerMenu,
+        GameOptionsPage.Special => GameOptionsPresentationDefinitions.SpecialMenu,
+        _ => throw new InvalidOperationException($"Unknown options page {value}."),
+    };
 
     private void QueueMoveSound() =>
         audio?.QueueSound(

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
@@ -106,20 +107,15 @@ public sealed partial class RoomEnemySystem
 {
     internal const ushort MetroidDefinition = 0xdd7f;
 
-    private const ushort MetroidIdleInstructionList = 0xe9cf;
-    private const ushort MetroidAttachedInstructionList = 0xea25;
     private const ushort MetroidOuterBodyAFrozenInstructionList = 0xc3ba;
     private const ushort MetroidOuterBodyBFrozenInstructionList = 0xc4b6;
     private const ushort MetroidFrozenSpritePalette = 0x0c00;
-    private const ushort MetroidAttachedSoundEffect = 0x002d;
     private const ushort MetroidIceSoundEffect = 0x000a;
     private const ushort MetroidRecoilSoundEffect = 0x005a;
     private const ushort MetroidAnimationSoundEffect = 0x0050;
     private const ushort MetroidFrozenDuration = 400;
     private const ushort MetroidEscapeDuration = 4;
     private const int MetroidMaximumVelocity = 3;
-    private const int MetroidShakeOffsetTable = 0xa3ea3f;
-    private const int MetroidRandomSoundTable = 0xa3ead6;
     private const int MetroidSpecialDropCount = 5;
 
     private readonly MetroidEnemyState?[] _metroidStates =
@@ -161,7 +157,7 @@ public sealed partial class RoomEnemySystem
             Function = MetroidAiFunction.Homing,
         };
         _metroidStates[slot.SlotIndex] = state;
-        slot.CurrentInstruction = MetroidIdleInstructionList;
+        slot.CurrentInstruction = MetroidInstructionProgramDefinitions.ChasingSamus;
     }
 
     /// <summary>Ports <c>Metroid_Main</c> and its four-entry movement dispatch.</summary>
@@ -272,15 +268,12 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>Ports <c>Metroid_Func_4</c>, including post-decrement timer semantics.</summary>
-    private void RunMetroidPowerBombEscape(RoomEnemySlot slot, MetroidEnemyState state)
+    private static void RunMetroidPowerBombEscape(RoomEnemySlot slot, MetroidEnemyState state)
     {
-        int tableIndex = state.EscapeTimer & 3;
-        slot.XPosition = unchecked((ushort)(slot.XPosition + ReadWord(
-            _bus!,
-            MetroidShakeOffsetTable + tableIndex * 2)));
-        slot.YPosition = unchecked((ushort)(slot.YPosition + ReadWord(
-            _bus!,
-            MetroidShakeOffsetTable + (tableIndex + 4) * 2)));
+        MetroidEscapeDisplacement displacement =
+            MetroidBehaviorDefinitions.EscapeDisplacement(state.EscapeTimer);
+        slot.XPosition = unchecked((ushort)(slot.XPosition + displacement.X));
+        slot.YPosition = unchecked((ushort)(slot.YPosition + displacement.Y));
         StoreMetroidXVelocity(state, 0);
         StoreMetroidYVelocity(state, 0);
 
@@ -290,7 +283,7 @@ public sealed partial class RoomEnemySystem
             return;
 
         state.Function = MetroidAiFunction.Homing;
-        SetMetroidInstructionList(slot, MetroidIdleInstructionList);
+        SetMetroidInstructionList(slot, MetroidInstructionProgramDefinitions.ChasingSamus);
     }
 
     /// <summary>Ports the family-specific tail of <c>Metroid_Frozen</c>.</summary>
@@ -345,7 +338,9 @@ public sealed partial class RoomEnemySystem
                     state,
                     unchecked((short)(slot.YPosition - targetY)) << 14);
                 state.Function = MetroidAiFunction.Homing;
-                SetMetroidInstructionList(slot, MetroidIdleInstructionList);
+                SetMetroidInstructionList(
+                    slot,
+                    MetroidInstructionProgramDefinitions.ChasingSamus);
             }
             return;
         }
@@ -353,7 +348,7 @@ public sealed partial class RoomEnemySystem
         if (state.Function != MetroidAiFunction.PowerBombEscape)
         {
             if ((_randomEnemyCounter & 7) == 7 && unchecked((short)(samus.Health - 30)) >= 0)
-                LastMetroidSoundEffectLibrary3 = MetroidAttachedSoundEffect;
+                QueueEnemySound(SoundEffectLibrary3Sounds.AttachedEnemyDrain, maximumQueued: 6);
             DrainSamusWithMetroid(state, samus);
         }
 
@@ -369,7 +364,7 @@ public sealed partial class RoomEnemySystem
 
         state.Function = MetroidAiFunction.AttachedToSamus;
         samus.SpecialSuperPaletteFlags = 1;
-        SetMetroidInstructionList(slot, MetroidAttachedInstructionList);
+        SetMetroidInstructionList(slot, MetroidInstructionProgramDefinitions.DrainingSamus);
     }
 
     private static void DrainSamusWithMetroid(MetroidEnemyState state, SamusState samus)
@@ -419,7 +414,7 @@ public sealed partial class RoomEnemySystem
             state,
             unchecked((short)(slot.YPosition - recoilOriginY)) << 13);
         state.Function = MetroidAiFunction.Homing;
-        SetMetroidInstructionList(slot, MetroidIdleInstructionList);
+        SetMetroidInstructionList(slot, MetroidInstructionProgramDefinitions.ChasingSamus);
 
         if ((collisionProjectileType & 0x0002) != 0)
         {
@@ -445,7 +440,7 @@ public sealed partial class RoomEnemySystem
     {
         state.EscapeTimer = MetroidEscapeDuration;
         state.Function = MetroidAiFunction.PowerBombEscape;
-        SetMetroidInstructionList(slot, MetroidIdleInstructionList);
+        SetMetroidInstructionList(slot, MetroidInstructionProgramDefinitions.ChasingSamus);
         if (samus is not null)
             samus.SpecialSuperPaletteFlags = 0;
     }

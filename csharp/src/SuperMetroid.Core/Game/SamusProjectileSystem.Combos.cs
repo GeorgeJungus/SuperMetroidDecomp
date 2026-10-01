@@ -23,7 +23,8 @@ public sealed partial class SamusProjectileSystem
         int beam = samus.EquippedBeams & 15;
         if (beam >= 12)
             throw new NotSupportedException("Out-of-table Spazer/Plasma combo dispatcher requires emulated ROM execution.");
-        short remaining = unchecked((short)(samus.PowerBombs - ReadWord(bus, SamusComboRomData.Costs + beam * 2)));
+        short remaining = unchecked((short)(samus.PowerBombs -
+            SamusComboMechanicsDefinitions.GetPowerBombCost(beam)));
         samus.PowerBombs = remaining < 0 ? (ushort)0 : (ushort)remaining;
         bool activated = beam is 1 or 2 or 4 or 8;
         if (beam == 2 && _slots[0].PreInstruction is SamusProjectilePreInstruction.IceCombo or SamusProjectilePreInstruction.IceComboOutward ||
@@ -40,7 +41,9 @@ public sealed partial class SamusProjectileSystem
                     2 => SamusProjectilePreInstruction.IceCombo, 4 => SamusProjectilePreInstruction.SpazerCombo,
                     _ => SamusProjectilePreInstruction.PlasmaCombo };
                 if (beam != 8) slot.TrailTimer = beam == 4 && i < 2 ? (ushort)0 : (ushort)4;
-                slot.Variable = beam is 2 or 8 ? ReadWord(bus, SamusComboRomData.OriginAngles + i * 2) : (ushort)0;
+                slot.Variable = beam is 2 or 8
+                    ? SamusComboMechanicsDefinitions.GetOriginAngle(i)
+                    : (ushort)0;
                 if (beam is 1 or 4)
                 {
                     slot.XSubposition = slot.YSubposition = 0;
@@ -58,7 +61,7 @@ public sealed partial class SamusProjectileSystem
                 InitializeComboData(bus, slot, beam == 2, beam == 4 && i >= 2);
             }
             ProjectileCounter = 4;
-            shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.ReadByte(bus, SamusProjectileRomData.Beams.UnchargedCooldowns + (_slots[0].Type & 0x3f)));
+            shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.ReadByte(SamusProjectileRomData.Beams.UnchargedCooldowns + (_slots[0].Type & 0x3f)));
             ComboState = beam == 4 ? (ushort)0 : beam == 1 || samus.IsFacingRight(bus) ? (ushort)4 : unchecked((ushort)-4);
             sound = beam switch { 1 => 0x28, 2 => 0x23, 4 => 0x25, _ => 0x27 };
         }
@@ -72,15 +75,15 @@ public sealed partial class SamusProjectileSystem
         int table = ordinary ? SamusProjectileRomData.Beams.ChargedDataPointers :
             echo ? SamusComboRomData.EchoDataPointers : SamusComboRomData.DataPointers;
         int index = echo ? (byte)slot.Type - 34 : slot.Type & 15;
-        int data = SamusProjectileRomData.Banks.Projectile | ReadWord(bus, table + index * 2);
-        slot.Damage = ReadWord(bus, data);
+        int data = SamusProjectileRomData.Banks.Projectile | SamusProjectileSelectionDefinitions.ReadWord(table + index * 2);
+        slot.Damage = SamusProjectileDamageDefinitions.Read(data);
         if ((slot.Damage & 0x8000) != 0) throw new InvalidDataException("Negative native combo projectile damage.");
-        slot.InstructionPointer = ReadWord(bus, data + 2 + (ordinary || echo ? (slot.Direction & 15) * 2 : 0));
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(data + 2 + (ordinary || echo ? (slot.Direction & 15) * 2 : 0));
         slot.InstructionTimer = 1;
         if (ordinary)
         {
-            slot.XRadius = bus.ReadByte(SamusProjectileRomData.Banks.Projectile | (slot.InstructionPointer + 4));
-            slot.YRadius = bus.ReadByte(SamusProjectileRomData.Banks.Projectile | (slot.InstructionPointer + 5));
+            slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(SamusProjectileRomData.Banks.Projectile | (slot.InstructionPointer + 4));
+            slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(SamusProjectileRomData.Banks.Projectile | (slot.InstructionPointer + 5));
         }
     }
 }

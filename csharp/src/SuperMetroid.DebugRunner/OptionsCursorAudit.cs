@@ -18,7 +18,7 @@ internal static class OptionsCursorAudit
     private static void RunCase(string rom, string directory, bool japanese)
     {
         Directory.CreateDirectory(directory);
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         var menu = new GameOptionsMenuState(bus, japaneseText: japanese);
         ushort Word(int address) => (ushort)(bus.ReadByte(address) | bus.ReadByte(address + 1) << 8);
         int Field(string name) => (int)(typeof(GameOptionsMenuState)
@@ -43,7 +43,7 @@ internal static class OptionsCursorAudit
                 throw new InvalidDataException("Direct options rendering differs from its captured frame.");
             var reference = new OamBuffer();
             reference.BeginFrame();
-            reference.AddOnScreenSpritemap(bus, OptionsCursorFixtureData.MenuBank |
+            ImportedSpritemapOracle.DrawGeneric(bus, reference, OptionsCursorFixtureData.MenuBank |
                 Word(OptionsCursorFixtureData.ControllerBorderList + 2),
                 Word(OptionsCursorFixtureData.ControllerBorderX),
                 unchecked((ushort)(Word(OptionsCursorFixtureData.BorderY) - Field("bg1VerticalScroll"))),
@@ -56,7 +56,7 @@ internal static class OptionsCursorAudit
             // Animation phase is deliberately held equal: this test isolates placement,
             // not whether the managed missile animation matches native sequencing.
             int nativeAnimationRow = 3 - Field("missileFrame");
-            reference.AddOnScreenSpritemap(bus, OptionsCursorFixtureData.MenuBank |
+            ImportedSpritemapOracle.DrawGeneric(bus, reference, OptionsCursorFixtureData.MenuBank |
                 Word(OptionsCursorFixtureData.MissileAnimation + nativeAnimationRow * 4 + 2),
                 x, y, Word(OptionsCursorFixtureData.Palette));
             reference.FinalizeFrame();

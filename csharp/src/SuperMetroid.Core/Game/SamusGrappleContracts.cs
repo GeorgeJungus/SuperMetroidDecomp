@@ -50,6 +50,12 @@ public readonly record struct GrappleEnemyCollision(
 /// </summary>
 public sealed class SamusGrappleState
 {
+    /// <summary>Current host visual origins, rebound after state load; never changes physical hand offsets.</summary>
+    [field: NonSerialized]
+    public Assets.ChargeFlarePlacementCatalog? FlarePlacement { get; set; }
+    /// <summary>Current displayed orientation mapping, never a collision/body offset source.</summary>
+    [field: NonSerialized]
+    public Assets.GrappleSwingFrameCatalog? SwingFrames { get; set; }
     public GrapplePhase Phase { get; set; }
     public ushort AnchorX { get; set; }
     public ushort AnchorY { get; set; }
@@ -149,6 +155,7 @@ public sealed class SamusGrappleState
     public ushort FlareAnimationTimer { get; set; }
 
     public ushort PointAnimationTimer { get; set; }
+    /// <summary>Ordinal of the native $200-byte-strided endpoint source, normally zero through three.</summary>
     public byte PointAnimationFrame { get; set; }
     /// <summary>
     /// Sixteen timers at WRAM $7E:0D42. A connected rope draws slots 15 downward; retaining
@@ -194,7 +201,20 @@ public readonly record struct GrappleMovementResult(
     bool DropQueued = false,
     bool Dropped = false,
     ushort? CameraPreviousX = null,
-    ushort? CameraPreviousY = null);
+    ushort? CameraPreviousY = null,
+    byte? PendingDropPose = null,
+    GrapplePendingConnection? PendingConnection = null);
+
+/// <summary>
+/// The prospective pose published by <c>HandleConnectingGrapple</c>. Bank $9B installs
+/// the function, angle, and rope geometry immediately, while bank $91 applies this pose
+/// later only if a higher-priority super-special transition did not win the frame.
+/// </summary>
+public readonly record struct GrapplePendingConnection(
+    byte Pose,
+    bool Swinging,
+    ushort PreviousX,
+    ushort PreviousY);
 
 /// <summary>World pixel and room-block coordinates produced by bank-$94's radial helper.</summary>
 internal readonly record struct GrappleCollisionPoint(

@@ -5,6 +5,11 @@ internal static class DesktopSmokeAuditCommands
 {
     public static bool TryRun(string[] args)
     {
+        if (args is ["--session-log-audit", var loggedGameAssembly])
+        {
+            DesktopSessionLogSmokeTest.Run(loggedGameAssembly);
+            return true;
+        }
         if (args is ["--gamepad-missing-axes-audit"])
         {
             LiveGamepadProbe.VerifyMissingAxes();
@@ -18,6 +23,11 @@ internal static class DesktopSmokeAuditCommands
         if (args is ["--toolbar-controls-audit", var rom])
         {
             HostToolbarControlsTest.Run(rom);
+            return true;
+        }
+        if (args is ["--romless-desktop-startup", var romlessSource])
+        {
+            RomlessDesktopStartupTest.Run(romlessSource);
             return true;
         }
         if (args is ["--configuration-package-audit", var configuredGameAssembly])

@@ -22,7 +22,7 @@ public sealed partial class SamusProjectileSystem
             throw new ArgumentOutOfRangeException(nameof(slotIndex));
 
         SamusProjectileSlot slot = _slots[slotIndex];
-        if (!slot.IsActive)
+        if (!slot.HasEnemyCollisionPayload)
             return;
 
         if (slot.PackedType.Family == SamusProjectileFamily.SuperMissile)
@@ -57,7 +57,7 @@ public sealed partial class SamusProjectileSystem
             throw new ArgumentOutOfRangeException(nameof(slotIndex));
 
         SamusProjectileSlot slot = _slots[slotIndex];
-        if (!slot.IsActive)
+        if (!slot.HasEnemyCollisionPayload)
             return;
 
         SamusProjectileFamily family = slot.PackedType.Family;
@@ -102,16 +102,15 @@ public sealed partial class SamusProjectileSystem
                 $"Projectile family ${slot.PackedType.FamilyValue:X3} is not reflectable.");
         }
 
-        ushort dataPointer = ReadWord(bus, dataPointerTable + dataPointerIndex * 2);
+        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(dataPointerTable + dataPointerIndex * 2);
         int data = SamusProjectileRomData.Banks.Projectile | dataPointer;
-        slot.Damage = ReadWord(bus, data);
-        slot.InstructionPointer = ReadWord(
-            bus,
+        slot.Damage = SamusProjectileDamageDefinitions.Read(data);
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
             AddWithinBank(data, 2 + slot.PackedDirection.DirectionIndex * 2));
-        slot.XRadius = bus.ReadByte(
+        slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(
             SamusProjectileRomData.Banks.Projectile |
                 unchecked((ushort)(slot.InstructionPointer + 4)));
-        slot.YRadius = bus.ReadByte(
+        slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(
             SamusProjectileRomData.Banks.Projectile |
                 unchecked((ushort)(slot.InstructionPointer + 5)));
         slot.InstructionTimer = 1;
@@ -183,7 +182,7 @@ public sealed partial class SamusProjectileSystem
             throw new ArgumentOutOfRangeException(nameof(slotIndex));
 
         SamusProjectileSlot slot = _slots[slotIndex];
-        if (!slot.IsActive)
+        if (!slot.HasEnemyCollisionPayload)
             return false;
 
         if (slot.PreInstruction is SamusProjectilePreInstruction.IceCombo or
@@ -261,26 +260,23 @@ public sealed partial class SamusProjectileSystem
 
         trail.Left.InstructionTimer = 1;
         trail.Right.InstructionTimer = 1;
-        trail.Left.InstructionPointer = ReadWord(
-            bus,
+        trail.Left.InstructionPointer = ProjectileTrailDefinitions.ReadSelector(
             SamusProjectileRomData.Trails.LeftInstructionPointers + pointerIndex * 2);
-        trail.Right.InstructionPointer = ReadWord(
-            bus,
+        trail.Right.InstructionPointer = ProjectileTrailDefinitions.ReadSelector(
             SamusProjectileRomData.Trails.RightInstructionPointers + pointerIndex * 2);
 
         // Retail reads the previously installed record, even when the animation timer
         // will expire later this frame. Reading ahead advances Spazer's trail spread early.
-        ushort animationFrame = GetTrailAnimationFrame(bus, projectile);
+        ushort animationFrame = GetTrailAnimationFrame(projectile);
         int direction = projectile.PackedDirection.DirectionIndex;
         int familyTable = (projectile.Type & 0x0020) != 0
             ? SamusProjectileRomData.Trails.SpazerSbaOffsetFamilies
             : projectile.PackedType.IsChargedBeam
                 ? SamusProjectileRomData.Trails.ChargedOffsetFamilies
                 : SamusProjectileRomData.Trails.UnchargedOffsetFamilies;
-        ushort directionTable = ReadWord(
-            bus,
+        ushort directionTable = ProjectileTrailCoordinateDefinitions.ReadFamilyPointer(
             familyTable + projectile.PackedType.BeamCombinationIndex * 2);
-        ushort offsetList = ReadWord(
+        ushort offsetList = ProjectileTrailCoordinateDefinitions.ReadDirectionPointer(
             bus,
             SamusProjectileRomData.Banks.PaletteAndTrailData |
                 unchecked((ushort)(directionTable + direction * 2)));
@@ -293,25 +289,22 @@ public sealed partial class SamusProjectileSystem
         // operand-driven open bus there instead of changing trail timing or hiding
         // every unsupported hardware read behind a zero fallback.
         ushort y = (ushort)offsets;
-        byte bank = (byte)(SamusProjectileRomData.Banks.PaletteAndTrailData >> 16);
-        byte leftY = (byte)(SnesCpuOperandRead.ReadAbsoluteIndexedWord(bus, bank, 0, y) >> 8);
-        byte leftX = (byte)(SnesCpuOperandRead.ReadAbsoluteIndexedWord(bus, bank, 0, unchecked((ushort)(y - 1))) >> 8);
-        byte rightY = (byte)(SnesCpuOperandRead.ReadAbsoluteIndexedWord(bus, bank, 2, y) >> 8);
-        byte rightX = (byte)(SnesCpuOperandRead.ReadAbsoluteIndexedWord(bus, bank, 1, y) >> 8);
+        byte leftY = (byte)(ProjectileTrailCoordinateDefinitions.ReadCoordinateWord(bus, 0, y) >> 8);
+        byte leftX = (byte)(ProjectileTrailCoordinateDefinitions.ReadCoordinateWord(bus, 0, unchecked((ushort)(y - 1))) >> 8);
+        byte rightY = (byte)(ProjectileTrailCoordinateDefinitions.ReadCoordinateWord(bus, 2, y) >> 8);
+        byte rightX = (byte)(ProjectileTrailCoordinateDefinitions.ReadCoordinateWord(bus, 1, y) >> 8);
         trail.Left.XPosition = AddSignedOffset(projectile.XPosition, leftX, -4);
         trail.Left.YPosition = AddSignedOffset(projectile.YPosition, leftY, -4);
         trail.Right.XPosition = AddSignedOffset(projectile.XPosition, rightX, -4);
         trail.Right.YPosition = AddSignedOffset(projectile.YPosition, rightY, -4);
     }
 
-    private static ushort GetTrailAnimationFrame(
-        ISnesAddressSpace bus,
-        SamusProjectileSlot projectile)
+    private static ushort GetTrailAnimationFrame(SamusProjectileSlot projectile)
     {
         // $93:81D8-$81E3 unconditionally reads (instruction pointer - 8) + 6.
         // The upstream C port's timer-one lookahead is absent from the pinned ROM.
         ushort frameAddress = unchecked((ushort)(projectile.InstructionPointer - 2));
-        return ReadWord(bus, SamusProjectileRomData.Banks.Projectile | frameAddress);
+        return SamusProjectileInstructionDefinitions.ReadWord(SamusProjectileRomData.Banks.Projectile | frameAddress);
     }
 
     private static ushort AddSignedOffset(ushort origin, byte encodedOffset, int constant) =>
@@ -324,7 +317,8 @@ public sealed partial class SamusProjectileSystem
         ushort layer1X,
         ushort layer1Y,
         bool timeIsFrozen,
-        bool isLeft)
+        bool isLeft,
+        Assets.ProjectileTrailCatalog? artwork)
     {
         SamusProjectileTrailSide side = isLeft ? pair.Left : pair.Right;
         if (side.InstructionTimer == 0)
@@ -338,7 +332,7 @@ public sealed partial class SamusProjectileSystem
                 ushort pointer = side.InstructionPointer;
                 while (true)
                 {
-                    ushort instructionOrTimer = ReadWord(
+                    ushort instructionOrTimer = ProjectileTrailProgramDefinitions.Read(
                         bus,
                         SamusProjectileRomData.Banks.Movement | pointer);
                     if ((instructionOrTimer & 0x8000) == 0)
@@ -347,9 +341,9 @@ public sealed partial class SamusProjectileSystem
                         if (instructionOrTimer == 0)
                             return;
 
-                        side.TileNumberAttributes = ReadWord(
-                            bus,
-                            SamusProjectileRomData.Banks.Movement |
+                        side.TileNumberAttributes = artwork is not null ? artwork.Resolve(pointer) :
+                            ProjectileTrailProgramDefinitions.Read(bus,
+                                SamusProjectileRomData.Banks.Movement |
                                 unchecked((ushort)(pointer + 2)));
                         side.InstructionPointer = unchecked((ushort)(pointer + 4));
                         break;
@@ -391,7 +385,7 @@ public sealed partial class SamusProjectileSystem
         oam.AddProjectileTrailSprite(
             unchecked((byte)screenX),
             unchecked((byte)screenY),
-            side.TileNumberAttributes);
+            artwork is null ? side.TileNumberAttributes : artwork.ResolveCurrent(side.InstructionPointer, side.TileNumberAttributes));
     }
 
     private static bool MoveHorizontally(
@@ -769,8 +763,7 @@ public sealed partial class SamusProjectileSystem
             slot.YPosition = unchecked((ushort)(slot.YPosition + slot.YRadius));
 
         slot.Type = slot.PackedType.WithFamily(SamusProjectileFamily.BeamExplosion);
-        slot.InstructionPointer = ReadWord(
-            bus,
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
             SamusProjectileRomData.NonBeam.BeamExplosionInstructionPointer);
         slot.InstructionTimer = 1;
         slot.Damage = 8;
@@ -799,8 +792,7 @@ public sealed partial class SamusProjectileSystem
         RequestMissileImpactSound(sharedProjectiles.PowerBombExplosion);
         bool wasSuperMissile = slot.PackedType.IsFamily(SamusProjectileFamily.SuperMissile);
         slot.Type = slot.PackedType.WithFamily(SamusProjectileFamily.MissileExplosion);
-        slot.InstructionPointer = ReadWord(
-            bus,
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
             wasSuperMissile
                 ? SamusProjectileRomData.NonBeam.SuperMissileExplosionInstructionPointer
                 : SamusProjectileRomData.NonBeam.MissileExplosionInstructionPointer);

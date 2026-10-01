@@ -69,7 +69,7 @@ public sealed partial class RoomPlmSystem
     /// sequential room-population loader. Allocation deliberately does not live here:
     /// native <c>Spawn_Room_PLM</c> chooses the physical ID before calling this routine.
     /// </summary>
-    private static void SetupColoredDoorSlot(
+    private void SetupColoredDoorSlot(
         ISnesAddressSpace bus,
         RoomLevelData level,
         Bank80SystemState system,
@@ -80,11 +80,11 @@ public sealed partial class RoomPlmSystem
         ApplyColoredDoorSetup(level, slot.BlockIndex);
 
         ushort initialList = slot.InstructionPointer;
-        ushort closedBlueList = ReadBank84Word(bus, unchecked((ushort)(initialList + 2)));
-        ushort hitList = ReadBank84Word(bus, unchecked((ushort)(initialList + 6)));
-        byte hitThreshold = bus.ReadByte(Bank84(unchecked((ushort)(hitList + 2))));
-        ushort openingList = ReadBank84Word(bus, unchecked((ushort)(hitList + 3)));
-        ushort coloredClosedDraw = ReadBank84Word(bus, unchecked((ushort)(initialList + 14)));
+        ushort closedBlueList = ReadProgramWord(bus, unchecked((ushort)(initialList + 2)));
+        ushort hitList = ReadProgramWord(bus, unchecked((ushort)(initialList + 6)));
+        byte hitThreshold = ReadProgramByte(bus, unchecked((ushort)(hitList + 2)));
+        ushort openingList = ReadProgramWord(bus, unchecked((ushort)(hitList + 3)));
+        ushort coloredClosedDraw = ReadProgramWord(bus, unchecked((ushort)(initialList + 14)));
         bool wasOpened = unchecked((short)slot.RoomArgument) >= 0 &&
             system.HasOpenedDoorBit(slot.RoomArgument);
 
@@ -141,11 +141,11 @@ public sealed partial class RoomPlmSystem
             // setup/draw atomically here while retaining the cartridge pointers and art.
             byte blueBts = unchecked((byte)(
                 RoomBlockBehaviorValues.BlueDoorFacingLeft.Value + (byte)door.Orientation));
-            ushort drawPointer = ReadBank84Word(
+            ushort drawPointer = ReadProgramWord(
                 bus,
                 unchecked((ushort)(door.ClosedBlueList + 5)));
             level.SetPlmBehavior(slot.BlockIndex, blueBts);
-            DrawRomInstruction(
+            DrawPlmInstruction(
                 bus,
                 level,
                 streamer,
@@ -161,7 +161,7 @@ public sealed partial class RoomPlmSystem
 
         if (!door.InitialDrawCompleted)
         {
-            DrawRomInstruction(
+            DrawPlmInstruction(
                 bus,
                 level,
                 streamer,

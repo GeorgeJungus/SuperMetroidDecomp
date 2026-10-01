@@ -19,6 +19,25 @@ internal static class RomDecompressionVerification
         byte[] bytes = encoded.ToArray();
         var bus = new StreamBus(bytes);
         RomDataReader.Decompress(new StreamBus([0, 1, 0xff]), StreamBus.Start, 3);
+        var fixedBankBus = new StreamBus([0x12, 0x34, 0x56, 0x78]);
+        if (!RomDataReader.ReadFixedBank(fixedBankBus, StreamBus.Start, 4)
+                .SequenceEqual(new byte[] { 0x12, 0x34, 0x56, 0x78 }) ||
+            fixedBankBus.Reads != 4)
+            throw new InvalidDataException("Fixed-bank import did not use the typed cartridge source.");
+        RejectRange(() => RomDataReader.ReadFixedBank(
+            new StreamBus([0x12, 0x34, 0x56, 0x78, 0x9a]), StreamBus.Start, 5));
+        var wordBus = new StreamBus([0x12, 0x34]);
+        if (RomDataReader.ReadWordFixedBank(wordBus, StreamBus.Start) != 0x3412 ||
+            wordBus.Reads != 2)
+            throw new InvalidDataException("16-bit word import did not use the typed cartridge source.");
+        RejectRange(() => RomDataReader.ReadWordFixedBank(new StreamBus([0x12, 0x34]),
+            StreamBus.Start + 3));
+        var longPointerBus = new StreamBus([0x12, 0x34, 0x56]);
+        if (RomDataReader.ReadLongFixedBank(longPointerBus, StreamBus.Start) != 0x563412 ||
+            longPointerBus.Reads != 3)
+            throw new InvalidDataException("24-bit pointer import did not use the typed cartridge source.");
+        RejectRange(() => RomDataReader.ReadLongFixedBank(
+            new StreamBus([0x12, 0x34, 0x56]), StreamBus.Start + 2));
         long before = GC.GetAllocatedBytesForCurrentThread();
         byte[] output = RomDataReader.Decompress(bus, StreamBus.Start, bytes.Length);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -58,13 +77,21 @@ internal static class RomDecompressionVerification
         throw new InvalidDataException("Malformed/truncated compressed stream was accepted.");
     }
 
-    private sealed class StreamBus(byte[] bytes) : ISnesAddressSpace
+    private static void RejectRange(Action action)
+    {
+        try { action(); }
+        catch (ArgumentOutOfRangeException) { return; }
+        throw new InvalidDataException("Fixed-bank cartridge import crossed into a mutable low window.");
+    }
+
+    private sealed class StreamBus(byte[] bytes) : ISnesAddressSpace, IImportCartridgeSource
     {
         // Deliberately cross xx:FFFF -> (xx+1):8000 inside the first literal run.
         public const int Start = 0x94fffc;
         private SnesAddress next = SnesAddress.FromBusAddress(Start);
         public int Reads { get; private set; }
-        public byte ReadByte(int address)
+        public static byte ReadByte(int address) => throw new InvalidOperationException("Decompression must use the typed cartridge source.");
+        public byte ReadCartridgeByte(int address)
         {
             if (address != (int)next || Reads >= bytes.Length)
                 throw new InvalidDataException("Reader crossed the stream boundary or changed LoROM traversal.");

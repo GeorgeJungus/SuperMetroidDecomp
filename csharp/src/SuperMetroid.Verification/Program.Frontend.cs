@@ -12,18 +12,18 @@ internal static partial class Program
 {
 static void VerifyLoRomCrossBankCompressedData()
 {
-    var rom = new byte[SuperMetroidAddressSpace.RetailRomByteCount];
+    var rom = new byte[SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.RetailRomByteCount];
 
     // The four-byte literal begins at $94:FFFC. Its final byte is $94:FFFF and the $FF
     // terminator is the physically adjacent byte at $95:8000. This is the same bank-cross
     // shape used by the real title graphics stream, reduced to a six-byte fixture.
     byte[] compressed = [0x03, 0x11, 0x22, 0x33, 0x44, 0xff];
-    int beforeCrossing = SuperMetroidAddressSpace.ToRomOffset(0x94fffc);
-    int afterCrossing = SuperMetroidAddressSpace.ToRomOffset(0x958000);
+    int beforeCrossing = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.ToRomOffset(0x94fffc);
+    int afterCrossing = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.ToRomOffset(0x958000);
     compressed.AsSpan(0, 4).CopyTo(rom.AsSpan(beforeCrossing));
     compressed.AsSpan(4, 2).CopyTo(rom.AsSpan(afterCrossing));
 
-    var bus = new SuperMetroidAddressSpace(rom);
+    var bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
     byte[] output = RomDataReader.Decompress(bus, 0x94fffc, maximumCompressedBytes: 16);
     AssertEqual(4, output.Length, "cross-bank decompressed length");
     AssertEqual(0x11, output[0], "cross-bank first literal");
@@ -188,7 +188,7 @@ static void VerifyBgPriorityPlaneRendering()
 
 static void VerifyFileSelectFreshSaveTilemap()
 {
-    var rom = new byte[SuperMetroidAddressSpace.RetailRomByteCount];
+    var rom = new byte[SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.RetailRomByteCount];
 
     // FileSelectMenuState also loads the labels surrounding NO DATA. Empty streams are
     // sufficient for this focused fixture, but each one still needs the native $FFFF
@@ -251,27 +251,20 @@ static void VerifyFileSelectFreshSaveTilemap()
     for (int index = 0; index < noDataWords.Length; index++)
         WriteRomWord(rom, 0x810000 | (FileSelectTilemaps.NoData + index * 2), noDataWords[index]);
 
-    // Give PackMapToSave a minimal but nontrivial native table: two Crateria bytes at
-    // sparse unpacked offsets become compressed bytes $10/$11. Areas one through five
-    // retain zero counts in this focused fixture. This proves SRAM persists the packed
-    // representation and ReadSlot reconstructs the seven-plane domain representation.
-    rom[SuperMetroidAddressSpace.ToRomOffset(0x818131)] = 2;
-    WriteRomWord(rom, 0x818138, 0x0010);
-    WriteRomWord(rom, 0x8182d6, 0x8400);
-    rom[SuperMetroidAddressSpace.ToRomOffset(0x818400)] = 0x00;
-    rom[SuperMetroidAddressSpace.ToRomOffset(0x818401)] = 0x84;
-
+    // Use two sparse bytes that the real compiled Crateria codec exports. This proves SRAM
+    // persists the packed representation and ReadSlot reconstructs the seven-plane domain
+    // representation without allowing a synthetic ROM to redefine fixed codec metadata.
     var exploredMap = new byte[
         Bank80SystemState.ExploredMapAreaCount *
         Bank80SystemState.ExploredMapBytesPerArea];
-    exploredMap[0x00] = 0x80;
+    exploredMap[0x07] = 0x80;
     exploredMap[0x84] = 0x04;
     var usedSaveStations = new byte[Bank80SystemState.UsedSaveStationByteCount];
     usedSaveStations[0] = 0x01;
     var mapStations = new byte[Bank80SystemState.MapStationByteCount];
     mapStations[0] = 0xff;
 
-    var addressSpace = new SuperMetroidAddressSpace(rom);
+    var addressSpace = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
     var menu = new FileSelectMenuState(addressSpace);
     ReadOnlySpan<ushort> tilemap = menu.BackgroundTilemap;
 
@@ -328,7 +321,7 @@ static void VerifyFileSelectFreshSaveTilemap()
     AssertEqual(0, saved.SaveStation, "Ceres checkpoint saved load station");
     AssertEqual(0x01, saved.UsedSaveStationBytes[0], "used Crateria save-station bit");
     AssertEqual(0xff, saved.MapStationBytes[0], "Crateria map-station byte");
-    AssertEqual(0x80, saved.ExploredMapBytes[0x00], "unpacked explored-map byte zero");
+    AssertEqual(0x80, saved.ExploredMapBytes[0x07], "unpacked explored-map first exported byte");
     AssertEqual(0x04, saved.ExploredMapBytes[0x84], "unpacked explored-map sparse byte");
 
     var savedMenu = new FileSelectMenuState(addressSpace);
@@ -445,7 +438,7 @@ static void VerifySavedGameLoadAppearance()
         return;
     }
 
-    var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+    var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
     var saveRam = new SuperMetroidSaveRam(bus);
     saveRam.SaveSlot(0, new SuperMetroidSaveSnapshot
     {
@@ -579,7 +572,7 @@ static void VerifyCinematicPaletteFader()
 
 static void VerifyDemoInputObject()
 {
-    var rom = new byte[SuperMetroidAddressSpace.RetailRomByteCount];
+    var rom = new byte[SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.RetailRomByteCount];
     int objectAddress = DemoInputRomData.BankBase | DemoInputRomData.IntroMotherBrain.Object;
     WriteRomWord(rom, objectAddress, DemoInputRomData.Routines.NoOp); // Initializer: RTS.
     WriteRomWord(rom, objectAddress + 2, DemoInputRomData.Routines.NoOp); // Pre-instruction: RTS.
@@ -607,7 +600,7 @@ static void VerifyDemoInputObject()
             words[index]);
 
     var demo = new DemoInputState();
-    var bus = new SuperMetroidAddressSpace(rom);
+    var bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
     demo.Clear();
     demo.Enable();
     demo.LoadObject(bus, DemoInputRomData.IntroMotherBrain.Object);
@@ -643,7 +636,7 @@ static void VerifyDemoInputObject()
     if (File.Exists(retailPath))
     {
         var retailDemo = new DemoInputState();
-        var retailBus = new SuperMetroidAddressSpace(File.ReadAllBytes(retailPath));
+        var retailBus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(File.ReadAllBytes(retailPath));
         retailDemo.Enable();
         retailDemo.LoadObject(retailBus, DemoInputRomData.IntroMotherBrain.Object);
         for (int frame = 0; frame < elapsed; frame++)
@@ -671,7 +664,7 @@ static void VerifyDemoInputObject()
     WriteRomWord(rom, 0x918722, DemoInputRomData.Routines.NoOp);
     WriteRomWord(rom, 0x918724, 0x8700);
 
-    bus = new SuperMetroidAddressSpace(rom);
+    bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
     demo.Clear();
     demo.Enable();
     demo.LoadObject(bus, 0x8720);
@@ -695,7 +688,7 @@ static void VerifyDemoInputObject()
     WriteRomWord(rom, 0x918734, 0x8750);
     WriteRomWord(rom, 0x918750, 0x8739);
     WriteRomWord(rom, 0x918752, DemoInputRomData.Instructions.Delete);
-    bus = new SuperMetroidAddressSpace(rom);
+    bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
     demo.Clear();
     demo.Enable();
     demo.LoadObject(bus, 0x8730);
@@ -716,7 +709,7 @@ static void VerifyDemoInputObject()
 
 static void WriteRomWord(byte[] rom, int snesAddress, ushort value)
 {
-    int offset = SuperMetroidAddressSpace.ToRomOffset(snesAddress);
+    int offset = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.ToRomOffset(snesAddress);
     rom[offset] = unchecked((byte)value);
     rom[offset + 1] = unchecked((byte)(value >> 8));
 }

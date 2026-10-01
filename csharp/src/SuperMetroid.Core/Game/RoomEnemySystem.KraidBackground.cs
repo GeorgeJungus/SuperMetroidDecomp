@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Rom;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Game;
 
@@ -13,14 +13,10 @@ public sealed partial class RoomEnemySystem
     /// <summary>Ports the working-map construction performed by <c>$A7:AAC6</c>.</summary>
     private void InitializeKraidBackground(KraidEnemyState state)
     {
-        byte[] upper = RomDataReader.Decompress(
-            _bus!,
-            KraidBackgroundRomData.UpperTilemap,
-            KraidBackgroundRomData.DecompressedTilemapBytes);
-        byte[] lower = RomDataReader.Decompress(
-            _bus!,
-            KraidBackgroundRomData.LowerTilemap,
-            KraidBackgroundRomData.DecompressedTilemapBytes);
+        KraidBackgroundArtwork art = TileArtwork?.KraidBackground ?? throw new InvalidOperationException(
+            "Kraid BG2 requires installed enemy artwork.");
+        byte[] upper = art.Upper.Transfer.ToArray();
+        byte[] lower = art.Lower.Transfer.ToArray();
         if (upper.Length != KraidBackgroundRomData.DecompressedTilemapBytes ||
             lower.Length != KraidBackgroundRomData.DecompressedTilemapBytes)
         {
@@ -34,16 +30,17 @@ public sealed partial class RoomEnemySystem
         // The lower stream is decompressed directly over `$7E:2000-$2FFF`, which is also
         // Kraid's working tilemap. `$A7:AB19` then copies only its first $600 bytes upward
         // to `$2800` before the upper stream replaces `$2000-$27FF`. The untouched
-        // `$2E00-$2FFF` tail therefore remains lower-stream data. Clearing the managed
-        // buffer first left those eight rows as tile word zero; once growth raised BG2 and
+        // `$2E00-$2FFF` tail therefore remains lower-stream data. Priority is cleared only
+        // in the copied regions, not that untouched tail. Clearing the managed buffer
+        // first left those eight rows as tile word zero; once growth raised BG2 and
         // enabled priority, character zero became a conspicuous repeated rectangle above
         // Kraid's head.
         for (int word = 0; word < KraidBackgroundRomData.WorkingTilemapWords; word++)
-            working[word] = WithoutKraidBg2Priority(ReadLittleEndianWord(lower, word));
+            working[word] = ReadLittleEndianWord(lower, word);
         for (int word = 0; word < KraidBackgroundRomData.LowerSourceCopyWords; word++)
         {
             working[KraidBackgroundRomData.WorkingLowerHalfWord + word] =
-                working[word];
+                WithoutKraidBg2Priority(working[word]);
         }
         for (int word = 0; word < KraidBackgroundRomData.VisiblePageWords; word++)
             working[word] = WithoutKraidBg2Priority(ReadLittleEndianWord(upper, word));
@@ -82,15 +79,39 @@ public sealed partial class RoomEnemySystem
     /// </summary>
     private void TransferKraidHeadTilemap(KraidEnemyState state, ushort sourcePointer)
     {
-        Span<ushort> working = state.BackgroundTilemapWords;
-        int sourceAddress = KraidBackgroundRomData.EnemyBankBase | sourcePointer;
-        for (int word = 0; word < KraidBackgroundRomData.HeadTilemapWords; word++)
-            working[word] = ReadWord(_bus!, sourceAddress + word * 2);
+        ReadOnlySpan<ushort> source;
+        if (sourcePointer >= KraidBackgroundRomData.HeadRomWindowStart)
+        {
+            KraidBackgroundArtwork art = TileArtwork?.KraidBackground
+                ?? throw new InvalidDataException("Installed enemy artwork has no Kraid BG2 tilemaps.");
+            source = art.HeadWords(sourcePointer);
+        }
+        else
+        {
+            // Supported native low-half pointers alias live WRAM, not immutable
+            // head art. Preserve that exceptional cartridge behavior exactly.
+            var alias = new ushort[KraidBackgroundRomData.HeadTilemapWords];
+            int sourceAddress = KraidBackgroundRomData.NativeBank | sourcePointer;
+            for (int word = 0; word < KraidBackgroundRomData.HeadTilemapWords; word++)
+                alias[word] = SnesWorkRam.ReadWord(EnemyWorkMemory, sourceAddress + word * 2);
+            source = alias;
+        }
+        // $A7:AF5D queues this source directly to VRAM. Mirroring it into the
+        // body's WRAM map changes later growth/sink uploads and is not native behavior.
         _vram!.ExecuteWordTransfer(
-            working[..KraidBackgroundRomData.HeadTilemapWords],
+            source,
             KraidBackgroundRomData.LiveBg2TilemapWord,
             wordIncrement: 1);
         state.HeadTilemapUploadCount++;
+    }
+
+    /// <summary>Uploads the fixed 4-bpp room backdrop characters at the native VRAM word.</summary>
+    private void UploadKraidRoomBackgroundTiles()
+    {
+        KraidBackgroundArtwork art = TileArtwork?.KraidBackground
+            ?? throw new InvalidDataException("Installed enemy artwork has no Kraid background characters.");
+        art.RoomBackgroundTiles.LoadTo(_vram!,
+            KraidBackgroundRomData.RoomBackgroundTileVramWord * sizeof(ushort));
     }
 
     /// <summary>Ports <c>$A7:AD3A</c>'s priority-bit pass before second phase.</summary>

@@ -1,3 +1,5 @@
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -247,7 +249,7 @@ internal static partial class Program
             level,
             streamer,
             new SnesVram(),
-            population,
+            RoomPlmPopulationImporter.Read(bus, population),
             system,
             areaIndex: AreaId.Crateria,
             getSamus: () => samus,
@@ -290,25 +292,11 @@ internal static partial class Program
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ]);
 
-        // Both dynamic animation tables select one-block draw records for slot zero.
-        bus.WriteBytes(0x84e05f, [0x00, 0xe5]);
-        bus.WriteBytes(0x84e077, [0x06, 0xe5]);
-        WriteOneBlockDraw(bus, 0xe500, 0xb08e);
-        WriteOneBlockDraw(bus, 0xe506, 0xb08f);
-
-        WriteOneBlockDraw(bus, 0xa2b5, 0x00ff);
-        WriteOneBlockDraw(bus, 0xa2c7, 0xc090);
-        WriteOneBlockDraw(bus, 0xa2cd, 0xc091);
-        WriteOneBlockDraw(bus, 0xa2d3, 0xc092);
-        WriteOneBlockDraw(bus, 0xa2d9, 0x0093);
-        for (int kind = 0; kind < 4; kind++)
-        {
-            WriteOneBlockDraw(bus, 0xa2df + kind * 12, unchecked((ushort)(0xb080 + kind * 2)));
-            WriteOneBlockDraw(bus, 0xa2e5 + kind * 12, unchecked((ushort)(0xb081 + kind * 2)));
-        }
+        // Permanent-item draw words and dynamic-slot selections are now compiled.
+        // Do not seed their old ROM ranges: the ordinary pickup suite should fail if
+        // production ever accidentally returns to those presentation reads.
         for (int frame = 0; frame < 3; frame++)
         {
-            WriteOneBlockDraw(bus, 0xa3dd + frame * 6, unchecked((ushort)(0xc0a0 + frame)));
             WriteOneBlockDraw(bus, 0xa345 + frame * 6, unchecked((ushort)(0xc0b0 + frame)));
         }
     }
@@ -560,7 +548,7 @@ internal static partial class Program
         string romPath = Path.GetFullPath("Super Metroid.smc");
         if (File.Exists(romPath))
         {
-            var retailBus = new SuperMetroidAddressSpace(File.ReadAllBytes(romPath));
+            var retailBus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(File.ReadAllBytes(romPath));
             for (byte messageId = 1; messageId <= 26; messageId++)
             {
                 var retailMessage = new GameplayMessageBoxState();
@@ -607,9 +595,13 @@ internal static partial class Program
             EquippedItems = (ushort)SamusEquipmentFlags.VariaSuit,
             CollectedItems = (ushort)SamusEquipmentFlags.VariaSuit,
         };
-        SamusState.LoadPowerSuitPalette(bus, cgram);
+        SamusSuitColorCatalog suitColors = SamusSuitColorCatalog.Load(
+            new MemoryStream(SuperMetroid.AssetExtraction.SamusSuitColorExtractor.Extract(bus)));
+        samus.SuitColors = suitColors;
+        SamusState.LoadPowerSuitPalette(bus, cgram, suitColors);
 
         var pickup = new SamusSuitPickupState();
+        var curveGuard = new SuitPickupBeamCurveReadGuard(bus);
         pickup.Begin(bus, samus, layer1X: 0x0100, layer1Y: 0x0200,
             SamusSuitPickupKind.Varia);
         AssertTrue(pickup.IsActive, "Varia transformation starts after message return");
@@ -629,7 +621,7 @@ internal static partial class Program
         SamusSuitPickupRenderer.Composite(pixels, pickup);
         AssertEqual(default(SuperMetroid.Core.Assets.Rgba32), pixels[0],
             "initial inverted suit window applies no fixed color");
-        pickup.Step(bus, samus, cgram);
+        pickup.Step(curveGuard, samus, cgram);
         AssertEqual((ushort)0x7878, pickup.WindowTable[0],
             "stage zero narrows first top scanline");
         AssertEqual((ushort)0x7878, pickup.WindowTable[255],
@@ -647,7 +639,7 @@ internal static partial class Program
         bool observedReveal = false;
         while (pickup.IsActive && transformationFrames < 2000)
         {
-            pickup.Step(bus, samus, cgram);
+            pickup.Step(curveGuard, samus, cgram);
             transformationFrames++;
             if (!observedReveal && pickup.Substate == 4)
             {
@@ -663,6 +655,8 @@ internal static partial class Program
         AssertTrue(!samus.InputLocked, "suit transformation cleanup unlocks input");
         AssertTrue(transformationFrames < 2000,
             "suit transformation terminates without a host timeout");
+        AssertEqual(0, curveGuard.ForbiddenReadAttempts,
+            "production suit transformation performs no beam-curve ROM reads");
 
         // Gravity has priority when both suit bits are equipped, matching `$91:DEBA`.
         samus.EquippedItems |= (ushort)SamusEquipmentFlags.GravitySuit;
@@ -707,38 +701,18 @@ internal static partial class Program
 
     private static void SeedPermanentItemMessageBoxRom(TestAddressSpace bus)
     {
-        const int definitions = 0x85869b;
-        // ID 1: small Energy Tank message, one 64-byte content row.
-        WriteWord(bus, definitions + 0, 0x8436);
-        WriteWord(bus, definitions + 2, 0x8289);
-        WriteWord(bus, definitions + 4, 0x9000);
-        // ID 2: large Missile message, four 64-byte content rows.
-        WriteWord(bus, definitions + 6, 0x83c5);
-        WriteWord(bus, definitions + 8, 0x825a);
-        WriteWord(bus, definitions + 10, 0x9040);
-        // Only ID 3's content pointer is needed to delimit ID 2.
-        WriteWord(bus, definitions + 16, 0x9140);
-
-        // ID $14: retail map-station layout -- small border, three content rows.
-        int message20 = definitions + 19 * 6;
-        WriteWord(bus, message20 + 0, 0x8436);
-        WriteWord(bus, message20 + 2, 0x8289);
-        WriteWord(bus, message20 + 4, 0x9200);
-        // ID $15's content pointer delimits message $14 at three rows ($C0 bytes).
-        WriteWord(bus, message20 + 10, 0x92c0);
-
         for (int word = 0; word < 32; word++)
         {
             WriteWord(bus, 0x858000 + word * 2, 0x3801);
             WriteWord(bus, 0x858040 + word * 2, 0x3801);
-            WriteWord(bus, 0x859000 + word * 2, 0x3801);
+            WriteWord(bus, 0x85877f + word * 2, 0x3801);
         }
         for (int word = 0; word < 128; word++)
-            WriteWord(bus, 0x859040 + word * 2, 0x3801);
+            WriteWord(bus, 0x8587bf + word * 2, 0x3801);
         for (int row = 0; row < 3; row++)
         {
             for (int word = 0; word < 32; word++)
-                WriteWord(bus, 0x859200 + (row * 32 + word) * 2, (ushort)(0x3820 + row));
+                WriteWord(bus, 0x85917f + (row * 32 + word) * 2, (ushort)(0x3820 + row));
         }
     }
 

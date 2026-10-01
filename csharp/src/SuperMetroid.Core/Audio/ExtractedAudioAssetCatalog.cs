@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace SuperMetroid.Core.Audio;
 
@@ -12,16 +13,32 @@ public sealed class ExtractedAudioAssetCatalog
     public const string ManifestFileName = "audio-manifest.json";
     private readonly IReadOnlyDictionary<int, byte[]> streams;
     private readonly IReadOnlyDictionary<int, ManagedPcmSampleBank> sampleBanks;
+    private readonly IReadOnlyDictionary<int, IReadOnlyList<AudioInstrumentMetadata>>
+        instrumentBanks;
+    private readonly IReadOnlyDictionary<int, AudioBankMetadata> musicBanks;
+    private readonly IReadOnlyList<AudioSoundProgramMetadata> soundPrograms;
+    private readonly IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries;
     private readonly int canonicalSampleCount;
+    private readonly string contentIdentity;
 
     private ExtractedAudioAssetCatalog(
         IReadOnlyDictionary<int, byte[]> streams,
         IReadOnlyDictionary<int, ManagedPcmSampleBank> sampleBanks,
-        int canonicalSampleCount)
+        IReadOnlyDictionary<int, IReadOnlyList<AudioInstrumentMetadata>> instrumentBanks,
+        IReadOnlyDictionary<int, AudioBankMetadata> musicBanks,
+        IReadOnlyList<AudioSoundProgramMetadata> soundPrograms,
+        IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries,
+        int canonicalSampleCount,
+        string contentIdentity)
     {
         this.streams = streams;
         this.sampleBanks = sampleBanks;
+        this.instrumentBanks = instrumentBanks;
+        this.musicBanks = musicBanks;
+        this.soundPrograms = soundPrograms;
+        this.soundLibraries = soundLibraries;
         this.canonicalSampleCount = canonicalSampleCount;
+        this.contentIdentity = contentIdentity;
     }
 
     /// <summary>Number of physical WAV assets after logical deduplication.</summary>
@@ -29,6 +46,13 @@ public sealed class ExtractedAudioAssetCatalog
 
     /// <summary>Total source-number aliases exposed across common and music banks.</summary>
     public int SourceMappingCount => sampleBanks.Values.Sum(bank => bank.Samples.Count);
+
+    /// <summary>
+    /// Stable SHA-256 identity of the validated selected manifest. The canonical JSON contains
+    /// every upload/WAV hash plus all editable routing, instrument, music, and SFX definitions,
+    /// so formatting-only changes do not alter this value while any audible edit does.
+    /// </summary>
+    public string ContentIdentity => contentIdentity;
 
     /// <summary>Loads and validates every stream named by an extracted manifest.</summary>
     public static ExtractedAudioAssetCatalog Load(string audioDirectory)
@@ -79,6 +103,8 @@ public sealed class ExtractedAudioAssetCatalog
         Dictionary<string, ManagedPcmSample> canonicalSamples =
             LoadCanonicalSamples(root, manifest.CanonicalSamples);
         Dictionary<int, ManagedPcmSampleBank> banks = [];
+        Dictionary<int, IReadOnlyList<AudioInstrumentMetadata>> instruments = [];
+        Dictionary<int, AudioBankMetadata> musicBanks = [];
         foreach (AudioBankMetadata bank in manifest.Banks)
         {
             AudioUploadAssetDefinition definition = AudioAssetCatalogData.All.SingleOrDefault(
@@ -120,6 +146,11 @@ public sealed class ExtractedAudioAssetCatalog
             }
             if (!banks.TryAdd(bank.SnesAddress, new ManagedPcmSampleBank(bank.Name, bank.SnesAddress, sources, loopEntries)))
                 throw new InvalidDataException($"Audio manifest repeats sample bank address ${bank.SnesAddress:X6}.");
+            if (!instruments.TryAdd(bank.SnesAddress, ValidateInstruments(bank)))
+                throw new InvalidDataException($"Audio manifest repeats instrument bank address ${bank.SnesAddress:X6}.");
+            ValidateMusicBank(bank);
+            if (!musicBanks.TryAdd(bank.SnesAddress, bank))
+                throw new InvalidDataException($"Audio manifest repeats music bank address ${bank.SnesAddress:X6}.");
         }
         int[] missingBanks = AudioAssetCatalogData.All
             .Select(definition => definition.SnesAddress)
@@ -142,7 +173,44 @@ public sealed class ExtractedAudioAssetCatalog
             throw new InvalidDataException(
                 $"Audio manifest contains unreferenced canonical samples: {string.Join(", ", unreferenced)}.");
         }
-        return new ExtractedAudioAssetCatalog(loaded, banks, canonicalSamples.Count);
+        (IReadOnlyList<AudioSoundProgramMetadata> soundPrograms,
+            IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries) =
+            ValidateSoundDefinitions(manifest);
+        return new ExtractedAudioAssetCatalog(
+            loaded,
+            banks,
+            instruments,
+            musicBanks,
+            soundPrograms,
+            soundLibraries,
+            canonicalSamples.Count,
+            ComputeContentIdentity(manifest));
+    }
+
+    private static string ComputeContentIdentity(AudioAssetManifest manifest) =>
+        Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(manifest, AudioAssetJson.Options)));
+
+    /// <summary>
+    /// Validates immutable stock audio first, then selects a complete compatible catalog from
+    /// the persistent override directory when one exists. An invalid override never silently
+    /// falls back to stock, and a valid override never conceals broken stock installation data.
+    /// </summary>
+    public static ExtractedAudioAssetCatalog Load(string stockDirectory, string overrideDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(overrideDirectory);
+        string stockRoot = Path.GetFullPath(stockDirectory);
+        string overrideRoot = Path.GetFullPath(overrideDirectory);
+        ExtractedAudioAssetCatalog stock = Load(stockRoot);
+        string overrideManifestPath = Path.Combine(overrideRoot, ManifestFileName);
+        if (!File.Exists(overrideManifestPath))
+            return stock;
+
+        AudioAssetManifest stockManifest = ReadManifest(stockRoot);
+        AudioAssetManifest overrideManifest = ReadManifest(overrideRoot);
+        ValidateOverrideCompatibility(stockManifest, overrideManifest, overrideManifestPath);
+        return Load(overrideRoot);
     }
 
     /// <summary>Returns the exact terminated upload stream for a cartridge command.</summary>
@@ -158,6 +226,73 @@ public sealed class ExtractedAudioAssetCatalog
             ? bank
             : throw new InvalidDataException(
                 $"Audio command references unmapped PCM bank address ${snesAddress:X6}.");
+
+    /// <summary>
+    /// Returns the editable instrument table installed after the corresponding opaque
+    /// upload. The ordered records retain the SPC driver's native six-byte identities.
+    /// </summary>
+    public IReadOnlyList<AudioInstrumentMetadata> GetInstrumentBank(int snesAddress) =>
+        instrumentBanks.TryGetValue(snesAddress, out IReadOnlyList<AudioInstrumentMetadata>? bank)
+            ? bank
+            : throw new InvalidDataException(
+                $"Audio command references unmapped instrument bank address ${snesAddress:X6}.");
+
+    /// <summary>Returns the decoded authored music definitions installed by one upload.</summary>
+    public AudioBankMetadata GetMusicBank(int snesAddress) =>
+        musicBanks.TryGetValue(snesAddress, out AudioBankMetadata? bank)
+            ? bank
+            : throw new InvalidDataException(
+                $"Audio command references unmapped music bank address ${snesAddress:X6}.");
+
+    /// <summary>Decoded, address-stable authored SFX channel programs.</summary>
+    public IReadOnlyList<AudioSoundProgramMetadata> SoundPrograms => soundPrograms;
+
+    /// <summary>Stable SFX command IDs and their compiled routing/allocation metadata.</summary>
+    public IReadOnlyList<AudioSoundLibraryMetadata> SoundLibraries => soundLibraries;
+
+    private static System.Collections.ObjectModel.ReadOnlyCollection<AudioInstrumentMetadata>
+        ValidateInstruments(
+        AudioBankMetadata bank)
+    {
+        if (bank.Instruments.Count != SpcDriverData.Ram.InstrumentCount)
+        {
+            throw new InvalidDataException(
+                $"Audio bank '{bank.Name}' defines {bank.Instruments.Count} instruments; " +
+                $"expected {SpcDriverData.Ram.InstrumentCount}.");
+        }
+
+        Dictionary<int, AudioInstrumentMetadata> byId = [];
+        foreach (AudioInstrumentMetadata instrument in bank.Instruments)
+        {
+            if ((uint)instrument.Instrument >= SpcDriverData.Ram.InstrumentCount)
+            {
+                throw new InvalidDataException(
+                    $"Audio bank '{bank.Name}' instrument {instrument.Instrument} is outside " +
+                    $"0..{SpcDriverData.Ram.InstrumentCount - 1}.");
+            }
+            if (instrument.UsesNoise !=
+                ((instrument.SourceOrNoiseRate & SpcDriverData.Instruments.NoiseMarker) != 0))
+            {
+                throw new InvalidDataException(
+                    $"Audio bank '{bank.Name}' instrument {instrument.Instrument} has inconsistent " +
+                    "usesNoise and sourceOrNoiseRate fields.");
+            }
+            if (!byId.TryAdd(instrument.Instrument, instrument))
+            {
+                throw new InvalidDataException(
+                    $"Audio bank '{bank.Name}' repeats instrument {instrument.Instrument}.");
+            }
+        }
+
+        var ordered = new AudioInstrumentMetadata[SpcDriverData.Ram.InstrumentCount];
+        for (int instrument = 0; instrument < ordered.Length; instrument++)
+        {
+            if (!byId.TryGetValue(instrument, out AudioInstrumentMetadata? definition))
+                throw new InvalidDataException($"Audio bank '{bank.Name}' omits instrument {instrument}.");
+            ordered[instrument] = definition;
+        }
+        return Array.AsReadOnly(ordered);
+    }
 
     private static Dictionary<string, ManagedPcmSample> LoadCanonicalSamples(
         string root,
@@ -200,6 +335,155 @@ public sealed class ExtractedAudioAssetCatalog
         return samples;
     }
 
+    private static void ValidateMusicBank(AudioBankMetadata bank)
+    {
+        if (bank.TrackPointers is null || bank.MusicTracks is null ||
+            bank.MusicPhrases is null || bank.MusicPrograms is null)
+            throw new InvalidDataException($"Audio bank '{bank.Name}' has an incomplete music catalog.");
+        if (bank.TrackPointers.Count != bank.MusicTracks.Count)
+        {
+            throw new InvalidDataException(
+                $"Audio bank '{bank.Name}' has {bank.TrackPointers.Count} track pointers but " +
+                $"{bank.MusicTracks.Count} decoded tracks.");
+        }
+        Dictionary<ushort, AudioMusicPhraseMetadata> phrases = [];
+        foreach (AudioMusicPhraseMetadata phrase in bank.MusicPhrases)
+        {
+            string expectedId = $"music-{bank.DataIndex:x2}-phrase-{phrase.Address:x4}";
+            if (phrase.Id != expectedId || !phrases.TryAdd(phrase.Address, phrase))
+                throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid phrase identity '{phrase.Id}'.");
+        }
+        Dictionary<ushort, AudioMusicProgramMetadata> programs = [];
+        foreach (AudioMusicProgramMetadata program in bank.MusicPrograms)
+        {
+            string expectedId = $"music-{bank.DataIndex:x2}-program-{program.Address:x4}";
+            if (program.Id != expectedId || !programs.TryAdd(program.Address, program))
+                throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid program identity '{program.Id}'.");
+        }
+        for (int trackIndex = 0; trackIndex < bank.MusicTracks.Count; trackIndex++)
+        {
+            AudioMusicTrackMetadata track = bank.MusicTracks[trackIndex];
+            string expectedId = $"music-{bank.DataIndex:x2}-track-{trackIndex:00}";
+            if (track.Track != trackIndex || track.Id != expectedId ||
+                track.Address != bank.TrackPointers[trackIndex])
+                throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid track identity '{track.Id}'.");
+            _ = SpcMusicDefinitionCodec.EncodeTrack(track);
+            foreach (AudioMusicTrackInstructionMetadata instruction in track.Instructions)
+            {
+                if (instruction.Operation == AudioMusicInstructionOperations.PlayPhrase &&
+                    !phrases.ContainsKey(instruction.Value))
+                {
+                    throw new InvalidDataException(
+                        $"Music track '{track.Id}' references missing phrase ${instruction.Value:X4}.");
+                }
+            }
+        }
+        foreach (AudioMusicProgramMetadata program in bank.MusicPrograms)
+        {
+            _ = SpcMusicDefinitionCodec.EncodeProgram(program);
+            foreach (AudioMusicInstructionMetadata instruction in program.Instructions)
+            {
+                if (instruction.Opcode != (byte)SpcMusicEffect.CallPattern)
+                    continue;
+                ushort target = unchecked((ushort)(
+                    instruction.Arguments[0] | (instruction.Arguments[1] << 8)));
+                if (!programs.ContainsKey(target))
+                {
+                    throw new InvalidDataException(
+                        $"Music program '{program.Id}' calls missing program ${target:X4}.");
+                }
+            }
+        }
+        _ = SpcMusicDefinitionCodec.CompileBank(bank);
+    }
+
+    private static (
+        IReadOnlyList<AudioSoundProgramMetadata> Programs,
+        IReadOnlyList<AudioSoundLibraryMetadata> Libraries) ValidateSoundDefinitions(
+        AudioAssetManifest manifest)
+    {
+        if (manifest.SoundPrograms is null)
+            throw new InvalidDataException("Audio manifest has no decoded sound-program catalog.");
+        if (manifest.SoundLibraries is null)
+            throw new InvalidDataException("Audio manifest has no sound-library catalog.");
+        Dictionary<string, AudioSoundProgramMetadata> programsById = new(StringComparer.Ordinal);
+        HashSet<ushort> addresses = [];
+        foreach (AudioSoundProgramMetadata program in manifest.SoundPrograms)
+        {
+            if (string.IsNullOrWhiteSpace(program.Id))
+                throw new InvalidDataException("Audio manifest contains a sound program with no stable ID.");
+            if (!programsById.TryAdd(program.Id, program))
+                throw new InvalidDataException($"Audio manifest repeats sound program ID '{program.Id}'.");
+            if (!addresses.Add(program.Address))
+                throw new InvalidDataException($"Audio manifest repeats sound program address ${program.Address:X4}.");
+            if (program.ByteCapacity <= 0 || program.Address + program.ByteCapacity > SpcDriverData.ApuRamSize)
+            {
+                throw new InvalidDataException(
+                    $"Audio sound program '{program.Id}' has invalid fixed slot " +
+                    $"${program.Address:X4}+{program.ByteCapacity}.");
+            }
+            _ = SpcSoundEffectProgramCodec.Encode(program);
+        }
+
+        if (manifest.SoundLibraries.Count != SpcDriverData.SoundEffects.LibraryCount)
+        {
+            throw new InvalidDataException(
+                $"Audio manifest defines {manifest.SoundLibraries.Count} SFX libraries; " +
+                $"expected {SpcDriverData.SoundEffects.LibraryCount}.");
+        }
+        for (int libraryIndex = 0; libraryIndex < manifest.SoundLibraries.Count; libraryIndex++)
+        {
+            AudioSoundLibraryMetadata library = manifest.SoundLibraries[libraryIndex];
+            if (library.Effects is null)
+                throw new InvalidDataException($"Audio SFX library {library.Library} has no effect list.");
+            if (library.Library != libraryIndex + 1)
+                throw new InvalidDataException($"Audio SFX library index {libraryIndex} is identified as {library.Library}.");
+            ushort[] expectedPointers = SpcSoundEffectTables.StreamPointerTables[libraryIndex];
+            byte[] expectedConfigurations = SpcSoundEffectTables.Configurations[libraryIndex];
+            if (library.Effects.Count != expectedPointers.Length)
+            {
+                throw new InvalidDataException(
+                    $"Audio SFX library {library.Library} defines {library.Effects.Count} effects; " +
+                    $"expected {expectedPointers.Length}.");
+            }
+            for (int effectIndex = 0; effectIndex < library.Effects.Count; effectIndex++)
+            {
+                AudioSoundEffectMetadata effect = library.Effects[effectIndex];
+                if (effect.ChannelPrograms is null)
+                    throw new InvalidDataException($"Audio effect '{effect.Id}' has no channel-program list.");
+                byte command = unchecked((byte)(effectIndex + 1));
+                string id = $"sfx-{library.Library}-{command:x2}";
+                if (effect.Command != command || effect.Id != id ||
+                    effect.StreamPointer != expectedPointers[effectIndex] ||
+                    effect.Configuration != expectedConfigurations[effectIndex])
+                {
+                    throw new InvalidDataException(
+                        $"Audio effect {library.Library}:${command:X2} changes compiled identity, " +
+                        "routing pointer, or voice-allocation configuration.");
+                }
+                int channelCount = SpcSoundEffectTables.GetVoiceCount(
+                    libraryIndex,
+                    effect.Configuration);
+                if (effect.ChannelPrograms.Count != channelCount)
+                {
+                    throw new InvalidDataException(
+                        $"Audio effect '{effect.Id}' names {effect.ChannelPrograms.Count} channel programs; " +
+                        $"its compiled allocation requires {channelCount}.");
+                }
+                foreach (string programId in effect.ChannelPrograms)
+                {
+                    if (!programsById.ContainsKey(programId))
+                    {
+                        throw new InvalidDataException(
+                            $"Audio effect '{effect.Id}' references unknown sound program '{programId}'.");
+                    }
+                }
+            }
+        }
+        return (Array.AsReadOnly(manifest.SoundPrograms.ToArray()),
+            Array.AsReadOnly(manifest.SoundLibraries.ToArray()));
+    }
+
     private static string ResolveContainedPath(string root, string relativePath)
     {
         if (Path.IsPathRooted(relativePath))
@@ -212,6 +496,95 @@ public sealed class ExtractedAudioAssetCatalog
             throw new FileNotFoundException($"Extracted audio stream '{path}' is missing.", path);
         return path;
     }
+
+    private static AudioAssetManifest ReadManifest(string root)
+    {
+        string path = Path.Combine(root, ManifestFileName);
+        return JsonSerializer.Deserialize<AudioAssetManifest>(
+            File.ReadAllText(path), AudioAssetJson.Options)
+            ?? throw new InvalidDataException($"Audio manifest '{path}' deserialized to null.");
+    }
+
+    private static void ValidateOverrideCompatibility(
+        AudioAssetManifest stock,
+        AudioAssetManifest selected,
+        string selectedPath)
+    {
+        if (selected.FormatVersion != stock.FormatVersion)
+        {
+            throw new InvalidDataException(
+                $"Audio override '{selectedPath}' uses format {selected.FormatVersion}; " +
+                $"installed stock uses format {stock.FormatVersion}.");
+        }
+        if (selected.Uploads.Count != stock.Uploads.Count ||
+            !selected.Uploads.Zip(stock.Uploads).All(pair => pair.First == pair.Second))
+        {
+            throw new InvalidDataException(
+                $"Audio override '{selectedPath}' changes opaque SPC uploads or their identity. " +
+                "Only decoded samples, instruments, and authored sequence definitions are replaceable.");
+        }
+        if (selected.Banks.Count != stock.Banks.Count)
+            throw new InvalidDataException($"Audio override '{selectedPath}' changes the bank catalog.");
+        for (int index = 0; index < stock.Banks.Count; index++)
+        {
+            AudioBankMetadata expected = stock.Banks[index];
+            AudioBankMetadata actual = selected.Banks[index];
+            if (actual.Name != expected.Name || actual.DataIndex != expected.DataIndex ||
+                actual.SnesAddress != expected.SnesAddress ||
+                !actual.TrackPointers.SequenceEqual(expected.TrackPointers) ||
+                actual.MusicTracks.Count != expected.MusicTracks.Count ||
+                !actual.MusicTracks.Zip(expected.MusicTracks).All(pair =>
+                    pair.First.Track == pair.Second.Track &&
+                    pair.First.Id == pair.Second.Id &&
+                    pair.First.Address == pair.Second.Address &&
+                    pair.First.ByteCapacity == pair.Second.ByteCapacity) ||
+                actual.MusicPhrases.Count != expected.MusicPhrases.Count ||
+                !actual.MusicPhrases.Zip(expected.MusicPhrases).All(pair =>
+                    pair.First.Id == pair.Second.Id &&
+                    pair.First.Address == pair.Second.Address &&
+                    pair.First.ChannelPrograms.SequenceEqual(
+                        pair.Second.ChannelPrograms, StringComparer.Ordinal)) ||
+                actual.MusicPrograms.Count != expected.MusicPrograms.Count ||
+                !actual.MusicPrograms.Zip(expected.MusicPrograms).All(pair =>
+                    pair.First.Id == pair.Second.Id &&
+                    pair.First.Address == pair.Second.Address &&
+                    pair.First.ByteCapacity == pair.Second.ByteCapacity) ||
+                actual.Samples.Count != expected.Samples.Count ||
+                !actual.Samples.Zip(expected.Samples).All(pair => pair.First == pair.Second))
+            {
+                throw new InvalidDataException(
+                    $"Audio override '{selectedPath}' changes routing or sample-source identity " +
+                    $"for stock bank '{expected.Name}'.");
+            }
+        }
+        if (selected.CanonicalSamples.Count != stock.CanonicalSamples.Count ||
+            !selected.CanonicalSamples.Select(sample => sample.Id).SequenceEqual(
+                stock.CanonicalSamples.Select(sample => sample.Id), StringComparer.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Audio override '{selectedPath}' changes stable canonical sample IDs.");
+        }
+        if (selected.SoundPrograms.Count != stock.SoundPrograms.Count ||
+            !selected.SoundPrograms.Zip(stock.SoundPrograms).All(pair =>
+                pair.First.Id == pair.Second.Id &&
+                pair.First.Address == pair.Second.Address &&
+                pair.First.ByteCapacity == pair.Second.ByteCapacity) ||
+            selected.SoundLibraries.Count != stock.SoundLibraries.Count ||
+            !selected.SoundLibraries.Zip(stock.SoundLibraries).All(pair =>
+                pair.First.Library == pair.Second.Library &&
+                pair.First.Effects.Count == pair.Second.Effects.Count &&
+                pair.First.Effects.Zip(pair.Second.Effects).All(effect =>
+                    effect.First.Command == effect.Second.Command &&
+                    effect.First.Id == effect.Second.Id &&
+                    effect.First.StreamPointer == effect.Second.StreamPointer &&
+                    effect.First.Configuration == effect.Second.Configuration &&
+                    effect.First.ChannelPrograms.SequenceEqual(
+                        effect.Second.ChannelPrograms, StringComparer.Ordinal))))
+        {
+            throw new InvalidDataException(
+                $"Audio override '{selectedPath}' changes compiled SFX routing metadata.");
+        }
+    }
 }
 
 /// <summary>Serializable root of the inspectable extracted-audio catalog.</summary>
@@ -220,9 +593,10 @@ public sealed record AudioAssetManifest(
     IReadOnlyList<AudioUploadManifestEntry> Uploads,
     IReadOnlyList<AudioCanonicalSampleMetadata> CanonicalSamples,
     IReadOnlyList<AudioBankMetadata> Banks,
+    IReadOnlyList<AudioSoundProgramMetadata> SoundPrograms,
     IReadOnlyList<AudioSoundLibraryMetadata> SoundLibraries)
 {
-    public const int CurrentFormatVersion = 2;
+    public const int CurrentFormatVersion = 4;
 }
 
 /// <summary>Manifest identity and integrity information for one opaque upload stream.</summary>
@@ -240,8 +614,48 @@ public sealed record AudioBankMetadata(
     byte DataIndex,
     int SnesAddress,
     IReadOnlyList<ushort> TrackPointers,
+    IReadOnlyList<AudioMusicTrackMetadata> MusicTracks,
+    IReadOnlyList<AudioMusicPhraseMetadata> MusicPhrases,
+    IReadOnlyList<AudioMusicProgramMetadata> MusicPrograms,
     IReadOnlyList<AudioInstrumentMetadata> Instruments,
     IReadOnlyList<AudioSampleMetadata> Samples);
+
+/// <summary>One numbered music track's top-level phrase-flow program.</summary>
+public sealed record AudioMusicTrackMetadata(
+    int Track,
+    string Id,
+    ushort Address,
+    int ByteCapacity,
+    IReadOnlyList<AudioMusicTrackInstructionMetadata> Instructions);
+
+/// <summary>One phrase-flow operation; repeat uses Target while other operations do not.</summary>
+public sealed record AudioMusicTrackInstructionMetadata(
+    string Operation,
+    ushort Value,
+    ushort? Target);
+
+/// <summary>Eight-channel routing table selected by a top-level track instruction.</summary>
+public sealed record AudioMusicPhraseMetadata(
+    string Id,
+    ushort Address,
+    IReadOnlyList<string?> ChannelPrograms);
+
+/// <summary>One bounded authored channel/subroutine program.</summary>
+public sealed record AudioMusicProgramMetadata(
+    string Id,
+    ushort Address,
+    int ByteCapacity,
+    IReadOnlyList<AudioMusicInstructionMetadata> Instructions);
+
+/// <summary>
+/// One channel command. Timing contains the optional length/articulation prefix; Arguments
+/// contains effect operands. Opcode is retained for exact lossless recompilation.
+/// </summary>
+public sealed record AudioMusicInstructionMetadata(
+    string Operation,
+    byte Opcode,
+    IReadOnlyList<byte> Timing,
+    IReadOnlyList<byte> Arguments);
 
 /// <summary>The six bytes consumed by the SPC driver's set-instrument command.</summary>
 public sealed record AudioInstrumentMetadata(
@@ -275,8 +689,25 @@ public sealed record AudioSoundLibraryMetadata(
     int Library,
     IReadOnlyList<AudioSoundEffectMetadata> Effects);
 
-/// <summary>Pointer and voice-allocation class for a one-based SFX command.</summary>
-public sealed record AudioSoundEffectMetadata(byte Command, ushort StreamPointer, byte Configuration);
+/// <summary>A bounded, address-stable resident SPC sound-effect channel program.</summary>
+public sealed record AudioSoundProgramMetadata(
+    string Id,
+    ushort Address,
+    int ByteCapacity,
+    IReadOnlyList<AudioSoundInstructionMetadata> Instructions);
+
+/// <summary>One named operation and its documented byte operands.</summary>
+public sealed record AudioSoundInstructionMetadata(
+    string Operation,
+    IReadOnlyList<byte> Arguments);
+
+/// <summary>Stable identity, routing and voice-allocation class for a one-based SFX command.</summary>
+public sealed record AudioSoundEffectMetadata(
+    byte Command,
+    string Id,
+    ushort StreamPointer,
+    byte Configuration,
+    IReadOnlyList<string> ChannelPrograms);
 
 internal static class AudioAssetJson
 {

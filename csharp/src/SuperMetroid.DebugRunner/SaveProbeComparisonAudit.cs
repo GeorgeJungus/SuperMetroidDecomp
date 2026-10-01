@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using System.Security.Cryptography;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
@@ -11,7 +12,7 @@ internal static class SaveProbeComparisonAudit
         if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(capture))) !=
             "7DF0EFBAE344C53029170497C3A575363CBFFED8704F910EF3CB6C7657698120")
             throw new InvalidDataException("Use the accepted save-probe v1 capture.");
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         int cases = 0, mismatches = 0;
         foreach (string line in File.ReadLines(capture).Skip(1))
         {
@@ -28,7 +29,7 @@ internal static class SaveProbeComparisonAudit
             var samus = new SamusState { Health = 99, MaxHealth = 99,
                 XPosition = (ushort)(center ? 136 : 132), YPosition = (ushort)(149 - gap),
                 Pose = SamusPoseIds.FacingRightNormalPose };
-            plms.LoadRoomPopulation(selected, level, streamer, new SnesVram(), RemoteItemFixtureData.PopulationPointer,
+            plms.LoadRoomPopulation(selected, level, streamer, new SnesVram(), RoomPlmPopulationImporter.Read(selected, RemoteItemFixtureData.PopulationPointer),
                 new Bank80SystemState(), areaIndex: AreaId.Crateria, getSamus: () => samus, isAreaTorizoDefeated: () => false);
             for (int i = 0; i < 256; i++) if (i != 168) { level.SetForegroundEntry(i, 0); level.SetBehavior(i, 0); }
             samus.Kinematics.XRadius = 5; samus.Kinematics.YRadius = 12;

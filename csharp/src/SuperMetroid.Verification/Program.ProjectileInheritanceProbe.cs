@@ -64,7 +64,7 @@ internal static partial class Program
 
     private static void VerifyProjectileInheritanceMovement()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var samus = new SamusState { XPosition = 64, YPosition = 64 };
         samus.Kinematics.XRadius = 5;
         samus.Kinematics.YRadius = 5;
@@ -101,7 +101,7 @@ internal static partial class Program
 
     private static void VerifyProjectileInheritanceRuntime(ushort weapon)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -158,10 +158,15 @@ internal static partial class Program
             "Input-locked projectile alpha still clears directional movement records");
     }
 
-    private sealed class ProjectileInheritanceProbeBus : ISnesAddressSpace
+    private sealed class ProjectileInheritanceProbeBus : ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
         private readonly Dictionary<int, byte> _bytes = new();
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address) => _bytes.GetValueOrDefault(address);
+        public byte ReadWorkRamByte(int address) => ReadByte(address);
+        public byte ReadSaveRamByte(int address) => throw new InvalidOperationException(
+            "Projectile inheritance probe must not read SRAM.");
         public void WriteByte(int address, byte value) => _bytes[address] = value;
         public ushort Word(int address) => (ushort)(ReadByte(address) | ReadByte(address + 1) << 8);
         public void Word(int address, ushort value)

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -15,6 +16,15 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed class SamusVisorPaletteState
 {
+    [NonSerialized] private SamusVisorColorCatalog? presentationColors;
+
+    /// <summary>Host-owned visor artwork, excluded from debugger-state serialization.</summary>
+    public SamusVisorColorCatalog? PresentationColors
+    {
+        get => presentationColors;
+        set => presentationColors = value;
+    }
+
     /// <summary>
     /// Native word at WRAM <c>$0A72</c>: low byte is the countdown and high byte is an
     /// even byte offset into the six-word visor table.
@@ -83,7 +93,11 @@ public sealed class SamusVisorPaletteState
         // admitted state, so it becomes five while the high table offset is retained.
         PackedTimerIndex |= SamusPaletteRomData.Visor.FrameDelay;
         byte sourceOffset = PaletteByteOffset;
-        ushort color = ReadWord(bus, SamusPaletteRomData.Visor.Colors + sourceOffset);
+        // An externally edited packed word can address bytes outside the six authored
+        // colors. Preserve the native address-space read in that exceptional case.
+        if (presentationColors is null ||
+            !presentationColors.TryResolveByteOffset(sourceOffset, out ushort color))
+            throw new InvalidDataException($"Visor palette offset {sourceOffset} has no installed color.");
         cgram.SetColor(
             SamusPaletteRomData.Common.SamusObjPaletteStart +
                 SamusPaletteRomData.Common.VisorColorOffset,
@@ -107,13 +121,6 @@ public sealed class SamusVisorPaletteState
             color);
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address)
-    {
-        SnesAddress source = SnesAddress.FromBusAddress(address);
-        return unchecked((ushort)(
-            bus.ReadByte((int)source) |
-            (bus.ReadByte((int)source.AddWithinBank(1)) << 8)));
-    }
 }
 
 /// <summary>Branch and packed-word witness from one native visor-palette call.</summary>

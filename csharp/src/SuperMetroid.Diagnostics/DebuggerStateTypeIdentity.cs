@@ -16,15 +16,24 @@ internal static class DebuggerStateTypeIdentity
     public static Type? Resolve(string name)
     {
         string[] identity = name.Split(',', 3, StringSplitOptions.TrimEntries);
+        if (identity.Length >= 2 && identity[1] == "SuperMetroid.Core" &&
+            identity[0] == "SuperMetroid.Core.Rendering.XrayGameplayRenderLayer")
+        {
+            // This source-only rename leaves every field and the portable layer-16
+            // envelope unchanged. Resolve both the object and its declaring-field
+            // identity so historical graphs retain exact composition data.
+            return typeof(SuperMetroid.Core.Rendering.GameplayColorMathRenderLayer);
+        }
         if (identity.Length >= 2 && identity[0] == LegacyRootName && identity[1] == LegacyAssemblyName)
             return typeof(DebuggerSaveStateStore).Assembly.GetType(LegacyRootName, throwOnError: true);
         if (name == RoomLoadCallbacksIdentity ||
             identity.Length >= 2 && identity[1] == "SuperMetroid.Core" &&
-            identity[0] is "SuperMetroid.Core.Runtime.SuperMetroidRuntime+<>c__DisplayClass443_0" or
+            identity[0] is "SuperMetroid.Core.Runtime.SuperMetroidRuntime+<>c__DisplayClass440_0" or
+                "SuperMetroid.Core.Runtime.SuperMetroidRuntime+<>c__DisplayClass443_0" or
                 "SuperMetroid.Core.Runtime.SuperMetroidRuntime+<>c__DisplayClass461_0" or
                 "SuperMetroid.Core.Runtime.SuperMetroidRuntime+<>c__DisplayClass463_0")
         {
-            // #391, #606, and v0.3.1 #609 captures retain the same room/runtime fields and named
+            // #350, #391, #606, and v0.3.1 #609 captures retain the same room/runtime fields and named
             // callback signatures. Their serialized fields/signatures are still checked
             // individually by the reader. Do not alias unknown legacy closures.
             var matches = typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime)

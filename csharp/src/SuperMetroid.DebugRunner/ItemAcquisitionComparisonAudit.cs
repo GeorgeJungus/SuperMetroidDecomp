@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using System.Security.Cryptography;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
@@ -11,7 +12,7 @@ internal static class ItemAcquisitionComparisonAudit
         if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(capture))) !=
             "AF61194A7FD39C287F711FA1518E48D03B11D51AA3EA85538634BF695C06B8A8")
             throw new InvalidDataException("Use the accepted item-acquisition v1 capture.");
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         int cases = 0, pickups = 0;
         foreach (string line in File.ReadLines(capture).Skip(1))
         {
@@ -32,7 +33,7 @@ internal static class ItemAcquisitionComparisonAudit
             var plms = new RoomPlmSystem();
             var streamer = level.CreateBackgroundStreamer();
             if (plms.LoadRoomPopulation(selected, level, streamer, new SnesVram(),
-                RemoteItemFixtureData.PopulationPointer, system, areaIndex: AreaId.Crateria,
+                RoomPlmPopulationImporter.Read(selected, RemoteItemFixtureData.PopulationPointer), system, areaIndex: AreaId.Crateria,
                 getSamus: () => samus, isAreaTorizoDefeated: () => false) != 1)
                 throw new InvalidDataException("Expected one missile owner.");
             // Reach each remaining timer through real draws, without editing private state.

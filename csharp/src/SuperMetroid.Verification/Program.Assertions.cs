@@ -31,7 +31,9 @@ static ushort ReferenceNextRandom(ushort seed)
 /// Sparse CPU-bus fixture. Unwritten addresses read as zero, mirroring cleared memory and
 /// making every byte relevant to a transfer visible in the setup directly above it.
 /// </summary>
-sealed class TestAddressSpace : ISnesAddressSpace
+sealed class TestAddressSpace : ISnesAddressSpace, ISnesMutableMemory,
+    IImportCartridgeSource,
+    IRoomEnemyFixtureSource, IRoomEnemyFallingTubeFixtureSource
 {
     private readonly Dictionary<int, byte> _bytes = [];
 
@@ -42,6 +44,22 @@ sealed class TestAddressSpace : ISnesAddressSpace
 
         return _bytes.GetValueOrDefault(address);
     }
+
+    public byte ReadCartridgeByte(int address)
+    {
+        SnesAddress source = SnesAddress.FromBusAddress(address);
+        if (!source.IsUpperLoRomWindow || source.Bank is 0x7e or 0x7f)
+            throw new ArgumentOutOfRangeException(nameof(address), address,
+                "Synthetic cartridge bytes require an upper LoROM address.");
+        return ReadByte(address);
+    }
+
+    // This sparse fixture stores exactly the CPU addresses written by its test setup.
+    // It deliberately does not synthesize bank mirrors; callers can assert that a
+    // translated routine chooses the intended mutable alias itself.
+    public byte ReadWorkRamByte(int address) => ReadByte(address);
+
+    public byte ReadSaveRamByte(int address) => ReadByte(address);
 
     public void WriteByte(int address, byte value)
     {
@@ -56,6 +74,70 @@ sealed class TestAddressSpace : ISnesAddressSpace
         for (int index = 0; index < values.Length; index++)
             WriteByte(startAddress + index, values[index]);
     }
+
+    public RoomEnemyDefinition ReadEnemyDefinition(ushort pointer) =>
+        SuperMetroid.AssetExtraction.RoomEnemyDefinitionImporter.Load(this, pointer);
+
+    public RoomEnemySpawnNameWords ReadEnemySpawnNameWords(ushort pointer)
+    {
+        int address = RoomEnemyRomLayout.TilesetBank | pointer;
+        return new(ReadFixtureWord(address), ReadFixtureWord(address + 2),
+            ReadFixtureWord(address + 4), ReadFixtureWord(address + 6),
+            ReadFixtureWord(address + 8), ReadFixtureWord(address + 12));
+    }
+
+    public RoomEnemyPopulationRecord ReadFallingTubePopulation(ushort pointer)
+    {
+        int address = MotherBrainFallingTubePopulationDefinitions.NativeBank | pointer;
+        ushort Word(int offset) => (ushort)(ReadByte(address + offset) |
+            ReadByte(address + offset + 1) << 8);
+        return new RoomEnemyPopulationRecord(
+            Word(0), Word(2), Word(4), Word(6), Word(8), Word(10),
+            Word(12), Word(14));
+    }
+
+    public RoomEnemyPopulationDefinition ReadEnemyPopulation(ushort pointer)
+    {
+        int cursor = RoomEnemyRomLayout.PopulationBank | pointer;
+        var records = new List<RoomEnemyPopulationRecord>();
+        for (int slot = 0; slot <= RoomEnemySystem.MaximumEnemyCount; slot++)
+        {
+            ushort definitionPointer = ReadFixtureWord(cursor);
+            if (definitionPointer == 0xffff)
+                return new RoomEnemyPopulationDefinition(
+                    pointer, records.ToArray(), ReadByte(cursor + 2));
+            if (slot == RoomEnemySystem.MaximumEnemyCount)
+                throw new InvalidDataException($"Fixture population ${pointer:X4} exceeds 32 entries.");
+            records.Add(new RoomEnemyPopulationRecord(
+                definitionPointer, ReadFixtureWord(cursor + 2),
+                ReadFixtureWord(cursor + 4), ReadFixtureWord(cursor + 6),
+                ReadFixtureWord(cursor + 8), ReadFixtureWord(cursor + 10),
+                ReadFixtureWord(cursor + 12), ReadFixtureWord(cursor + 14)));
+            cursor += 16;
+        }
+        throw new InvalidDataException($"Fixture population ${pointer:X4} is unterminated.");
+    }
+
+    public RoomEnemyGraphicsSetDefinition ReadEnemyGraphicsSet(ushort pointer)
+    {
+        int cursor = RoomEnemyRomLayout.TilesetBank | pointer;
+        var records = new List<RoomEnemyGraphicsSetHeader>();
+        for (int slot = 0; slot <= 4; slot++)
+        {
+            ushort definitionPointer = ReadFixtureWord(cursor);
+            if (definitionPointer == 0xffff)
+                return new RoomEnemyGraphicsSetDefinition(pointer, records.ToArray());
+            if (slot == 4)
+                throw new InvalidDataException($"Fixture graphics set ${pointer:X4} exceeds four entries.");
+            records.Add(new RoomEnemyGraphicsSetHeader(
+                definitionPointer, ReadFixtureWord(cursor + 2)));
+            cursor += 4;
+        }
+        throw new InvalidDataException($"Fixture graphics set ${pointer:X4} is unterminated.");
+    }
+
+    private ushort ReadFixtureWord(int address) =>
+        unchecked((ushort)(ReadByte(address) | ReadByte(address + 1) << 8));
 }
 
 /// <summary>

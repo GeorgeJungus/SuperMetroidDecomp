@@ -1,5 +1,9 @@
 using System.Reflection;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Rooms;
 
 // Legacy namespace is persisted in debugger identities; ownership is now platform-neutral.
 namespace SuperMetroid.Desktop;
@@ -17,11 +21,93 @@ internal static class DebuggerStateFieldMigrations
     internal static FieldInfo[] SelectSerializedFields(Type type, FieldInfo[] current, int count)
     {
         if (count == current.Length) return current;
+        if (type == typeof(SamusPowerBombExplosionState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "_crystalFlashAfterglowStepsRemaining"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy Crystal Flash state lacks a separate control fade count; " +
+                "preserving its captured remaining component fade once, independently of newly bound colors. " +
+                "For an old modded capture this preserves its historical timing, not a recoverable stock timeline.");
+            return current.Where(field => field.Name != "_crystalFlashAfterglowStepsRemaining").ToArray();
+        }
+        if (type == typeof(EnemyTileArtworkCatalog) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<MotherBrainBodyBg2Frames>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy enemy catalog lacks Mother Brain body BG2 presentation; the host must rebind its current installed artwork.");
+            return current.Where(field => field.Name != "<MotherBrainBodyBg2Frames>k__BackingField").ToArray();
+        }
+        if (type == typeof(SuperMetroidSaveRam) && count == 1 && current.Length == 2 &&
+            current.Any(field => field.Name == "mutableMemory"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy save manager lacks its typed SRAM capability; rebinding to its existing mutable bus.");
+            return current.Where(field => field.Name != "mutableMemory").ToArray();
+        }
+        if (type == typeof(RoomLevelData) && count == current.Length - 2 &&
+            current.Any(field => field.Name == "_visualStreamingForegroundAllocation") &&
+            current.Any(field => field.Name == "_visualStreamingBackgroundAllocation"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Legacy room level predates editable visual-layout streams; restoring its native visual allocation.");
+            return current.Where(field => field.Name is not
+                "_visualStreamingForegroundAllocation" and not
+                "_visualStreamingBackgroundAllocation").ToArray();
+        }
+        if (type == typeof(SamusProjectileFrameResult) && count <= 7 &&
+            current.Any(field => field.Name == "<PersistentMemoryCorrupted>k__BackingField"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Legacy projectile result predates native progression-memory corruption; restoring no pending corruption publication.");
+            return SelectSerializedFields(type, current.Where(field =>
+                field.Name != "<PersistentMemoryCorrupted>k__BackingField").ToArray(), count);
+        }
+        if (type == typeof(Bank80SystemState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<SavedLoadingGameState>k__BackingField"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Legacy bank-$80 state lacks the saved startup dispatcher; restoring ordinary main-game loading.");
+            return current.Where(field =>
+                field.Name != "<SavedLoadingGameState>k__BackingField").ToArray();
+        }
+        if (type == typeof(SuperMetroid.Core.Frontend.SuperMetroidGame) &&
+            count <= 48 &&
+            current.Any(field => field.Name == "spacetimeIntroRestartSlot"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Legacy frontend state predates SpaceTime intro restart ownership; restoring no pending restart.");
+            return SelectSerializedFields(type, current.Where(field =>
+                field.Name != "spacetimeIntroRestartSlot").ToArray(), count);
+        }
+        if (type == typeof(SamusXrayState) && count == current.Length - 3 &&
+            current.Any(field => field.Name == "<PendingActivationPose>k__BackingField") &&
+            current.Any(field => field.Name == "<OwnsSamusControl>k__BackingField") &&
+            current.Any(field => field.Name == "<SuspendedSubsystems>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy X-Ray state lacks pending activation, separate Samus-control ownership, and subsystem-disable ownership; reconstructing native ownership from its active/freeze words.");
+            return current.Where(field => field.Name is not
+                "<PendingActivationPose>k__BackingField" and not
+                "<OwnsSamusControl>k__BackingField" and not
+                "<SuspendedSubsystems>k__BackingField").ToArray();
+        }
         if (type == typeof(SamusShinesparkState) && count == current.Length - 3)
         {
             Console.Error.WriteLine("WARNING: Legacy shinespark requests lack producer-time suppression; retaining historical unsuppressed admission.");
             return current.Where(field => field.Name is not "<StoredShineWarningSoundSuppressed>k__BackingField"
                 and not "<LaunchSoundSuppressed>k__BackingField" and not "<CrashSoundSuppressed>k__BackingField").ToArray();
+        }
+        if (type == typeof(SamusXrayState) && count == current.Length - 2 &&
+            current.Any(field => field.Name == "<OwnsSamusControl>k__BackingField") &&
+            current.Any(field => field.Name == "<SuspendedSubsystems>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy X-Ray state lacks separate Samus-control and subsystem-disable ownership; reconstructing both from its active/freeze words.");
+            return current.Where(field => field.Name is not
+                "<OwnsSamusControl>k__BackingField" and not
+                "<SuspendedSubsystems>k__BackingField").ToArray();
+        }
+        if (type == typeof(SamusXrayState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<SuspendedSubsystems>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy X-Ray state lacks independent subsystem-disable ownership; reconstructing it from the saved active/freeze words.");
+            return current.Where(field =>
+                field.Name != "<SuspendedSubsystems>k__BackingField").ToArray();
         }
         // These values describe a pending host publication, not a new cartridge word.
         // Historical captures cannot recover producer-time suppression. Preserve their
@@ -65,6 +151,18 @@ internal static class DebuggerStateFieldMigrations
             Console.Error.WriteLine("WARNING: Legacy projectile slot lacks combo auxiliary phase; restoring its initial phase.");
             return current.Where(field => field.Name != "<AuxiliaryPhase>k__BackingField").ToArray();
         }
+        if (type == typeof(RoomEnemyProjectileSlot) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<PresentationOperandAddress>k__BackingField"))
+        {
+            // The installed bank-$8D artwork identity was added after older captures.
+            // Zero keeps their saved native spritemap pointer authoritative until the
+            // next projectile instruction selects a new visual operand.
+            Console.Error.WriteLine(
+                "WARNING: Legacy enemy projectile lacks installed visual-frame identity; " +
+                "retaining its saved native spritemap until the next instruction.");
+            return current.Where(field =>
+                field.Name != "<PresentationOperandAddress>k__BackingField").ToArray();
+        }
         if (type == typeof(SamusProjectileSystem) && count == 16 && current.Length == 17)
         {
             Console.Error.WriteLine("WARNING: Legacy projectile owner predates charge-combo state; restoring no combo pending.");
@@ -74,6 +172,47 @@ internal static class DebuggerStateFieldMigrations
         {
             Console.Error.WriteLine("WARNING: Legacy kinematics lacks prospective-pose contact mode; retaining live owner lookup.");
             return current.Where(field => field.Name != "<ProbeContactDamageIndex>k__BackingField").ToArray();
+        }
+        if (type == typeof(SamusState) && count == current.Length - 12 &&
+            current.Any(field => field.Name == "<BombJumpPoseInputLocked>k__BackingField") &&
+            current.Any(field => field.Name == PreviousDrawNewInputField))
+        {
+            // The preserved pre-b944f1b5 player fixture predates the entire input-history
+            // family as well as the later pose/camera, warning, pose-history, and script
+            // ownership additions. The exact field identities below were read from that
+            // fixture; GraphReader still rejects any different 66-field set.
+            Console.Error.WriteLine(
+                "WARNING: Early Samus layout predates input history and later pose ownership; " +
+                "restoring all unavailable transient state neutral.");
+            return current.Where(field => field.Name is not
+                "_poseCollisionPreviousYPosition" and not
+                "_poseAlignmentPreviousYDelta" and not
+                "<BombJumpPoseInputLocked>k__BackingField" and not
+                "_healthWarning" and not
+                PreviousDrawNewInputField and not
+                "<AutoJumpTimer>k__BackingField" and not
+                "<PreviousDrawHeldInput>k__BackingField" and not
+                "<AutoJumpInputPending>k__BackingField" and not
+                "<ShinesparkPoseInputLocked>k__BackingField" and not
+                "<CrystalFlashPoseInputLocked>k__BackingField" and not
+                "_poseHistory" and not
+                "<StationaryScriptControlLocked>k__BackingField").ToArray();
+        }
+        if (type == typeof(SamusState) && count == current.Length - 5 &&
+            current.Any(field => field.Name == "<ShinesparkPoseInputLocked>k__BackingField") &&
+            current.Any(field => field.Name == "<CrystalFlashPoseInputLocked>k__BackingField"))
+        {
+            // The 0.2.0/#524 graph predates the two special-movement pose locks, the
+            // stationary script lock, and the paired pose/camera correction history. Its
+            // actual field identities are validated by GraphReader after this selection;
+            // the count alone is never allowed to substitute a different five-field era.
+            Console.Error.WriteLine("WARNING: 0.2.0 Samus state lacks special-movement pose locks, stationary script ownership, and pose/camera correction history; restoring all inactive.");
+            return current.Where(field => field.Name is not
+                "<ShinesparkPoseInputLocked>k__BackingField" and not
+                "<CrystalFlashPoseInputLocked>k__BackingField" and not
+                "<StationaryScriptControlLocked>k__BackingField" and not
+                "_poseCollisionPreviousYPosition" and not
+                "_poseAlignmentPreviousYDelta").ToArray();
         }
         if (type == typeof(SamusState) && count == current.Length - 9 &&
             current.Any(field => field.Name == "<BombJumpPoseInputLocked>k__BackingField"))
@@ -95,6 +234,26 @@ internal static class DebuggerStateFieldMigrations
             // setup supplies the coordinates if the player is subsequently caught.
             Console.Error.WriteLine("WARNING: Legacy PLM slot lacks plant-held coordinates; restoring zero until a new capture setup.");
             return current.Where(field => field.Name is not "<PlantHeldX>k__BackingField" and not "<PlantHeldY>k__BackingField").ToArray();
+        }
+        if (type.FullName == "SuperMetroid.Core.Rooms.RoomPlmSystem+ScrollPlmState" &&
+            count < current.Length && current.Any(field => field.Name == "<Program>k__BackingField"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Legacy scroll PLM lacks decoded pairs; rebinding its captured retail program identity without cartridge access.");
+            return SelectSerializedFields(type,
+                current.Where(field => field.Name != "<Program>k__BackingField").ToArray(), count);
+        }
+        if (type.FullName == "SuperMetroid.Core.Rooms.RoomPlmSystem+ScrollPlmState" &&
+            count == 1 && current.Length == 2 &&
+            current.Any(field => field.Name == "<UseCompiledRetailProgram>k__BackingField"))
+        {
+            // The legacy reader-selection field survives only for schema compatibility.
+            // Missing decoded pairs always rebind the captured retail program identity.
+            Console.Error.WriteLine(
+                "WARNING: Legacy scroll PLM predates compiled retail data; " +
+                "restoring its legacy metadata without enabling a cartridge reader.");
+            return current.Where(field =>
+                field.Name != "<UseCompiledRetailProgram>k__BackingField").ToArray();
         }
         if (type == typeof(SuperMetroid.Core.Frontend.SuperMetroidGame) &&
             count == 47 && current.Length == 48 && current.Any(field => field.Name == "menuRandom"))
@@ -121,6 +280,38 @@ internal static class DebuggerStateFieldMigrations
         {
             Console.Error.WriteLine("WARNING: Legacy Ceres cinematic state lacks engine palette-FX timing; its glow restarts on the next approach frame.");
             return current.Where(field => field.Name != "paletteFx").ToArray();
+        }
+        if (type == typeof(RoomLayer3FxState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "lavaAcidBg3PreInstructionInstalled"))
+        {
+            // The BG3 HDMA pre-instruction latch was added after the 0.2.0 capture used by
+            // issue #524. False is the exact cold-start state: the next active lava/acid
+            // effect frame installs the pre-instruction before it can execute.
+            Console.Error.WriteLine("WARNING: Legacy room FX lacks the lava/acid BG3 pre-instruction latch; restoring its cold-start state.");
+            return current.Where(field => field.Name != "lavaAcidBg3PreInstructionInstalled").ToArray();
+        }
+        if (type.FullName == "SuperMetroid.Core.Game.RoomFxAnimatedTilesState" &&
+            count == current.Length - 1 &&
+            current.Any(field => field.Name == "compiledMechanics"))
+        {
+            // ad3d533e replaced live ROM instruction reads with compiled animation
+            // definitions. Historical states still contain the native object pointer,
+            // which is the lossless key needed to rebind the compiled definition.
+            Console.Error.WriteLine(
+                "WARNING: Legacy room-FX animated tiles lack their compiled mechanics binding; " +
+                "reconstructing it from the captured native object pointer.");
+            return current.Where(field => field.Name != "compiledMechanics").ToArray();
+        }
+        if (type == typeof(WreckedShipTreadmillAnimatedTilesState) &&
+            count == current.Length - 1 &&
+            current.Any(field => field.Name == "_compiledMechanics"))
+        {
+            // 18f19edc compiled the two treadmill control streams. Their saved native
+            // object pointer uniquely identifies the immutable replacement definition.
+            Console.Error.WriteLine(
+                "WARNING: Legacy Wrecked Ship treadmill lacks its compiled mechanics binding; " +
+                "reconstructing it from the captured native object pointer.");
+            return current.Where(field => field.Name != "_compiledMechanics").ToArray();
         }
         if (type == typeof(SamusState) && count <= current.Length - 2 &&
             current.Any(field => field.Name == "_poseCollisionPreviousYPosition") &&
@@ -161,6 +352,37 @@ internal static class DebuggerStateFieldMigrations
         {
             Console.Error.WriteLine("WARNING: Legacy grapple state has no pose-change auto-fire timer; unavailable firing age restores expired until the next shot.");
             return current.Where(field => field.Name != "<PoseChangeAutoFireTimer>k__BackingField").ToArray();
+        }
+        if (type == typeof(GrappleMovementResult) && count == current.Length - 2 &&
+            current.Any(field => field.Name == "<PendingDropPose>k__BackingField") &&
+            current.Any(field => field.Name == "<PendingConnection>k__BackingField"))
+        {
+            // c655c9b2 split prospective pose publication from immediate grapple state.
+            // Older results could not own either pending handoff, so null is exact.
+            Console.Error.WriteLine(
+                "WARNING: Legacy grapple result predates deferred drop and connection poses; " +
+                "restoring no pending pose handoff.");
+            return current.Where(field => field.Name is not
+                "<PendingDropPose>k__BackingField" and not
+                "<PendingConnection>k__BackingField").ToArray();
+        }
+        if (type == typeof(GameplayMessageBoxState) && count == current.Length - 2 &&
+            current.Any(field => field.Name == "_shootBinding") &&
+            current.Any(field => field.Name == "_runBinding"))
+        {
+            // b3e5d562 made configured controller bindings part of message-box state.
+            // Earlier builds always used the stock X/B bindings, so reconstruct those
+            // exact defaults rather than leaving uninitialized zero button masks.
+            Console.Error.WriteLine(
+                "WARNING: Legacy gameplay message box predates configurable bindings; " +
+                "restoring the stock Shoot=X and Run=B bindings.");
+            return current.Where(field => field.Name is not "_shootBinding" and not "_runBinding").ToArray();
+        }
+        if (type == typeof(SamusDraygonGrabbedState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<MovementHandlerReplaced>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Legacy Draygon-grab state lacks replacement-handler ownership; retaining its captured active state as the movement owner.");
+            return current.Where(field => field.Name != "<MovementHandlerReplaced>k__BackingField").ToArray();
         }
         if (type.FullName == "SuperMetroid.Core.Frontend.IntroCinematicObjectSystem" && count == current.Length - 1)
         {
@@ -228,16 +450,23 @@ internal static class DebuggerStateFieldMigrations
             Console.Error.WriteLine("WARNING: Legacy camera has no previous-scroll Samus checkpoint; initializing on its first scrolling pass.");
             return current.Where(field => field.Name != "<PreviousSamusPoint>k__BackingField").ToArray();
         }
-        if (type == typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime) && count == 106 && current.Length == 110)
+        if (type == typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime) &&
+            count is 105 or 106 && current.Length == 110)
         {
             // Additions verified against b944f1b5: statue owner (5ff0476a),
             // timeout option (fc59514a), escape quake (a74aa6d1), treadmill owner (e361a6b1).
+            // The 105-field player fixtures additionally predate Ceres haze ownership
+            // (4f3e4bec); the 106-field layout already contains it.
             // ReadFields still validates every surviving declaring type/name/order.
-            Console.Error.WriteLine("WARNING: Legacy runtime lacks statue, escape-quake, timeout and treadmill state; added features restore inactive.");
+            Console.Error.WriteLine(
+                "WARNING: Legacy runtime lacks statue, escape-quake, timeout and treadmill state; " +
+                "added features restore inactive." +
+                (count == 105 ? " It also predates Ceres haze ownership." : ""));
             return current.Where(field => field.Name is not "_tourianStatues"
                 and not "_escapeDiagonalFrames"
                 and not "<PreventEscapeTimeout>k__BackingField"
-                and not "<RoomTreadmills>k__BackingField").ToArray();
+                and not "<RoomTreadmills>k__BackingField" &&
+                (count == 106 || field.Name != "<CeresHaze>k__BackingField")).ToArray();
         }
         if (type == typeof(SuperMetroid.Core.Frontend.SuperMetroidGameOptions) && count == 9 && current.Length == 11)
         {
@@ -252,6 +481,23 @@ internal static class DebuggerStateFieldMigrations
         {
             Console.Error.WriteLine("WARNING: Older debugger state predates the statue sequence; it initializes on room entry.");
             return current.Where(field => field.Name != "_tourianStatues").ToArray();
+        }
+        if (type == typeof(FileSelectMenuState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "currentPresentationPage"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Older file-select state lacks its installed-presentation page; " +
+                "reconstructing it from the captured menu phase.");
+            return current.Where(field => field.Name != "currentPresentationPage").ToArray();
+        }
+        if (type == typeof(SuperMetroidSaveSlot) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<LoadingGameState>k__BackingField"))
+        {
+            Console.Error.WriteLine(
+                "WARNING: Older decoded save slot lacks its loading-game dispatcher; " +
+                "restoring ordinary main-game loading.");
+            return current.Where(field =>
+                field.Name != "<LoadingGameState>k__BackingField").ToArray();
         }
         if (type == typeof(RoomEnemySystem) &&
             (count == current.Length - 1 || count == current.Length - 3) &&
@@ -297,22 +543,195 @@ internal static class DebuggerStateFieldMigrations
         throw new InvalidDataException($"Serialized {type.FullName} contains {count} fields; this build expects {current.Length}.");
     }
 
-    /// <summary>Constructs an empty owner only for the known legacy layout that omitted it.</summary>
+    /// <summary>Initializes fields omitted by explicitly recognized legacy layouts.</summary>
     internal static void InitializeMissingFields(object instance, int serializedCount)
     {
+        if (instance is SamusPowerBombExplosionState explosion && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(SamusPowerBombExplosionState)) - 1)
+        {
+            // Old stock captures encode the exact remaining native fade in COLDATA.
+            // Older modded captures cannot recover the counterfactual stock elapsed
+            // time. Preserve their captured historical remainder with an explicit
+            // warning rather than resetting the phase or rejecting the player's state.
+            byte remaining = explosion.Phase == PowerBombExplosionPhase.CrystalFlashAfterglow
+                ? Math.Max(explosion.FixedColorRed, Math.Max(explosion.FixedColorGreen, explosion.FixedColorBlue))
+                : (byte)0;
+            typeof(SamusPowerBombExplosionState).GetField("_crystalFlashAfterglowStepsRemaining",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(explosion, remaining);
+        }
+        if (instance is SuperMetroidSaveRam && serializedCount == 1)
+        {
+            Type type = typeof(SuperMetroidSaveRam);
+            object? bus = type.GetField("bus", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance);
+            if (bus is not SuperMetroid.Core.Hardware.ISnesMutableMemory)
+                throw new InvalidDataException("Legacy save manager's bus cannot supply active SRAM.");
+            type.GetField("mutableMemory", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, bus);
+        }
+        if (instance is RoomLevelData && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(RoomLevelData)) - 2)
+        {
+            // The old room graph already contains the exact native streaming arrays.
+            // Alias those arrays just as a new room with no visual override does.
+            Type type = typeof(RoomLevelData);
+            ushort[] foreground = (ushort[])type.GetField("_streamingForegroundAllocation",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+            ushort[] background = (ushort[])type.GetField("_streamingBackgroundAllocation",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+            type.GetField("_visualStreamingForegroundAllocation",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, foreground);
+            type.GetField("_visualStreamingBackgroundAllocation",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(instance, background);
+        }
+        if (instance is SamusXrayState xray && serializedCount <=
+            GetCurrentInstanceFieldCount(typeof(SamusXrayState)) - 2)
+        {
+            typeof(SamusXrayState)
+                .GetField("<OwnsSamusControl>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(xray, xray.IsActive && xray.TimeIsFrozen);
+        }
+        if (instance is SamusXrayState legacyXray && serializedCount <
+            GetCurrentInstanceFieldCount(typeof(SamusXrayState)))
+        {
+            typeof(SamusXrayState)
+                .GetField("<SuspendedSubsystems>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(legacyXray, legacyXray.IsActive
+                    ? XraySuspendedSubsystems.All
+                    : XraySuspendedSubsystems.None);
+        }
         if (instance is SuperMetroid.Core.Audio.ManagedPcmSampleBank && serializedCount == 3)
         {
             typeof(SuperMetroid.Core.Audio.ManagedPcmSampleBank)
                 .GetField("loopEntrySources", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(instance, new Dictionary<byte, byte>());
         }
-        if (instance is SuperMetroid.Core.Runtime.SuperMetroidRuntime && serializedCount == 106)
+        if (instance is SuperMetroid.Core.Runtime.SuperMetroidRuntime runtime && serializedCount is 105 or 106)
         {
             // Constructors are bypassed by graph restoration. No animation existed
             // in this layout; normal room loading will select the next room's objects.
             typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime)
                 .GetField("<RoomTreadmills>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(instance, new RoomTreadmillAnimatedTilesState());
+                .SetValue(runtime, new RoomTreadmillAnimatedTilesState());
+            if (serializedCount == 105)
+            {
+                typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime)
+                    .GetField("<CeresHaze>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(runtime, new CeresHazeState());
+            }
         }
+        if (instance is Bank80SystemState system && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(Bank80SystemState)) - 1)
+        {
+            system.LoadSavedLoadingGameState(SaveLoadingGameStates.MainGame);
+        }
+        if (instance is FileSelectMenuState fileSelect && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(FileSelectMenuState)) - 1)
+        {
+            RestoreLegacyFileSelectPresentationPage(fileSelect);
+        }
+        if (instance is SuperMetroidSaveSlot saveSlot && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(SuperMetroidSaveSlot)) - 1)
+        {
+            typeof(SuperMetroidSaveSlot)
+                .GetField("<LoadingGameState>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(saveSlot, SaveLoadingGameStates.MainGame);
+        }
+        if (instance.GetType().FullName == "SuperMetroid.Core.Game.RoomFxAnimatedTilesState" &&
+            serializedCount == GetCurrentInstanceFieldCount(instance.GetType()) - 1)
+        {
+            Type type = instance.GetType();
+            ushort objectPointer = (ushort)(type.GetField(
+                "objectPointer",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance) ?? (ushort)0);
+            RoomFxAnimatedTileMechanicsDefinitions.TryResolve(
+                objectPointer,
+                out RoomFxAnimatedTileObjectDefinition? compiledMechanics);
+            type.GetField("compiledMechanics", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(instance, compiledMechanics);
+        }
+        if (instance is WreckedShipTreadmillAnimatedTilesState treadmill && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(WreckedShipTreadmillAnimatedTilesState)) - 1)
+        {
+            Type type = typeof(WreckedShipTreadmillAnimatedTilesState);
+            ushort objectPointer = (ushort)(type.GetField(
+                "_objectPointer",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(treadmill) ?? (ushort)0);
+            WreckedShipTreadmillMechanicsDefinitions.TryResolve(
+                objectPointer,
+                out WreckedShipTreadmillObjectDefinition? compiledMechanics);
+            type.GetField("_compiledMechanics", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(treadmill, compiledMechanics);
+        }
+        if (instance is GameplayMessageBoxState messageBox && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(GameplayMessageBoxState)) - 2)
+        {
+            Type type = typeof(GameplayMessageBoxState);
+            type.GetField("_shootBinding", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(messageBox, (ushort)SnesButton.X);
+            type.GetField("_runBinding", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(messageBox, (ushort)SnesButton.B);
+        }
+    }
+
+    private static void RestoreLegacyFileSelectPresentationPage(FileSelectMenuState fileSelect)
+    {
+        Type type = typeof(FileSelectMenuState);
+        FileSelectPhase displayedPhase = fileSelect.Phase == FileSelectPhase.FadeInFromDataManagement
+            ? (FileSelectPhase)(type.GetField(
+                "phaseAfterFadeIn",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fileSelect)
+                ?? FileSelectPhase.Main)
+            : fileSelect.Phase;
+        string page = displayedPhase switch
+        {
+            FileSelectPhase.CopySelectSource => FileSelectPresentationDefinitions.CopySourcePage,
+            FileSelectPhase.CopySelectDestination => FileSelectPresentationDefinitions.CopyDestinationPage,
+            FileSelectPhase.CopyConfirm => FileSelectPresentationDefinitions.CopyConfirmPage,
+            FileSelectPhase.CopyCompleted => FileSelectPresentationDefinitions.CopyCompletedPage,
+            FileSelectPhase.ClearSelectSlot => FileSelectPresentationDefinitions.ClearSelectionPage,
+            FileSelectPhase.ClearConfirm => FileSelectPresentationDefinitions.ClearConfirmPage,
+            FileSelectPhase.ClearCompleted => FileSelectPresentationDefinitions.ClearCompletedPage,
+            FileSelectPhase.FadeOutToMain => LegacyDataManagementPage(fileSelect),
+            _ => LegacyMainPage(fileSelect),
+        };
+        type.GetField("currentPresentationPage", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(fileSelect, page);
+    }
+
+    private static string LegacyDataManagementPage(FileSelectMenuState fileSelect)
+    {
+        object? mode = typeof(FileSelectMenuState).GetField(
+            "pendingDataMode",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fileSelect);
+        return string.Equals(mode?.ToString(), "Copy", StringComparison.Ordinal)
+            ? FileSelectPresentationDefinitions.CopySourcePage
+            : FileSelectPresentationDefinitions.ClearSelectionPage;
+    }
+
+    private static string LegacyMainPage(FileSelectMenuState fileSelect)
+    {
+        var slots = (Array)(typeof(FileSelectMenuState).GetField(
+            "saveSlots",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fileSelect)
+            ?? throw new InvalidDataException("Legacy file-select state has no save-slot array."));
+        return slots.Cast<object?>().Any(slot => slot is not null)
+            ? FileSelectPresentationDefinitions.MainWithDataPage
+            : FileSelectPresentationDefinitions.MainEmptyPage;
+    }
+
+    /// <summary>
+    /// Counts the same declared instance fields as the graph serializer for migration
+    /// comparisons without exposing the serializer's ordering implementation.
+    /// </summary>
+    private static int GetCurrentInstanceFieldCount(Type type)
+    {
+        int count = 0;
+        for (Type? current = type; current is not null; current = current.BaseType)
+        {
+            count += current.GetFields(BindingFlags.Instance | BindingFlags.Public |
+                BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Count(field => !field.IsStatic &&
+                    !field.IsDefined(typeof(NonSerializedAttribute), false));
+        }
+        return count;
     }
 }

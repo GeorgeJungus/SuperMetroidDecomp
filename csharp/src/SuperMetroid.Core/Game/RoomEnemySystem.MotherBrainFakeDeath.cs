@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Game;
@@ -10,11 +11,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const ushort MotherBrainPaletteFlashStart = 0xd046;
-    private const ushort MotherBrainPaletteFlashGoto = 0x9b0f;
-    private const ushort MotherBrainPaletteFlashFinal = 0xd082;
-    private const ushort MotherBrainGrayFadePointerTable = 0xed8a;
-
     private static readonly (ushort X, ushort Y)[] MotherBrainFakeDeathExplosionPositions =
     [
         (136, 116),
@@ -78,7 +74,8 @@ public sealed partial class RoomEnemySystem
 
                 // `$A9:88A0-$88AF` starts the looping room flash, selects FX entry two,
                 // arms the head's independent tube sequence, and clears both fade words.
-                state.RoomPaletteInstructionPointer = MotherBrainPaletteFlashStart;
+                state.RoomPaletteInstructionPointer =
+                    MotherBrainRoomPaletteProgramDefinitions.FlashStart;
                 state.RoomPaletteInstructionTimer = 1;
                 state.FxEntry = 2;
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.WaitForFourFreeProjectileSlots;
@@ -188,10 +185,7 @@ public sealed partial class RoomEnemySystem
         {
             state.FunctionTimer = 8;
             ushort step = state.GrayFadeIndex++;
-            ushort palettePointer = ReadWord(
-                _bus!,
-                0xad0000 | unchecked((ushort)(MotherBrainGrayFadePointerTable + step * 2)));
-            if (palettePointer == 0)
+            if (step == MotherBrainFakeDeathPaletteRomData.FrameCount)
             {
                 state.Function = MotherBrainBodyFunction.FakeDeathDescentCollapseTubes;
             }
@@ -200,11 +194,10 @@ public sealed partial class RoomEnemySystem
                 // Fake-death fade replaces colors 145..147 only. Copying a convenient
                 // whole palette would visibly alter unrelated room art and is not what
                 // `$AD:ED5A` does.
-                _cgram!.LoadFromBus(
-                    _bus!,
-                    0xad0000 | palettePointer,
-                    colorCount: 3,
-                    destinationIndex: 0x0122 / 2);
+                if (MotherBrainRainbowColors is { } colors)
+                    colors.ApplyFakeDeathToGrey(_cgram!, step);
+                else throw new InvalidOperationException(
+                    "Mother Brain fake-death fade requires installed colors.");
             }
         }
 
@@ -223,18 +216,19 @@ public sealed partial class RoomEnemySystem
         for (int commandCount = 0; commandCount < 16; commandCount++)
         {
             ushort pointer = state.RoomPaletteInstructionPointer;
-            ushort command = ReadWord(_bus!, 0xa90000 | pointer);
+            ushort command =
+                MotherBrainRoomPaletteProgramDefinitions.ReadMechanicsWord(pointer);
             if ((command & 0x8000) != 0)
             {
-                if (command != MotherBrainPaletteFlashGoto)
+                if (command != MotherBrainRoomPaletteProgramDefinitions.GotoInstruction)
                 {
                     throw new InvalidDataException(
                         $"Mother Brain room-palette opcode $A9:{command:X4} is not translated.");
                 }
 
-                state.RoomPaletteInstructionPointer = ReadWord(
-                    _bus!,
-                    0xa90000 | unchecked((ushort)(pointer + 2)));
+                state.RoomPaletteInstructionPointer =
+                    MotherBrainRoomPaletteProgramDefinitions.ReadMechanicsWord(
+                        unchecked((ushort)(pointer + 2)));
                 state.RoomPaletteInstructionTimer = 0;
                 continue;
             }
@@ -270,28 +264,18 @@ public sealed partial class RoomEnemySystem
 
     private void ApplyMotherBrainRoomPalette(ushort timedEntryPointer)
     {
-        ushort source = ReadWord(
-            _bus!,
-            0xa90000 | unchecked((ushort)(timedEntryPointer + 2)));
-        CopyMotherBrainRoomPalette(source);
-    }
-
-    private void CopyMotherBrainRoomPalette(ushort source)
-    {
-
-        // `$A9:D025` copies three twelve-color slices. The second source slice is written
-        // twice (to sprite palettes four and six), an intentional cartridge duplication.
-        _cgram!.LoadFromBus(_bus!, 0xa90000 | source, colorCount: 12, destinationIndex: 0x0068 / 2);
-        ushort secondSource = unchecked((ushort)(source + 24));
-        _cgram.LoadFromBus(_bus!, 0xa90000 | secondSource, colorCount: 12, destinationIndex: 0x00a6 / 2);
-        _cgram.LoadFromBus(_bus!, 0xa90000 | secondSource, colorCount: 12, destinationIndex: 0x00e6 / 2);
+        (MotherBrainRoomColors ?? throw new InvalidOperationException(
+            "Mother Brain room flash requires installed colors."))
+            .ApplyFlash(_cgram!, timedEntryPointer);
     }
 
     private void StopMotherBrainRoomPalette(MotherBrainEnemyState state)
     {
         state.RoomPaletteInstructionPointer = 0;
         state.RoomPaletteInstructionTimer = 0;
-        CopyMotherBrainRoomPalette(MotherBrainPaletteFlashFinal);
+        (MotherBrainRoomColors ?? throw new InvalidOperationException(
+            "Mother Brain room finale requires installed colors."))
+            .ApplyFinal(_cgram!);
     }
 
     private void RunMotherBrainFakeDeathExplosion(MotherBrainEnemyState state)
@@ -320,7 +304,7 @@ public sealed partial class RoomEnemySystem
             case MotherBrainTubeCollapseFunction.WaitForFourFreeProjectileSlots:
                 if (_enemyProjectiles.Count(projectile => !projectile.IsActive) < 4)
                     return;
-                SpawnMotherBrainFallingTube(0x8ae5);
+                SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomLeft);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomLeftTube;
                 return;
 
@@ -352,7 +336,7 @@ public sealed partial class RoomEnemySystem
                     MotherBrainTubeCollapseFunction.SpawnBottomRightTube, 32);
                 return;
             case MotherBrainTubeCollapseFunction.SpawnBottomRightTube:
-                SpawnMotherBrainFallingTube(0x8af5);
+                SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomRight);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomRightTube;
                 return;
             case MotherBrainTubeCollapseFunction.ClearBottomRightTube:
@@ -361,7 +345,7 @@ public sealed partial class RoomEnemySystem
                     MotherBrainTubeCollapseFunction.SpawnBottomMiddleLeftTube, 32);
                 return;
             case MotherBrainTubeCollapseFunction.SpawnBottomMiddleLeftTube:
-                SpawnMotherBrainFallingTube(0x8b05);
+                SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomMiddleLeft);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomMiddleLeftTube;
                 return;
             case MotherBrainTubeCollapseFunction.ClearBottomMiddleLeftTube:
@@ -392,7 +376,7 @@ public sealed partial class RoomEnemySystem
                     MotherBrainTubeCollapseFunction.SpawnBottomMiddleRightTube, 32);
                 return;
             case MotherBrainTubeCollapseFunction.SpawnBottomMiddleRightTube:
-                SpawnMotherBrainFallingTube(0x8b15);
+                SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomMiddleRight);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomMiddleRightTube;
                 return;
             case MotherBrainTubeCollapseFunction.ClearBottomMiddleRightTube:
@@ -403,7 +387,7 @@ public sealed partial class RoomEnemySystem
             case MotherBrainTubeCollapseFunction.SpawnMainTube:
                 if (!DecrementMotherBrainTubeTimerPastZero(state))
                     return;
-                SpawnMotherBrainFallingTube(0x8b25);
+                SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.Main);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomMiddleTubes;
                 return;
             case MotherBrainTubeCollapseFunction.ClearBottomMiddleTubes:
@@ -493,16 +477,11 @@ public sealed partial class RoomEnemySystem
         if (slotIndex < 0)
             return; // SpawnEnemy silently fails when all 32 native records are occupied.
 
-        int record = 0xa90000 | populationPointer;
-        RoomEnemyPopulationRecord population = new(
-            ReadWord(_bus!, record),
-            ReadWord(_bus!, record + 2),
-            ReadWord(_bus!, record + 4),
-            ReadWord(_bus!, record + 6),
-            ReadWord(_bus!, record + 8),
-            ReadWord(_bus!, record + 10),
-            ReadWord(_bus!, record + 12),
-            ReadWord(_bus!, record + 14));
+        // Authored verifier buses may supply constructed records. A retail runtime
+        // instead resolves the fixed cutscene placement without touching bank $A9.
+        RoomEnemyPopulationRecord population = _bus is IRoomEnemyFallingTubeFixtureSource fixture
+            ? fixture.ReadFallingTubePopulation(populationPointer)
+            : MotherBrainFallingTubePopulationDefinitions.Get(populationPointer);
         if (population.DefinitionPointer != MotherBrainFallingTubeDefinition)
         {
             throw new InvalidDataException(
@@ -511,7 +490,7 @@ public sealed partial class RoomEnemySystem
         }
 
         RoomEnemySlot tube = _slots[slotIndex];
-        RoomEnemyDefinition definition = ReadDefinition(_bus!, population.DefinitionPointer);
+        RoomEnemyDefinition definition = ResolveRoomEnemyDefinition(_bus!, population.DefinitionPointer);
         InitializeSlotFromDefinition(tube, population, definition);
         RunInitializationAi(tube);
         tube.SpritemapPointer = tube.Properties.HasAny(EnemyProperties.ProcessInstructions)
@@ -671,8 +650,9 @@ public sealed partial class RoomEnemySystem
     {
         // `$A9:8D11` installs colors 1..15 of the attack and back-leg palettes. Color zero
         // belongs to the room backdrop and must remain untouched.
-        _cgram!.LoadFromBus(_bus!, 0xa994b4, colorCount: 15, destinationIndex: 0x0142 / 2);
-        _cgram.LoadFromBus(_bus!, 0xa99494, colorCount: 15, destinationIndex: 0x0162 / 2);
+        (MotherBrainRoomColors ?? throw new InvalidOperationException(
+            "Mother Brain phase two requires installed room colors."))
+            .ApplyPhaseTwoInitial(_cgram!);
         state.EnableUnpauseHook = true;
         state.Function = MotherBrainBodyFunction.FakeDeathAscentSetupPhase2Brain;
     }

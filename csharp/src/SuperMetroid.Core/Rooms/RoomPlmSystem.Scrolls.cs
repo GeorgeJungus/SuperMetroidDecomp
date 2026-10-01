@@ -39,7 +39,6 @@ public sealed partial class RoomPlmSystem
     }
 
     private static bool TryStepScrollPlm(
-        ISnesAddressSpace bus,
         RoomLevelData level,
         RoomScrollGrid? scrolls,
         PlmSlot slot)
@@ -51,10 +50,17 @@ public sealed partial class RoomPlmSystem
         if (scrolls is null)
             throw new InvalidOperationException("A triggered scroll PLM requires the active scroll grid.");
 
-        ushort cursor = slot.RoomArgument;
+        // Legacy snapshots lack the decoded program. Their retained room argument
+        // is enough to rebind the immutable retail definition without opening a ROM.
+        ReadOnlyMemory<byte> program = slot.Scroll.Program is { } supplied
+            ? supplied : RoomPlmScrollProgramDefinitions.Get(slot.RoomArgument);
         for (int pairIndex = 0; pairIndex < RoomScrollGrid.StorageByteCount; pairIndex++)
         {
-            byte scrollIndex = bus.ReadByte((int)new SnesAddress(0x8f, cursor));
+            int offset = pairIndex * 2;
+            if (offset >= program.Length)
+                throw new InvalidDataException(
+                    $"Scroll PLM program $8F:{slot.RoomArgument:X4} ended without a terminator.");
+            byte scrollIndex = program.Span[offset];
             if ((scrollIndex & 0x80) != 0)
             {
                 // Instruction $8B55 clears PLM_Vars and restores type-$3 special air, then
@@ -70,14 +76,15 @@ public sealed partial class RoomPlmSystem
                 return true;
             }
 
-            byte value = bus.ReadByte(
-                (int)new SnesAddress(0x8f, unchecked((ushort)(cursor + 1))));
+            if (offset + 1 >= program.Length)
+                throw new InvalidDataException(
+                    $"Scroll PLM program $8F:{slot.RoomArgument:X4} lacks a state byte.");
+            byte value = program.Span[offset + 1];
             scrolls.SetStorage(
                 scrollIndex,
                 RoomScrollStates.FromCartridge(
                     value,
                     $"scroll PLM program $8F:{slot.RoomArgument:X4} pair {pairIndex}"));
-            cursor = unchecked((ushort)(cursor + 2));
         }
 
         throw new InvalidDataException(
@@ -85,7 +92,8 @@ public sealed partial class RoomPlmSystem
     }
 
     /// <summary>Runs one scroll/extension setup after the shared allocator chose its ID.</summary>
-    private static void SetupScrollSlot(RoomLevelData level, PlmSlot slot, ushort header)
+    private static void SetupScrollSlot(RoomLevelData level, PlmSlot slot,
+        ushort header, ReadOnlySpan<byte> program)
     {
         if (header != RoomPlmHeaders.ScrollTrigger)
         {
@@ -111,7 +119,11 @@ public sealed partial class RoomPlmSystem
         }
 
         slot.InstructionPointer = RoomPlmInstructionLists.ScrollTriggerWaiting;
-        slot.Scroll = new ScrollPlmState();
+        slot.Scroll = new ScrollPlmState
+        {
+            UseCompiledRetailProgram = true,
+            Program = program.ToArray(),
+        };
         ushort triggerWord = level.GetCollisionBlockByIndex(slot.BlockIndex).LevelWord;
         level.SetForegroundEntry(
             slot.BlockIndex,
@@ -122,6 +134,10 @@ public sealed partial class RoomPlmSystem
     private sealed class ScrollPlmState
     {
         public bool Triggered { get; set; }
+        /// <summary>Legacy snapshot field only; it no longer selects an input reader.</summary>
+        public bool UseCompiledRetailProgram { get; set; }
+        /// <summary>Validated decoded pairs. Null in historical states means rebind the retail identity.</summary>
+        public byte[]? Program { get; set; }
     }
 }
 

@@ -15,22 +15,15 @@ internal static partial class Program
 static void VerifySamusPoseTransitionMatching()
 {
     var bus = new TestAddressSpace();
+    byte fixturePose = SamusPoseIds.FacingRightNormalPose;
 
-    // Pose $01 points at a compact synthetic table shaped like the real $91:A0EC data.
-    // Jump+Up outranks plain Up, which outranks Right because the matcher stops at the
-    // first record whose complete required masks are present.
-    WriteTestWord(bus, 0x919ee4, 0xa0ec);
-    bus.WriteBytes(0x91a0ec, [
-        0x80, 0x00, 0x00, 0x08, 0x55, 0x00,
-        0x00, 0x00, 0x00, 0x08, 0x03, 0x00,
-        0x00, 0x00, 0x00, 0x01, 0x09, 0x00,
-        0x00, 0x00, 0x00, 0x02, 0x01, 0x00,
-        0xff, 0xff,
-    ]);
+    // The authored standing-right table at $91:A0EC demonstrates priority and subset
+    // matching: Jump+Up outranks plain Up, which outranks Right because the matcher stops
+    // at the first record whose complete required masks are present.
 
     SamusPoseTransition jumpUp = SamusPoseTransitionTable.Find(
         bus,
-        currentPose: 1,
+        currentPose: fixturePose,
         canonicalHeldInput: 0x0980,
         canonicalNewInput: 0x0080)!.Value;
     AssertEqual(0x55, jumpUp.ProspectivePose, "Samus transition required-new plus held chord");
@@ -38,34 +31,41 @@ static void VerifySamusPoseTransitionMatching()
 
     SamusPoseTransition up = SamusPoseTransitionTable.Find(
         bus,
-        currentPose: 1,
-        canonicalHeldInput: 0x0900,
+        currentPose: fixturePose,
+        canonicalHeldInput: (ushort)(SnesButton.Up | SnesButton.Y),
         canonicalNewInput: 0)!.Value;
-    AssertEqual(0x03, up.ProspectivePose, "Samus transition permits extra held direction");
+    AssertEqual(0x03, up.ProspectivePose, "Samus transition permits extra held action");
 
     SamusPoseTransition right = SamusPoseTransitionTable.Find(
         bus,
-        currentPose: 1,
+        currentPose: fixturePose,
         canonicalHeldInput: 0x0100,
         canonicalNewInput: 0)!.Value;
     AssertEqual(0x09, right.ProspectivePose, "Samus standing Right proposes running pose");
 
     AssertEqual<SamusPoseTransition?>(null,
-        SamusPoseTransitionTable.Find(bus, 1, canonicalHeldInput: 0, canonicalNewInput: 0),
+        SamusPoseTransitionTable.Find(bus, fixturePose, canonicalHeldInput: 0, canonicalNewInput: 0),
         "Samus zero input bypasses transition table");
     AssertEqual<SamusPoseTransition?>(null,
-        SamusPoseTransitionTable.Find(bus, 1, canonicalHeldInput: 0x0200, canonicalNewInput: 0),
+        SamusPoseTransitionTable.Find(
+            bus,
+            (byte)SamusPoseId.MovingRightGunExtendedPose,
+            canonicalHeldInput: (ushort)(SnesButton.Right | SnesButton.X),
+            canonicalNewInput: 0),
         "Samus same-pose transition is suppressed");
     AssertEqual<SamusPoseTransition?>(null,
-        SamusPoseTransitionTable.Find(bus, 1, canonicalHeldInput: 0x0400, canonicalNewInput: 0),
+        SamusPoseTransitionTable.Find(bus, fixturePose, canonicalHeldInput: 0x0400, canonicalNewInput: 0),
         "Samus transition terminator returns no match");
 
     SamusPoseTransitionLookup zeroInput = SamusPoseTransitionTable.Lookup(
-        bus, 1, canonicalHeldInput: 0, canonicalNewInput: 0);
+        bus, fixturePose, canonicalHeldInput: 0, canonicalNewInput: 0);
     SamusPoseTransitionLookup samePose = SamusPoseTransitionTable.Lookup(
-        bus, 1, canonicalHeldInput: 0x0200, canonicalNewInput: 0);
+        bus,
+        (byte)SamusPoseId.MovingRightGunExtendedPose,
+        canonicalHeldInput: (ushort)(SnesButton.Right | SnesButton.X),
+        canonicalNewInput: 0);
     SamusPoseTransitionLookup terminator = SamusPoseTransitionTable.Lookup(
-        bus, 1, canonicalHeldInput: 0x0400, canonicalNewInput: 0);
+        bus, fixturePose, canonicalHeldInput: 0x0400, canonicalNewInput: 0);
     AssertTrue(zeroInput.UsesPoseDefinitionFallback,
         "Samus zero input enters pose-definition fallback");
     AssertTrue(!samePose.UsesPoseDefinitionFallback,
@@ -73,12 +73,12 @@ static void VerifySamusPoseTransitionMatching()
     AssertTrue(terminator.UsesPoseDefinitionFallback,
         "Samus unmatched nonzero input enters pose-definition fallback");
 
-    // Aerial turns have empty lists. The first-word terminator is a direct return
-    // for held input, unlike exhaustion after at least one unmatched record.
-    WriteTestWord(bus, 0x91a0ec, 0xffff);
-    AssertTrue(!SamusPoseTransitionTable.Lookup(bus, 1, (ushort)SnesButton.A, 0).UsesPoseDefinitionFallback,
+    // Pose $2F uses the authored empty list at $91:A0DC. Its immediate terminator is a
+    // direct return for held input, unlike exhaustion after at least one unmatched record.
+    const byte emptyListPose = 0x2f;
+    AssertTrue(!SamusPoseTransitionTable.Lookup(bus, emptyListPose, (ushort)SnesButton.A, 0).UsesPoseDefinitionFallback,
         "empty pose table preserves turn momentum while Jump remains held");
-    AssertTrue(SamusPoseTransitionTable.Lookup(bus, 1, 0, 0).UsesPoseDefinitionFallback,
+    AssertTrue(SamusPoseTransitionTable.Lookup(bus, emptyListPose, 0, 0).UsesPoseDefinitionFallback,
         "releasing all input still invokes fallback before reading an empty table");
 
     Console.WriteLine(
@@ -94,6 +94,12 @@ static void VerifySamusPoseTransitionMatching()
 static void VerifySamusHorizontalSpeed()
 {
     var bus = new TestAddressSpace();
+    SamusFullBodyCycleColorCatalog CycleColors() =>
+        SamusFullBodyCycleColorCatalog.Load(new MemoryStream(
+            SuperMetroid.AssetExtraction.SamusFullBodyCycleColorExtractor.Extract(bus)));
+    SamusSuitColorCatalog SuitColors() =>
+        SamusSuitColorCatalog.Load(new MemoryStream(
+            SuperMetroid.AssetExtraction.SamusSuitColorExtractor.Extract(bus)));
 
     // Normal air stores $9F55. Running movement type one advances by one more 12-byte
     // record to $9F61: acceleration 0.3000, maximum 2.C000, deceleration 0.8000.
@@ -154,18 +160,16 @@ static void VerifySamusHorizontalSpeed()
     speed.HandleExtraRunSpeed(SamusMovementType.SpinJumping, controllerInput: 0, speedBoosterEquipped: false);
     AssertEqual(0, speed.ExtraRunSpeed, "post-cancel airborne handler clears extra speed");
 
-    // Ordinary Dash uses the native ten-frame, two-tick cadence. The pose-specific
-    // stream deliberately differs, proving the momentum override selects that cadence.
-    bus.WriteBytes(0x91b671, [0x08, 0x01, 0xff, 0x02, 0x00, 0x00, 0x15, 0x00]); // pose $09
-    WriteTestWord(bus, 0x91b022, 0xc000); // pose $09's normal delay stream
-    bus.WriteBytes(0x91c000, [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 0xff]);
+    // Ordinary Dash uses the compiled native ten-frame, two-tick cadence. Do not
+    // rewrite the cartridge pointer/delay ROM in the fake bus: gameplay now reads
+    // those immutable definitions from SamusRunningCadenceDefinitions.
     var dashAnimation = new SamusState { Pose = SamusPoseIds.MovingRightNormalPose };
     dashAnimation.InitializeAnimation(bus);
     dashAnimation.HorizontalSpeed.HandleExtraRunSpeed(
         movementType: SamusMovementType.Running,
         controllerInput: (ushort)SnesButton.B,
         speedBoosterEquipped: false);
-    for (int tick = 0; tick < 9; tick++)
+    for (int tick = 0; tick < 2; tick++)
         dashAnimation.AnimateNoFx(bus, (ushort)SnesButton.B);
     AssertEqual(1, dashAnimation.AnimationFrame, "Dash advances into running frame one");
     AssertEqual(2, dashAnimation.AnimationFrameTimer, "Dash selects native frame-one delay");
@@ -181,8 +185,7 @@ static void VerifySamusHorizontalSpeed()
     booster.HandleExtraRunSpeed(
         movementType: SamusMovementType.Running,
         controllerInput: (ushort)SnesButton.B,
-        speedBoosterEquipped: true,
-        bus);
+        speedBoosterEquipped: true);
     AssertTrue(booster.HasRunningMomentum, "Speed Booster establishes momentum");
     AssertEqual(1, booster.SpeedBoostCounter, "Speed Booster seeds native stage-zero countdown");
     AssertEqual(1, booster.SpecialPaletteTimer, "Speed Booster seeds special-palette timer");
@@ -193,8 +196,7 @@ static void VerifySamusHorizontalSpeed()
         booster.HandleExtraRunSpeed(
             movementType: SamusMovementType.Running,
             controllerInput: (ushort)SnesButton.B,
-            speedBoosterEquipped: true,
-            bus);
+            speedBoosterEquipped: true);
     }
     AssertEqual(7, booster.ExtraRunSpeed, "Speed Booster reaches exact 7.0000 cap");
     AssertEqual(0, booster.ExtraRunSubspeed, "Speed Booster cap has zero fraction");
@@ -222,7 +224,7 @@ static void VerifySamusHorizontalSpeed()
         "frontend can consume the speed-echo publication exactly once");
     AssertTrue(!booster.ConsumeEchoSoundRequest(),
         "consumed speed-echo publication cannot replay on a later frame");
-    AssertEqual(1, booster.ContactDamageIndex, "stage four enables contact damage");
+    AssertEqual(0, booster.ContactDamageIndex, "stage four animation waits for movement to publish contact damage");
 
     // $90:9813 is a common epilogue, including the released/airborne/liquid
     // branches. Beta clears contact damage each frame; retained blue speed
@@ -238,28 +240,26 @@ static void VerifySamusHorizontalSpeed()
             SpeedBoostCounter = activeStage ? (ushort)0x0401 : (ushort)0x0301,
             ContactDamageIndex = 0,
         };
-        retainedBoost.HandleExtraRunSpeed(movement, 0, true, bus, liquidImpeded: liquid);
+        retainedBoost.HandleExtraRunSpeed(movement, 0, true, liquidImpeded: liquid);
         AssertEqual(activeStage ? 1 : 0, retainedBoost.ContactDamageIndex,
             "retained boost publishes contact protection only in active stage");
         AssertEqual(7, retainedBoost.ExtraRunSpeed, "released boost retains numeric speed");
     }
 
-    // `$91:DAA9` is a pointer to the active suit's four-entry palette-pointer list, not a
-    // direct bank-$9B palette address. Distinct first/second colors prove both levels of
-    // indirection, the one-then-four frame timer, and the pinned frame-six progression.
-    WriteTestWord(bus, 0x91daa9, 0xd100); // Power Suit speed-palette list in bank $91.
-    WriteTestWord(bus, 0x91d100, 0xe000);
-    WriteTestWord(bus, 0x91d102, 0xe020);
-    WriteTestWord(bus, 0x91d104, 0xe040);
-    WriteTestWord(bus, 0x91d106, 0xe060);
-    WriteTestWord(bus, 0x9be000, 0x1234);
-    WriteTestWord(bus, 0x9be020, 0x4567);
-    WriteTestWord(bus, 0x91d727, 0x9400); // Normal Power Suit palette for cancellation.
+    // The active suit/phase pointer lists are compiled. Distinct first/second
+    // colors at their actual targets prove the one-then-four timer progression.
+    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
+        0, 0, out ushort powerBoostFirst), "compiled first Power boost phase exists");
+    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
+        0, 2, out ushort powerBoostSecond), "compiled second Power boost phase exists");
+    WriteTestWord(bus, SamusPaletteRomData.Banks.Palette | powerBoostFirst, 0x1234);
+    WriteTestWord(bus, SamusPaletteRomData.Banks.Palette | powerBoostSecond, 0x4567);
     WriteTestWord(bus, 0x9b9400, 0x0321);
 
     var boostCgram = new SnesCgram();
     AssertTrue(booster.UpdateSpeedBoosterPalette(
-        bus, boostCgram, movementType: SamusMovementType.Running, animationFrame: 0, equippedItems: 0x2000),
+        bus, boostCgram, movementType: SamusMovementType.Running, animationFrame: 0,
+        equippedItems: 0x2000, cycleColors: CycleColors()),
         "stage-four palette timer one copies immediately");
     AssertEqual(0x1234, boostCgram.Colors[192], "first Speed Booster palette comes from bank $9B");
     AssertEqual(2, booster.SpecialPaletteFrame, "Speed Booster palette advances to pointer offset two");
@@ -271,7 +271,8 @@ static void VerifySamusHorizontalSpeed()
             "Speed Booster palette waits during positive timer");
     }
     AssertTrue(booster.UpdateSpeedBoosterPalette(
-        bus, boostCgram, movementType: SamusMovementType.Running, animationFrame: 0, equippedItems: 0x2000),
+        bus, boostCgram, movementType: SamusMovementType.Running, animationFrame: 0,
+        equippedItems: 0x2000, cycleColors: CycleColors()),
         "fourth Speed Booster palette tick copies next frame");
     AssertEqual(0x4567, boostCgram.Colors[192], "second Speed Booster palette pointer");
 
@@ -279,13 +280,12 @@ static void VerifySamusHorizontalSpeed()
     // Attack or active Speed Booster branches. A submerged Power/Varia body returns with
     // carry set: neither CGRAM nor the shared timer/index words may move. Gravity Suit's
     // palette-index bit two bypasses that exact gate and must still follow the ROM pointer.
-    WriteTestWord(bus, 0x91daad, 0xd120); // Gravity Suit speed-palette pointer list.
-    WriteTestWord(bus, 0x91d120, 0xe080);
-    WriteTestWord(bus, 0x9be080, 0x6a5a);
+    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
+        4, 0, out ushort gravityBoostFirst), "compiled first Gravity boost phase exists");
+    WriteTestWord(bus, SamusPaletteRomData.Banks.Palette | gravityBoostFirst, 0x6a5a);
     var submergedBoost = new SamusHorizontalSpeedState { SpeedBoostCounter = 0x0401 };
     var submergedBoostCgram = new SnesCgram();
-    WriteTestWord(bus, 0x9bf000, 0x7777);
-    submergedBoostCgram.LoadFromBus(bus, 0x9bf000, colorCount: 1, destinationIndex: 192);
+    submergedBoostCgram.SetColor(192, 0x7777);
     AssertTrue(!submergedBoost.UpdateSpeedBoosterPalette(
         bus,
         submergedBoostCgram,
@@ -314,20 +314,20 @@ static void VerifySamusHorizontalSpeed()
         movementType: SamusMovementType.Running,
         animationFrame: 0,
         equippedItems: (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.SpeedBooster).ToNativeWord(),
-        bottomBoundarySubmerged: true),
+        bottomBoundarySubmerged: true,
+        cycleColors: CycleColors()),
         "submerged Gravity Suit bypasses Speed Booster palette suppression");
     AssertEqual(0x6a5a, submergedBoostCgram.Colors[192],
         "submerged Gravity Suit Speed Booster palette remains ROM-authored");
 
     // The same early return surrounds Screw Attack. Exercise it independently so a future
     // refactor cannot fix running boost while accidentally leaving the spin palette active.
-    WriteTestWord(bus, 0x91da4e, 0xd140); // Gravity Suit Screw-palette pointer list.
-    WriteTestWord(bus, 0x91d140, 0xe0a0);
-    WriteTestWord(bus, 0x9be0a0, 0x5b4b);
+    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryScrewAttackPalettePointer(
+        4, 0, out ushort gravityScrewFirst), "compiled first Gravity Screw phase exists");
+    WriteTestWord(bus, SamusPaletteRomData.Banks.Palette | gravityScrewFirst, 0x5b4b);
     var submergedScrew = new SamusHorizontalSpeedState();
     var submergedScrewCgram = new SnesCgram();
-    WriteTestWord(bus, 0x9bf020, 0x2222);
-    submergedScrewCgram.LoadFromBus(bus, 0x9bf020, colorCount: 1, destinationIndex: 192);
+    submergedScrewCgram.SetColor(192, 0x2222);
     AssertTrue(!submergedScrew.UpdateSpeedBoosterPalette(
         bus,
         submergedScrewCgram,
@@ -346,7 +346,8 @@ static void VerifySamusHorizontalSpeed()
         movementType: SamusMovementType.SpinJumping,
         animationFrame: 27,
         equippedItems: (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.ScrewAttack).ToNativeWord(),
-        bottomBoundarySubmerged: true),
+        bottomBoundarySubmerged: true,
+        cycleColors: CycleColors()),
         "submerged Gravity Suit bypasses Screw Attack palette suppression");
     AssertEqual(0x5b4b, submergedScrewCgram.Colors[192],
         "submerged Gravity Screw palette remains ROM-authored");
@@ -445,7 +446,8 @@ static void VerifySamusHorizontalSpeed()
         "left departure clears shared index after both slots cross");
 
     AssertTrue(booster.UpdateSpeedBoosterPalette(
-        bus, boostCgram, movementType: SamusMovementType.Standing, animationFrame: 0, equippedItems: 0x2000),
+        bus, boostCgram, movementType: SamusMovementType.Standing, animationFrame: 0,
+        equippedItems: 0x2000, suitColors: SuitColors()),
         "cancel copies normal suit palette through runtime seam");
     AssertEqual(0x0321, boostCgram.Colors[192], "cancel restores ROM-authored Power Suit palette");
     AssertTrue(!booster.NormalSuitPaletteRestoreRequested, "normal-suit palette request is one-shot");

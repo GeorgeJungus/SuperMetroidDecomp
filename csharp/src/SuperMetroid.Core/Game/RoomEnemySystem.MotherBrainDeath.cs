@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -33,13 +34,7 @@ public sealed partial class RoomEnemySystem
                 ? state.Body.Properties.With(EnemyProperties.Invisible)
                 : state.Body.Properties.Without(EnemyProperties.Invisible);
             if (step.PaletteRequested)
-            {
-                int source = DeathPaletteSource(MotherBrainDeathRomData.BodyFadeTable, sequence.GreyTransitionCounter - 1);
-                _cgram!.LoadFromBus(_bus!, source, MotherBrainDeathRomData.BodyColorCount, MotherBrainDeathRomData.BodyColors);
-                _cgram.LoadFromBus(_bus!, source, MotherBrainDeathRomData.BodyColorCount, MotherBrainDeathRomData.BrainColors);
-                _cgram.LoadFromBus(_bus!, source + MotherBrainDeathRomData.BodyColorCount * 2,
-                    MotherBrainDeathRomData.BodyColorCount, MotherBrainDeathRomData.LegColors);
-            }
+                LoadMotherBrainDeathBodyFade(sequence.GreyTransitionCounter - 1);
         }
         if (sequence.EnemyBg2TilemapClearRequested && !state.DeathBg2Cleared)
         {
@@ -63,8 +58,7 @@ public sealed partial class RoomEnemySystem
             state.Head.YPosition = sequence.BrainYPosition;
         }
         if (step.PhaseBefore == MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceFadeToGrey && step.PaletteRequested)
-            _cgram!.LoadFromBus(_bus!, DeathPaletteSource(MotherBrainDeathRomData.CorpseFadeTable,
-                sequence.GreyTransitionCounter - 1), MotherBrainDeathRomData.CorpseColorCount, MotherBrainDeathRomData.CorpseColors);
+            LoadMotherBrainDeathCorpseFade(sequence.GreyTransitionCounter - 1);
         foreach (var transfer in step.CorpseRottingVramTransfers) ApplyMotherBrainRainbowTileTransfer(transfer);
         foreach (var dust in step.CorpseDustRequests)
         {
@@ -78,15 +72,16 @@ public sealed partial class RoomEnemySystem
         if (step.EscapeTypewriterSetupRequested)
         {
             state.EnableUnpauseHook = sequence.MotherBrainUnpauseHookEnabled;
-            state.EscapeTypewriter = new(EscapeTypewriterRomData.ZebesText, EscapeTypewriterRomData.ZebesTileBase);
+            state.EscapeTypewriter = EscapeTypewriterPresentation is { } presentation
+                ? new(presentation.Get(EscapeTypewriterProgramId.Zebes), EscapeTypewriterRomData.ZebesTileBase)
+                : new(EscapeTypewriterRomData.ZebesText, EscapeTypewriterRomData.ZebesTileBase);
             for (int i = 0; i < 2; i++)
                 _cgram!.SetColor(EscapeTypewriterRomData.ColorDestination + i,
                     _cgram.Colors[EscapeTypewriterRomData.ColorSource + i]);
             state.Bg2XScroll = state.Bg2YScroll = 0;
         }
         if (step.ExplodedDoorPaletteRequested)
-            _cgram!.LoadFromBus(_bus!, MotherBrainDeathRomData.DoorPalette,
-                MotherBrainDeathRomData.BodyColorCount, MotherBrainDeathRomData.BrainColors);
+            LoadMotherBrainDeathDoorPalette();
         if (step.EscapeDoorExplosion is { } doorDust)
         {
             SpawnRoomGraphicsDustExplosion(doorDust.XPosition, doorDust.YPosition, doorDust.ProjectileParameter);
@@ -113,19 +108,55 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private int DeathPaletteSource(int table, int index)
+    private void LoadMotherBrainDeathBodyFade(int frame)
     {
-        ushort pointer = ReadWord(_bus!, table + index * 2);
-        if (pointer == 0) throw new InvalidDataException("Death palette producer requested the terminating entry.");
-        return MotherBrainDeathRomData.PaletteBank | pointer;
+        if (TileArtwork?.MotherBrainDeathColors is { } colors)
+        {
+            for (int color = 0; color < MotherBrainDeathRomData.BodyColorCount; color++)
+            {
+                ushort shared = colors.BodyColor(frame, color);
+                _cgram!.SetColor(MotherBrainDeathRomData.BodyColors + color, shared);
+                _cgram.SetColor(MotherBrainDeathRomData.BrainColors + color, shared);
+                _cgram.SetColor(MotherBrainDeathRomData.LegColors + color,
+                    colors.LegColor(frame, color));
+            }
+            return;
+        }
+        throw new InvalidOperationException("Mother Brain death requires installed fade colors.");
+    }
+
+    private void LoadMotherBrainDeathCorpseFade(int frame)
+    {
+        if (TileArtwork?.MotherBrainDeathColors is { } colors)
+        {
+            for (int color = 0; color < MotherBrainDeathRomData.CorpseColorCount; color++)
+                _cgram!.SetColor(MotherBrainDeathRomData.CorpseColors + color,
+                    colors.CorpseColor(frame, color));
+            return;
+        }
+        throw new InvalidOperationException("Mother Brain corpse fade requires installed colors.");
+    }
+
+    private void LoadMotherBrainDeathDoorPalette()
+    {
+        if (TileArtwork?.MotherBrainDeathColors is { } colors)
+        {
+            for (int color = 0; color < MotherBrainDeathRomData.BodyColorCount; color++)
+                _cgram!.SetColor(MotherBrainDeathRomData.BrainColors + color,
+                    colors.ExplodedDoorColor(color));
+            return;
+        }
+        throw new InvalidOperationException("Mother Brain exploded door requires installed colors.");
     }
 
     private void SpawnMotherBrainDeathExplosion(MotherBrainDeathExplosionRequest request)
     {
+        ushort instructionList =
+            MotherBrainDeathExplosionDefinitions.InstructionList(request.ProjectileParameter);
         var projectile = AllocateEnemyProjectile();
         if (projectile is null) return; // Native shared-pool exhaustion drops the spawn.
         InitializeEnemyProjectileFromDefinition(projectile, RoomEnemyProjectileKind.MotherBrainDeathExplosion, graphicsIndex: 0);
-        projectile.InstructionPointer = ReadWord(_bus!, MotherBrainDeathRomData.ExplosionLists + request.ProjectileParameter * 2);
+        projectile.InstructionPointer = instructionList;
         projectile.InstructionTimer = 1;
         projectile.XVelocity = unchecked((ushort)request.XOffset);
         projectile.YVelocity = unchecked((ushort)request.YOffset);
@@ -141,15 +172,15 @@ public sealed partial class RoomEnemySystem
 
     private void SpawnMotherBrainDoorFragment(ushort parameter)
     {
-        if (parameter >= 8) throw new ArgumentOutOfRangeException(nameof(parameter));
+        MotherBrainDoorFragmentDefinition definition =
+            MotherBrainDoorFragmentDefinitions.ForParameter(parameter);
         var fragment = AllocateEnemyProjectile();
         if (fragment is null) return;
         InitializeEnemyProjectileFromDefinition(fragment, RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment, graphicsIndex: 0);
-        int offset = parameter * 4;
-        fragment.XPosition = unchecked((ushort)(MotherBrainDeathRomData.DoorX + ReadWord(_bus!, MotherBrainDeathRomData.DoorFragmentOffsets + offset)));
-        fragment.YPosition = unchecked((ushort)(MotherBrainDeathRomData.DoorY + ReadWord(_bus!, MotherBrainDeathRomData.DoorFragmentOffsets + offset + 2)));
-        fragment.XVelocity = ReadWord(_bus!, MotherBrainDeathRomData.DoorFragmentVelocities + offset);
-        fragment.YVelocity = ReadWord(_bus!, MotherBrainDeathRomData.DoorFragmentVelocities + offset + 2);
+        fragment.XPosition = unchecked((ushort)(MotherBrainDeathRomData.DoorX + definition.XOffset));
+        fragment.YPosition = unchecked((ushort)(MotherBrainDeathRomData.DoorY + definition.YOffset));
+        fragment.XVelocity = unchecked((ushort)definition.XVelocity);
+        fragment.YVelocity = unchecked((ushort)definition.YVelocity);
         fragment.Variable0 = MotherBrainDeathRomData.DoorFragmentLifetime;
     }
 

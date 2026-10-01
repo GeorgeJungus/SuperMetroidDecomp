@@ -1,15 +1,55 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
 internal static partial class Program
 {
+    private static void VerifyDownwardGateShotBlockDefinitions(SuperMetroidAddressSpace rom)
+    {
+        static ushort ReadWord(ISnesAddressSpace source, int address) =>
+            (ushort)(source.ReadByte(address) | source.ReadByte(address + 1) << 8);
+
+        for (ushort roomArgument = 0; roomArgument <= 14; roomArgument += 2)
+        {
+            DownwardGateShotBlockDefinition definition =
+                DownwardGateShotBlockDefinitions.Resolve(roomArgument);
+            AssertEqual(
+                ReadWord(rom, DownwardGateShotBlockDefinitions.InstructionListTableAddress + roomArgument),
+                definition.InstructionList,
+                $"gate row ${roomArgument:X2} instruction list matches the cartridge");
+            AssertEqual(
+                ReadWord(rom, DownwardGateShotBlockDefinitions.LeftBlockWordTableAddress + roomArgument),
+                definition.LeftBlockWord,
+                $"gate row ${roomArgument:X2} left block matches the cartridge");
+            AssertEqual(
+                ReadWord(rom, DownwardGateShotBlockDefinitions.RightBlockWordTableAddress + roomArgument),
+                definition.RightBlockWord,
+                $"gate row ${roomArgument:X2} right block matches the cartridge");
+        }
+
+        AssertThrows<InvalidDataException>(
+            () => DownwardGateShotBlockDefinitions.Resolve(1),
+            "odd downward-gate table offsets fail loudly");
+        AssertThrows<InvalidDataException>(
+            () => DownwardGateShotBlockDefinitions.Resolve(16),
+            "out-of-range downward-gate table offsets fail loudly");
+
+        // The synthetic address space intentionally omits all three source tables. Running
+        // every row through production setup proves room loading no longer reads them.
+        VerifyDownwardGatePlms();
+    }
+
     /// <summary>
     /// Reproduces all eight gate-trigger dispatches in constructed rooms and checks the
     /// resident gate plus bank-$86 actor handoff independently of any long controller route.
     /// </summary>
     private static void VerifyDownwardGatePlms()
     {
+        VerifyDownwardGateHeaderDefinitions();
+        VerifyDownwardGateProgramDefinitions();
+        VerifyDownwardGateDrawDefinitions();
+        VerifyDownwardGateVisuals();
         VerifyDownwardGateSetupAndProjectile();
 
         var cases = new (DownwardGateTriggerBehavior Trigger, ushort Projectile, bool Accepted)[]
@@ -29,6 +69,96 @@ internal static partial class Program
 
         Console.WriteLine(
             "  Downward gates: setup, slot order, actor handoff, and all eight shot filters agree.");
+    }
+
+    private static void VerifyDownwardGateHeaderDefinitions()
+    {
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+            Path.GetFullPath("Super Metroid.smc"));
+        foreach (ushort header in new ushort[]
+                 { RoomPlmHeaders.DownwardGate, RoomPlmHeaders.DownwardGateShotBlock })
+        {
+            AssertTrue(DownwardGatePlmHeaderDefinitions.TryGetInitialInstruction(
+                    header, out ushort compiled),
+                $"gate header $84:{header:X4} has a compiled initial list");
+            ushort address = checked((ushort)(header + 2));
+            ushort native = unchecked((ushort)(rom.ReadByte(0x840000 | address) |
+                rom.ReadByte(0x840000 | (address + 1)) << 8));
+            AssertEqual(native, compiled,
+                $"gate header $84:{header:X4} first instruction matches ROM");
+        }
+        AssertTrue(!DownwardGatePlmHeaderDefinitions.TryGetInitialInstruction(
+                RoomPlmHeaders.ElevatorPlatform, out _),
+            "gate header catalog does not claim unrelated room objects");
+    }
+
+    private static void VerifyDownwardGateDrawDefinitions()
+    {
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+            Path.GetFullPath("Super Metroid.smc"));
+        int count = 0;
+        foreach (RoomPlmShotBlockDrawDefinitions.DrawList list in
+                 DownwardGatePlmDrawDefinitions.All)
+        {
+            int cursor = list.Pointer;
+            foreach (RoomPlmShotBlockDrawDefinitions.Run run in list.Runs.Span)
+            {
+                ushort directionAndCount = unchecked((ushort)(
+                    rom.ReadByte(0x840000 | cursor) |
+                    rom.ReadByte(0x840000 | (cursor + 1)) << 8));
+                AssertEqual(run.DirectionAndCount, directionAndCount,
+                    $"gate draw ${list.Pointer:X4} direction/count matches ROM");
+                cursor += 2;
+                foreach (ushort word in run.LevelWords.Span)
+                {
+                    ushort native = unchecked((ushort)(rom.ReadByte(0x840000 | cursor) |
+                        rom.ReadByte(0x840000 | (cursor + 1)) << 8));
+                    AssertEqual(word, native,
+                        $"gate draw ${list.Pointer:X4} physical level word matches ROM");
+                    cursor += 2;
+                }
+
+                AssertEqual(unchecked((byte)run.NextX), rom.ReadByte(0x840000 | cursor++),
+                    $"gate draw ${list.Pointer:X4} next X matches ROM");
+                AssertEqual(unchecked((byte)run.NextY), rom.ReadByte(0x840000 | cursor++),
+                    $"gate draw ${list.Pointer:X4} next Y matches ROM");
+            }
+
+            count++;
+        }
+        AssertEqual(14, count, "all six resident and eight shot-trigger gate draws are compiled");
+        AssertTrue(!DownwardGatePlmDrawDefinitions.TryGet(0xa518, out _),
+            "adjacent payload bytes cannot alias a complete gate draw list");
+    }
+
+    private static void VerifyDownwardGateProgramDefinitions()
+    {
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+            Path.GetFullPath("Super Metroid.smc"));
+        int wordCount = 0;
+        foreach ((ushort address, ushort compiled) in
+                 DownwardGatePlmProgramDefinitions.MechanicsWords)
+        {
+            ushort native = unchecked((ushort)(rom.ReadByte(0x840000 | address) |
+                rom.ReadByte(0x840000 | (address + 1)) << 8));
+            AssertEqual(native, compiled,
+                $"downward-gate program word $84:{address:X4} matches ROM");
+            wordCount++;
+        }
+        AssertEqual(62, wordCount,
+            "resident and eight trigger gate streams have all compiled words");
+
+        int byteCount = 0;
+        foreach ((ushort address, byte compiled) in
+                 DownwardGatePlmProgramDefinitions.MechanicsBytes)
+        {
+            AssertEqual(rom.ReadByte(0x840000 | address), compiled,
+                $"downward-gate sound byte $84:{address:X4} matches ROM");
+            byteCount++;
+        }
+        AssertEqual(2, byteCount, "both resident gate sound operands are compiled");
+        AssertTrue(!DownwardGatePlmProgramDefinitions.TryReadMechanicsWord(0xbc61, out _),
+            "adjacent non-gate list bytes are not claimed");
     }
 
     private static void VerifyDownwardGateSetupAndProjectile()
@@ -97,6 +227,9 @@ internal static partial class Program
         // must wake its blue-left gate exactly as it does in room $8F:9E52.
         StepDownwardGatePlm(plms, bus, level, streamer);
         StepDownwardGatePlm(plms, bus, level, streamer);
+        AssertEqual((ushort)0xc0ff,
+            level.GetCollisionBlockByIndex(gateBlockIndex + level.WidthInBlocks).LevelWord,
+            "compiled initial gate draw installs the second solid column word");
         AssertTrue(plms.TrySpawnDownwardGateTrigger(
                 level,
                 gateBlockIndex - 1,
@@ -123,6 +256,9 @@ internal static partial class Program
         }
         AssertEqual(0, enemies.ActiveEnemyProjectileCount,
             "opened gate actor retracts four tiles and deletes");
+        AssertEqual((ushort)0x00ff,
+            level.GetCollisionBlockByIndex(gateBlockIndex + level.WidthInBlocks).LevelWord,
+            "compiled final open draw clears the second column collision word");
         RoomPlmSlotSnapshot openedGate = plms.PopulationSlots.Single(slot =>
             slot.HeaderPointer == RoomPlmHeaders.DownwardGate);
         AssertEqual(DownwardGatePreInstructionCodes.WakeIfTriggered,
@@ -156,7 +292,8 @@ internal static partial class Program
         ushort projectile,
         bool accepted)
     {
-        (_, RoomLevelData level, _, RoomPlmSystem plms, int gateBlockIndex) =
+        (TestAddressSpace bus, RoomLevelData level, BackgroundTilemapStreamer streamer,
+            RoomPlmSystem plms, int gateBlockIndex) =
             CreateDownwardGateFixture(trigger);
         int triggerBlockIndex = ((byte)trigger & 1) == 0
             ? gateBlockIndex - 1
@@ -168,11 +305,24 @@ internal static partial class Program
             slot.HeaderPointer == RoomPlmHeaders.DownwardGate);
         AssertEqual(accepted ? 1 : 0, gate.LoopTimer,
             $"{trigger} projectile ${projectile:X4} acceptance matches cartridge");
+        StepDownwardGatePlm(plms, bus, level, streamer);
+        StepDownwardGatePlm(plms, bus, level, streamer);
+        int color = ((byte)trigger - (byte)DownwardGateTriggerBehavior.BlueLeft) / 2;
+        ushort expectedTriggerWord = ((byte)trigger & 1) == 0
+            ? checked((ushort)(0xc0db - color))
+            : checked((ushort)(0xc4db - color));
+        AssertEqual(expectedTriggerWord,
+            level.GetCollisionBlockByIndex(triggerBlockIndex).LevelWord,
+            $"{trigger} compiled shot-trigger draw installs its physical block word");
+        AssertTrue(plms.PopulationSlots.All(slot =>
+                slot.HeaderPointer != RoomPlmHeaders.DownwardGateShotBlock),
+            $"{trigger} trigger list draws once and deletes without ROM control bytes");
     }
 
     private static (TestAddressSpace Bus, RoomLevelData Level,
         BackgroundTilemapStreamer Streamer, RoomPlmSystem Plms, int GateBlockIndex)
-        CreateDownwardGateFixture(DownwardGateTriggerBehavior trigger)
+        CreateDownwardGateFixture(DownwardGateTriggerBehavior trigger,
+            RoomPlmDownwardGateVisualCatalog? visuals = null)
     {
         var bus = new TestAddressSpace();
         const ushort populationPointer = 0x9400;
@@ -185,52 +335,55 @@ internal static partial class Program
             0x36, 0xc8, gateX, gateY, unchecked((byte)argument), 0x00,
             0x00, 0x00,
         ]);
-        WriteWord(bus, 0x84c82c, RoomPlmInstructionLists.DownwardGateOpening);
-        WriteWord(bus, 0x84c838, RoomPlmInstructionLists.Delete);
+        // Gate header first-list words are intentionally absent; the population
+        // allocator must use the compiled definitions before gate setup/dispatch.
         WriteWord(bus, 0x84aae3, RoomPlmInstructionCodes.Delete);
-        SeedDownwardGateInstructionLists(bus);
         SeedDownwardGateProjectileRom(bus);
 
-        ushort[] lists =
-        [
-            RoomPlmInstructionLists.DownwardGateShotBlockBlueLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockBlueRight,
-            RoomPlmInstructionLists.DownwardGateShotBlockRedLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockRedRight,
-            RoomPlmInstructionLists.DownwardGateShotBlockGreenLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockGreenRight,
-            RoomPlmInstructionLists.DownwardGateShotBlockYellowLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockYellowRight,
-        ];
-        for (int index = 0; index < lists.Length; index++)
+        var blockDefinitions = new byte[0x400 * 8];
+        for (int tile = 0; tile < 4; tile++)
         {
-            WriteWord(bus, 0x84c70a + index * 2, lists[index]);
-            WriteWord(bus, 0x84c71a + index * 2,
-                (index & 1) == 0 ? unchecked((ushort)(0xc000 | 0x46 + index)) : (ushort)0);
-            WriteWord(bus, 0x84c72a + index * 2,
-                (index & 1) != 0 ? unchecked((ushort)(0xc000 | 0x46 + index)) : (ushort)0);
+            blockDefinitions[0x0ff * 8 + tile * 2] = 0x0f;
+            blockDefinitions[0x053 * 8 + tile * 2] = 0x53;
         }
-
         RoomLevelData level = CreateRoom(
             roomWidth,
             16,
             new ushort[roomWidth * 16],
             new byte[roomWidth * 16],
-            blockDefinitions: new byte[0x400 * 8]);
+            blockDefinitions: blockDefinitions);
         BackgroundTilemapStreamer streamer = level.CreateBackgroundStreamer();
-        var plms = new RoomPlmSystem();
+        var plms = new RoomPlmSystem { DownwardGateVisuals = visuals };
         int parsed = plms.LoadRoomPopulation(
-            bus,
+            new DownwardGateHeaderReadGuard(bus),
             level,
             streamer,
             new SnesVram(),
-            populationPointer,
+            RoomPlmPopulationImporter.Read(new DownwardGateHeaderReadGuard(bus), populationPointer),
             new Bank80SystemState(),
             AreaId.Brinstar,
             getSamus: () => null,
             isAreaTorizoDefeated: () => false);
         AssertEqual(2, parsed, $"{trigger} synthetic population parses both records");
         return (bus, level, streamer, plms, gateY * roomWidth + gateX);
+    }
+
+    private sealed class DownwardGateHeaderReadGuard(ISnesAddressSpace source) : ISnesAddressSpace, IImportCartridgeSource
+    {
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
+        public byte ReadByte(int address)
+        {
+            if (address is >= DownwardGatePlmHeaderDefinitions.ResidentInitialInstructionAddress and
+                <= DownwardGatePlmHeaderDefinitions.ResidentInitialInstructionAddress + 1 or
+                >= DownwardGatePlmHeaderDefinitions.ShotBlockInitialInstructionAddress and
+                <= DownwardGatePlmHeaderDefinitions.ShotBlockInitialInstructionAddress + 1)
+                throw new InvalidOperationException(
+                    $"Gate population read compiled header word ${address:X6}.");
+            return source.ReadByte(address);
+        }
+
+        public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 
     private static void StepDownwardGatePlm(
@@ -249,50 +402,6 @@ internal static partial class Program
             enemyDeaths: 0,
             enemyDeathQuota: 0,
             controllerNewInput: 0);
-
-    private static void SeedDownwardGateInstructionLists(TestAddressSpace bus)
-    {
-        // Exact retail bytes from $84:BC13-$BC60. The odd byte after each $8C19 sound
-        // opcode is intentional and proves the following duration remains aligned.
-        bus.WriteBytes(0x84bc13, [
-            0x01, 0x00, 0x17, 0xa5, 0xdd, 0xbb, 0xc1, 0x86,
-            0x52, 0xbb, 0xb4, 0x86, 0x10, 0x00, 0x17, 0xa5,
-            0xe1, 0xbb, 0x4b, 0xe6, 0x19, 0x8c, 0x0e, 0x10,
-            0x00, 0x25, 0xa5, 0x10, 0x00, 0x33, 0xa5, 0x10,
-            0x00, 0x41, 0xa5, 0x18, 0x00, 0x4f, 0xa5, 0x01,
-            0x00, 0x5d, 0xa5, 0xdd, 0xbb, 0xc1, 0x86, 0x6b,
-            0xbb, 0xb4, 0x86, 0xf0, 0xbb, 0x66, 0xe5, 0x19,
-            0x8c, 0x0e, 0x10, 0x00, 0x4f, 0xa5, 0x10, 0x00,
-            0x41, 0xa5, 0x10, 0x00, 0x33, 0xa5, 0x18, 0x00,
-            0x25, 0xa5, 0x24, 0x87, 0x13, 0xbc,
-        ]);
-        foreach (ushort drawPointer in new ushort[]
-                 { 0xa517, 0xa525, 0xa533, 0xa541, 0xa54f, 0xa55d })
-        {
-            WriteOneBlockDraw(bus, drawPointer, 0x8000);
-        }
-
-        ushort[] triggerLists =
-        [
-            RoomPlmInstructionLists.DownwardGateShotBlockBlueLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockBlueRight,
-            RoomPlmInstructionLists.DownwardGateShotBlockRedLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockRedRight,
-            RoomPlmInstructionLists.DownwardGateShotBlockGreenLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockGreenRight,
-            RoomPlmInstructionLists.DownwardGateShotBlockYellowLeft,
-            RoomPlmInstructionLists.DownwardGateShotBlockYellowRight,
-        ];
-        ushort[] triggerDraws =
-            [0xa5d7, 0xa5e3, 0xa5eb, 0xa5f7, 0xa5ff, 0xa60b, 0xa613, 0xa61f];
-        for (int index = 0; index < triggerLists.Length; index++)
-        {
-            WriteWord(bus, 0x840000 | triggerLists[index], 1);
-            WriteWord(bus, 0x840000 | triggerLists[index] + 2, triggerDraws[index]);
-            WriteWord(bus, 0x840000 | triggerLists[index] + 4, RoomPlmInstructionCodes.Delete);
-            WriteOneBlockDraw(bus, triggerDraws[index], 0x8000);
-        }
-    }
 
     private static void SeedDownwardGateProjectileRom(TestAddressSpace bus)
     {

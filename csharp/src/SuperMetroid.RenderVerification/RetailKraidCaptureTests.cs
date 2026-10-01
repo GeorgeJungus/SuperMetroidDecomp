@@ -11,11 +11,11 @@ internal static class RetailKraidCaptureTests
 {
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = new SuperMetroidRuntime(bus, playerInvincibilityEnabled: true);
         runtime.InitializeHud(HudSnapshot.CeresDebug); runtime.RunNmi(0, true);
         runtime.InitializeStartingCeresRoom(); runtime.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomThroughDoorForVerification(CartridgeDoorHeader.Load(bus, KraidCaptureDefinitions.IncomingDoor), 0, 256);
+        runtime.LoadCartridgeRoomThroughDoorForVerification(SuperMetroid.AssetExtraction.CartridgeDoorHeaderImporter.Load(bus, KraidCaptureDefinitions.IncomingDoor), 0, 256);
         var samus = runtime.Samus!;
         // Match the existing Kraid rise audit's stationary approach position.
         samus.XPosition = 128; samus.YPosition = 456;
@@ -112,7 +112,7 @@ internal static class RetailKraidCaptureTests
             KraidAuditDefinitions.LeftExitDoor, KraidAuditDefinitions.LeftExitDestination, "defeated Kraid left");
         // The second route starts from the saved defeat bit, as in the existing
         // regression. Run the defeated-room restoration before opening the other door.
-        runtime.LoadCartridgeRoomThroughDoorForVerification(CartridgeDoorHeader.Load(bus, KraidCaptureDefinitions.IncomingDoor), 0, 256);
+        runtime.LoadCartridgeRoomThroughDoorForVerification(SuperMetroid.AssetExtraction.CartridgeDoorHeaderImporter.Load(bus, KraidCaptureDefinitions.IncomingDoor), 0, 256);
         int restoreTicks = 0;
         while (runtime.Enemies.Kraid is { DeathSequenceComplete: false } && restoreTicks++ < 120)
             runtime.StepFrame(0);
@@ -126,10 +126,10 @@ internal static class RetailKraidCaptureTests
     {
         // Match the established audit: stage a missile at the ROM-authored open-mouth
         // hitbox, then use the real collision/damage dispatcher to initiate growth.
-        int address = KraidBackgroundRomData.EnemyBankBase | boss.InvulnerableMouthHitbox;
-        short left = unchecked((short)RomDataReader.ReadWordFixedBank(bus, address));
-        short top = unchecked((short)RomDataReader.ReadWordFixedBank(bus, address + 2));
-        short bottom = unchecked((short)RomDataReader.ReadWordFixedBank(bus, address + 6));
+        int address = KraidBackgroundRomData.NativeBank | boss.InvulnerableMouthHitbox;
+        short left = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address));
+        short top = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 2));
+        short bottom = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 6));
         var shots = new SamusProjectileSystem();
         var shot = shots.Slots[0];
         shot.Type = KraidCaptureDefinitions.AuditMissileType;

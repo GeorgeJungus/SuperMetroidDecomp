@@ -12,18 +12,19 @@ public sealed partial class SuperMetroidRuntime
         bool advanceSamusPalette = true)
     {
         if (Samus is null || Camera is null) return;
+        BindGrapplePresentation();
         // $A0:884D draws bomb/projectile explosions before reaching the enemy-layer
         // phase that calls DrawSamusAndProjectiles. Preserve that OAM ordering.
         if (!deathOwnsSamus)
         {
-            BombProjectiles.Draw(_addressSpace, Oam, Camera.XPosition, Camera.YPosition);
-            Projectiles.DrawExplosions(_addressSpace, Oam, Camera.XPosition, Camera.YPosition);
+            BombProjectiles.Draw(_addressSpace, Oam, Camera.XPosition, Camera.YPosition, ProjectileCompositions);
+            Projectiles.DrawExplosions(_addressSpace, Oam, Camera.XPosition, Camera.YPosition, ProjectileCompositions);
         }
 
         // `$A0:885D` calls `$86:8390` after bomb/projectile explosions and before the
         // layer loop reaches Samus at layer three. Room-specific actors may supply this
         // pass without teaching the reusable Landing Site runtime how to own enemies.
-        if (!deathOwnsSamus)
+        if (!deathOwnsSamus && !Samus.Xray.AreEnemyProjectilesSuspended)
         {
             // Both Ceres elevator definitions carry properties $3000, including bit
             // $1000 selected by Draw_HighPriority_EnemyProjectile at `$86:8390`.
@@ -61,9 +62,10 @@ public sealed partial class SuperMetroidRuntime
             // and drained palettes retain their native same-frame priority.
             if (!deathOwnsSamus)
                 Samus.HorizontalSpeed.ApplyPendingNormalSuitPaletteRestore(
-                    _addressSpace, Cgram, Samus.EquippedItems);
+                    _addressSpace, Cgram, Samus.EquippedItems, mapPresentation?.SamusSuitColors);
             bool drainedOwnsSamusPalette = !deathOwnsSamus &&
-                Samus.Drained.UpdatePalette(_addressSpace, Cgram, Samus.EquippedItems);
+                Samus.Drained.UpdatePalette(_addressSpace, Cgram, Samus.EquippedItems,
+                    mapPresentation?.SamusSuitColors);
             LastHurtFlashPaletteStep = default;
             LastVisorPaletteStep = default;
             bool chargeGlowRestoredNormalPalette = false;
@@ -98,7 +100,9 @@ public sealed partial class SuperMetroidRuntime
                             SamusSpecialPaletteType.CrystalFlash ||
                         Samus.Xray.SpecialPaletteKind == SamusSpecialPaletteType.Xray,
                     bottomBoundarySubmerged:
-                        Samus.LiquidPhysics.IsBottomBoundarySubmerged(Samus));
+                        Samus.LiquidPhysics.IsBottomBoundarySubmerged(Samus),
+                    suitColors: mapPresentation?.SamusSuitColors,
+                    cycleColors: mapPresentation?.SamusFullBodyCycleColors);
             }
             // Palette handlers one and six run at the same `$91:D6F7` dispatch point. They
             // execute only when charge handling returned carry clear.
@@ -107,7 +111,9 @@ public sealed partial class SuperMetroidRuntime
                 Samus.Shinespark.UpdatePalette(
                     _addressSpace,
                     Cgram,
-                    Samus.EquippedItems);
+                    Samus.EquippedItems,
+                    mapPresentation?.SamusSuitColors,
+                    mapPresentation?.SamusFullBodyCycleColors);
             }
             // Handler seven owns all sixteen colors of sprite palette six during Crystal
             // Flash. It is mutually exclusive with shinespark/X-ray special handlers but
@@ -117,7 +123,9 @@ public sealed partial class SuperMetroidRuntime
                 Samus.CrystalFlash.UpdatePalette(
                     _addressSpace,
                     Cgram,
-                    Samus);
+                    Samus,
+                    BeamArtwork?.Palettes,
+                    mapPresentation?.CrystalFlashColors);
             }
             // Handler eight changes only visor color four while active; `$FFFF` teardown
             // restores the complete ROM-selected Power/Varia/Gravity suit palette once.
@@ -126,7 +134,8 @@ public sealed partial class SuperMetroidRuntime
                 Samus.Xray.UpdatePalette(
                     _addressSpace,
                     Cgram,
-                    Samus.EquippedItems);
+                    Samus.EquippedItems,
+                    mapPresentation?.SamusSuitColors);
             }
             // `$91:D8A5` runs after every charge and special-palette family. A Metroid's
             // nonnegative super-special flag takes the alternating boost/normal branch and
@@ -134,14 +143,15 @@ public sealed partial class SuperMetroidRuntime
             // took the routine's earlier branch.
             bool metroidOwnsSamusPalette = !deathOwnsSamus &&
                 !drainedOwnsSamusPalette &&
-                SamusSpecialSuperPalette.Update(_addressSpace, Cgram, Samus);
+                SamusSpecialSuperPalette.Update(Cgram, Samus);
             if (!deathOwnsSamus && !drainedOwnsSamusPalette && !metroidOwnsSamusPalette)
             {
                 LastHurtFlashPaletteStep = SamusHurtFlashPalette.Update(
                     _addressSpace,
                     Cgram,
                     Samus,
-                    Controller1.Current);
+                    Controller1.Current,
+                    mapPresentation?.SamusHurtColors);
             }
 
         }
@@ -158,7 +168,7 @@ public sealed partial class SuperMetroidRuntime
                     mode7Transform: ActiveSamusMode7Transform);
             }
             else if (LastDeathSequenceStep is { DrawExplosion: true })
-                Samus.DeathSequence.DrawExplosion(_addressSpace, Oam);
+                Samus.DeathSequence.DrawExplosion(_addressSpace, Oam, SamusBodyArt?.Spritemaps);
         }
         else
         {
@@ -237,7 +247,8 @@ public sealed partial class SuperMetroidRuntime
                         Samus,
                         Oam,
                         Camera.XPosition,
-                        Camera.YPosition);
+                        Camera.YPosition,
+                        ChargeFlareCompositions);
                 }
                 else if (!grappleHandlerInstalled)
                 {
@@ -250,7 +261,9 @@ public sealed partial class SuperMetroidRuntime
                         Samus,
                         Camera.XPosition,
                         Camera.YPosition,
-                        ActiveSamusMode7Transform);
+                        ActiveSamusMode7Transform,
+                        ChargeFlarePlacement,
+                        ChargeFlareCompositions);
                 }
 
                 // `$90:EB55` begins here for all three routes: ordinary, active grapple,
@@ -262,7 +275,9 @@ public sealed partial class SuperMetroidRuntime
                     Oam,
                     Camera.XPosition,
                     Camera.YPosition,
-                    Samus.LiquidPhysics.FxYPosition);
+                    Samus.LiquidPhysics.FxYPosition,
+                    SamusBodyArt?.Spritemaps,
+                    SamusBodyArt?.Atmosphere);
 
                 // Drawing modes one and two differ only in OAM priority: one appends the
                 // cannon before the body, while two appends it after. Mode zero suppresses
@@ -309,7 +324,9 @@ public sealed partial class SuperMetroidRuntime
                         Oam,
                         VramWrites,
                         Camera.XPosition,
-                        Camera.YPosition);
+                        Camera.YPosition,
+                        GrappleArtwork,
+                        Samus.Pose);
                 }
                 else
                 {
@@ -338,7 +355,7 @@ public sealed partial class SuperMetroidRuntime
                 Oam,
                 Camera.XPosition,
                 Camera.YPosition,
-                NmiFrameCounter);
+                NmiFrameCounter, ProjectileCompositions);
             // `$93:82F7` immediately follows the ordinary projectile draw with bank
             // `$90:B6A9`. Trails are detached world-space objects, so they must keep
             // animating after their source beam has collided or left the viewport.
@@ -347,7 +364,7 @@ public sealed partial class SuperMetroidRuntime
                 Oam,
                 Camera.XPosition,
                 Camera.YPosition,
-                TimeIsFrozen);
+                TimeIsFrozen, TrailArtwork);
 
             // The native post-draw input snapshot survives the next alpha pass. In
             // particular, Fire can first cancel a spin and then start Grapple without
@@ -376,10 +393,11 @@ public sealed partial class SuperMetroidRuntime
         // Phase six inserts high-priority enemy projectiles before layer-six actors.
         // Keep the historical delegate name for API compatibility even though the
         // native source calls this pass DrawHighPriorityEprojs.
-        if (!deathOwnsSamus)
+        if (!deathOwnsSamus && Samus?.Xray.AreEnemyProjectilesSuspended != true)
             drawLowPriorityEnemyProjectiles?.Invoke(Oam);
 
-        if (!deathOwnsSamus && Enemies.IsLoaded)
+        if (!deathOwnsSamus && Enemies.IsLoaded &&
+            Samus?.Xray.AreEnemyProjectilesSuspended != true)
         {
             Enemies.DrawLowPriorityEnemyProjectiles(
                 Oam,

@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Game;
 
@@ -12,11 +12,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const ushort CeresDoorVariantCount = 7;
-    private const ushort CeresDoorInitialSpritemap = 0xfac7;
-    private const ushort CeresDoorInitializerFunctionTable = 0xf72b;
-    private const ushort CeresDoorInitialInstructionTable = 0xf52c;
-    private const ushort CeresDoorRotatingDefaultFunction = 0xf7bd;
     private const ushort CeresDoorRotatingRumbleFunction = 0xf7dc;
     private const ushort CeresDoorElevatorAnimationFunction = 0xf850;
     private const ushort CeresDoorRumbleDuration = 0x0030;
@@ -26,8 +21,15 @@ public sealed partial class RoomEnemySystem
     private const ushort CeresDoorExplosionAnimation = 0x000c;
     private const ushort CeresDoorEscapedStatus = 0x8000;
 
-    // $A6:F840 stores four interleaved signed X/Y pairs. The actor decrements its index
-    // before reading this table, so a newly started sequence visits 3, 2, 1, 0, then repeats.
+    /// <summary>
+    /// Retains the four authored signed X/Y explosion offsets at <c>$A6:F840-F84F</c>.
+    /// All eight words match the pinned NTSC J/U v1.0 ROM. <c>$A6:F7FE-F820</c>
+    /// decrements a zero-initialized index, wraps it to three when negative, then
+    /// multiplies it by four bytes to read one pair. Thus the bounded sequence is
+    /// 3, 2, 1, 0, repeated: (2, 12), (-2, 22), (0, 4), (-4, -8).
+    /// The independent coordinates encode chosen explosion positions rather than
+    /// samples of a recoverable arithmetic progression, so retain the four pairs.
+    /// </summary>
     private static readonly (short X, short Y)[] CeresDoorRumbleOffsets =
     [
         (-4, -8),
@@ -43,6 +45,10 @@ public sealed partial class RoomEnemySystem
     /// </summary>
     public ushort? LastCeresDoorSoundEffectLibrary2 { get; private set; }
 
+    private CeresDoorVisualCatalog SelectedCeresDoorVisual =>
+        TileArtwork?.CeresDoorVisual ?? throw new InvalidOperationException(
+            "Ceres door requires installed visual artwork.");
+
     /// <summary>Ports <c>CeresDoor_Init</c> at $A6:F6C5 for every retail population variant.</summary>
     private void InitializeCeresDoor(RoomEnemySlot slot)
     {
@@ -52,27 +58,16 @@ public sealed partial class RoomEnemySystem
         // it is not the variant despite its host-side historical name.
         ushort variant = slot.Parameter1;
 
-        // Both ROM tables contain one word per initialization variant. Variants five and six
-        // are the left/right OBJ walls spawned at $A6:A9A5 for Ridley's Mode-7 departure;
-        // accepting all seven entries is required for the live escape sequence.
-        if (variant >= CeresDoorVariantCount)
-        {
-            throw new InvalidDataException(
-                $"Ceres door initialization variant ${variant:X4} exceeds its seven variants.");
-        }
+        CeresDoorInitializationDefinition initialization =
+            CeresDoorInitializationDefinitions.For(variant);
 
-        slot.SpritemapPointer = CeresDoorInitialSpritemap;
+        slot.SpritemapPointer = CeresDoorInstructionProgramDefinitions.InitialSpritemap;
         slot.InstructionTimer = 1;
         slot.Timer = 0;
         slot.VramTilesIndex = 0;
         slot.PaletteIndex = EnemyPaletteBits.Palette2;
-        int tableOffset = variant * 2;
-        slot.VariableA = ReadWord(
-            _bus!,
-            0xa60000 | unchecked((ushort)(CeresDoorInitializerFunctionTable + tableOffset)));
-        slot.CurrentInstruction = ReadWord(
-            _bus!,
-            0xa60000 | unchecked((ushort)(CeresDoorInitialInstructionTable + tableOffset)));
+        slot.VariableA = initialization.MainFunction;
+        slot.CurrentInstruction = initialization.InstructionList;
         slot.VariableB = 0;
 
         // CeresDoor_Func_1 performs this extra direct transfer only for variant two. The
@@ -82,24 +77,22 @@ public sealed partial class RoomEnemySystem
             // The source register used bank $B0 with a 16-bit address that increments
             // independently of the bank byte. Materialize that exact DMA source slice,
             // then use SnesVram's range-checked consecutive transfer primitive.
-            byte[] tileBytes = new byte[0x0400];
-            for (int byteIndex = 0; byteIndex < tileBytes.Length; byteIndex++)
-                tileBytes[byteIndex] = _bus!.ReadByte(
-                    (int)new SnesAddress(0xb0, unchecked((ushort)(0xc400 + byteIndex))));
-            _vram!.LoadBytes(0xe000, tileBytes);
+            SelectedCeresDoorVisual.LoadTiles(_vram!);
         }
 
         if (CeresStatus == 0 && variant == 3)
         {
             // The native destination $142 is a byte offset into target_palettes: colors
             // 161..175. This runtime exposes the final fade target directly in CGRAM.
-            _cgram!.LoadFromBus(_bus!, 0xa6f4ee, colorCount: 15, destinationIndex: 0x142 / 2);
+            SelectedCeresDoorVisual.LoadNormalColors(_cgram!, CeresDoorVisualRomData.NormalTargetColor);
             return;
         }
 
         slot.PaletteIndex = EnemyPaletteBits.Palette7;
-        int source = CeresStatus != 0 ? 0xa6f50e : 0xa6f4ee;
-        _cgram!.LoadFromBus(_bus!, source, colorCount: 15, destinationIndex: 0x1e2 / 2);
+        if (CeresStatus != 0)
+            SelectedCeresDoorVisual.LoadEscapeColors(_cgram!, CeresDoorVisualRomData.ActiveTargetColor);
+        else
+            SelectedCeresDoorVisual.LoadNormalColors(_cgram!, CeresDoorVisualRomData.ActiveTargetColor);
     }
 
     /// <summary>Dispatches the function word stored in Ceres-door variable A ($0FA8).</summary>
@@ -126,7 +119,7 @@ public sealed partial class RoomEnemySystem
                 }
                 return;
 
-            case CeresDoorRotatingDefaultFunction:
+            case CeresDoorInitializationDefinitions.RotatingElevatorRoomDefaultFunction:
                 RunCeresDoorPaletteAnimation();
                 if (CeresStatus >= 2)
                 {
@@ -234,15 +227,9 @@ public sealed partial class RoomEnemySystem
         // actor keeps alternating these four Mode-7 tilemap bytes forever. Omitting this
         // queue made the moving OBJ pad flash correctly, then left the landed tile platform
         // frozen on whichever frame happened to be present at deletion.
-        ushort transferPointer = ReadWord(
-            _bus!, EnemyRomTablePointers.Ceres.DoorTransferPointers + (frame & 2));
-        ApplyMode7TransferList(transferPointer);
+        SelectedCeresDoorVisual.LoadMode7DoorFrame(_vram!, (frame & 2) >> 1);
 
-        ushort sourcePointer = unchecked((ushort)(2 * (frame & 0x0038) - 0x078f));
-        _cgram!.LoadFromBus(
-            _bus!,
-            0xa60000 | sourcePointer,
-            colorCount: 6,
-            destinationIndex: 0x52 / 2);
+        int colorRow = (frame & 0x0038) >> 3;
+        SelectedCeresDoorVisual.LoadAnimationColors(_cgram!, colorRow);
     }
 }

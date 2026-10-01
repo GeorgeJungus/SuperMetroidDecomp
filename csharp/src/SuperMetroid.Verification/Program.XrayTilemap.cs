@@ -6,7 +6,7 @@ internal static partial class Program
 {
     private static void VerifyXrayTilemap()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var vram = new SnesVram();
         vram.ExecuteWordTransfer(Enumerable.Range(0, XrayTilemapLayout.BufferWords)
             .Select(i => (ushort)(0x4000 + i)).ToArray(), SnesPpuLayout.GameplayBg1TilemapWord, 1);
@@ -18,7 +18,7 @@ internal static partial class Program
         }
         var level = new RoomLevelData(32, 32, Enumerable.Repeat((ushort)0x8000, 1024).ToArray(),
             new byte[1024], new ushort[1024], definitions);
-        ushort[] Build(byte area = (byte)AreaId.Brinstar) => XrayRevealTilemap.Build(bus, level, vram, 248, 248, 16, 16, area);
+        ushort[] Build(byte area = (byte)AreaId.Brinstar) => XrayRevealTilemap.Build(level, vram, 248, 248, 16, 16, area);
         void Set(int index, RoomCollisionType type, byte bts)
         {
             level.SetPlmForegroundEntry(index, (ushort)((int)type << 12));

@@ -8,15 +8,16 @@ using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using Microsoft.Win32;
+using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.Desktop;
 
 /// <summary>
-/// Thin keyboard/gamepad/debugger host for the cartridge-backed top-level game dispatcher.
+/// Thin keyboard/gamepad/debugger host for the installed-content game dispatcher.
 /// </summary>
 public sealed partial class PlayableGameControl : UserControl
 {
-    private readonly string romPath;
+    private SuperMetroid.Core.Assets.EnemyTileArtworkCatalog? enemyTileArtwork;
     private readonly string saveFilePath;
     private readonly string legacySaveRamPath;
     private readonly SuperMetroidGameOptions gameOptions;
@@ -36,7 +37,8 @@ public sealed partial class PlayableGameControl : UserControl
     private SuperMetroidGame game = null!;
     private SpcAudioEngine? audioEngine;
     private readonly string? installedAudioDirectory;
-    private readonly string? playerDataDirectory;
+    private readonly string playerDataDirectory;
+    private GameContentIdentity? installedContentIdentity;
     private WaveOutAudioDevice? audioDevice;
     private ControllerInputRecorder? inputRecorder;
     private DebuggerSaveStateStore stateStore = null!;
@@ -61,12 +63,25 @@ public sealed partial class PlayableGameControl : UserControl
         GitHubErrorReporter? errorReporter = null,
         string? audioDirectory = null,
         string? dataDirectory = null)
+        : this(ResolveDiagnosticInstallation(romPath, dataDirectory), gameOptions,
+            replay, errorReporter, audioDirectory)
     {
-        this.romPath = romPath;
+    }
+
+    /// <summary>Starts from validated installed assets without naming or opening a ROM file.</summary>
+    public PlayableGameControl(
+        GameInstallation installation,
+        SuperMetroidGameOptions gameOptions,
+        ControllerInputRecording? replay = null,
+        GitHubErrorReporter? errorReporter = null,
+        string? audioDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(installation);
         installedAudioDirectory = audioDirectory;
-        playerDataDirectory = dataDirectory is null ? null : Path.GetFullPath(dataDirectory);
-        string fullRomPath = Path.GetFullPath(romPath);
-        string saveBase = playerDataDirectory is null ? fullRomPath : Path.Combine(playerDataDirectory, Path.GetFileName(fullRomPath));
+        playerDataDirectory = Path.GetFullPath(installation.Root);
+        // The installed save basename is stable even when the private import copy
+        // has been removed. It matches the basename used by previous releases.
+        string saveBase = Path.Combine(playerDataDirectory, GameInstallationLayout.RomFileName);
         saveFilePath = Path.ChangeExtension(saveBase, GameSaveJsonFormat.FileExtension);
         legacySaveRamPath = Path.ChangeExtension(saveBase, ".srm");
         this.gameOptions = gameOptions ?? throw new ArgumentNullException(nameof(gameOptions));
@@ -168,6 +183,34 @@ public sealed partial class PlayableGameControl : UserControl
         SetPlaying(playing: true);
     }
 
+    private static GameInstallation ResolveDiagnosticInstallation(string romPath, string? dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(romPath);
+        if (dataDirectory is not null)
+            return new GameInstallation(Path.GetFullPath(dataDirectory));
+
+        // Older diagnostic entry points accept a ROM path. Only this import adapter
+        // may open it, and only if no complete extracted installation exists yet.
+        string fullRomPath = Path.GetFullPath(romPath);
+        string fallbackRoot = Path.Combine(
+            Path.GetDirectoryName(fullRomPath) ?? throw new InvalidOperationException(
+                "Cartridge path has no parent directory."),
+            "SuperMetroid-installed");
+        return GameAssetInstaller.OpenOrRepair(fallbackRoot) ??
+            GameAssetInstaller.Install(fullRomPath, fallbackRoot);
+    }
+
+    private ExtractedAudioAssetCatalog LoadAudioAssets()
+    {
+        var installation = new GameInstallation(playerDataDirectory);
+        if (installedAudioDirectory is null || Path.GetFullPath(installedAudioDirectory).Equals(
+                Path.GetFullPath(installation.AudioDirectory), StringComparison.OrdinalIgnoreCase))
+        {
+            return installation.LoadAudio();
+        }
+        return ExtractedAudioAssetCatalog.Load(installedAudioDirectory);
+    }
+
     private void Restart()
     {
         if (gpuWorker is not null) throw new InvalidOperationException("Live restart must use the asynchronous generation boundary.");
@@ -191,12 +234,14 @@ public sealed partial class PlayableGameControl : UserControl
         // Restart must retain host configuration. Re-reading the INI here would make an
         // ordinary in-window reset depend on a mid-session disk edit and would obscure the
         // exact options with which the debugger-visible session was constructed.
-        addressSpace = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        stateStore = new DebuggerSaveStateStore(romPath, addressSpace.Rom,
-            playerDataDirectory is null ? null : Path.Combine(playerDataDirectory, "debug-states"), gameOptions);
+        var installation = new GameInstallation(playerDataDirectory);
+        addressSpace = installation.OpenRuntimeAddressSpace();
+        ExtractedAudioAssetCatalog selectedAudioAssets = LoadAudioAssets();
         if (gameOptions.AudioEnabled)
         {
-            audioEngine = new SpcAudioEngine(installedAudioDirectory);
+            audioEngine = new SpcAudioEngine(
+                selectedAudioAssets,
+                new ManagedSpcPlayer());
             audioDevice = new WaveOutAudioDevice(
                 SpcAudioEngine.SampleRate,
                 SpcAudioEngine.ChannelCount,
@@ -208,20 +253,159 @@ public sealed partial class PlayableGameControl : UserControl
         else
             LoadReplaySaveRam();
         game = new SuperMetroidGame(addressSpace, gameOptions);
-        mapPresentation = playerDataDirectory is null ? null :
-            new SuperMetroid.AssetExtraction.GameInstallation(playerDataDirectory).LoadMaps();
+        mapPresentation = installation.LoadMaps();
         game.BindMapPresentation(mapPresentation);
+        gameplayBasePalettes = installation.LoadGameplayBasePalettes();
+        game.BindGameplayBasePalettes(gameplayBasePalettes);
+        standardObjectArt = installation.LoadStandardObjects();
+        game.BindStandardObjectArt(standardObjectArt);
+        introCinematicArt = installation.LoadIntroCinematicArt();
+        game.BindIntroCinematicArt(introCinematicArt);
+        samusBodyArt = installation.LoadSamusBodyArt();
+        game.BindSamusBodyArt(samusBodyArt);
+        endingMode7Art = installation.LoadEndingMode7Art();
+        game.BindEndingMode7Art(endingMode7Art);
+        endingObjectArt = installation.LoadEndingObjectArt();
+        game.BindEndingObjectArt(endingObjectArt);
+        endingPaletteArt = installation.LoadEndingPalettes();
+        game.BindEndingPaletteArt(endingPaletteArt);
+        roomCharacterArt = installation.LoadRoomCharacters();
+        game.BindRoomCharacterArt(roomCharacterArt);
+        roomPaletteArt = installation.LoadRoomPalettes();
+        game.BindRoomPaletteArt(roomPaletteArt);
+        roomMetatileArt = installation.LoadRoomMetatiles();
+        game.BindRoomMetatileArt(roomMetatileArt);
+        roomVisualLayouts = installation.LoadRoomVisualLayouts();
+        game.BindRoomVisualLayouts(roomVisualLayouts);
+        roomPlmShotBlockVisuals = installation.LoadRoomPlmShotBlockVisuals();
+        game.BindRoomPlmShotBlockVisuals(roomPlmShotBlockVisuals);
+        roomPlmGrappleBlockVisuals = installation.LoadRoomPlmGrappleBlockVisuals();
+        game.BindRoomPlmGrappleBlockVisuals(roomPlmGrappleBlockVisuals);
+        roomPlmStationVisuals = installation.LoadRoomPlmStationVisuals();
+        game.BindRoomPlmStationVisuals(roomPlmStationVisuals);
+        roomPlmBlueDoorVisuals = installation.LoadRoomPlmBlueDoorVisuals();
+        game.BindRoomPlmBlueDoorVisuals(roomPlmBlueDoorVisuals);
+        roomPlmColoredDoorVisuals = installation.LoadRoomPlmColoredDoorVisuals();
+        game.BindRoomPlmColoredDoorVisuals(roomPlmColoredDoorVisuals);
+        roomPlmGreyDoorVisuals = installation.LoadRoomPlmGreyDoorVisuals();
+        game.BindRoomPlmGreyDoorVisuals(roomPlmGreyDoorVisuals);
+        roomPlmEyeDoorVisuals = installation.LoadRoomPlmEyeDoorVisuals();
+        game.BindRoomPlmEyeDoorVisuals(roomPlmEyeDoorVisuals);
+        roomPlmMotherBrainGlassVisuals = installation.LoadRoomPlmMotherBrainGlassVisuals();
+        game.BindRoomPlmMotherBrainGlassVisuals(roomPlmMotherBrainGlassVisuals);
+        roomPlmNoobTubeVisuals = installation.LoadRoomPlmNoobTubeVisuals();
+        game.BindRoomPlmNoobTubeVisuals(roomPlmNoobTubeVisuals);
+        roomPlmDownwardGateVisuals = installation.LoadRoomPlmDownwardGateVisuals();
+        game.BindRoomPlmDownwardGateVisuals(roomPlmDownwardGateVisuals);
+        roomPlmElevatorPlatformVisuals = installation.LoadRoomPlmElevatorPlatformVisuals();
+        game.BindRoomPlmElevatorPlatformVisuals(roomPlmElevatorPlatformVisuals);
+        roomPlmEscapeGateVisuals = installation.LoadRoomPlmEscapeGateVisuals();
+        game.BindRoomPlmEscapeGateVisuals(roomPlmEscapeGateVisuals);
+        roomPlmBombTorizoHandVisuals = installation.LoadRoomPlmBombTorizoHandVisuals();
+        game.BindRoomPlmBombTorizoHandVisuals(roomPlmBombTorizoHandVisuals);
+        roomPlmDraygonCannonVisuals = installation.LoadRoomPlmDraygonCannonVisuals();
+        game.BindRoomPlmDraygonCannonVisuals(roomPlmDraygonCannonVisuals);
+        roomPlmChozoStatueVisuals = installation.LoadRoomPlmChozoStatueVisuals();
+        game.BindRoomPlmChozoStatueVisuals(roomPlmChozoStatueVisuals);
+        roomPlmLinkedRestoreVisuals = installation.LoadRoomPlmLinkedRestoreVisuals();
+        game.BindRoomPlmLinkedRestoreVisuals(roomPlmLinkedRestoreVisuals);
+        roomPlmTourianAccessVisuals = installation.LoadRoomPlmTourianAccessVisuals();
+        game.BindRoomPlmTourianAccessVisuals(roomPlmTourianAccessVisuals);
+        roomPlmSpeedBoosterVisuals = installation.LoadRoomPlmSpeedBoosterVisuals();
+        game.BindRoomPlmSpeedBoosterVisuals(roomPlmSpeedBoosterVisuals);
+        roomPlmMaridiaElevatubeVisuals = installation.LoadRoomPlmMaridiaElevatubeVisuals();
+        game.BindRoomPlmMaridiaElevatubeVisuals(roomPlmMaridiaElevatubeVisuals);
+        roomPlmSporeSpawnCeilingVisuals = installation.LoadRoomPlmSporeSpawnCeilingVisuals();
+        game.BindRoomPlmSporeSpawnCeilingVisuals(roomPlmSporeSpawnCeilingVisuals);
+        roomPlmSamusEaterVisuals = installation.LoadRoomPlmSamusEaterVisuals();
+        game.BindRoomPlmSamusEaterVisuals(roomPlmSamusEaterVisuals);
+        roomPlmBotwoonWallVisuals = installation.LoadRoomPlmBotwoonWallVisuals();
+        game.BindRoomPlmBotwoonWallVisuals(roomPlmBotwoonWallVisuals);
+        roomPlmKraidVisuals = installation.LoadRoomPlmKraidVisuals();
+        game.BindRoomPlmKraidVisuals(roomPlmKraidVisuals);
+        roomPlmCrocomireVisuals = installation.LoadRoomPlmCrocomireVisuals();
+        game.BindRoomPlmCrocomireVisuals(roomPlmCrocomireVisuals);
+        roomPlmMotherBrainFakeDeathVisuals =
+            installation.LoadRoomPlmMotherBrainFakeDeathVisuals();
+        game.BindRoomPlmMotherBrainFakeDeathVisuals(roomPlmMotherBrainFakeDeathVisuals);
+        roomPlmCollectibleVisuals = installation.LoadRoomPlmCollectibleVisuals();
+        game.BindRoomPlmCollectibleVisuals(roomPlmCollectibleVisuals);
+        roomPlmDynamicCollectibleArt = installation.LoadRoomPlmDynamicCollectibleArt();
+        game.BindRoomPlmDynamicCollectibleArt(roomPlmDynamicCollectibleArt);
+        xrayRevealVisuals = installation.LoadXrayRevealVisuals();
+        game.BindXrayRevealVisuals(xrayRevealVisuals);
+        roomBackgroundTilemapArt = installation.LoadRoomBackgroundTilemaps();
+        game.BindRoomBackgroundTilemapArt(roomBackgroundTilemapArt);
+        roomSkyTilemapArt = installation.LoadRoomSkyTilemaps();
+        game.BindRoomSkyTilemapArt(roomSkyTilemapArt);
+        projectilePresentation = installation.LoadProjectiles();
+        enemyTileArtwork = installation.LoadEnemyTiles();
+        game.BindProjectileCompositions(projectilePresentation.Catalog);
+        game.BindProjectileFrameBindings(projectilePresentation.FrameBindings);
+        game.BindBeamArtwork(projectilePresentation.BeamTiles);
+        game.BindEnemyTileArtwork(enemyTileArtwork);
+        game.BindTrailArtwork(projectilePresentation.Trails);
+        game.BindChargeFlarePlacement(projectilePresentation.FlarePlacement);
+        game.BindChargeFlareCompositions(projectilePresentation.FlareCompositions);
+        game.BindGrappleArtwork(projectilePresentation.GrappleTiles);
+        Console.WriteLine($"Projectile compositions: stock={projectilePresentation.StockSha256}, selected={projectilePresentation.SelectedSha256} ({playerDataDirectory}).");
+        installedContentIdentity = GameContentIdentity.Create(
+            selectedAudioAssets,
+            mapPresentation ?? throw new InvalidOperationException("Installed map identity is unavailable."),
+            projectilePresentation ?? throw new InvalidOperationException("Installed projectile identity is unavailable."),
+            RoomPresentationIdentity.Create(roomCharacterArt, roomPaletteArt, roomMetatileArt,
+                roomBackgroundTilemapArt, roomSkyTilemapArt, roomVisualLayouts)
+                .Append(KeyValuePair.Create(GameInstallationLayout.SamusBodyDirectoryName, samusBodyArt.ContentIdentity))
+                .Concat(RoomPlmPresentationIdentity.Create(
+                    roomPlmShotBlockVisuals,
+                    roomPlmGrappleBlockVisuals,
+                    roomPlmStationVisuals,
+                    roomPlmBlueDoorVisuals,
+                    roomPlmColoredDoorVisuals,
+                    roomPlmGreyDoorVisuals,
+                    roomPlmEyeDoorVisuals,
+                    roomPlmMotherBrainGlassVisuals,
+                    roomPlmNoobTubeVisuals,
+                    roomPlmDownwardGateVisuals,
+                    roomPlmElevatorPlatformVisuals,
+                    roomPlmEscapeGateVisuals,
+                    roomPlmBombTorizoHandVisuals,
+                    roomPlmDraygonCannonVisuals,
+                    roomPlmChozoStatueVisuals,
+                    roomPlmLinkedRestoreVisuals,
+                    roomPlmTourianAccessVisuals,
+                    roomPlmSpeedBoosterVisuals,
+                    roomPlmMaridiaElevatubeVisuals,
+                    roomPlmSporeSpawnCeilingVisuals,
+                    roomPlmSamusEaterVisuals,
+                    roomPlmBotwoonWallVisuals,
+                    roomPlmKraidVisuals,
+                    roomPlmCrocomireVisuals,
+                    roomPlmMotherBrainFakeDeathVisuals,
+                    roomPlmCollectibleVisuals,
+                    roomPlmDynamicCollectibleArt))
+                .Concat(GameplayPresentationIdentity.Create(gameplayBasePalettes, standardObjectArt, xrayRevealVisuals))
+                .Concat(EndingPresentationIdentity.Create(endingMode7Art, endingObjectArt, endingPaletteArt))
+                .Append(KeyValuePair.Create(GameInstallationLayout.IntroCinematicDirectoryName, introCinematicArt.ContentIdentity))
+                .Append(KeyValuePair.Create(GameInstallationLayout.EnemyTileDirectoryName, enemyTileArtwork.ContentIdentity)));
+        Console.WriteLine(
+            $"Installed content: {installedContentIdentity.CompositeSha256}; " +
+            $"definitions={installedContentIdentity.CompiledDefinitionsBuildId:D}, " +
+            $"audio={installedContentIdentity.AudioContentSha256}, " +
+            $"maps={installedContentIdentity.MapContentSha256}, " +
+            $"projectiles={installedContentIdentity.ProjectileContentSha256}.");
+        foreach ((string domain, string digest) in installedContentIdentity.AdditionalContentSha256.OrderBy(pair => pair.Key))
+            Console.WriteLine($"Installed content component: {domain}={digest}.");
+        if (replay is not null)
+            ReportReplayContentCompatibility();
+        stateStore = CreateStateStore();
         if (replay is null)
         {
             game.SaveRamChanged += PersistSaveRamToDisk;
             // The reset seed is captured after disk SRAM has been validated/copied but
             // before the first dispatcher call. A crash in state zero is therefore just as
             // reproducible as a gameplay failure hours later.
-            inputRecorder = ControllerInputRecorder.Start(
-                romPath,
-                addressSpace.SaveRam,
-                gameOptions,
-                playerDataDirectory is null ? null : Path.Combine(playerDataDirectory, "input-recordings"));
+            inputRecorder = StartInputRecorder();
             Console.WriteLine($"Recording controller input to {inputRecorder.Path}");
         }
         // Execute reset once so the first visible debugger frame is state one's native setup.
@@ -288,6 +472,57 @@ public sealed partial class PlayableGameControl : UserControl
         addressSpace = loaded.AddressSpace;
         game = loaded.Game;
         game.BindMapPresentation(mapPresentation);
+        game.BindGameplayBasePalettes(gameplayBasePalettes);
+        game.BindStandardObjectArt(standardObjectArt);
+        game.BindIntroCinematicArt(introCinematicArt);
+        game.BindSamusBodyArt(samusBodyArt);
+        game.BindEndingMode7Art(endingMode7Art);
+        game.BindEndingObjectArt(endingObjectArt);
+        game.BindEndingPaletteArt(endingPaletteArt);
+        game.BindRoomCharacterArt(roomCharacterArt);
+        game.BindRoomPaletteArt(roomPaletteArt);
+        game.BindRoomMetatileArt(roomMetatileArt);
+        game.BindRoomVisualLayouts(roomVisualLayouts);
+        game.BindRoomPlmShotBlockVisuals(roomPlmShotBlockVisuals);
+        game.BindRoomPlmGrappleBlockVisuals(roomPlmGrappleBlockVisuals);
+        game.BindRoomPlmStationVisuals(roomPlmStationVisuals);
+        game.BindRoomPlmBlueDoorVisuals(roomPlmBlueDoorVisuals);
+        game.BindRoomPlmColoredDoorVisuals(roomPlmColoredDoorVisuals);
+        game.BindRoomPlmGreyDoorVisuals(roomPlmGreyDoorVisuals);
+        game.BindRoomPlmEyeDoorVisuals(roomPlmEyeDoorVisuals);
+        game.BindRoomPlmMotherBrainGlassVisuals(roomPlmMotherBrainGlassVisuals);
+        game.BindRoomPlmNoobTubeVisuals(roomPlmNoobTubeVisuals);
+        game.BindRoomPlmDownwardGateVisuals(roomPlmDownwardGateVisuals);
+        game.BindRoomPlmElevatorPlatformVisuals(roomPlmElevatorPlatformVisuals);
+        game.BindRoomPlmEscapeGateVisuals(roomPlmEscapeGateVisuals);
+        game.BindRoomPlmBombTorizoHandVisuals(roomPlmBombTorizoHandVisuals);
+        game.BindRoomPlmDraygonCannonVisuals(roomPlmDraygonCannonVisuals);
+        game.BindRoomPlmChozoStatueVisuals(roomPlmChozoStatueVisuals);
+        game.BindRoomPlmLinkedRestoreVisuals(roomPlmLinkedRestoreVisuals);
+        game.BindRoomPlmTourianAccessVisuals(roomPlmTourianAccessVisuals);
+        game.BindRoomPlmSpeedBoosterVisuals(roomPlmSpeedBoosterVisuals);
+        game.BindRoomPlmMaridiaElevatubeVisuals(roomPlmMaridiaElevatubeVisuals);
+        game.BindRoomPlmSporeSpawnCeilingVisuals(roomPlmSporeSpawnCeilingVisuals);
+        game.BindRoomPlmSamusEaterVisuals(roomPlmSamusEaterVisuals);
+        game.BindRoomPlmBotwoonWallVisuals(roomPlmBotwoonWallVisuals);
+        game.BindRoomPlmKraidVisuals(roomPlmKraidVisuals);
+        game.BindRoomPlmCrocomireVisuals(roomPlmCrocomireVisuals);
+        game.BindRoomPlmMotherBrainFakeDeathVisuals(roomPlmMotherBrainFakeDeathVisuals);
+        game.BindRoomPlmCollectibleVisuals(roomPlmCollectibleVisuals);
+        game.BindRoomPlmDynamicCollectibleArt(roomPlmDynamicCollectibleArt);
+        game.BindXrayRevealVisuals(xrayRevealVisuals);
+        game.BindRoomBackgroundTilemapArt(roomBackgroundTilemapArt);
+        game.BindRoomSkyTilemapArt(roomSkyTilemapArt);
+        var installedProjectiles = projectilePresentation ?? throw new InvalidOperationException(
+            "Restored desktop session has no installed projectile presentation.");
+        game.BindProjectileCompositions(installedProjectiles.Catalog);
+        game.BindProjectileFrameBindings(installedProjectiles.FrameBindings);
+        game.BindBeamArtwork(installedProjectiles.BeamTiles);
+        game.BindEnemyTileArtwork(enemyTileArtwork);
+        game.BindTrailArtwork(installedProjectiles.Trails);
+        game.BindChargeFlarePlacement(installedProjectiles.FlarePlacement);
+        game.BindChargeFlareCompositions(installedProjectiles.FlareCompositions);
+        game.BindGrappleArtwork(installedProjectiles.GrappleTiles);
         pendingDisplay = game.GetRetainedDisplay(++displaySequence, displayGeneration);
         game.SaveRamChanged += PersistSaveRamToDisk;
         displayedRoomPointer = null;
@@ -299,7 +534,7 @@ public sealed partial class PlayableGameControl : UserControl
                 ?? throw new InvalidDataException(
                     "Audio-enabled debugger state does not contain managed SPC state.");
             audioEngine = new SpcAudioEngine(
-                ExtractedAudioAssetCatalog.Load(installedAudioDirectory ?? ExtractedAudioAssetLocator.FindAudioDirectory()),
+                LoadAudioAssets(),
                 restoredAudio);
             audioDevice = new WaveOutAudioDevice(
                 SpcAudioEngine.SampleRate,
@@ -311,11 +546,7 @@ public sealed partial class PlayableGameControl : UserControl
         // Begin a new crash recorder at the restored boundary. The debugger state itself
         // is the deterministic seed for this continuation and is printed beside the new
         // recording path so both files can be attached to a report.
-        inputRecorder = ControllerInputRecorder.Start(
-            romPath,
-            addressSpace.SaveRam,
-            gameOptions,
-            playerDataDirectory is null ? null : Path.Combine(playerDataDirectory, "input-recordings"));
+        inputRecorder = StartInputRecorder();
         Console.WriteLine(
             $"Loaded debugger state slot {slot}: {loaded.Metadata.Path}{Environment.NewLine}" +
             $"Recording post-state controller input to {inputRecorder.Path}");
@@ -325,7 +556,7 @@ public sealed partial class PlayableGameControl : UserControl
         // would rasterize it solely to populate status labels, even in GPU mode.
         RefreshFrame(pendingDisplay is not null ? game.CurrentFrameMetadata : game.CurrentFrame);
         statusLabel.Text =
-            (loaded.Warnings.Count != 0 ? "WARNING: state from another build | " : "") +
+            (loaded.Warnings.Count != 0 ? "WARNING: state compatibility differs | " : "") +
             $"loaded state {slot} | frame {loaded.Metadata.FrameNumber} | " +
             FormatStateRoom(loaded.Metadata.RoomPointer, loaded.Metadata.RoomStatePointer);
         SetPlaying(resumePlayback);
@@ -345,15 +576,46 @@ public sealed partial class PlayableGameControl : UserControl
         if (replay is null)
             throw new InvalidOperationException("Replay SRAM requested without a replay.");
 
-        byte[] actualDigest;
-        using (FileStream rom = File.OpenRead(romPath))
-            actualDigest = SHA256.HashData(rom);
+        byte[] actualDigest = SupportedCartridge.CreateSha256Digest();
         if (!CryptographicOperations.FixedTimeEquals(actualDigest, replay.RomSha256))
         {
             throw new InvalidDataException(
                 "The replay was recorded from a different ROM image (SHA-256 mismatch).");
         }
         replay.InitialSaveRam.CopyTo(addressSpace.SaveRam);
+    }
+
+    private DebuggerSaveStateStore CreateStateStore()
+    {
+        return DebuggerSaveStateStore.ForInstalledGame(
+            playerDataDirectory,
+            gameOptions,
+            installedContentIdentity ?? throw new InvalidOperationException(
+                "Installed desktop session has no content identity."));
+    }
+
+    private ControllerInputRecorder StartInputRecorder()
+    {
+        return ControllerInputRecorder.StartInstalled(
+            playerDataDirectory,
+            addressSpace.SaveRam,
+            gameOptions,
+            installedContentIdentity ?? throw new InvalidOperationException(
+                "Installed desktop session has no content identity."));
+    }
+
+    private void ReportReplayContentCompatibility()
+    {
+        if (replay is null)
+            throw new InvalidOperationException("Replay compatibility requested without a replay.");
+        var contentIdentity = installedContentIdentity ?? throw new InvalidOperationException(
+            "Installed desktop session has no content identity.");
+        foreach (string warning in contentIdentity.GetCompatibilityWarnings(
+                     replay.ContentIdentity,
+                     "controller recording"))
+        {
+            Console.WriteLine($"REPLAY COMPATIBILITY WARNING: {warning}");
+        }
     }
 
     /// <summary>

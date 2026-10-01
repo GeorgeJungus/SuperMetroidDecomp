@@ -11,8 +11,6 @@ namespace SuperMetroid.Core.Game;
 public sealed partial class RoomEnemySystem
 {
     private const ushort PhantoonNoOpHitboxCallback = 0x804c;
-    private const ushort PhantoonTouchHitboxCallback = 0xdd95;
-    private const ushort PhantoonShotHitboxCallback = 0xdd9b;
     private const ushort PhantoonDamageThreshold = 300;
 
     /// <summary>
@@ -46,7 +44,7 @@ public sealed partial class RoomEnemySystem
 
         foreach (SamusProjectileSlot projectile in projectiles.Slots)
         {
-            if (!projectile.IsActive)
+            if (!projectile.HasEnemyCollisionPayload)
                 continue;
 
             ushort projectileType = projectile.Type;
@@ -94,7 +92,7 @@ public sealed partial class RoomEnemySystem
                 return 1;
             }
 
-            if (hitboxShotAi != PhantoonShotHitboxCallback)
+            if (hitboxShotAi != PhantoonCollisionDefinitions.ShotAi)
             {
                 throw new InvalidDataException(
                     $"Phantoon hitbox shot AI $A7:{hitboxShotAi:X4} is not translated.");
@@ -113,7 +111,7 @@ public sealed partial class RoomEnemySystem
             // override. SBA particles retain that bit; reading only the uncharged
             // combination row made Wave Shield disappear without damaging the boss.
             NormalShotVulnerability vulnerability =
-                ReadNormalShotVulnerability(bus, body, new SamusProjectileTypeWord(projectileType));
+                ReadNormalShotVulnerability(body, new SamusProjectileTypeWord(projectileType));
             if (vulnerability.FreezeImmediately)
             {
                 body.FrozenTimer = 400;
@@ -239,7 +237,7 @@ public sealed partial class RoomEnemySystem
         tentacles.VariableB = 0;
         state.SemiTransparencyLayerFlags |= 0x4000;
         InstallPhantoonInstruction(body, PhantoonInvulnerableBodyInstruction);
-        InstallPhantoonInstruction(eye, PhantoonEyeClosedInstruction);
+        InstallPhantoonInstruction(eye, PhantoonEyeCloseInstruction);
         body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
         eye.VariableF = 0;
         tentacles.Parameter2 = 2;
@@ -284,8 +282,13 @@ public sealed partial class RoomEnemySystem
     private void CopyPhantoonHealthPalette(RoomEnemySlot body)
     {
         int healthBand = Math.Min(7, Math.Max(0, (body.Health - 1) / 312));
-        int palette = PhantoonHealthPaletteTable + healthBand * 32;
-        for (int color = 0; color < 16; color++)
-            _cgram!.SetColor(112 + color, ReadWord(_bus!, palette + color * 2));
+        for (int color = 0; color < PhantoonColorRomData.HealthBandColorCount; color++)
+            _cgram!.SetColor(PhantoonColorRomData.BodyDestination + color,
+                ReadPhantoonHealthColor(healthBand, color));
     }
+
+    /// <summary>Resolves the selected visual color; health-band selection stays in AI.</summary>
+    private ushort ReadPhantoonHealthColor(int healthBand, int color) =>
+        (TileArtwork?.PhantoonColors ?? throw new InvalidDataException(
+            "Phantoon health palette requires installed artwork.")).ResolveHealth(healthBand, color);
 }

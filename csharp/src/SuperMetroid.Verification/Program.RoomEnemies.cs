@@ -1,4 +1,6 @@
+using System.Reflection;
 using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -141,6 +143,67 @@ static void VerifyRoomEnemyLoading()
         "definition vulnerability pointer offset $3C");
     AssertEqual(0x9200, definition.NamePointer, "definition name pointer offset $3E");
 
+    // The installed-art path must consume exactly the same VRAM geometry while the
+    // cartridge tile sources are forbidden. The second definition exercises the native
+    // high-bit staging branch, so a single hard-coded destination cannot pass.
+    var stockSheets = new Dictionary<ushort, RoomCharacterAtlas>();
+    var stockColors = new Dictionary<ushort, EnemyPaletteSheet>();
+    foreach ((ushort pointer, int source, int byteCount, int paletteSource) in new[]
+             {
+                 (primaryDefinitionPointer, 0xa29100, 0x40, 0xa29000),
+                 (specialDefinitionPointer, 0xa39320, 0x20, 0xa39300),
+             })
+    {
+        byte[] planar = Enumerable.Range(0, byteCount)
+            .Select(index => bus.ReadByte(source + index)).ToArray();
+        int tiles = byteCount / RoomCharacterAtlasFormat.BytesPerTile;
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, tiles,
+            out int width, out int height);
+        using var png = new MemoryStream();
+        IndexedPng.Write(png, width, height, pixels, SnesGraphics.DiagnosticPalette(16));
+        stockSheets.Add(pointer, RoomCharacterAtlas.Load(new MemoryStream(png.ToArray()), byteCount));
+        var palette = new PaletteRgb5[EnemyPaletteSheet.ColorCount];
+        for (int color = 0; color < palette.Length; color++)
+        {
+            ushort word = (ushort)(bus.ReadByte(paletteSource + color * 2) |
+                bus.ReadByte(paletteSource + color * 2 + 1) << 8);
+            palette[color] = new PaletteRgb5
+            {
+                Red = word & 31,
+                Green = word >> 5 & 31,
+                Blue = word >> 10 & 31,
+            };
+        }
+        stockColors.Add(pointer, EnemyPaletteSheet.Load(new MemoryStream(
+            EnemyPaletteSheet.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = palette }))));
+    }
+    var installedEnemies = new RoomEnemySystem
+    {
+        TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(stockSheets, stockColors),
+    };
+    var installedVram = new SnesVram();
+    var installedCgram = new SnesCgram();
+    installedEnemies.Load(new EnemyTileSourceReadGuard(bus), populationPointer, tilesetPointer,
+        installedVram, installedCgram, () => 0x9999);
+    AssertTrue(vram.Bytes.SequenceEqual(installedVram.Bytes),
+        "installed enemy PNGs preserve both native ordinary and high-bit VRAM placements");
+    AssertTrue(cgram.Colors.SequenceEqual(installedCgram.Colors),
+        "enemy tile overrides cannot alter native palettes");
+    AssertEqual(slot.XPosition, installedEnemies.Slots[0].XPosition,
+        "enemy tile overrides do not alter population coordinates");
+    AssertEqual(slot.Definition.Health, installedEnemies.Slots[0].Definition.Health,
+        "enemy tile overrides do not alter health");
+    AssertEqual(slot.Definition.XRadius, installedEnemies.Slots[0].Definition.XRadius,
+        "enemy tile overrides do not alter hitboxes");
+    AssertThrows<InvalidDataException>(() =>
+        EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort, RoomCharacterAtlas>(),
+            new Dictionary<ushort, EnemyPaletteSheet>())
+            .LoadTo(primaryDefinitionPointer, 0x40, new SnesVram(), 0xe000),
+        "missing installed enemy sheet fails at its actual upload");
+    AssertThrows<InvalidDataException>(() =>
+        installedEnemies.TileArtwork!.LoadTo(primaryDefinitionPointer, 0x20, new SnesVram(), 0xe000),
+        "wrong-size enemy sheet cannot silently truncate its native transfer");
+
     // Reload the same object with an empty population and a deliberately invalid tileset.
     // Native $A0:8A6D skips graphics processing, and InitializeEnemies' early return leaves
     // first-free/death-quota words untouched even though current enemy counts are cleared.
@@ -164,6 +227,67 @@ static void VerifyRoomEnemyLoading()
     Console.WriteLine(
         "  Enemies: complete headers, populations, spawn snapshots, palettes, tile staging, " +
         "boss state, placeholders, and empty-room behavior agree.");
+}
+
+private sealed class EnemyTileSourceReadGuard(TestAddressSpace source) :
+    ISnesAddressSpace, IRoomEnemyFixtureSource, IImportCartridgeSource,
+    ISnesMutableMemory
+{
+    public RoomEnemyDefinition ReadEnemyDefinition(ushort pointer) =>
+        source.ReadEnemyDefinition(pointer);
+
+    public RoomEnemyPopulationDefinition ReadEnemyPopulation(ushort pointer) =>
+        source.ReadEnemyPopulation(pointer);
+
+    public RoomEnemyGraphicsSetDefinition ReadEnemyGraphicsSet(ushort pointer) =>
+        source.ReadEnemyGraphicsSet(pointer);
+
+    public byte ReadByte(int address)
+    {
+        RejectTileSource(address);
+        return source.ReadByte(address);
+    }
+
+    public byte ReadCartridgeByte(int address)
+    {
+        RejectTileSource(address);
+        return source.ReadCartridgeByte(address);
+    }
+
+    public byte ReadWorkRamByte(int address) => source.ReadWorkRamByte(address);
+
+    public byte ReadSaveRamByte(int address) => source.ReadSaveRamByte(address);
+
+    public void WriteByte(int address, byte value) => source.WriteByte(address, value);
+
+    private static void RejectTileSource(int address)
+    {
+        if (address is >= 0xa29100 and < 0xa29140 or >= 0xa39320 and < 0xa39340 or
+            >= 0xa29000 and < 0xa29020 or >= 0xa39300 and < 0xa39320)
+            throw new InvalidDataException($"Installed enemy tile upload read ROM ${address:X6}.");
+    }
+}
+
+private static void VerifyEnemyMappedSourceRouting()
+{
+    const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+    foreach (string removed in new[] { "ReadEnemySourceByte", "ReadWord", "ReadLong" })
+        AssertTrue(typeof(RoomEnemySystem).GetMethod(removed, flags) is null,
+            $"enemy subsystem has no generic {removed} source reader");
+    var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
+    memory.WriteByte(0x7effff, 0x34);
+    memory.WriteByte(0x7e0000, 0x12);
+    memory.WriteByte(0x7f0000, 0xee);
+    AssertEqual((ushort)0x1234, SnesWorkRam.ReadWord(memory, 0x7effff),
+        "enemy WRAM word wraps inside its bank, not into the next bank");
+    memory.WriteByte(0x800100, 0x78);
+    memory.WriteByte(0x800101, 0x56);
+    AssertEqual((ushort)0x5678, SnesWorkRam.ReadWord(memory, 0x800100),
+        "enemy low-window WRAM alias reads physical live RAM");
+    foreach (int address in new[] { 0xa08000, 0x702000, 0x804000 })
+        AssertThrows<ArgumentOutOfRangeException>(() => SnesWorkRam.ReadWord(memory, address),
+            "typed enemy WRAM reader rejects ROM, SRAM and hardware windows");
+    Console.WriteLine("Enemy memory boundary: generic source readers are absent; explicit WRAM wrap, mirror and region rejection pass.");
 }
 
 /// <summary>
@@ -282,6 +406,7 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
     WriteWord(bus, header + 8, 8);
     WriteWord(bus, header + 10, 4);
     bus.WriteByte(header + 13, 0);
+    WriteWord(bus, header + 14, 0x003e);
     WriteWord(bus, header + 18, 0xe49f);
     WriteWord(bus, header + 24, 0xe4da);
     WriteWord(bus, header + 48, 0x8023);
@@ -300,12 +425,8 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
     for (int index = 0; index < leftList.Length; index++)
         WriteWord(bus, 0xa2e48b + index * 2, leftList[index]);
 
-    // Power Beam is ineffective, Ice freezes, and missiles/supers use multiplier two.
-    for (int offset = 0; offset < 22; offset++)
-        bus.WriteByte(0xb40000 | (vulnerabilityPointer + offset), 0);
-    bus.WriteByte(0xb40000 | (vulnerabilityPointer + 2), 0xff);
-    bus.WriteByte(0xb40000 | (vulnerabilityPointer + 12), 2);
-    bus.WriteByte(0xb40000 | (vulnerabilityPointer + 13), 2);
+    // The compiled native Ripper record makes Power Beam and missiles ineffective,
+    // freezes on Ice, and gives Super Missiles multiplier two.
 
     WriteWord(bus, 0xb40000 | tilesetPointer, definitionPointer);
     WriteWord(bus, (0xb40000 | tilesetPointer) + 2, 0);
@@ -488,12 +609,12 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
     }
 
     SamusProjectileSlot shot = projectiles.Slots[0];
-    ArmProjectile(shot, ripper, type: 0, damage: 20);
+    ArmProjectile(shot, ripper, type: 0x8000, damage: 20);
     AssertEqual(1, enemies.ResolveOrdinaryProjectileHits(bus, projectiles, sharedProjectiles),
         "Ripper ineffective power-beam collision");
     AssertEqual(200, ripper.Health, "Ripper power-beam immunity comes from ROM vulnerability");
 
-    ArmProjectile(shot, ripper, type: 2, damage: 20);
+    ArmProjectile(shot, ripper, type: 0x8002, damage: 20);
     AssertEqual(1, enemies.ResolveOrdinaryProjectileHits(bus, projectiles, sharedProjectiles),
         "Ripper Ice Beam collision");
     AssertEqual(400, ripper.FrozenTimer, "Ripper Ice vulnerability freezes actor");
@@ -502,7 +623,7 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
     AssertEqual(frozenX, ripper.XPosition, "frozen Ripper suppresses movement");
     AssertEqual(399, ripper.FrozenTimer, "frozen Ripper timer advances");
 
-    // Clear the focused freeze fixture and prove the missile multiplier, hurt flash, and
+    // Clear the focused freeze fixture and prove the Super Missile multiplier, hurt flash, and
     // common death/deletion accounting on the same loaded actor.
     ripper.FrozenTimer = 0;
     ripper.InvincibilityTimer = 0;
@@ -513,15 +634,15 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
         request.SoundEffect.Value == expectedHurtCry && request.MaximumQueued == 3);
     for (int hit = 0; hit < 2; hit++)
     {
-        ArmProjectile(shot, ripper, type: 0x0100, damage: 100);
+        ArmProjectile(shot, ripper, type: 0x0200, damage: 100);
         AssertEqual(1, enemies.ResolveOrdinaryProjectileHits(bus, projectiles, sharedProjectiles),
-            $"Ripper missile hit {hit + 1}");
+            $"Ripper Super Missile hit {hit + 1}");
         AssertEqual(criesBefore + hit + 1, enemies.SoundRequests.Count(request =>
             request.SoundEffect.Library == SoundEffectLibrary.Library2 &&
             request.SoundEffect.Value == expectedHurtCry && request.MaximumQueued == 3),
             "common shot queues header low-byte cry for surviving and lethal hits");
     }
-    AssertEqual(0, ripper.Health, "Ripper missile vulnerability reaches zero health");
+    AssertEqual(0, ripper.Health, "Ripper Super Missile vulnerability reaches zero health");
     AssertEqual((ushort)0, ripper.EnemyDefinitionPointer,
         "Ripper generic death clears its common enemy record immediately");
     RoomEnemyProjectileSlot ripperDeath = enemies.EnemyProjectiles[17];
@@ -666,25 +787,16 @@ static void VerifyCeresDoorBossBranch()
     bus.WriteByte(population + 18, 0);
     WriteWord(bus, 0xb40000 | tilesetPointer, 0xffff);
 
-    // Start directly at the retail closed-door loop. `$F66A` either returns to `$F55E`
-    // while the boss lives or falls through `$F6B0/$80ED` into the normal list, whose first
-    // command `$F68B` is the observable collision-side-effect under test.
-    WriteWord(bus, 0xa6f731, 0xf770);
-    WriteWord(bus, 0xa6f532, 0xf55e);
-    WriteWord(bus, 0xa6f55e, 2);
-    WriteWord(bus, 0xa6f560, 0x9000);
-    WriteWord(bus, 0xa6f562, 0xf66a);
-    WriteWord(bus, 0xa6f564, 0xf55e);
-    WriteWord(bus, 0xa6f566, 0xf6b0);
-    WriteWord(bus, 0xa6f568, 0x80ed);
-    WriteWord(bus, 0xa6f56a, 0xf56c);
-    WriteWord(bus, 0xa6f56c, 0xf68b);
-    WriteWord(bus, 0xa6f56e, 0xf6a6);
-    WriteWord(bus, 0xa6f570, 2);
-    WriteWord(bus, 0xa6f572, 0x9000);
+    // Start directly at the retail Ridley-room closed-door loop. Its mechanics deliberately
+    // are absent from this synthetic bus: the compiled catalog must return `$F66A`, which
+    // loops at `$F55E` while the boss lives; after defeat it clears the Ridley-drawn flag
+    // and enters the ordinary closed-door loop at `$F598`. A nearby Samus then drives the
+    // native opening frames to `$F68B`, whose intangible side effect is under test. Frame
+    // spritemap operands remain presentation reads; their zero values are harmless here.
 
     bool areaBossDefeated = false;
     int areaBossReads = 0;
+    var samus = new SamusState { XPosition = 0x0008, YPosition = 0x007f };
     var enemies = new RoomEnemySystem();
     enemies.Load(
         bus,
@@ -693,15 +805,18 @@ static void VerifyCeresDoorBossBranch()
         vram,
         cgram,
         () => 0,
+        samus: samus,
         isAreaBossDefeated: () =>
         {
             areaBossReads++;
             return areaBossDefeated;
         });
     RoomEnemySlot door = enemies.Slots[0];
+    door.CurrentInstruction = 0xf55e;
+    door.InstructionTimer = 1;
 
     for (int frame = 0; frame < 4; frame++)
-        enemies.StepFrame(0, 0, timeIsFrozen: false);
+        enemies.StepFrame(0, 0, timeIsFrozen: false, samus: samus);
     AssertEqual(0, door.Properties & (ushort)EnemyProperties.IgnoreSamusCollision,
         "living Ceres boss keeps Ridley-room door tangible");
 
@@ -710,10 +825,10 @@ static void VerifyCeresDoorBossBranch()
     // that current record to expire, then require the very next `$F66A` visit to leave the
     // loop; the generous bound is diagnostic and does not alter actor state.
     for (int frame = 0;
-        frame < 16 && !door.Properties.HasAny(EnemyProperties.IgnoreSamusCollision);
+        frame < 40 && !door.Properties.HasAny(EnemyProperties.IgnoreSamusCollision);
         frame++)
     {
-        enemies.StepFrame(0, 0, timeIsFrozen: false);
+        enemies.StepFrame(0, 0, timeIsFrozen: false, samus: samus);
     }
     AssertTrue(door.Properties.HasAny(EnemyProperties.IgnoreSamusCollision),
         $"defeated Ceres boss advances door bytecode to intangible setup " +
@@ -893,14 +1008,14 @@ static void VerifyCeresRidleyRoomEntry()
 
     // Keep warning transfers distinguishable after the full compiled Mode-7 curve.
     // The later assertions cover the first-list yield and second-list handoff separately.
-    WriteWord(bus, 0xa6c4cb, 2);
-    WriteWord(bus, 0xa6c4cd, 0x9200);
+    WriteWord(bus, 0xa6c4cb, EscapeTimerTileAtlasFormat.FirstByteCount);
+    WriteWord(bus, 0xa6c4cd, 0xc000);
     bus.WriteByte(0xa6c4cf, 0xb0);
-    WriteWord(bus, 0xa6c4d0, 0x7800);
-    WriteWord(bus, 0xa6c4d2, 2);
-    WriteWord(bus, 0xa6c4d4, 0x9202);
+    WriteWord(bus, 0xa6c4d0, EscapeTimerTileAtlasFormat.FirstDestinationWord);
+    WriteWord(bus, 0xa6c4d2, EscapeTimerTileAtlasFormat.SecondByteCount);
+    WriteWord(bus, 0xa6c4d4, 0xc200);
     bus.WriteByte(0xa6c4d6, 0xb0);
-    WriteWord(bus, 0xa6c4d7, 0x7801);
+    WriteWord(bus, 0xa6c4d7, EscapeTimerTileAtlasFormat.SecondDestinationWord);
     WriteWord(bus, 0xa6c4d9, 0);
     WriteWord(bus, 0xa6c4fe, 2);
     WriteWord(bus, 0xa6c500, 0x9204);
@@ -916,6 +1031,7 @@ static void VerifyCeresRidleyRoomEntry()
     WriteWord(bus, 0xb09204, 0x9abc);
     WriteWord(bus, 0xb09206, 0xdef0);
     WriteCeresEnglishEscapeWarning(bus);
+    WriteZebesEscapeWarning(bus);
     for (int paletteFrame = 0; paletteFrame < 16; paletteFrame++)
     {
         for (int color = 0; color < 3; color++)
@@ -949,6 +1065,13 @@ static void VerifyCeresRidleyRoomEntry()
     WriteWord(bus, 0x90c28f, 0x000b);
 
     var enemies = new RoomEnemySystem();
+    using (var escapeText = new MemoryStream(
+        SuperMetroid.AssetExtraction.EscapeTypewriterExtractor.Extract(bus), writable: false))
+        enemies.EscapeTypewriterPresentation = EscapeTypewriterPresentation.Load(escapeText);
+    for (int address = EscapeTypewriterDefinitions.CeresSourceAddress;
+         address < 0xa6c4cb;
+         address++)
+        bus.WriteByte(address, 0);
     enemies.Load(bus, populationPointer, tilesetPointer, vram, cgram, () => 0x1234);
 
     RoomEnemySlot ridley = enemies.Slots[0];
@@ -984,13 +1107,21 @@ static void VerifyCeresRidleyRoomEntry()
     overlayDoor.XPosition = 100;
     overlayDoor.YPosition = 80;
     enemies.CeresStatus = 1; // Skip the unrelated private Baby list in this draw fixture.
-    enemies.EarthquakeTimer = 2;
-    var doorOam = new OamBuffer();
-    doorOam.BeginFrame();
-    enemies.DrawCeresRidleyImmediateBabyAndDoor(doorOam, 0, 0);
-    doorOam.FinalizeFrame();
-    AssertEqual(96, doorOam.GetEntry(0).X,
-        "Ceres private door hook consumes byte-indexed -4 quake offset");
+    typeof(RoomEnemySystem).GetField(
+        "_bus",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+        .SetValue(enemies, new CeresDoorQuakeReadGuard(bus));
+    short[] expectedDoorOffsets = [0, 0, -4, -1];
+    for (ushort timer = 0; timer < expectedDoorOffsets.Length; timer++)
+    {
+        enemies.EarthquakeTimer = timer;
+        var doorOam = new OamBuffer();
+        doorOam.BeginFrame();
+        enemies.DrawCeresRidleyImmediateBabyAndDoor(doorOam, 0, 0);
+        doorOam.FinalizeFrame();
+        AssertEqual(100 + expectedDoorOffsets[timer], doorOam.GetEntry(0).X,
+            $"Ceres private door hook byte-indexed quake phase {timer}");
+    }
     overlayDoor.EnemyDefinitionPointer = 0;
     enemies.CeresStatus = 0;
     enemies.EarthquakeTimer = 0;
@@ -1102,9 +1233,15 @@ static void VerifyCeresRidleyRoomEntry()
 
     bool observedNormalRidleyPalette = false;
     bool observedFlashRidleyPalette = false;
+    int nativeExplosionFrames = NativeProjectileLifetime(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")), 0x93867b) + 1;
     WriteTestWord(bus, SamusBeamPreInstructionCodes.UnchargedTable, SamusBeamPreInstructionCodes.NoWave);
     for (int hit = 0; hit < 100; hit++)
     {
+        // The synthetic instruction stream covers phase transitions, not every
+        // hovering-frame art list. Reinstall its authored extended frame for each
+        // isolated shot; the separately stepped enemy AI can otherwise leave zero.
+        ridley.SpritemapPointer = 0x9000;
         // Place Samus relative to the active component, then retain native muzzle offset
         // and first-frame motion. The public producer exercises allocation/type/radii
         // before this focused extended-hitbox/shot-AI test resolves the impact.
@@ -1134,9 +1271,9 @@ static void VerifyCeresRidleyRoomEntry()
             AssertEqual(0x7200, cgram.Colors[0xf1],
                 "Ceres Ridley 70-hit missing-branch palette quirk");
 
-        // Two bank-$93 calls consume the one-frame explosion record and its delete opcode,
-        // returning the same slot to the next shot without debugger-only state mutation.
-        for (int explosionFrame = 0; explosionFrame < 2; explosionFrame++)
+        // The hit publishes an unconsumed first frame. Run its full native lifetime
+        // plus initialization, returning the same slot without shortening the program.
+        for (int explosionFrame = 0; explosionFrame < nativeExplosionFrames; explosionFrame++)
         {
             sharedProjectiles.StepFrame(bus, air, samus, 0, 0);
             projectiles.StepFrame(bus, air, samus, 0, 0, 0, 0, sharedProjectiles);
@@ -1193,6 +1330,16 @@ static void VerifyCeresRidleyRoomEntry()
         "Ceres Ridley retreat copies OBJ palette-seven colors");
 
     var escapeWrites = new VramWriteQueue();
+    using (var timerPng = new MemoryStream())
+    {
+        IndexedPng.Write(timerPng,
+            EscapeTimerTileAtlasFormat.Width,
+            EscapeTimerTileAtlasFormat.Height,
+            new byte[EscapeTimerTileAtlasFormat.Width * EscapeTimerTileAtlasFormat.Height],
+            SnesGraphics.DiagnosticPalette(EscapeTimerTileAtlasFormat.ColorCount));
+        timerPng.Position = 0;
+        enemies.EscapeTimerArtwork = EscapeTimerTileAtlas.Load(timerPng);
+    }
     enemies.StepFrame(0, 0, timeIsFrozen: false, samus, vramWriteQueue: escapeWrites);
     AssertTrue(enemies.SoundRequests.Contains(
             new EnemySoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4e), MaximumQueued: 6)),
@@ -1226,8 +1373,12 @@ static void VerifyCeresRidleyRoomEntry()
     enemies.StepFrame(0, 0, timeIsFrozen: false, samus, vramWriteQueue: escapeWrites);
     AssertEqual(3, escapeWrites.Entries.Count,
         "Ceres self-destruct final first-list record falls through to one second-list record");
-    AssertEqual(0xb09200, escapeWrites.Entries[0].SourceAddress,
-        "Ceres first warning transfer source");
+    AssertEqual(VramAssetId.EscapeTimerFirstTiles, escapeWrites.Entries[0].AssetId,
+        "Ceres first timer record selects installed artwork");
+    AssertEqual(VramAssetId.EscapeTimerSecondTiles, escapeWrites.Entries[1].AssetId,
+        "Ceres second timer record selects installed artwork");
+    AssertEqual(0xb09204, escapeWrites.Entries[2].SourceAddress,
+        "Ceres first non-timer warning transfer retains cartridge source");
     AssertEqual(0x7802, escapeWrites.Entries[2].EncodedVramDestination,
         "Ceres second warning transfer destination");
     AssertEqual(4, state.FunctionTimer,
@@ -1316,6 +1467,33 @@ static void WriteCeresEnglishEscapeWarning(TestAddressSpace bus)
     Word(0x5185);
     Text("COLONY IMMEDIATELY");
     Word(0);
+}
+
+static void WriteZebesEscapeWarning(TestAddressSpace bus)
+{
+    int cursor = EscapeTypewriterDefinitions.ZebesSourceAddress;
+
+    void Word(ushort value)
+    {
+        WriteWord(bus, cursor, value);
+        cursor += 2;
+    }
+
+    void Text(string value)
+    {
+        foreach (char character in value)
+            bus.WriteByte(cursor++, checked((byte)character));
+    }
+
+    Word(EscapeTypewriterRomData.Delay);
+    Word(EscapeTypewriterDefinitions.CharacterDelayFrames);
+    Word(EscapeTypewriterRomData.Destination);
+    Word(0x4905);
+    Text("TIME BOMB SET!");
+    Word(EscapeTypewriterRomData.Destination);
+    Word(0x4945);
+    Text("ESCAPE IMMEDIATELY!");
+    Word(EscapeTypewriterRomData.End);
 }
 
 /// <summary>Writes one complete fixture header while keeping pointer-bearing fields valid.</summary>

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -54,7 +55,8 @@ public sealed class SamusDeathSequenceState
 
     /// <summary>Current `$92:808D` spritemap-table index used by `$92:EDBE`, or null.</summary>
     public ushort? ExplosionSpritemapIndex =>
-        Phase == SamusDeathSequencePhase.SuitExplosion && AnimationIndex < 9
+        Phase == SamusDeathSequencePhase.SuitExplosion &&
+            AnimationIndex < SamusDeathExplosionTimingDefinitions.RecordCount
             ? unchecked((ushort)((FacingLeft
                 ? SamusSpecialSequenceRomData.Death.LeftExplosionSpritemap
                 : SamusSpecialSequenceRomData.Death.RightExplosionSpritemap) + AnimationIndex))
@@ -137,7 +139,8 @@ public sealed class SamusDeathSequenceState
         ISnesAddressSpace bus,
         SamusState samus,
         SnesCgram cgram,
-        VramWriteQueue vramWrites)
+        VramWriteQueue vramWrites,
+        SamusDeathPaletteArtworkCatalog? artwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
@@ -176,10 +179,11 @@ public sealed class SamusDeathSequenceState
                     // `$9B:B498` loads palette pair zero, queues the fifth/final graphics
                     // segment, resets the reused counters, and immediately draws explosion
                     // spritemap zero in this very same game-state-17 call.
-                    WritePalettePair(bus, samus, cgram, paletteIndex: 0);
+                    WritePalettePair(bus, samus, cgram, paletteIndex: 0, artwork);
                     paletteChanged = true;
                     QueueSegment(vramWrites, segmentIndex: 4);
-                    AnimationTimer = ReadExplosionTimer(bus, index: 0);
+                    AnimationTimer =
+                        SamusDeathExplosionTimingDefinitions.DurationForIndex(index: 0);
                     AnimationIndex = 0;
                     AnimationCounter = 0;
                     Phase = SamusDeathSequencePhase.SuitExplosion;
@@ -189,7 +193,8 @@ public sealed class SamusDeathSequenceState
                         cgram,
                         applyWhiteoutFirst: false,
                         ref paletteChanged,
-                        ref whiteoutChanged);
+                        ref whiteoutChanged,
+                        artwork);
                 }
                 else
                 {
@@ -206,7 +211,7 @@ public sealed class SamusDeathSequenceState
                             AnimationIndex = 0;
                             AnimationTimer = 3;
                         }
-                        WritePalettePair(bus, samus, cgram, AnimationIndex);
+                        WritePalettePair(bus, samus, cgram, AnimationIndex, artwork);
                         paletteChanged = true;
                     }
                     drawPose = true;
@@ -220,7 +225,8 @@ public sealed class SamusDeathSequenceState
                     cgram,
                     applyWhiteoutFirst: true,
                     ref paletteChanged,
-                    ref whiteoutChanged);
+                    ref whiteoutChanged,
+                    artwork);
                 break;
 
             case SamusDeathSequencePhase.Complete:
@@ -249,13 +255,17 @@ public sealed class SamusDeathSequenceState
     }
 
     /// <summary>Emits `$92:EDBE`'s one right/left explosion spritemap at captured screen position.</summary>
-    public void DrawExplosion(ISnesAddressSpace bus, OamBuffer oam)
+    public void DrawExplosion(ISnesAddressSpace bus, OamBuffer oam,
+        SamusSpritemapArtworkCatalog? artwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
         if (ExplosionSpritemapIndex is not ushort spritemap)
             return;
-        oam.AddSamusSpritemap(bus, spritemap, ScreenX, ScreenY);
+        oam.AddSamusSpritemap(bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+            "Samus death spritemap requires WRAM."),
+            spritemap, ScreenX, ScreenY, artwork ?? throw new InvalidOperationException(
+                "Samus death spritemap requires installed artwork."));
     }
 
     private bool StepSuitExplosion(
@@ -264,43 +274,46 @@ public sealed class SamusDeathSequenceState
         SnesCgram cgram,
         bool applyWhiteoutFirst,
         ref bool paletteChanged,
-        ref bool whiteoutChanged)
+        ref bool whiteoutChanged,
+        SamusDeathPaletteArtworkCatalog? artwork)
     {
         if (applyWhiteoutFirst)
-            whiteoutChanged = ApplyWhiteout(bus, cgram);
+            whiteoutChanged = ApplyWhiteout(bus, cgram, artwork);
 
         AnimationTimer = unchecked((ushort)(AnimationTimer - 1));
         if (AnimationTimer != 0 && (AnimationTimer & 0x8000) == 0)
             return true;
 
         AnimationIndex = unchecked((ushort)(AnimationIndex + 1));
-        if (AnimationIndex >= 9)
+        if (AnimationIndex >= SamusDeathExplosionTimingDefinitions.RecordCount)
         {
             // The terminal call writes shade 21 (`$7FFF`) across every non-Samus/non-
             // suitless palette and returns one without drawing a tenth explosion frame.
             AnimationCounter = 0x0015;
-            whiteoutChanged = ApplyWhiteout(bus, cgram);
+            whiteoutChanged = ApplyWhiteout(bus, cgram, artwork);
             Phase = SamusDeathSequencePhase.Complete;
             return false;
         }
 
-        AnimationTimer = ReadExplosionTimer(bus, AnimationIndex);
-        ushort paletteIndex = ReadExplosionPaletteIndex(bus, AnimationIndex);
-        WritePalettePair(bus, samus, cgram, paletteIndex);
+        AnimationTimer =
+            SamusDeathExplosionTimingDefinitions.DurationForIndex(AnimationIndex);
+        ushort paletteIndex = (artwork ?? throw new InvalidOperationException(
+            "Samus death requires installed palette artwork.")).ExplosionPaletteIndex(AnimationIndex);
+        WritePalettePair(bus, samus, cgram, paletteIndex, artwork);
         paletteChanged = true;
         return true;
     }
 
-    private bool ApplyWhiteout(ISnesAddressSpace bus, SnesCgram cgram)
+    private bool ApplyWhiteout(ISnesAddressSpace bus, SnesCgram cgram,
+        SamusDeathPaletteArtworkCatalog? artwork)
     {
         // Index zero suppresses whiteout completely. This is why the first 21-tick explosion
         // frame remains over the original room even though game state `$18` has begun.
         if (AnimationIndex == 0)
             return false;
 
-        ushort shade = ReadWord(
-            bus,
-            SamusPaletteRomData.Death.WhiteoutShades + AnimationCounter * sizeof(ushort));
+        ushort shade = (artwork ?? throw new InvalidOperationException(
+            "Samus death whiteout requires installed palette artwork.")).WhiteoutColor(AnimationCounter);
         for (int color = 0; color < SamusPaletteRomData.Common.SamusObjPaletteStart; color++)
             cgram.SetColor(color, shade);
         for (int color =
@@ -321,44 +334,25 @@ public sealed class SamusDeathSequenceState
         ISnesAddressSpace bus,
         SamusState samus,
         SnesCgram cgram,
-        ushort paletteIndex)
+        ushort paletteIndex,
+        SamusDeathPaletteArtworkCatalog? artwork)
     {
         // SuitPaletteIndex is 0/2/4. Multiplying it by ten skips each twenty-byte pointer
         // family (ten little-endian pointers) and exactly reproduces `$9B:B5D1-$B5E6`.
         ushort suitIndex = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit) ? (ushort)4 :
             samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? (ushort)2 : (ushort)0;
-        ushort suitPointer = ReadWord(
-            bus,
-            SamusPaletteRomData.Death.SuitPointers +
-                suitIndex * SamusPaletteRomData.Death.PaletteCount + paletteIndex * sizeof(ushort));
-        ushort suitlessPointer = ReadWord(
-            bus,
-            SamusPaletteRomData.Death.SuitlessPointers + paletteIndex * sizeof(ushort));
-
-        LoadPalette(
-            bus,
-            cgram,
-            SamusPaletteRomData.Banks.Palette | suitPointer,
-            SamusPaletteRomData.Common.SamusObjPaletteStart);
-        LoadPalette(
-            bus,
-            cgram,
-            SamusPaletteRomData.Banks.Palette | suitlessPointer,
-            SamusPaletteRomData.Common.SuitlessObjPaletteStart);
-    }
-
-    private static void LoadPalette(
-        ISnesAddressSpace bus,
-        SnesCgram cgram,
-        int address,
-        int destinationColor)
-    {
-        for (int color = 0; color < SamusPaletteRomData.Common.ColorsPerObjPalette; color++)
+        if (artwork is not null)
         {
-            cgram.SetColor(
-                destinationColor + color,
-                ReadWord(bus, address + color * sizeof(ushort)));
+            for (int color = 0; color < SamusDeathPaletteArtworkCatalog.ColorCount; color++)
+            {
+                cgram.SetColor(SamusPaletteRomData.Common.SamusObjPaletteStart + color,
+                    artwork.SuitedColor(suitIndex / 2, paletteIndex, color));
+                cgram.SetColor(SamusPaletteRomData.Common.SuitlessObjPaletteStart + color,
+                    artwork.SuitlessColor(paletteIndex, color));
+            }
+            return;
         }
+        throw new InvalidOperationException("Samus death requires installed palette artwork.");
     }
 
     private void QueueSegment(VramWriteQueue vramWrites, byte segmentIndex)
@@ -375,21 +369,6 @@ public sealed class SamusDeathSequenceState
         LastQueuedSegment = segmentIndex;
     }
 
-    private static ushort ReadExplosionTimer(ISnesAddressSpace bus, ushort index) =>
-        bus.ReadByte(
-            SamusPaletteRomData.Death.ExplosionTimingAndPaletteIndices + index * 2);
-
-    private static ushort ReadExplosionPaletteIndex(ISnesAddressSpace bus, ushort index) =>
-        bus.ReadByte(
-            SamusPaletteRomData.Death.ExplosionTimingAndPaletteIndices + index * 2 + 1);
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address)
-    {
-        SnesAddress source = SnesAddress.FromBusAddress(address);
-        return unchecked((ushort)(
-            bus.ReadByte((int)source) |
-            (bus.ReadByte((int)source.AddWithinBank(1)) << 8)));
-    }
 }
 
 /// <summary>Game-state phases that own Samus after fatal damage has reached bank `$9B`.</summary>

@@ -85,15 +85,8 @@ public sealed partial class RoomEnemySystem
     internal const ushort CrocomireDefinition = 0xddbf;
     internal const ushort CrocomireTongueDefinition = 0xddff;
 
-    private const ushort CrocomireInitialInstructionList = 0xbade;
-    private const ushort CrocomireTongueInstructionList = 0xbe56;
-    private const ushort CrocomireDeadInstructionList = 0xe1cc;
-    private const ushort CrocomireBridgeCollapseInstructionList = 0xbfb0;
-    private const ushort CrocomireTongueSleepInstructionList = 0xbf62;
     private const ushort CrocomireBridgeThreshold = 0x0640;
     private const ushort CrocomireSpikeWallThreshold = 0x0300;
-    private const int CrocomireFightPaletteSource = 0xa4b89d;
-
     private CrocomireEnemyState? _crocomire;
     private CrocomireDeathState? _crocomireDeath;
     private readonly List<CrocomirePlmRequest> _crocomirePlmRequests = new();
@@ -158,7 +151,9 @@ public sealed partial class RoomEnemySystem
                     EnemyProperties.IgnoreSamusCollision,
                 EnemyProperties.IgnoreSamusCollision);
             state.DeathSequenceIndex = 0x0054;
-            InstallCrocomireInstructionList(slot, CrocomireDeadInstructionList);
+            InstallCrocomireInstructionList(
+                slot,
+                CrocomireInstructionProgramDefinitions.Dead);
             slot.XPosition = 0x0240;
             slot.YPosition = 0x0090;
             slot.XRadius = 0x0028;
@@ -177,7 +172,9 @@ public sealed partial class RoomEnemySystem
         state.DeathSequenceIndex = 0;
         state.ReactionTimer = 0;
         state.FightFunction = CrocomireFightFunction.Sleeping;
-        InstallCrocomireInstructionList(slot, CrocomireInitialInstructionList);
+        InstallCrocomireInstructionList(
+            slot,
+            CrocomireInstructionProgramDefinitions.Initial);
         slot.ExtraProperties = slot.ExtraProperties.With(
             EnemyExtraProperties.UsesExtendedSpritemap);
         RequireSetRoomScrollState(0, RoomScrollState.RedBoundary);
@@ -186,8 +183,8 @@ public sealed partial class RoomEnemySystem
         // The initializer copies seventeen words, not sixteen: X starts at $20 and reaches
         // zero inclusively. Preserve that palette-boundary write because later fades compare
         // the exact target image produced by the cartridge.
-        _cgram!.LoadFromBus(_bus!, 0xa4b8bd, colorCount: 17, destinationIndex: 160);
-        _cgram.LoadFromBus(_bus!, 0xa4b8dd, colorCount: 17, destinationIndex: 208);
+        (TileArtwork?.CrocomireColors ?? throw new InvalidOperationException(
+            "Crocomire requires installed color artwork.")).ApplyInitial(_cgram!);
     }
 
     /// <summary>Ports <c>InitAI_CrocomireTongue</c> at $A4:F67A.</summary>
@@ -203,7 +200,9 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        InstallCrocomireInstructionList(slot, CrocomireTongueInstructionList);
+        InstallCrocomireInstructionList(
+            slot,
+            CrocomireTongueInstructionProgramDefinitions.Fight);
         slot.ExtraProperties = slot.ExtraProperties
             .With(EnemyExtraProperties.UsesExtendedSpritemap)
             .WithUntranslatedExtraBits(
@@ -256,7 +255,9 @@ public sealed partial class RoomEnemySystem
 
         CrocomireBridgeCollapseStarted = true;
         state.DeathSequenceIndex = 2;
-        InstallCrocomireInstructionList(body, CrocomireBridgeCollapseInstructionList);
+        InstallCrocomireInstructionList(
+            body,
+            CrocomireInstructionProgramDefinitions.BridgeCollapsed);
         body.Properties = body.Properties.With(EnemyProperties.SolidToSamus);
         state.ReactionTimer = 0;
         state.ProjectileCounter = 0;
@@ -273,7 +274,8 @@ public sealed partial class RoomEnemySystem
         if (state.Tongue is { } tongue)
         {
             tongue.InstructionTimer = 0x7fff;
-            tongue.CurrentInstruction = CrocomireTongueSleepInstructionList;
+            tongue.CurrentInstruction =
+                CrocomireTongueInstructionProgramDefinitions.Sleep;
             tongue.Properties = tongue.Properties.With(EnemyProperties.Invisible);
         }
     }
@@ -302,13 +304,15 @@ public sealed partial class RoomEnemySystem
     private void ApplyCrocomireHurtPalette(RoomEnemySlot body)
     {
         bool white = body.FlashTimer != 0 && (_randomEnemyCounter & 2) != 0;
-        for (int color = 0; color < 8; color++)
+        if (!white)
         {
-            ushort value = white
-                ? (ushort)0x7fff
-                : ReadWord(_bus!, CrocomireFightPaletteSource + color * 2);
-            _cgram!.SetColor(112 + color, value);
+            (TileArtwork?.CrocomireColors ?? throw new InvalidDataException(
+                "Crocomire hurt palette requires installed artwork.")).ApplyFightBody(_cgram!);
+            return;
         }
+        for (int color = 0; color < CrocomirePaletteRomData.FightBodyCount; color++)
+            _cgram!.SetColor(CrocomirePaletteRomData.FightBodyDestination + color,
+                (ushort)0x7fff);
     }
 
     private static void InstallCrocomireInstructionList(RoomEnemySlot slot, ushort pointer)

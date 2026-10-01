@@ -31,6 +31,215 @@ public sealed partial class RoomPlmSystem
     private readonly List<PlmSoundRequest> _soundRequests = new();
     private readonly List<PlmTilemapUpdate> _tilemapUpdates = new();
     private AreaId _activeAreaIndex = AreaId.Crateria;
+    [NonSerialized] private RoomPlmShotBlockVisualCatalog? shotBlockVisuals;
+    [NonSerialized] private RoomPlmGrappleBlockVisualCatalog? grappleBlockVisuals;
+    [NonSerialized] private RoomPlmStationVisualCatalog? stationVisuals;
+    [NonSerialized] private RoomPlmBlueDoorVisualCatalog? blueDoorVisuals;
+    [NonSerialized] private RoomPlmColoredDoorVisualCatalog? coloredDoorVisuals;
+    [NonSerialized] private RoomPlmGreyDoorVisualCatalog? greyDoorVisuals;
+    [NonSerialized] private RoomPlmEyeDoorVisualCatalog? eyeDoorVisuals;
+    [NonSerialized] private RoomPlmMotherBrainGlassVisualCatalog? motherBrainGlassVisuals;
+    [NonSerialized] private RoomPlmNoobTubeVisualCatalog? noobTubeVisuals;
+    [NonSerialized] private RoomPlmDownwardGateVisualCatalog? downwardGateVisuals;
+    [NonSerialized] private RoomPlmElevatorPlatformVisualCatalog? elevatorPlatformVisuals;
+    [NonSerialized] private RoomPlmEscapeGateVisualCatalog? escapeGateVisuals;
+    [NonSerialized] private RoomPlmBombTorizoHandVisualCatalog? bombTorizoHandVisuals;
+    [NonSerialized] private RoomPlmDraygonCannonVisualCatalog? draygonCannonVisuals;
+    [NonSerialized] private RoomPlmChozoStatueVisualCatalog? chozoStatueVisuals;
+    [NonSerialized] private RoomPlmLinkedRestoreVisualCatalog? linkedRestoreVisuals;
+    [NonSerialized] private RoomPlmTourianAccessVisualCatalog? tourianAccessVisuals;
+    [NonSerialized] private RoomPlmSpeedBoosterVisualCatalog? speedBoosterVisuals;
+    [NonSerialized] private RoomPlmMaridiaElevatubeVisualCatalog? maridiaElevatubeVisuals;
+    [NonSerialized] private RoomPlmSporeSpawnCeilingVisualCatalog? sporeSpawnCeilingVisuals;
+    [NonSerialized] private RoomPlmSamusEaterVisualCatalog? samusEaterVisuals;
+    [NonSerialized] private RoomPlmBotwoonWallVisualCatalog? botwoonWallVisuals;
+    [NonSerialized] private RoomPlmKraidVisualCatalog? kraidVisuals;
+    [NonSerialized] private RoomPlmCrocomireVisualCatalog? crocomireVisuals;
+    [NonSerialized] private RoomPlmMotherBrainFakeDeathVisualCatalog? motherBrainFakeDeathVisuals;
+    [NonSerialized] private RoomPlmCollectibleVisualCatalog? collectibleVisuals;
+    [NonSerialized] private RoomPlmDynamicCollectibleArtCatalog? dynamicCollectibleArt;
+
+    /// <summary>Nonserialized visual-only shot-block selection; native collision words remain compiled.</summary>
+    public RoomPlmShotBlockVisualCatalog? ShotBlockVisuals
+    {
+        get => shotBlockVisuals;
+        set => shotBlockVisuals = value;
+    }
+
+    /// <summary>Nonserialized Grapple-block art; the compiled full level words own collision.</summary>
+    public RoomPlmGrappleBlockVisualCatalog? GrappleBlockVisuals
+    {
+        get => grappleBlockVisuals;
+        set => grappleBlockVisuals = value;
+    }
+
+    /// <summary>Nonserialized station appearance; the compiled level words retain collision.</summary>
+    public RoomPlmStationVisualCatalog? StationVisuals
+    {
+        get => stationVisuals;
+        set => stationVisuals = value;
+    }
+
+    /// <summary>Visual-only blue-door cap frames supplied by installed content.</summary>
+    public RoomPlmBlueDoorVisualCatalog? BlueDoorVisuals
+    {
+        get => blueDoorVisuals;
+        set => blueDoorVisuals = value;
+    }
+
+    /// <summary>Visual-only colored-door cap frames supplied by installed content.</summary>
+    public RoomPlmColoredDoorVisualCatalog? ColoredDoorVisuals
+    {
+        get => coloredDoorVisuals;
+        set => coloredDoorVisuals = value;
+    }
+
+    /// <summary>Visual-only grey caps and shared clear frames supplied by installed content.</summary>
+    public RoomPlmGreyDoorVisualCatalog? GreyDoorVisuals
+    {
+        get => greyDoorVisuals;
+        set => greyDoorVisuals = value;
+    }
+
+    /// <summary>Visual-only mirrored eye-door frames supplied by installed content.</summary>
+    public RoomPlmEyeDoorVisualCatalog? EyeDoorVisuals
+    {
+        get => eyeDoorVisuals;
+        set => eyeDoorVisuals = value;
+    }
+
+    /// <summary>Visual-only Mother Brain glass frames supplied by installed content.</summary>
+    public RoomPlmMotherBrainGlassVisualCatalog? MotherBrainGlassVisuals
+    {
+        get => motherBrainGlassVisuals;
+        set => motherBrainGlassVisuals = value;
+    }
+
+    /// <summary>Visual-only n00b-tube frames supplied by installed content.</summary>
+    public RoomPlmNoobTubeVisualCatalog? NoobTubeVisuals
+    {
+        get => noobTubeVisuals;
+        set => noobTubeVisuals = value;
+    }
+
+    /// <summary>Nonserialized gate-block appearance; compiled level words retain collision.</summary>
+    public RoomPlmDownwardGateVisualCatalog? DownwardGateVisuals
+    {
+        get => downwardGateVisuals;
+        set => downwardGateVisuals = value;
+    }
+
+    /// <summary>Visual-only elevator frames; platform collision and timing remain compiled.</summary>
+    public RoomPlmElevatorPlatformVisualCatalog? ElevatorPlatformVisuals
+    {
+        get => elevatorPlatformVisuals;
+        set => elevatorPlatformVisuals = value;
+    }
+
+    /// <summary>Nonserialized Mother Brain escape-gate appearance; collision stays compiled.</summary>
+    public RoomPlmEscapeGateVisualCatalog? EscapeGateVisuals
+    {
+        get => escapeGateVisuals;
+        set => escapeGateVisuals = value;
+    }
+
+    /// <summary>Nonserialized Bomb Torizo hand art; physical draw words stay compiled.</summary>
+    public RoomPlmBombTorizoHandVisualCatalog? BombTorizoHandVisuals
+    {
+        get => bombTorizoHandVisuals;
+        set => bombTorizoHandVisuals = value;
+    }
+
+    /// <summary>Nonserialized Draygon cannon art; physical draw words stay compiled.</summary>
+    public RoomPlmDraygonCannonVisualCatalog? DraygonCannonVisuals
+    {
+        get => draygonCannonVisuals;
+        set => draygonCannonVisuals = value;
+    }
+
+    /// <summary>Nonserialized Chozo statue PLM art; physical draw words stay compiled.</summary>
+    public RoomPlmChozoStatueVisualCatalog? ChozoStatueVisuals
+    {
+        get => chozoStatueVisuals;
+        set => chozoStatueVisuals = value;
+    }
+
+    /// <summary>Nonserialized linked-block restoration art; collision stays compiled.</summary>
+    public RoomPlmLinkedRestoreVisualCatalog? LinkedRestoreVisuals
+    {
+        get => linkedRestoreVisuals;
+        set => linkedRestoreVisuals = value;
+    }
+
+    /// <summary>Nonserialized Tourian access-floor art; physical level words stay compiled.</summary>
+    public RoomPlmTourianAccessVisualCatalog? TourianAccessVisuals
+    {
+        get => tourianAccessVisuals;
+        set => tourianAccessVisuals = value;
+    }
+
+    public RoomPlmSpeedBoosterVisualCatalog? SpeedBoosterVisuals
+    {
+        get => speedBoosterVisuals;
+        set => speedBoosterVisuals = value;
+    }
+
+    public RoomPlmMaridiaElevatubeVisualCatalog? MaridiaElevatubeVisuals
+    {
+        get => maridiaElevatubeVisuals;
+        set => maridiaElevatubeVisuals = value;
+    }
+
+    public RoomPlmSporeSpawnCeilingVisualCatalog? SporeSpawnCeilingVisuals
+    {
+        get => sporeSpawnCeilingVisuals;
+        set => sporeSpawnCeilingVisuals = value;
+    }
+
+    /// <summary>Replaceable plant tiles; the three-run collision layout stays compiled.</summary>
+    public RoomPlmSamusEaterVisualCatalog? SamusEaterVisuals
+    {
+        get => samusEaterVisuals;
+        set => samusEaterVisuals = value;
+    }
+
+    public RoomPlmBotwoonWallVisualCatalog? BotwoonWallVisuals
+    {
+        get => botwoonWallVisuals;
+        set => botwoonWallVisuals = value;
+    }
+
+    public RoomPlmKraidVisualCatalog? KraidVisuals
+    {
+        get => kraidVisuals;
+        set => kraidVisuals = value;
+    }
+
+    public RoomPlmCrocomireVisualCatalog? CrocomireVisuals
+    {
+        get => crocomireVisuals;
+        set => crocomireVisuals = value;
+    }
+
+    public RoomPlmMotherBrainFakeDeathVisualCatalog? MotherBrainFakeDeathVisuals
+    {
+        get => motherBrainFakeDeathVisuals;
+        set => motherBrainFakeDeathVisuals = value;
+    }
+
+    /// <summary>Nonserialized collectible art; compiled level words retain collision.</summary>
+    public RoomPlmCollectibleVisualCatalog? CollectibleVisuals
+    {
+        get => collectibleVisuals;
+        set => collectibleVisuals = value;
+    }
+
+    /// <summary>Nonserialized item tile and palette art; physical pickup rules stay compiled.</summary>
+    public RoomPlmDynamicCollectibleArtCatalog? DynamicCollectibleArt
+    {
+        get => dynamicCollectibleArt;
+        set => dynamicCollectibleArt = value;
+    }
 
     /// <summary>Sound commands emitted during the most recent handler pass.</summary>
     public IReadOnlyList<PlmSoundRequest> SoundRequests => _soundRequests;
@@ -302,6 +511,7 @@ public sealed partial class RoomPlmSystem
             slot.LoopTimer = 0;
             slot.InstructionPointer = instructionPointer;
             slot.InstructionTimer = 1;
+            slot.HeaderPointer = header;
             return true;
         }
 
@@ -424,6 +634,7 @@ public sealed partial class RoomPlmSystem
             slot.LoopTimer = 0;
             slot.InstructionPointer = instructionPointer;
             slot.InstructionTimer = 1;
+            slot.HeaderPointer = header;
             if (header == RoomPlmHeaders.MotherBrainsRoomEscapeDoor)
             {
                 // B5F8 installs the door-list index and three upward-linked extensions
@@ -1229,7 +1440,7 @@ public sealed partial class RoomPlmSystem
             if (!slot.Active)
                 continue;
 
-            if (TryStepScrollPlm(bus, level, scrolls, slot))
+            if (TryStepScrollPlm(level, scrolls, slot))
                 continue;
 
             if (TryStepWreckedShipTreadmill(level, streamer, slot))
@@ -1288,7 +1499,7 @@ public sealed partial class RoomPlmSystem
             RunMetroidsClearedPreInstruction(slot, enemyDeaths, enemyDeathQuota);
             RunShaktoolRoomPreInstruction(slot, scrolls, powerBombExplosionStatus);
             RunSamusEaterPreInstruction(slot);
-            RunSpeedBoosterEscapePreInstruction(bus, slot);
+            RunSpeedBoosterEscapePreInstruction(slot);
             RunWreckedShipAtticPreInstruction(slot);
             RunBombTorizoHandPreInstruction(slot);
             RunChozoStatuePreInstruction(level, slot);
@@ -1335,18 +1546,19 @@ public sealed partial class RoomPlmSystem
         // remaining far above the longest straight-line chain in these two retail lists.
         for (int dispatchCount = 0; dispatchCount < 16; dispatchCount++)
         {
-            ushort instruction = ReadBank84Word(bus, slot.InstructionPointer);
+            ushort instruction = ReadProgramWord(bus, slot.InstructionPointer);
             if ((instruction & 0x8000) == 0)
             {
-                ushort drawPointer = ReadBank84Word(
+                ushort drawPointer = ReadProgramWord(
                     bus,
                     unchecked((ushort)(slot.InstructionPointer + 2)));
                 slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 4));
                 slot.InstructionTimer = instruction;
-                DrawRomInstruction(
+                DrawPlmInstruction(
                     bus,
                     level,
                     streamer,
+                    slot.HeaderPointer,
                     slot.BlockIndex,
                     drawPointer,
                     layer1XPosition,
@@ -1374,7 +1586,7 @@ public sealed partial class RoomPlmSystem
                     // The operand is the bank-$84 pre-instruction run before this slot's
                     // timer on subsequent handler passes. Both glass and Bomb Torizo's
                     // sleeping hand use this exact four-byte form.
-                    slot.PreInstruction = ReadBank84Word(
+                    slot.PreInstruction = ReadProgramWord(
                         bus,
                         unchecked((ushort)(slot.InstructionPointer + 2)));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 4));
@@ -1390,8 +1602,8 @@ public sealed partial class RoomPlmSystem
                 case RoomPlmInstructionCodes.QueueSoundLibrary2Maximum1:
                     // `$84:8C79` is the shot-block queue form. It has the same odd-byte
                     // operand layout as `$8C10/$8C46`, but permits only one pending sound.
-                    byte singleSoundId = bus.ReadByte(
-                        Bank84(unchecked((ushort)(slot.InstructionPointer + 2))));
+                    byte singleSoundId = ReadProgramByte(
+                        bus, unchecked((ushort)(slot.InstructionPointer + 2)));
                     _soundRequests.Add(CreateSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, singleSoundId), MaximumQueued: 1));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
@@ -1400,8 +1612,8 @@ public sealed partial class RoomPlmSystem
                     // `$84:8C7C` is the direct LDA/JSL form used by the power-bomb-gated
                     // shot-block lists; `$8C79` enters the same max-one queue routine through
                     // a short branch. Both consume the identical odd-byte sound operand.
-                    byte directSingleSoundId = bus.ReadByte(
-                        Bank84(unchecked((ushort)(slot.InstructionPointer + 2))));
+                    byte directSingleSoundId = ReadProgramByte(
+                        bus, unchecked((ushort)(slot.InstructionPointer + 2)));
                     _soundRequests.Add(CreateSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, directSingleSoundId), MaximumQueued: 1));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
@@ -1409,8 +1621,8 @@ public sealed partial class RoomPlmSystem
                 case RoomPlmInstructionCodes.QueueSoundLibrary2Maximum6:
                     // $84:8C10 consumes one byte after its pointer. The following timer's
                     // low byte is read as A's harmless high byte by the 16-bit LDA.
-                    byte soundId = bus.ReadByte(
-                        Bank84(unchecked((ushort)(slot.InstructionPointer + 2))));
+                    byte soundId = ReadProgramByte(
+                        bus, unchecked((ushort)(slot.InstructionPointer + 2)));
                     _soundRequests.Add(CreateSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, soundId), MaximumQueued: 6));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
@@ -1418,8 +1630,8 @@ public sealed partial class RoomPlmSystem
                 case RoomPlmInstructionCodes.QueueSoundLibrary2Maximum3:
                     // `$84:8C46` has the same odd-byte operand layout as `$8C10`, but the
                     // collision-bomb list's crumble sound `$06` uses the stricter queue cap.
-                    byte cappedSoundId = bus.ReadByte(
-                        Bank84(unchecked((ushort)(slot.InstructionPointer + 2))));
+                    byte cappedSoundId = ReadProgramByte(
+                        bus, unchecked((ushort)(slot.InstructionPointer + 2)));
                     _soundRequests.Add(CreateSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, cappedSoundId), MaximumQueued: 3));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
@@ -1428,8 +1640,8 @@ public sealed partial class RoomPlmSystem
                     // Door lists use `$84:8C19` for open/close sounds. Like the adjacent
                     // library-two opcodes, the 16-bit native load intentionally consumes
                     // only one argument byte before advancing Y by one.
-                    byte doorSoundId = bus.ReadByte(
-                        Bank84(unchecked((ushort)(slot.InstructionPointer + 2))));
+                    byte doorSoundId = ReadProgramByte(
+                        bus, unchecked((ushort)(slot.InstructionPointer + 2)));
                     _soundRequests.Add(CreateSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, doorSoundId), MaximumQueued: 6));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
@@ -1442,7 +1654,7 @@ public sealed partial class RoomPlmSystem
                 case RoomPlmInstructionCodes.SpawnDownwardGateProjectile:
                     _downwardGateProjectileRequests.Add(new DownwardGateProjectileRequest(
                         DownwardGateProjectileOperation.Spawn,
-                        ReadBank84Word(bus, unchecked((ushort)(slot.InstructionPointer + 2))),
+                        ReadProgramWord(bus, unchecked((ushort)(slot.InstructionPointer + 2))),
                         slot.BlockIndex));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 4));
                     continue;
@@ -1461,7 +1673,7 @@ public sealed partial class RoomPlmSystem
                     // `$84:8724` replaces Y with the following little-endian pointer. All
                     // eight collision entry lists use it to share their dimension-specific
                     // respawning/permanent animation tail.
-                    ushort gotoTarget = ReadBank84Word(
+                    ushort gotoTarget = ReadProgramWord(
                         bus,
                         unchecked((ushort)(slot.InstructionPointer + 2)));
                     if (TryCompleteResidentDoorClosing(
@@ -1482,8 +1694,8 @@ public sealed partial class RoomPlmSystem
                 case RoomPlmInstructionCodes.SetEightBitTimer:
                     // `$84:874E` consumes an odd one-byte operand into PLM_Timers, not the
                     // instruction countdown. Botwoon's list seeds nine vertical rows here.
-                    slot.LoopTimer = bus.ReadByte(
-                        Bank84(unchecked((ushort)(slot.InstructionPointer + 2))));
+                    slot.LoopTimer = ReadProgramByte(
+                        bus, unchecked((ushort)(slot.InstructionPointer + 2)));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
 
@@ -1493,7 +1705,7 @@ public sealed partial class RoomPlmSystem
                     slot.LoopTimer = unchecked((ushort)(slot.LoopTimer - 1));
                     if (slot.LoopTimer != 0)
                     {
-                        slot.InstructionPointer = ReadBank84Word(
+                        slot.InstructionPointer = ReadProgramWord(
                             bus,
                             unchecked((ushort)(slot.InstructionPointer + 2)));
                     }
@@ -1536,7 +1748,7 @@ public sealed partial class RoomPlmSystem
                     // skips that two-byte target; lacking Bombs replaces Y with the target.
                     slot.InstructionPointer = collectedItems.HasAny(SamusEquipmentFlags.Bombs)
                         ? unchecked((ushort)(slot.InstructionPointer + 4))
-                        : ReadBank84Word(
+                        : ReadProgramWord(
                             bus,
                             unchecked((ushort)(slot.InstructionPointer + 2)));
                     continue;
@@ -1552,7 +1764,7 @@ public sealed partial class RoomPlmSystem
                     // shootable blue-door BTS before drawing the permanent closed cap.
                     level.SetBehavior(
                         slot.BlockIndex,
-                        bus.ReadByte(Bank84(unchecked((ushort)(slot.InstructionPointer + 2)))));
+                        ReadProgramByte(bus, unchecked((ushort)(slot.InstructionPointer + 2))));
                     slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 3));
                     continue;
 
@@ -1618,10 +1830,23 @@ public sealed partial class RoomPlmSystem
         throw new InvalidDataException("Movement-owned PLM instruction chain did not reach a timer.");
     }
 
-    private void DrawRomInstruction(
+    private void DrawPlmInstruction(
         ISnesAddressSpace bus,
         RoomLevelData level,
         BackgroundTilemapStreamer streamer,
+        int blockIndex,
+        ushort drawPointer,
+        ushort layer1XPosition,
+        ushort layer1YPosition,
+        ushort bg1XOffset) =>
+        DrawPlmInstruction(bus, level, streamer, 0, blockIndex, drawPointer,
+            layer1XPosition, layer1YPosition, bg1XOffset);
+
+    private void DrawPlmInstruction(
+        ISnesAddressSpace bus,
+        RoomLevelData level,
+        BackgroundTilemapStreamer streamer,
+        ushort headerPointer,
         int blockIndex,
         ushort drawPointer,
         ushort layer1XPosition,
@@ -1635,16 +1860,278 @@ public sealed partial class RoomPlmSystem
         // records: row zero, then `{dx=0,dy=1}` and row one.
         int originX = blockIndex % level.WidthInBlocks;
         int originY = blockIndex / level.WidthInBlocks;
+        if (RoomPlmBombedRevealDrawDefinitions.TryGet(drawPointer, out var bombedReveal))
+        {
+            DrawCompiledBlockInstruction(level, streamer, bombedReveal, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset, useShotBlockVisuals: false);
+            return;
+        }
+        if (EscapeAnimalPlmDrawDefinitions.TryGet(drawPointer, out var animalWall))
+        {
+            DrawCompiledBlockInstruction(level, streamer, animalWall, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset, useShotBlockVisuals: false);
+            return;
+        }
+        if (RoomPlmShotBlockDrawDefinitions.TryGet(drawPointer, out var compiled))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, compiled, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: true);
+            return;
+        }
+        if (SpeedBoosterBlockPlmDrawDefinitions.TryGet(drawPointer,
+                out var speedReveal))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, speedReveal, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                speedBoosterVisuals: speedBoosterVisuals);
+            return;
+        }
+        if (KraidRoomPlmDrawDefinitions.IsKraidOwner(headerPointer) &&
+            KraidRoomPlmDrawDefinitions.TryGet(drawPointer, out var ownedKraidDraw))
+        {
+            // $9367 is shared with Maridia's elevatube. Select its appearance
+            // from the active PLM header, never from the pointer alone.
+            DrawCompiledBlockInstruction(
+                level, streamer, ownedKraidDraw, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, kraidVisuals: kraidVisuals);
+            return;
+        }
+        if (drawPointer == MaridiaElevatubePlmDefinitions.DrawPointer)
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, MaridiaElevatubePlmDefinitions.Draw,
+                originX, originY, layer1XPosition, layer1YPosition,
+                bg1XOffset, useShotBlockVisuals: false,
+                maridiaElevatubeVisuals: maridiaElevatubeVisuals);
+            return;
+        }
+        if (KraidRoomPlmDrawDefinitions.TryGet(drawPointer, out var kraidDraw))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, kraidDraw, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false);
+            return;
+        }
+        if (CrocomireArenaPlmDrawDefinitions.TryGet(drawPointer,
+                out var crocomireDraw))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, crocomireDraw, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                crocomireVisuals: crocomireVisuals);
+            return;
+        }
+        if (MotherBrainFakeDeathPlmDrawDefinitions.TryGet(drawPointer,
+                out var fakeDeathDraw))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, fakeDeathDraw, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                motherBrainFakeDeathVisuals: motherBrainFakeDeathVisuals);
+            return;
+        }
+        if (TourianAccessPlmDrawDefinitions.TryGet(drawPointer,
+                out var accessFloor))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, accessFloor, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                tourianAccessVisuals: tourianAccessVisuals);
+            return;
+        }
+        if (SporeSpawnCeilingPlmDrawDefinitions.TryGet(drawPointer,
+                out var sporeCeiling))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, sporeCeiling, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                sporeSpawnCeilingVisuals: sporeSpawnCeilingVisuals);
+            return;
+        }
+        if (SamusEaterPlmDrawDefinitions.TryGet(drawPointer, out var samusEater))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, samusEater, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                samusEaterVisuals: samusEaterVisuals);
+            return;
+        }
+        if (drawPointer == BotwoonWallPlmDrawDefinitions.ClearPointer)
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, BotwoonWallPlmDrawDefinitions.Clear,
+                originX, originY, layer1XPosition, layer1YPosition,
+                bg1XOffset, useShotBlockVisuals: false,
+                botwoonWallVisuals: botwoonWallVisuals);
+            return;
+        }
+        if (RoomPlmBombBlockRestoreDrawDefinitions.TryGet(drawPointer, out var bombRestore))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, bombRestore, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                linkedRestoreVisuals: linkedRestoreVisuals);
+            return;
+        }
+        if (RoomPlmContactCrumbleRestoreDrawDefinitions.TryGet(drawPointer, out var crumbleRestore))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, crumbleRestore, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                linkedRestoreVisuals: linkedRestoreVisuals);
+            return;
+        }
+        if (BlueDoorPlmDrawDefinitions.TryGet(drawPointer, out var blueDoor))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, blueDoor, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, blueDoorVisuals: blueDoorVisuals);
+            return;
+        }
+        if (ColoredDoorPlmDrawDefinitions.TryGet(drawPointer, out var coloredDoor))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, coloredDoor, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, coloredDoorVisuals: coloredDoorVisuals);
+            return;
+        }
+        if (GreyDoorPlmDrawDefinitions.TryGet(drawPointer, out var greyDoor))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, greyDoor, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, greyDoorVisuals: greyDoorVisuals);
+            return;
+        }
+        if (EyeDoorPlmDrawDefinitions.TryGet(drawPointer, out var eyeDoor))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, eyeDoor, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, eyeDoorVisuals: eyeDoorVisuals);
+            return;
+        }
+        if (MotherBrainGlassPlmDrawDefinitions.TryGet(drawPointer, out var motherBrainGlass))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, motherBrainGlass, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                motherBrainGlassVisuals: motherBrainGlassVisuals);
+            return;
+        }
+        if (NoobTubePlmDrawDefinitions.TryGet(drawPointer, out var noobTube))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, noobTube, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, noobTubeVisuals: noobTubeVisuals);
+            return;
+        }
+        if (RoomPlmStationDrawDefinitions.TryGet(drawPointer, out var station))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, station, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, customVisuals: stationVisuals);
+            return;
+        }
+        if (ElevatorPlatformPlmDefinitions.TryGetDraw(drawPointer, out var elevator))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, elevator, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                elevatorPlatformVisuals: elevatorPlatformVisuals);
+            return;
+        }
+        if (DownwardGatePlmDrawDefinitions.TryGet(drawPointer, out var gate))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, gate, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, gateVisuals: downwardGateVisuals);
+            return;
+        }
+        if (MotherBrainEscapeGatePlmDrawDefinitions.TryGet(drawPointer, out var escapeGate))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, escapeGate, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false, escapeGateVisuals: escapeGateVisuals);
+            return;
+        }
+        if (BombTorizoHandPlmDrawDefinitions.TryGet(drawPointer, out var bombTorizoHand))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, bombTorizoHand, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                bombTorizoHandVisuals: bombTorizoHandVisuals);
+            return;
+        }
+        if (DraygonCannonPlmDrawDefinitions.TryGet(drawPointer, out var draygonCannon))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, draygonCannon, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                draygonCannonVisuals: draygonCannonVisuals);
+            return;
+        }
+        if (ChozoStatuePlmDrawDefinitions.TryGet(drawPointer, out var chozoStatue))
+        {
+            DrawCompiledBlockInstruction(
+                level, streamer, chozoStatue, originX, originY,
+                layer1XPosition, layer1YPosition, bg1XOffset,
+                useShotBlockVisuals: false,
+                chozoStatueVisuals: chozoStatueVisuals);
+            return;
+        }
+        if (RoomPlmCollectibleDrawDefinitions.TryGet(drawPointer, out var collectible))
+        {
+            DrawPlmWordAt(level, streamer, drawPointer, originX, originY,
+                collectible.LevelWord, layer1XPosition, layer1YPosition, bg1XOffset,
+                collectibleVisuals?.GetWord(drawPointer));
+            return;
+        }
+        if (RoomPlmGrappleBlockDrawDefinitions.TryGet(drawPointer, out var grapple))
+        {
+            // All five cartridge lists are a single word at the PLM origin. The
+            // complete native word retains Grapple/air collision independently of art.
+            DrawPlmWordAt(level, streamer, grapple.Pointer, originX, originY,
+                grapple.LevelWord, layer1XPosition, layer1YPosition, bg1XOffset,
+                grappleBlockVisuals?.GetWord(grapple.Pointer));
+            return;
+        }
+
         int entryX = originX;
         int entryY = originY;
         ushort cursor = drawPointer;
+        ISnesMutableMemory memory = bus as ISnesMutableMemory ??
+            throw new InvalidOperationException("A WRAM-authored PLM draw needs live mutable memory.");
 
-        // Retail movement-owned draw lists have at most two records and two words apiece.
-        // A generous structural guard makes malformed fixtures/ROM deterministic instead of
-        // allowing a missing terminator to wander through all of bank $84.
+        // A pointer that wrapped into the low bank-$84 mirror may consume active WRAM.
+        // Every cartridge-resident draw must already have a compiled definition above;
+        // the explicit WRAM API rejects all cartridge and peripheral offsets.
         for (int entryNumber = 0; entryNumber < 32; entryNumber++)
         {
-            ushort directionAndCount = ReadBank84Word(bus, cursor);
+            ushort directionAndCount = ReadPlmWorkRamWord(memory, cursor);
             bool vertical = (directionAndCount & 0x8000) != 0;
             int count = directionAndCount & 0x7fff;
             if (count is <= 0 or > 0xff)
@@ -1658,33 +2145,14 @@ public sealed partial class RoomPlmSystem
             {
                 int x = entryX + (vertical ? 0 : blockOffset);
                 int y = entryY + (vertical ? blockOffset : 0);
-                int targetBlockIndex;
-                try
-                {
-                    targetBlockIndex = level.GetPlmBlockIndex(x, y);
-                }
-                catch (ArgumentOutOfRangeException error)
-                {
-                    throw new InvalidDataException(
-                        $"PLM draw list ${drawPointer:X4} targets block ({x},{y}) outside " +
-                        "the safe native level allocation.",
-                        error);
-                }
-
-                ushort levelWord = ReadBank84Word(bus, cursor);
+                ushort levelWord = ReadPlmWorkRamWord(memory, cursor);
                 cursor = unchecked((ushort)(cursor + 2));
-                DrawLevelWord(
-                    level,
-                    streamer,
-                    targetBlockIndex,
-                    levelWord,
-                    layer1XPosition,
-                    layer1YPosition,
-                    bg1XOffset);
+                DrawPlmWordAt(level, streamer, drawPointer, x, y, levelWord,
+                    layer1XPosition, layer1YPosition, bg1XOffset);
             }
 
-            byte relativeX = bus.ReadByte(Bank84(cursor));
-            byte relativeY = bus.ReadByte(Bank84(unchecked((ushort)(cursor + 1))));
+            byte relativeX = ReadPlmWorkRamByte(memory, cursor);
+            byte relativeY = ReadPlmWorkRamByte(memory, unchecked((ushort)(cursor + 1)));
             if (relativeX == 0 && relativeY == 0)
                 return;
 
@@ -1697,6 +2165,119 @@ public sealed partial class RoomPlmSystem
             $"PLM draw list ${drawPointer:X4} did not reach its signed-offset terminator.");
     }
 
+    private void DrawCompiledBlockInstruction(
+        RoomLevelData level,
+        BackgroundTilemapStreamer streamer,
+        RoomPlmShotBlockDrawDefinitions.DrawList definition,
+        int originX,
+        int originY,
+        ushort layer1XPosition,
+        ushort layer1YPosition,
+        ushort bg1XOffset,
+        bool useShotBlockVisuals,
+        RoomPlmStationVisualCatalog? customVisuals = null,
+        RoomPlmDownwardGateVisualCatalog? gateVisuals = null,
+        RoomPlmElevatorPlatformVisualCatalog? elevatorPlatformVisuals = null,
+        RoomPlmBlueDoorVisualCatalog? blueDoorVisuals = null,
+        RoomPlmColoredDoorVisualCatalog? coloredDoorVisuals = null,
+        RoomPlmGreyDoorVisualCatalog? greyDoorVisuals = null,
+        RoomPlmEyeDoorVisualCatalog? eyeDoorVisuals = null,
+        RoomPlmMotherBrainGlassVisualCatalog? motherBrainGlassVisuals = null,
+        RoomPlmNoobTubeVisualCatalog? noobTubeVisuals = null,
+        RoomPlmEscapeGateVisualCatalog? escapeGateVisuals = null,
+        RoomPlmBombTorizoHandVisualCatalog? bombTorizoHandVisuals = null,
+        RoomPlmDraygonCannonVisualCatalog? draygonCannonVisuals = null,
+        RoomPlmChozoStatueVisualCatalog? chozoStatueVisuals = null,
+        RoomPlmLinkedRestoreVisualCatalog? linkedRestoreVisuals = null,
+        RoomPlmTourianAccessVisualCatalog? tourianAccessVisuals = null,
+        RoomPlmSpeedBoosterVisualCatalog? speedBoosterVisuals = null,
+        RoomPlmMaridiaElevatubeVisualCatalog? maridiaElevatubeVisuals = null,
+        RoomPlmSporeSpawnCeilingVisualCatalog? sporeSpawnCeilingVisuals = null,
+        RoomPlmSamusEaterVisualCatalog? samusEaterVisuals = null,
+        RoomPlmBotwoonWallVisualCatalog? botwoonWallVisuals = null,
+        RoomPlmKraidVisualCatalog? kraidVisuals = null,
+        RoomPlmCrocomireVisualCatalog? crocomireVisuals = null,
+        RoomPlmMotherBrainFakeDeathVisualCatalog? motherBrainFakeDeathVisuals = null)
+    {
+        int entryX = originX;
+        int entryY = originY;
+        ReadOnlySpan<RoomPlmShotBlockDrawDefinitions.Run> runs = definition.Runs.Span;
+        for (int runIndex = 0; runIndex < runs.Length; runIndex++)
+        {
+            RoomPlmShotBlockDrawDefinitions.Run run = runs[runIndex];
+            bool vertical = (run.DirectionAndCount & 0x8000) != 0;
+            int count = run.DirectionAndCount & 0x7fff;
+            if (count != run.LevelWords.Length)
+                throw new InvalidDataException(
+                    $"Compiled PLM draw list ${definition.Pointer:X4} has inconsistent block count.");
+            for (int offset = 0; offset < count; offset++)
+            {
+                int x = entryX + (vertical ? 0 : offset);
+                int y = entryY + (vertical ? offset : 0);
+                ushort physicalWord = run.LevelWords.Span[offset];
+                ushort visualWord = (useShotBlockVisuals ? shotBlockVisuals : null)
+                    ?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? customVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? gateVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? elevatorPlatformVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? blueDoorVisuals?.GetWord(definition.Pointer, offset)
+                    ?? coloredDoorVisuals?.GetWord(definition.Pointer, offset)
+                    ?? greyDoorVisuals?.GetWord(definition.Pointer, offset)
+                    ?? eyeDoorVisuals?.GetWord(definition.Pointer, offset)
+                    ?? motherBrainGlassVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? noobTubeVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? escapeGateVisuals?.GetWord(definition.Pointer, offset)
+                    ?? bombTorizoHandVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? draygonCannonVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? chozoStatueVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? linkedRestoreVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? tourianAccessVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? speedBoosterVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? maridiaElevatubeVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? sporeSpawnCeilingVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? samusEaterVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? botwoonWallVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? kraidVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? crocomireVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? motherBrainFakeDeathVisuals?.GetWord(definition.Pointer, runIndex, offset)
+                    ?? new RoomLevelWord(physicalWord).VisualWord;
+                DrawPlmWordAt(level, streamer, definition.Pointer, x, y,
+                    physicalWord, layer1XPosition, layer1YPosition, bg1XOffset, visualWord);
+            }
+
+            entryX = originX + run.NextX;
+            entryY = originY + run.NextY;
+        }
+    }
+
+    private void DrawPlmWordAt(
+        RoomLevelData level,
+        BackgroundTilemapStreamer streamer,
+        ushort drawPointer,
+        int x,
+        int y,
+        ushort levelWord,
+        ushort layer1XPosition,
+        ushort layer1YPosition,
+        ushort bg1XOffset,
+        ushort? visualWord = null)
+    {
+        int blockIndex;
+        try
+        {
+            blockIndex = level.GetPlmBlockIndex(x, y);
+        }
+        catch (ArgumentOutOfRangeException error)
+        {
+            throw new InvalidDataException(
+                $"PLM draw list ${drawPointer:X4} targets block ({x},{y}) outside " +
+                "the safe native level allocation.", error);
+        }
+
+        DrawLevelWord(level, streamer, blockIndex, levelWord,
+            layer1XPosition, layer1YPosition, bg1XOffset, visualWord);
+    }
+
     private void DrawLevelWord(
         RoomLevelData level,
         BackgroundTilemapStreamer streamer,
@@ -1704,13 +2285,16 @@ public sealed partial class RoomPlmSystem
         ushort levelWord,
         ushort layer1XPosition,
         ushort layer1YPosition,
-        ushort bg1XOffset)
+        ushort bg1XOffset,
+        ushort? visualWord = null)
     {
-        level.SetPlmForegroundEntry(blockIndex, levelWord);
+        ushort renderedWord = visualWord ?? new RoomLevelWord(levelWord).VisualWord;
+        level.SetPlmForegroundEntry(blockIndex, levelWord, renderedWord);
         if (!level.IsLogicalBlockIndex(blockIndex))
             return;
 
-        streamer.SetLevelEntry(blockIndex, levelWord);
+        streamer.SetLevelEntry(blockIndex,
+            new RoomLevelWord(levelWord).WithVisualWord(renderedWord).Raw);
 
         int blockX = blockIndex % level.WidthInBlocks;
         int blockY = blockIndex / level.WidthInBlocks;
@@ -1737,13 +2321,35 @@ public sealed partial class RoomPlmSystem
         return blockX >= leftBlock && blockX < leftBlock + 17;
     }
 
-    private static ushort ReadBank84Word(ISnesAddressSpace bus, ushort address) =>
-        unchecked((ushort)(
-            bus.ReadByte(Bank84(address)) |
-            (bus.ReadByte(Bank84(unchecked((ushort)(address + 1)))) << 8)));
+    private static ushort ReadPlmWorkRamWord(ISnesMutableMemory memory, ushort offset) =>
+        SnesWorkRam.ReadWord(memory, (int)new SnesAddress(RoomPlmMemoryLayout.ProgramBank, offset));
 
-    /// <summary>Explicit CPU-bus boundary for native bank-$84 PLM pointers.</summary>
-    private static int Bank84(ushort offset) => (int)new SnesAddress(0x84, offset);
+    private static byte ReadPlmWorkRamByte(ISnesMutableMemory memory, ushort offset) =>
+        memory.ReadWorkRamByte((int)new SnesAddress(RoomPlmMemoryLayout.ProgramBank, offset));
+
+    // Instruction control is compiled independently of PLM draw-list payloads. A
+    // compiled family claims only its own exact control addresses; all other bank-$84
+    // identities must have compiled mechanics or an explicitly authored fixture.
+    // A low-window wrap may still read live WRAM; no branch can read cartridge bytes.
+    private ushort ReadProgramWord(ISnesAddressSpace bus, ushort address) =>
+        RoomPlmProgramDefinitions.TryReadWord(address, out ushort value) ||
+        TryReadVerificationInstructionWord(address, out value)
+            ? value
+            : address < RoomPlmMemoryLayout.WorkRamMirrorEnd
+                ? ReadPlmWorkRamWord(bus as ISnesMutableMemory ??
+                    throw new InvalidOperationException("A wrapped PLM instruction needs live WRAM."), address)
+                : throw new InvalidDataException(
+                    $"PLM program word $84:{address:X4} has no compiled definition.");
+
+    private byte ReadProgramByte(ISnesAddressSpace bus, ushort address) =>
+        RoomPlmProgramDefinitions.TryReadByte(address, out byte value) ||
+        TryReadVerificationInstructionByte(address, out value)
+            ? value
+            : address < RoomPlmMemoryLayout.WorkRamMirrorEnd
+                ? ReadPlmWorkRamByte(bus as ISnesMutableMemory ??
+                    throw new InvalidOperationException("A wrapped PLM instruction needs live WRAM."), address)
+                : throw new InvalidDataException(
+                    $"PLM program byte $84:{address:X4} has no compiled definition.");
 
     private sealed class PlmSlot
     {

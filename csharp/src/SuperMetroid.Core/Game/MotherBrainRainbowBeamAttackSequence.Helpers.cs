@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -7,9 +8,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class MotherBrainRainbowBeamAttackSequence
 {
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        (ushort)(bus.ReadByte(address) | bus.ReadByte(address + 1) << 8);
-
     private void BeginExtendingNeckForAttack()
     {
         // `$A9:B8EB-$B916` resets the neutral phase-two head program and selects the
@@ -46,14 +44,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
             >= 0x48 and < 0xc0 => 0x48,
             _ => 0x10,
         });
-    }
-
-    private static ushort ReadBankA9Word(ISnesAddressSpace bus, ushort address)
-    {
-        SnesAddress lowAddress = new(0xa9, address);
-        return unchecked((ushort)(
-            bus.ReadByte((int)lowAddress) |
-            (bus.ReadByte((int)lowAddress.AddWithinBank(1)) << 8)));
     }
 
     private void RetractHead()
@@ -389,18 +379,14 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
         return false;
     }
 
-    private MotherBrainSpriteTileTransferRequest CreateNextBabyMetroidTileTransfer(ISnesAddressSpace bus)
+    private MotherBrainSpriteTileTransferRequest CreateNextBabyMetroidTileTransfer()
     {
         int index = BabyMetroidTileTransferIndex;
-        if ((uint)index >= MotherBrainTileTransferRomData.BabyTileCount)
+        if ((uint)index >= MotherBrainTileTransferDefinitions.BabyTileCount)
             throw new InvalidOperationException("Baby Metroid sprite-tile transfer list is already complete.");
 
-        int record = MotherBrainTileTransferRomData.BabyTileList + index * MotherBrainTileTransferRomData.RecordSize;
-        var request = new MotherBrainSpriteTileTransferRequest(
-            EntryIndex: (ushort)index,
-            Size: ReadWord(bus, record),
-            SourceAddress: (uint)(ReadWord(bus, record + 2) | bus.ReadByte(record + 4) << 16),
-            VramDestination: ReadWord(bus, record + 5));
+        MotherBrainSpriteTileTransferRequest request =
+            MotherBrainTileTransferDefinitions.BabyTileTransfer(index);
         BabyMetroidTileTransferIndex++;
         return request;
     }
@@ -413,7 +399,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
 
         var request = new MotherBrainSpriteTileTransferRequest(
             EntryIndex: (ushort)index,
-            Size: 0x01c0,
+            Size: MotherBrainCorpseArtworkDefinitions.VramPageByteCount,
             SourceAddress: CorpseTileSources[index],
             VramDestination: CorpseTileDestinations[index]);
         CorpseTileTransferIndex++;

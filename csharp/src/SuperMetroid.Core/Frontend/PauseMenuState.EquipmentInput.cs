@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -67,13 +66,13 @@ internal sealed partial class PauseMenuState
     private void UpdateEquipmentLabel(int categoryIndex, int item, int wordCount, bool disabled)
     {
         var category = PauseEquipmentCategories.Definitions[categoryIndex];
-        int offset = RomDataReader.ReadWordFixedBank(bus, category.OffsetTableAddress + item * 2) -
-            PauseEquipmentCategories.TilemapWramBase;
-        Span<byte> label = equipmentTilemap.AsSpan(offset, wordCount * 2);
-        if (disabled)
-            RecolorLabel(label);
-        else
-            CopyBank82Words(RomDataReader.ReadWordFixedBank(bus, category.TilemapPointerTableAddress + item * 2), label);
+        if (categoryIndex == PauseEquipmentCategories.Beams &&
+            item == PauseEquipmentCategories.PlasmaItem && wordCount > category.LabelWordCount)
+            plasmaLabelOverrunActive = true;
+        (mapPresentation ?? throw new InvalidOperationException(
+            "Equipment labels require installed presentation assets."))
+            .PauseEquipmentLabels.ApplyLabel(
+                equipmentTilemap, categoryIndex, item, wordCount, disabled);
     }
 
     private bool TrySelectEquipment(int categoryIndex, int start, int step)

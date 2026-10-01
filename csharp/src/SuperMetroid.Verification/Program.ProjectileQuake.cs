@@ -7,7 +7,7 @@ internal static partial class Program
 {
     private static void VerifyProjectileQuake()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -32,8 +32,8 @@ internal static partial class Program
             short dx = 0, dy = 0;
             if (timer != 0 && type < 36 && !frozen)
             {
-                dx = unchecked((short)RomDataReader.ReadWordFixedBank(bus, 0x86846b + type * 4));
-                dy = unchecked((short)RomDataReader.ReadWordFixedBank(bus, 0x86846d + type * 4));
+                dx = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x86846b + type * 4));
+                dy = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x86846d + type * 4));
                 if ((timer & 2) != 0) { dx = unchecked((short)-dx); dy = unchecked((short)-dy); }
             }
             ushort x = unchecked((ushort)(position + dx)), y = unchecked((ushort)(position + dy));
@@ -41,7 +41,7 @@ internal static partial class Program
             expected.BeginFrame();
             // Independent native $86:83D6 origin culling and spritemap dispatch.
             if (((x + 128) & 0xfe00) == 0 && ((y + 128) & 0xfe00) == 0)
-                expected.AddEnemyProjectileSpritemap(bus, actor.SpritemapPointer, x, y,
+                DrawImportedEnemyProjectileSpritemap(bus, expected, actor.SpritemapPointer, x, y,
                     actor.GraphicsIndex, originYIsOnScreen: (y >> 8) == 0);
             expected.FinalizeFrame();
             var actual = new OamBuffer();

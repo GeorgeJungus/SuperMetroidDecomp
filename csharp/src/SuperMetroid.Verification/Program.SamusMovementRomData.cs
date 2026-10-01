@@ -17,7 +17,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
         int poseCount = typeof(SamusPoseIds)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.IsLiteral && field.FieldType == typeof(byte))
@@ -107,14 +107,6 @@ internal static partial class Program
                 $"standalone speed record ${speedRecord:X6}");
         }
 
-        TouchRange(bus, SamusMovementRomData.Environment.WaterSplashTypes,
-            movementTypeCount, "water-splash movement-type table");
-        TouchRange(bus, SamusMovementRomData.Environment.RunningFootstepFrames,
-            10, "running footstep frames");
-        TouchRange(bus, SamusMovementRomData.Environment.CrateriaFootstepTypes,
-            64, "Crateria room footstep table");
-        TouchRange(bus, SamusMovementRomData.Environment.AtmosphericAnimationFrameCounts,
-            16, "atmospheric frame-count table");
         TouchRange(bus, SamusMovementRomData.Slopes.HorizontalMultipliers,
             32 * 2 * sizeof(ushort), "non-square slope multipliers");
         TouchRange(bus, SamusMovementRomData.Slopes.AlignmentHeights,

@@ -22,10 +22,46 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+    if (args is ["--confirm-reported-morph-block", var morphRecording, var morphInstallation, var morphTrace])
+        return ReportedMorphBlockConfirmation.Run(morphRecording, morphInstallation, morphTrace);
+    if (args is ["--confirm-reported-shaft-door", var doorRecording, var doorInstallation, var doorTrace])
+        return ReportedShaftDoorConfirmation.Run(doorRecording, doorInstallation, doorTrace);
+    if (args is ["--installed-input-replay", var installedRecording, var installedRoot,
+        var firstInputFrame, var lastInputFrame, var installedTrace])
+        return InstalledInputReplay.Run(installedRecording, installedRoot,
+            int.Parse(firstInputFrame), int.Parse(lastInputFrame), installedTrace);
+    if (args is ["--etecoon-floor-clip-native", var floorClipRom, var floorClipDirectory])
+        return EtecoonFloorClipNativeProbe.Run(floorClipRom, floorClipDirectory);
+    if (args is ["--damage-boost-slopespark-audit", var slopesparkRom, var slopesparkTrace])
+        return DamageBoostSlopesparkAudit.Run(slopesparkRom, slopesparkTrace);
+if (args is ["--temporary-blue-suit-audit", var blueSuitRom, var blueSuitTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueSuitRom, blueSuitTrace);
+if (args is ["--temporary-blue-carry-audit", var blueCarryRom, var blueCarryTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueCarryRom, blueCarryTrace, TemporaryBlueAuditKind.Carry);
+if (args is ["--temporary-blue-bounce-audit", var blueBounceRom, var blueBounceTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueBounceRom, blueBounceTrace, TemporaryBlueAuditKind.Bounce);
+if (args is ["--temporary-blue-cancel-audit", var blueCancelRom, var blueCancelTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueCancelRom, blueCancelTrace, TemporaryBlueAuditKind.Cancellation);
+if (args is ["--temporary-blue-sand-audit", var blueSandRom, var blueSandTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueSandRom, blueSandTrace, TemporaryBlueAuditKind.Sand);
+if (args is ["--temporary-blue-terrain-audit", var blueTerrainRom, var blueTerrainTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueTerrainRom, blueTerrainTrace, TemporaryBlueAuditKind.Terrain);
+if (args is ["--temporary-blue-chain-audit", var blueChainRom, var blueChainTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueChainRom, blueChainTrace, TemporaryBlueAuditKind.Chain);
+if (args is ["--temporary-blue-menu-audit", var blueMenuRom, var blueMenuTrace])
+    return TemporaryBlueSuitComparisonAudit.Run(blueMenuRom, blueMenuTrace, TemporaryBlueAuditKind.Menu);
+if (args is ["--door-wait-native-compare", var waitRom, var waitCsv])
+    return DoorWaitNativeComparison.Run(waitRom, waitCsv);
 if (args is ["--blue-door-state", var blueRom, var blueState])
     return BlueDoorStateAudit.Run(blueRom, blueState);
 if (args is ["--door-sound-combined-compare", var combinedRom, var combinedCsv])
     return DoorSoundQueueComparison.RunCombined(combinedRom, combinedCsv);
+if (args is ["--processing-action-compare", var processingRom, var processingCsv])
+    return ProcessingActionAudit.Run(processingRom, processingCsv);
+if (args is ["--processing-attached-enemy-audit", var processingEnemyRom])
+    return ProcessingAttachedEnemyAudit.Run(processingEnemyRom);
+if (args is ["--processing-door-timing-audit", var processingTimingRom, var processingTimingCsv])
+    return ProcessingDoorTimingAudit.Run(processingTimingRom, processingTimingCsv);
 if (args is ["--recover-recording-state", var recoveryRecording, var recoveryRom, var recoveryAudio, var recoveryDirectory, var recoveryFrame])
     return RecordingRecoveryState.Export(recoveryRecording, recoveryRom, recoveryAudio, recoveryDirectory, int.Parse(recoveryFrame));
 if (args is ["--verify-recovered-state", var recoveredRecording, var recoveredRom, var recoveredAudio, var recoveredDirectory, var recoveredFrame])
@@ -38,6 +74,14 @@ if (args is ["--shaktool-dig-state", var digRom, var digState])
     return ShaktoolDigStateAudit.Run(digRom, digState);
 if (args.Length == 2 && args[0] == "--gate-glitch-room-audit")
     return GateGlitchRoomAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--gate-glitch-room-inspect")
+    return GateGlitchRoomAudit.InspectRetailRoom(args[1], Convert.ToUInt16(args[2], 16));
+if (args.Length == 3 && args[0] == "--gate-glitch-right-sweep")
+    return GateGlitchRoomAudit.SweepRightFacingRetailGate(args[1], Convert.ToUInt16(args[2], 16));
+if (args.Length == 2 && args[0] == "--gate-glitch-east-search")
+    return GateGlitchRoomAudit.SearchEastTunnelFrozenSetup(args[1]);
+if (args.Length == 3 && args[0] == "--gate-glitch-east-seed")
+    return GateGlitchRoomAudit.WriteEastTunnelNativeSeed(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--gate-glitch-room-audit")
     return GateGlitchRoomAudit.Run(args[1], byte.Parse(args[2]));
 if (args.Length == 4 && args[0] == "--gate-glitch-room-audit")
@@ -240,6 +284,10 @@ if (args.Length == 3 && args[0] == "--pause-fade-comparison-audit")
     return PauseFadeComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--soft-unmorph-charge-comparison-audit")
     return SoftUnmorphChargeComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--slopekiller-comparison-audit")
+    return SlopekillerComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--gravity-jump-comparison-audit")
+    return GravityJumpComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--continuous-walljump-comparison-audit")
     return ContinuousWalljumpComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--ceiling-walljump-comparison-audit")
@@ -316,6 +364,8 @@ if (args.Length == 3 && args[0] == "--edge-boost-audit")
     return EdgeBoostComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--crouch-jump-audit")
     return CrouchJumpComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--vertical-speed-audit")
+    return VerticalSpeedComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--kago-passage-audit")
     return KagoPassageAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--quick-drop-bomb-audit")
@@ -344,6 +394,10 @@ if (args.Length == 3 && args[0] == "--intro-text-capture-audit")
     return IntroTextCaptureAudit.Run(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--xray-first-use-audit")
     return XrayFirstUseAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--xray-climb-audit")
+    return XrayClimbComparisonAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--xray-climb-timing-audit")
+    return XrayClimbTimingAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--grapple-jump-aim-audit")
     return GrappleJumpAimAudit.Run(args[1]);
 if (args.Length == 3 && args[0] == "--crocomire-attack-entry-audit")
@@ -516,6 +570,76 @@ if (args.Length == 3 && args[0] == "--jump-turn-comparison-audit")
     return JumpTurnComparisonAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--running-release-audit")
     return RunningReleaseAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--moat-movie-probe")
+    return MoatMovieProbe.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--moat-movie-transition-probe")
+    return MoatMovieTransitionProbe.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--draygon-blue-suit-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.DraygonDeath);
+if (args.Length == 3 && args[0] == "--draygon-grab-blue-suit-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.DraygonGrab);
+if (args.Length == 3 && args[0] == "--draygon-echo-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.DraygonEcho);
+if (args.Length == 3 && args[0] == "--draygon-midair-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.DraygonMidair);
+if (args.Length == 3 && args[0] == "--temporary-blue-xray-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.Xray);
+if (args.Length == 3 && args[0] == "--temporary-blue-obstacle-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.Obstacle);
+if (args.Length == 3 && args[0] == "--crystal-spark-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.CrystalSpark);
+if (args.Length == 3 && args[0] == "--crystal-heights-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.CrystalHeights);
+if (args.Length == 3 && args[0] == "--suit-spark-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.SuitSpark);
+if (args.Length == 3 && args[0] == "--suit-release-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.SuitRelease);
+if (args.Length == 3 && args[0] == "--suit-bomb-audit")
+    return TemporaryBlueSuitComparisonAudit.Run(args[1], args[2], TemporaryBlueAuditKind.SuitBomb);
+if (args.Length == 2 && args[0] == "--draygon-crystal-admission-audit")
+    return DraygonCrystalAdmissionAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--draygon-crystal-counter-audit")
+    return DraygonCrystalCounterAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--draygon-crystal-edges-audit")
+    return DraygonCrystalEdgesAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--draygon-crystal-refill-audit")
+    return DraygonCrystalRefillAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--flash-xray-cancellation-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], xrayCancellation: true);
+if (args.Length == 3 && args[0] == "--flash-recharge-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], recharge: true);
+if (args.Length == 3 && args[0] == "--flash-lifetime-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], lifetime: true);
+if (args.Length == 3 && args[0] == "--flash-repeat-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], repeat: true);
+if (args.Length == 3 && args[0] == "--flash-sand-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], sand: true);
+if (args.Length == 3 && args[0] == "--flash-beam-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], beam: true);
+if (args.Length == 3 && args[0] == "--flash-save-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2], save: true);
+if (args.Length == 3 && args[0] == "--flash-suit-scratch-audit")
+    return FlashSuitScratchAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--flash-suit-flow-audit")
+    return FlashSuitFlowAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--flash-suit-fuse-audit")
+    return FlashSuitFlowAudit.Run(args[1], args[2], fuse: true);
+if (args.Length == 2 && args[0] == "--flash-suit-collectible-audit")
+    return FlashSuitCollectibleAudit.Run(args[1]);
+if (args.Length == 3 && args[0] == "--spike-suit-audit")
+    return SpikeSuitAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--spike-suit-underwater-reserve-audit")
+    return SpikeSuitAudit.RunUnderwaterReserve(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--flash-elevator-entry-audit")
+    return FlashElevatorEntryAudit.Run(args[1], args[2]);
+if (args.Length == 3 && args[0] == "--forced-blue-audit")
+    return ForcedBlueStateAudit.Run(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--flash-elevator-handoff-audit")
+    return ElevatorFrontendHandoffAudit.Run(args[1], retainedFlash: true);
+if (args.Length == 3 && args[0] == "--flash-elevator-handoff-audit")
+    return ElevatorFrontendHandoffAudit.Run(args[1], retainedFlash: true, cleanupTiming: int.Parse(args[2]));
+if (args.Length == 3 && args[0] == "--draygon-crystal-runtime-audit")
+    return DraygonCrystalRuntimeAudit.Run(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--walk-off-momentum-audit")
     return WalkOffMomentumAudit.Run(args[1]);
 if (args.Length == 2 && args[0] == "--attract-demo-frontend-audit")
@@ -859,6 +983,13 @@ if (args.Length >= 2 && args[0] == "--alpha-power-bomb-boyon-audit")
     return BoyonAudit.Run(boyonRomPath);
 }
 
+if (args.Length == 3 && args[0] == "--captured-boyon-freeze-audit")
+{
+    return CapturedBoyonFreezeAudit.Run(
+        args[1].Trim('"'),
+        args[2].Trim('"'));
+}
+
 if (args.Length >= 2 && args[0] == "--stoke-audit")
 {
     string stokeRomPath = string.Join(' ', args[1..]).Trim('"');
@@ -1181,6 +1312,10 @@ if (args.Length == 3 && args[0] == "--zebetite-spark-export")
     return ZebetiteSparkAudit.Export(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--zebetite-spark-export-recovery")
     return ZebetiteSparkAudit.Export(args[1], args[2], 179);
+if (args.Length == 3 && args[0] == "--zebetite-spark-export-passage")
+    return ZebetiteSparkAudit.ExportPassage(args[1], args[2]);
+if (args.Length == 2 && args[0] == "--zebetite-spark-scan-escape-inputs")
+    return ZebetiteSparkAudit.ScanEscapeInputs(args[1]);
 if (args.Length == 3 && args[0] == "--zebetite-skip-export")
     return ZebetiteSkipAudit.Export(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--zebetite-skip-export-aligned")
@@ -1189,6 +1324,8 @@ if (args.Length == 3 && args[0] == "--zebetite-skip-export-approach")
     return ZebetiteSkipAudit.ExportApproach(args[1], args[2]);
 if (args.Length == 3 && args[0] == "--zebetite-skip-export-long-approach")
     return ZebetiteSkipAudit.ExportApproach(args[1], args[2], 360);
+if (args.Length == 3 && args[0] == "--zebetite-skip-export-reference-ice")
+    return ZebetiteSkipAudit.ExportReferenceIce(args[1], args[2]);
 if (args.Length == 2 && args[0] == "--zebetite-skip-repeat-jumps")
     return ZebetiteSkipAudit.ExploreRepeatedJumps(args[1]);
 if (args.Length == 2 && args[0] == "--zebetite-skip-scan-jumps")
@@ -1433,6 +1570,9 @@ if (args.Length == 3 && args[0] == "--mother-brain-beam-recording-audit")
 if (args.Length == 3 && args[0] == "--mother-brain-death-recording-audit")
     return MotherBrainRecordingAudit.Run(args[1], args[2], verifyDeath: true);
 
+if (args.Length == 2 && args[0] == "--baby-healing-audio-audit")
+    return BabyHealingAudioAudit.Run(args[1]);
+
 if (args.Length >= 2 && args[0] == "--mother-brain-audit")
 {
     string motherBrainRomPath = string.Join(' ', args[1..]).Trim('"');
@@ -1450,6 +1590,46 @@ if (args.Length >= 2 && args[0] == "--bomb-torizo-audit")
     string bombTorizoRomPath = string.Join(' ', args[1..]).Trim('"');
     return BombTorizoAudit.Run(bombTorizoRomPath);
 }
+
+if (args.Length == 3 && args[0] == "--golden-health-native-compare")
+    return GoldenTorizoAudit.CompareNativeHealthDecisions(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-distance-native-compare")
+    return GoldenTorizoAudit.CompareNativeDistanceDecisions(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-jump-native-compare")
+    return GoldenTorizoAudit.CompareNativeJumpDecisions(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-projectile-native-compare")
+    return GoldenTorizoAudit.CompareNativeProjectileInitializers(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-super-native-compare")
+    return GoldenTorizoAudit.CompareNativeSuperAim(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-ammo-native-compare")
+    return GoldenTorizoAudit.CompareNativeAmmoDecisions(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-flight-native-compare")
+    return GoldenTorizoAudit.CompareNativeFlight(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-lifecycle-native-compare")
+    return GoldenTorizoAudit.CompareNativeLifecycle(args[1], args[2]);
+
+if (args.Length == 3 && args[0] == "--golden-eye-release-native-compare")
+    return GoldenTorizoAudit.CompareNativeLifecycle(args[1], args[2], releaseEyeBeams: true);
+
+if (args.Length == 3 && args[0] == "--golden-super-lifecycle-native-compare")
+    return GoldenTorizoAudit.CompareNativeLifecycle(args[1], args[2], superMissiles: true);
+
+if (args.Length is >= 2 and <= 4 && args[0] == "--golden-encounter-trace")
+    return GoldenTorizoAudit.TraceEncounter(args[1], args.Length >= 3 ? args[2] : null,
+        args.Length == 4 ? int.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture) : 3000);
+
+if (args.Length is 2 or 3 && args[0] == "--golden-encounter-details")
+    return GoldenTorizoAudit.TraceEncounter(args[1], args.Length == 3 ? args[2] : null, detailed: true);
+
+if (args.Length is 2 or 3 && args[0] == "--golden-encounter-contact")
+    return GoldenTorizoAudit.TraceEncounter(args[1], args.Length == 3 ? args[2] : null, detailed: true, contact: true);
 
 if (args.Length >= 2 && args[0] == "--golden-torizo-audit")
 {
@@ -1670,8 +1850,8 @@ if (args.Length >= 2 && args[0] == "--flyway-audit")
 if (args.Length >= 2 && args[0] == "--climb-sbug-audit")
 {
     string climbRomPath = string.Join(' ', args[1..]).Trim('"');
-    SuperMetroidAddressSpace climbBus = SuperMetroidAddressSpace.LoadRetailRom(climbRomPath);
-    CartridgeRoomHeader climbRoom = CartridgeRoomHeader.Load(climbBus, 0x96ba);
+    SuperMetroidAddressSpace climbBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(climbRomPath);
+    CartridgeRoomHeader climbRoom = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(climbBus, 0x96ba);
     CartridgeRoomAssets climbAssets = CartridgeRoomAssets.Load(climbBus, climbRoom);
     var climbVram = new SnesVram();
     var climbCgram = new SnesCgram();
@@ -1898,8 +2078,8 @@ if (args.Length >= 2 && args[0] == "--colosseum-mochtroid-audit")
 {
     string colosseumRomPath = string.Join(' ', args[1..]).Trim('"');
     SuperMetroidAddressSpace colosseumBus =
-        SuperMetroidAddressSpace.LoadRetailRom(colosseumRomPath);
-    CartridgeRoomHeader colosseumRoom = CartridgeRoomHeader.Load(colosseumBus, 0xd72a);
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(colosseumRomPath);
+    CartridgeRoomHeader colosseumRoom = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(colosseumBus, 0xd72a);
     CartridgeRoomAssets colosseumAssets = CartridgeRoomAssets.Load(colosseumBus, colosseumRoom);
     var colosseumVram = new SnesVram();
     var colosseumCgram = new SnesCgram();
@@ -2071,7 +2251,7 @@ if (args.Length >= 2 && args[0] == "--colosseum-mochtroid-audit")
     var mochtroidBombs = new SamusBombProjectileSystem();
     SamusProjectileSlot mochtroidShot = mochtroidProjectiles.Slots[0];
     mochtroidShot.ClearFields();
-    mochtroidShot.Type = 0;
+    mochtroidShot.Type = SamusProjectileTypeWord.CreateBeam(equippedBeams: 0, charged: false);
     mochtroidShot.Damage = 20;
     mochtroidShot.Direction = 2;
     mochtroidShot.XPosition = auditedMochtroid.XPosition;
@@ -2119,8 +2299,8 @@ if (args.Length >= 2 && args[0] == "--obj-render-benchmark")
 {
     string benchmarkRomPath = string.Join(' ', args[1..]).Trim('"');
     SuperMetroidAddressSpace benchmarkBus =
-        SuperMetroidAddressSpace.LoadRetailRom(benchmarkRomPath);
-    CartridgeRoomHeader benchmarkRoom = CartridgeRoomHeader.Load(benchmarkBus, 0xe0b5);
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(benchmarkRomPath);
+    CartridgeRoomHeader benchmarkRoom = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(benchmarkBus, 0xe0b5);
     var benchmarkRuntime = new SuperMetroidRuntime(benchmarkBus);
     benchmarkRuntime.InitializeHud(HudSnapshot.CeresDebug);
     benchmarkRuntime.InitializeStartingCeresRoom();
@@ -2318,7 +2498,7 @@ if (args.Length >= 2 && args[0] == "--obj-render-benchmark")
 if (args.Length >= 2 && args[0] == "--frontend-parity-audit")
 {
     string frontendRomPath = string.Join(' ', args[1..]).Trim('"');
-    SuperMetroidAddressSpace frontendBus = SuperMetroidAddressSpace.LoadRetailRom(frontendRomPath);
+    SuperMetroidAddressSpace frontendBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(frontendRomPath);
     var titleAudit = new TitleSequenceState(frontendBus);
     Rgba32[] yearFrame = titleAudit.Render();
     if (yearFrame[0] != new Rgba32(0, 0, 0, 255))
@@ -2485,8 +2665,8 @@ if (args.Length >= 2 && args[0] == "--frontend-parity-audit")
 if (args.Length >= 2 && args[0] == "--ceres-ridley-audit")
 {
     string ridleyRomPath = string.Join(' ', args[1..]).Trim('"');
-    SuperMetroidAddressSpace ridleyBus = SuperMetroidAddressSpace.LoadRetailRom(ridleyRomPath);
-    CartridgeRoomHeader ridleyRoom = CartridgeRoomHeader.Load(ridleyBus, 0xe0b5);
+    SuperMetroidAddressSpace ridleyBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(ridleyRomPath);
+    CartridgeRoomHeader ridleyRoom = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(ridleyBus, 0xe0b5);
     // Fresh Ceres encounter: retain the same mutable boss flag for door bytecode
     // reads and any subsequent native setter, rather than omitting the service.
     bool ridleyAreaBossDefeated = false;
@@ -3272,7 +3452,7 @@ if (args.Length >= 3 && args[0] == "--ceres-room-capture")
 {
     string ceresRomPath = string.Join(' ', args[1..^1]).Trim('"');
     string ceresOutputPath = args[^1].Trim('"');
-    SuperMetroidAddressSpace ceresBus = SuperMetroidAddressSpace.LoadRetailRom(ceresRomPath);
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace ceresBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(ceresRomPath);
     var ceresRuntime = new SuperMetroidRuntime(ceresBus);
 
     // Native loading initializes standard HUD/OBJ art before loading the destination room.
@@ -3642,7 +3822,7 @@ if (args.Length >= 3 && args[0] is
     // Rejoining the middle tokens also tolerates minimal Windows command hosts that strip
     // quotes around the conventional "Super Metroid.smc" filename before `dotnet run`.
     string frontendRomPath = string.Join(' ', args[1..^1]).Trim('"');
-    SuperMetroidAddressSpace frontendBus = SuperMetroidAddressSpace.LoadRetailRom(frontendRomPath);
+    SuperMetroidAddressSpace frontendBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(frontendRomPath);
     var frontend = new SuperMetroidGame(frontendBus);
     FrontendFrame frontendFrame = frontend.Step(0);
 
@@ -4116,7 +4296,7 @@ if (args.Length >= 3 && args[0] is
 }
 
 DebugRunnerOptions options = DebugRunnerOptions.Parse(args);
-SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(options.RomPath);
+SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(options.RomPath);
 var runtime = new SuperMetroidRuntime(bus);
 runtime.MoonwalkEnabled = options.MoonwalkScript;
 
@@ -4556,12 +4736,12 @@ var parlorRandom = new Bank80SystemState();
 // transparently decoding an empty private VRAM buffer. The default palette at $9A:8000 is
 // loaded for the same reason. RoomEnemySystem.Load then applies Parlor's enemy transfers on
 // top, preserving the native ordering in which room-specific art wins any overlap.
-parlorVram.ExecuteQueuedWrite(
+ImportedVramOracle.ExecuteQueued(parlorVram,
     bus,
     sourceAddress: 0x9ad200,
     sizeInBytes: 0x2e00,
     encodedDestination: 0x6000);
-parlorCgram.LoadFromBus(bus, sourceAddress: 0x9a8000);
+SuperMetroid.AssetExtraction.CartridgePaletteImporter.LoadToCgram(parlorCgram, bus, sourceAddress: 0x9a8000);
 parlorEnemies.Load(
     bus,
     populationPointer: 0x8da0,
@@ -4654,7 +4834,7 @@ if (emptyRoomEnemies.EnemyCount != 0 ||
     throw new InvalidOperationException(
         "Crateria Map's empty population unexpectedly processed enemy graphics or slots.");
 }
-RoomEnemyDefinition motherBrainHeader = RoomEnemySystem.ReadDefinition(bus, 0xec3f);
+RoomEnemyDefinition motherBrainHeader = SuperMetroid.AssetExtraction.RoomEnemyDefinitionImporter.Load(bus, 0xec3f);
 if (motherBrainHeader.TileDataSize != 0x1000 ||
     motherBrainHeader.Health != 18000 ||
     motherBrainHeader.Damage != 120 ||
@@ -4730,6 +4910,7 @@ if (options.ForwardFacingScript || options.ElevatorScript)
 MotherBrainRainbowBeamAttackSequence? rainbowAttack = null;
 BabyMetroidCutsceneState? cutsceneBaby = null;
 MotherBrainEnemyProjectileSystem? motherBrainProjectiles = null;
+EnemyProjectileSpritemapCatalog? motherBrainProjectileArtwork = null;
 
 if (options.MorphBallScript || options.BombJumpScript || options.PowerBombScript || options.MorphKnockbackScript)
 {
@@ -4845,6 +5026,8 @@ else if (options.MotherBrainRainbowScript)
     rainbowAttack.InitializeCorpseRotting(bus);
     rainbowAttack.StartAttackCycle();
     motherBrainProjectiles = new MotherBrainEnemyProjectileSystem();
+    motherBrainProjectileArtwork = EnemyProjectileSpritemapCatalog.Load(new MemoryStream(
+        SuperMetroid.AssetExtraction.EnemyProjectileSpritemapFiles.Extract(bus)));
 }
 else if (options.DrainedSamusScript)
 {
@@ -6341,7 +6524,7 @@ for (int frameIndex = 0; frameIndex < options.FrameCount; frameIndex++)
             observedBabyMotherBrainInterrupt |= babyResult.MotherBrainInterrupted;
             observedBabyCeilingTableInstall |=
                 babyResult.PhaseAfter == BabyMetroidCutscenePhase.MoveToSamus &&
-                babyResult.MovementTablePointer == BabyMetroidCutsceneState.CeilingToSamusMovementTable;
+                babyResult.MovementTablePointer == BabyMetroidRouteDefinitions.FirstRecordPointer;
             if (babyResult.HealingCompleted)
             {
                 observedBabyHealingCompletion = true;
@@ -6396,7 +6579,7 @@ for (int frameIndex = 0; frameIndex < options.FrameCount; frameIndex++)
             {
                 // The native destination `$01E2` is a byte offset into the 512-byte
                 // palette buffer; SnesCgram accepts an actual colour number, hence `/2`.
-                runtime.Cgram.LoadFromBus(
+                SuperMetroid.AssetExtraction.CartridgePaletteImporter.LoadToCgram(runtime.Cgram,
                     bus,
                     checked((int)babyPalette.SourceAddress),
                     babyPalette.ColorCount,
@@ -6428,12 +6611,12 @@ for (int frameIndex = 0; frameIndex < options.FrameCount; frameIndex++)
                 // fourteen background-palette-five colours from consecutive source words.
                 int source = checked((int)backgroundPalette.SourceAddress);
                 int colors = backgroundPalette.ColorsPerDestination;
-                runtime.Cgram.LoadFromBus(
+                SuperMetroid.AssetExtraction.CartridgePaletteImporter.LoadToCgram(runtime.Cgram,
                     bus,
                     source,
                     colors,
                     backgroundPalette.FirstDestinationColorIndex / 2);
-                runtime.Cgram.LoadFromBus(
+                SuperMetroid.AssetExtraction.CartridgePaletteImporter.LoadToCgram(runtime.Cgram,
                     bus,
                     source + colors * 2,
                     colors,
@@ -6532,10 +6715,10 @@ for (int frameIndex = 0; frameIndex < options.FrameCount; frameIndex++)
     // system instead of incorrectly subtracting the unrelated playable-room camera.
     Action<OamBuffer>? drawHighPriorityEnemyProjectiles = motherBrainProjectiles is null
         ? null
-        : oam => motherBrainProjectiles.DrawHighPriority(bus, oam, layer1X: 0, layer1Y: 0);
+        : oam => motherBrainProjectiles.DrawHighPriority(oam, motherBrainProjectileArtwork!, layer1X: 0, layer1Y: 0);
     Action<OamBuffer>? drawLowPriorityEnemyProjectiles = motherBrainProjectiles is null
         ? null
-        : oam => motherBrainProjectiles.DrawLowPriority(bus, oam, layer1X: 0, layer1Y: 0);
+        : oam => motherBrainProjectiles.DrawLowPriority(oam, motherBrainProjectileArtwork!, layer1X: 0, layer1Y: 0);
     RuntimeFrameResult result = runtime.StepFrame(
         controllerInput,
         drawHighPriorityEnemyProjectiles,

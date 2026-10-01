@@ -14,15 +14,6 @@ public sealed partial class RoomEnemySystem
     private const ushort DraygonDudHitboxShotAi = EnemyAiCodePointers.BankA0.DudShot;
     private const ushort DraygonNoOpHitboxTouchAi = EnemyAiCodePointers.BankA0.NoOp;
 
-    private const int DraygonBgPalette = 0xa5a277;
-    private const int DraygonSpritePalette = 0xa5a1f7;
-    private const int DraygonWhiteFlashPalette = 0xa5a297;
-    private const int DraygonHealthPaletteTable = 0xa596af;
-    private const int DraygonHealthThresholdTable = 0xa596ef;
-    private const int DraygonBgPaletteDestination = 80;
-    private const int DraygonSpritePaletteDestination = 240;
-    private const int DraygonHealthColorDestination = 89;
-
     /// <summary>
     /// Ports hurt AI <c>$A5:954D</c>. The body is rendered partly through BG2 palette five
     /// and partly through sprite palette seven, so a valid flash must update both surfaces.
@@ -33,19 +24,9 @@ public sealed partial class RoomEnemySystem
         SamusState? samus)
     {
         bool whiteFrame = (body.FlashTimer & 2) != 0;
-        _cgram!.LoadFromBus(
-            _bus!,
-            whiteFrame ? DraygonWhiteFlashPalette : DraygonBgPalette,
-            colorCount: 16,
-            destinationIndex: DraygonBgPaletteDestination);
-        if (!whiteFrame)
-            CopyDraygonHealthColors(state);
-
-        _cgram.LoadFromBus(
-            _bus!,
-            whiteFrame ? DraygonWhiteFlashPalette : DraygonSpritePalette,
-            colorCount: 16,
-            destinationIndex: DraygonSpritePaletteDestination);
+        (TileArtwork?.DraygonColors ?? throw new InvalidOperationException(
+            "Draygon damage requires installed color artwork."))
+            .ApplyHurt(_cgram!, whiteFrame, state.HealthPaletteTableByteIndex);
 
         // Grapple-connected flag bit zero is the retail electrocution channel. It is
         // sampled only while hurt AI owns the body and subtracts exactly 256 HP on every
@@ -96,26 +77,23 @@ public sealed partial class RoomEnemySystem
         InstallDraygonInstruction(
             body,
             state.FacingRight
-                ? DraygonInstructionLists.Ilist_9C5A
-                : DraygonInstructionLists.Ilist_9867);
+                ? DraygonInstructionProgramDefinitions.ArmsFacingRightDying
+                : DraygonInstructionProgramDefinitions.ArmsFacingLeftDying);
         InstallDraygonInstruction(
             state.Eye!,
             state.FacingRight
-                ? DraygonInstructionLists.Ilist_9D1C
-                : DraygonInstructionLists.Ilist_997A);
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightDying
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftDying);
         state.Eye!.VariableA = 0x804b;
         state.Function = DraygonAiFunction.Dying;
 
-        // Bank $90's owner release is meaningful only if Draygon currently owns Samus. The
-        // native caller then clears the complete grapple-flags word, including the one-shot
-        // owner-release signal published by the translated bank-$90 state object.
+        // The native death callback releases Samus unconditionally, even during an
+        // unrelated movement handler. In particular, this can interrupt a shinespark.
+        // The caller then clears the grapple word, including the owner-release signal.
         if (samus is not null)
         {
-            if (samus.DraygonGrabbed.IsActive)
-            {
-                samus.DraygonGrabbed.Release(_bus!, samus);
-                samus.DraygonGrabbed.ConsumeOwnerReleaseSignal();
-            }
+            samus.DraygonGrabbed.Release(_bus!, samus);
+            samus.DraygonGrabbed.ConsumeOwnerReleaseSignal();
             samus.Grapple.Phase = GrapplePhase.Dropped;
         }
 
@@ -141,16 +119,8 @@ public sealed partial class RoomEnemySystem
 
     private void UpdateDraygonHealthPalette(DraygonEnemyState state)
     {
-        ushort tableByteIndex = 0;
-        while (true)
-        {
-            ushort threshold = ReadWord(
-                _bus!,
-                DraygonHealthThresholdTable + tableByteIndex);
-            if (unchecked((short)(state.Body.Health - threshold)) >= 0)
-                break;
-            tableByteIndex = unchecked((ushort)(tableByteIndex + 2));
-        }
+        ushort tableByteIndex =
+            DraygonHealthPaletteDefinitions.ByteIndexForHealth(state.Body.Health);
 
         if (tableByteIndex == state.HealthPaletteTableByteIndex)
             return;
@@ -160,12 +130,8 @@ public sealed partial class RoomEnemySystem
 
     private void CopyDraygonHealthColors(DraygonEnemyState state)
     {
-        int source = DraygonHealthPaletteTable + state.HealthPaletteTableByteIndex * 4;
-        for (int color = 0; color < 4; color++)
-        {
-            _cgram!.SetColor(
-                DraygonHealthColorDestination + color,
-                ReadWord(_bus!, source + color * 2));
-        }
+        (TileArtwork?.DraygonColors ?? throw new InvalidDataException(
+            "Draygon health colors require installed artwork."))
+            .ApplyHealthBand(_cgram!, state.HealthPaletteTableByteIndex);
     }
 }

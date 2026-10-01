@@ -83,20 +83,7 @@ public sealed partial class RoomEnemySystem
     internal const ushort MagentaWalkingSpacePirateDefinition = 0xf753;
     internal const ushort SilverWalkingSpacePirateDefinition = 0xf793;
 
-    private const ushort WalkingPirateFlinchFacingLeft = 0xfb4c;
-    private const ushort WalkingPirateFlinchFacingRight = 0xfb58;
-    private const ushort WalkingPirateWalkingLeft = 0xfb64;
-    private const ushort WalkingPirateFireLasersLeft = 0xfb8c;
-    private const ushort WalkingPirateLookingFacingLeft = 0xfbc6;
-    private const ushort WalkingPirateWalkingRight = 0xfbe6;
-    private const ushort WalkingPirateFireLasersRight = 0xfc0e;
-    private const ushort WalkingPirateLookingFacingRight = 0xfc48;
     private const ushort PirateMotherBrainLaserSound = 0x0067;
-    private const ushort PirateMotherBrainLaserListLeft = 0x9f41;
-    private const ushort PirateMotherBrainLaserListRight = 0x9f7d;
-    private const ushort PirateMotherBrainLaserNoOperation = 0xa05b;
-    private const ushort PirateMotherBrainLaserMoveLeft = 0xa05c;
-    private const ushort PirateMotherBrainLaserMoveRight = 0xa07a;
     private const int WalkingPirateOnePixelDown = 1 << 16;
     private const int WalkingPirateLeftLedgeProbePixels = 17;
     private const int WalkingPirateRightLedgeProbePixels = 16;
@@ -142,8 +129,8 @@ public sealed partial class RoomEnemySystem
         var parameterFlags = (WalkingSpacePirateParameterFlags)slot.Parameter1;
         slot.CurrentInstruction =
             (parameterFlags & WalkingSpacePirateParameterFlags.StartsFacingRight) != 0
-            ? WalkingPirateWalkingRight
-            : WalkingPirateWalkingLeft;
+            ? WalkingSpacePirateInstructionProgramDefinitions.WalkingRight
+            : WalkingSpacePirateInstructionProgramDefinitions.WalkingLeft;
         state.Function = WalkingSpacePirateFunction.NoOperation;
 
         // Native ADC/SBC wrap at 16 bits. A modded patrol radius can therefore straddle the
@@ -235,7 +222,9 @@ public sealed partial class RoomEnemySystem
             }
         }
 
-        InstallWalkingSpacePirateInstruction(slot, WalkingPirateLookingFacingLeft);
+        InstallWalkingSpacePirateInstruction(
+            slot,
+            WalkingSpacePirateInstructionProgramDefinitions.LookingFacingLeft);
     }
 
     /// <summary>Ports the right-walk function at <c>$B2:FDCE</c>.</summary>
@@ -270,7 +259,9 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        InstallWalkingSpacePirateInstruction(slot, WalkingPirateLookingFacingRight);
+        InstallWalkingSpacePirateInstruction(
+            slot,
+            WalkingSpacePirateInstructionProgramDefinitions.LookingFacingRight);
     }
 
     /// <summary>Ports <c>PirateWalking_FlinchTrigger</c> at <c>$B2:FE4B</c>.</summary>
@@ -304,8 +295,8 @@ public sealed partial class RoomEnemySystem
         }
 
         ushort list = unchecked((short)(slot.XPosition - samus.XPosition)) < 0
-            ? WalkingPirateFlinchFacingRight
-            : WalkingPirateFlinchFacingLeft;
+            ? WalkingSpacePirateInstructionProgramDefinitions.FlinchFacingRight
+            : WalkingSpacePirateInstructionProgramDefinitions.FlinchFacingLeft;
         InstallWalkingSpacePirateInstruction(slot, list);
     }
 
@@ -325,15 +316,15 @@ public sealed partial class RoomEnemySystem
         if (WalkingSpacePirateIsVerticallyClose(slot, samus))
         {
             return samusIsRightOrAligned
-                ? WalkingPirateFireLasersRight
-                : WalkingPirateFireLasersLeft;
+                ? WalkingSpacePirateInstructionProgramDefinitions.FireLasersRight
+                : WalkingSpacePirateInstructionProgramDefinitions.FireLasersLeft;
         }
 
         // When Samus is not in the firing band, the Pirate walks toward the opposite side:
         // Samus right selects leftward walking, Samus left selects rightward walking.
         return samusIsRightOrAligned
-            ? WalkingPirateWalkingLeft
-            : WalkingPirateWalkingRight;
+            ? WalkingSpacePirateInstructionProgramDefinitions.WalkingLeft
+            : WalkingSpacePirateInstructionProgramDefinitions.WalkingRight;
     }
 
     private static bool WalkingSpacePirateIsVerticallyClose(
@@ -348,8 +339,8 @@ public sealed partial class RoomEnemySystem
         InstallWalkingSpacePirateInstruction(
             slot,
             unchecked((short)(samus.XPosition - slot.XPosition)) >= 0
-                ? WalkingPirateFireLasersRight
-                : WalkingPirateFireLasersLeft);
+                ? WalkingSpacePirateInstructionProgramDefinitions.FireLasersRight
+                : WalkingSpacePirateInstructionProgramDefinitions.FireLasersLeft);
 
     private static void InstallWalkingSpacePirateInstruction(
         RoomEnemySlot slot,
@@ -422,14 +413,14 @@ public sealed partial class RoomEnemySystem
         projectile.XSubposition = 0;
         projectile.YSubposition = 0;
         projectile.InstructionPointer = movingRight
-            ? PirateMotherBrainLaserListRight
-            : PirateMotherBrainLaserListLeft;
+            ? SpacePirateProjectileInstructionProgramDefinitions.LaserRight
+            : SpacePirateProjectileInstructionProgramDefinitions.LaserLeft;
         projectile.InstructionTimer = 1;
 
         // Although the definition names A05C as its pre-instruction, initializer A009
         // deliberately replaces it with A05B. The three two-frame muzzle maps are thus
         // stationary until list opcode A050 installs and immediately executes movement.
-        projectile.PreInstruction = PirateMotherBrainLaserNoOperation;
+        projectile.PreInstruction = EnemyProjectileCodePointers.RTS_86A05B;
         projectile.Variable0 = source.Parameter1;
 
         // A009 replaces the projectile definition's property word with enemy damage OR
@@ -455,8 +446,10 @@ public sealed partial class RoomEnemySystem
             : WalkingPirateSlowLaserPixelsPerFrame;
         projectile.XPosition = projectile.PreInstruction switch
         {
-            PirateMotherBrainLaserMoveLeft => unchecked((ushort)(projectile.XPosition - pixels)),
-            PirateMotherBrainLaserMoveRight => unchecked((ushort)(projectile.XPosition + pixels)),
+            EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_Pirate_MotherBrain_Laser_Left =>
+                unchecked((ushort)(projectile.XPosition - pixels)),
+            EnemyProjectileCodePointers.PreInst_EnemyProjectile_Pirate_MotherBrain_Laser_Right =>
+                unchecked((ushort)(projectile.XPosition + pixels)),
             _ => throw new InvalidOperationException(
                 $"Projectile {projectile.Kind} entered laser movement with " +
                 $"pre-instruction $86:{projectile.PreInstruction:X4}."),

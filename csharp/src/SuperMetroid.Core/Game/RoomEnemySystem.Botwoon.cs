@@ -138,9 +138,10 @@ public readonly record struct BotwoonMusicRequest(MusicCommand Command, MusicCom
 
 /// <summary>
 /// Cartridge-faithful translation of Botwoon definition <c>$F293</c>. Movement remains
-/// table-driven: the four hole rectangles, phase speeds, random path descriptors, signed
-/// path deltas, head animation lists, spit speeds, and health palettes are all read from the
-/// retail ROM instead of being approximated with host curves.
+/// table-driven: the four hole rectangles, random path descriptors, and instruction selectors
+/// are compiled as fixed mechanics metadata together with the complete signed path corpus.
+/// Selected instruction programs and health palettes remain authored cartridge presentation
+/// data rather than host approximations.
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
@@ -149,13 +150,6 @@ public sealed partial class RoomEnemySystem
     internal const ushort BotwoonShotAi = EnemyAiCodePointers.BankB3.BotwoonShot;
     internal const ushort BotwoonPowerBombAi = EnemyAiCodePointers.BankB3.BotwoonPowerBomb;
 
-    private const ushort BotwoonInitialInstruction = 0x9389;
-    private const int BotwoonMovementInstructionTable = 0xb3946b;
-    private const int BotwoonSpitInstructionTable = 0xb3948b;
-    private const int BotwoonHoleRectangleTable = 0xb3949b;
-    private const int BotwoonPaletteTable = 0xb3971b;
-    private const int BotwoonPaletteThresholdTable = 0xb3981b;
-    private const int BotwoonPathDescriptorTable = 0xb3e150;
     private const int BotwoonSpecialDropCount = 16;
 
     private BotwoonEnemyState? _botwoonState;
@@ -197,7 +191,7 @@ public sealed partial class RoomEnemySystem
     {
         var state = new BotwoonEnemyState(head);
         _botwoonState = state;
-        head.CurrentInstruction = BotwoonInitialInstruction;
+        head.CurrentInstruction = BotwoonInstructionDefinitions.HiddenHeadInstruction;
         head.InstructionTimer = 1;
         head.Timer = 0;
 
@@ -235,7 +229,7 @@ public sealed partial class RoomEnemySystem
         state.PreviousHealth = head.Health;
         state.PaletteDestinationByteOffset =
             unchecked((ushort)((head.PaletteIndex >> 4) + 256));
-        state.InstalledHeadInstruction = BotwoonInitialInstruction;
+        state.InstalledHeadInstruction = BotwoonInstructionDefinitions.HiddenHeadInstruction;
         head.Properties = head.Properties.With(EnemyProperties.SolidToSamus);
 
         for (int history = 0; history < 4; history++)
@@ -412,7 +406,7 @@ public sealed partial class RoomEnemySystem
             DetectBotwoonHole(head, state);
     }
 
-    private void RunBotwoonMovement(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void RunBotwoonMovement(RoomEnemySlot head, BotwoonEnemyState state)
     {
         switch (state.MovementFunction)
         {
@@ -432,13 +426,14 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void MoveBotwoonTowardHole(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void MoveBotwoonTowardHole(RoomEnemySlot head, BotwoonEnemyState state)
     {
-        int rectangle = BotwoonHoleRectangleTable + state.TargetHoleOffset;
+        BotwoonHoleDefinition hole =
+            BotwoonNavigationDefinitions.HoleForByteOffset(state.TargetHoleOffset);
         short dx = ClampBotwoonTargetDelta(
-            unchecked((short)(ReadWord(_bus!, rectangle) + 4 - head.XPosition)));
+            unchecked((short)(hole.TargetX - head.XPosition)));
         short dy = ClampBotwoonTargetDelta(
-            unchecked((short)(ReadWord(_bus!, rectangle + 4) + 4 - head.YPosition)));
+            unchecked((short)(hole.TargetY - head.YPosition)));
         byte angle = CalculateCartridgeAngle(dx, dy);
         state.TargetAngle = angle;
         state.MovementAngle = unchecked((byte)(64 - angle));
@@ -483,41 +478,40 @@ public sealed partial class RoomEnemySystem
         state.SegmentSpacingBytes = speed.SegmentSpacingBytes;
     }
 
-    private void LoadBotwoonPathDescriptor(BotwoonEnemyState state)
+    private static void LoadBotwoonPathDescriptor(BotwoonEnemyState state)
     {
-        int descriptor = BotwoonPathDescriptorTable + state.PathChoiceOffset;
-        state.PathPointer = ReadWord(_bus!, descriptor);
-        state.PathDirection = unchecked((short)ReadWord(_bus!, descriptor + 2));
-        state.TargetHoleOffset = ReadWord(_bus!, descriptor + 4);
+        BotwoonPathDescriptorDefinition descriptor =
+            BotwoonNavigationDefinitions.PathForChoiceByteOffset(state.PathChoiceOffset);
+        state.PathPointer = descriptor.PathPointer;
+        state.PathDirection = descriptor.Direction;
+        state.TargetHoleOffset = descriptor.TargetHoleByteOffset;
         if (state.PathDirection < 0)
             state.PathPointer = unchecked((ushort)(state.PathPointer - 4));
         state.PathComplete = false;
         state.MovementFunction = BotwoonMovementFunction.FollowAuthoredPath;
     }
 
-    private void FollowBotwoonPath(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void FollowBotwoonPath(RoomEnemySlot head, BotwoonEnemyState state)
     {
         short totalX = 0;
         short totalY = 0;
         int step = state.PathDirection < 0 ? -2 : 2;
         for (int sample = 0; sample < state.Speed; sample++)
         {
-            sbyte dx = unchecked((sbyte)_bus!.ReadByte(
-                (int)new SnesAddress(0xb3, state.PathPointer)));
-            if (dx == sbyte.MinValue)
+            BotwoonMovementSample movement =
+                BotwoonNavigationDefinitions.MovementSampleForPointer(state.PathPointer);
+            if (movement.X == sbyte.MinValue)
             {
                 state.PathComplete = true;
                 return;
             }
-            sbyte dy = unchecked((sbyte)_bus.ReadByte(
-                0xb30000 | unchecked((ushort)(state.PathPointer + 1))));
-            if (dy == sbyte.MinValue)
+            if (movement.Y == sbyte.MinValue)
             {
                 state.PathComplete = true;
                 return;
             }
-            totalX = unchecked((short)(totalX + dx));
-            totalY = unchecked((short)(totalY + dy));
+            totalX = unchecked((short)(totalX + movement.X));
+            totalY = unchecked((short)(totalY + movement.Y));
             state.PathPointer = unchecked((ushort)(state.PathPointer + step));
         }
 
@@ -607,22 +601,19 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void DetectBotwoonHole(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void DetectBotwoonHole(RoomEnemySlot head, BotwoonEnemyState state)
     {
         if (state.HoleLatch)
             return;
 
         for (int rectangleOffset = 24; rectangleOffset >= 0; rectangleOffset -= 8)
         {
-            int rectangle = BotwoonHoleRectangleTable + rectangleOffset;
-            ushort left = ReadWord(_bus!, rectangle);
-            ushort right = ReadWord(_bus!, rectangle + 2);
-            ushort top = ReadWord(_bus!, rectangle + 4);
-            ushort bottom = ReadWord(_bus!, rectangle + 6);
-            if (unchecked((short)(head.XPosition - left)) >= 0 &&
-                unchecked((short)(head.XPosition - right)) < 0 &&
-                unchecked((short)(head.YPosition - top)) >= 0 &&
-                unchecked((short)(head.YPosition - bottom)) < 0)
+            BotwoonHoleDefinition hole = BotwoonNavigationDefinitions.HoleForByteOffset(
+                unchecked((ushort)rectangleOffset));
+            if (unchecked((short)(head.XPosition - hole.Left)) >= 0 &&
+                unchecked((short)(head.XPosition - hole.Right)) < 0 &&
+                unchecked((short)(head.YPosition - hole.Top)) >= 0 &&
+                unchecked((short)(head.YPosition - hole.Bottom)) < 0)
             {
                 state.HoleLatch = true;
                 state.InsideHole = !state.InsideHole;
@@ -673,7 +664,7 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void AnimateBotwoonHeadFromMovement(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void AnimateBotwoonHeadFromMovement(RoomEnemySlot head, BotwoonEnemyState state)
     {
         short dx = unchecked((short)(head.XPosition - state.HeadHistoryX[3]));
         short dy = unchecked((short)(head.YPosition - state.HeadHistoryY[3]));
@@ -684,15 +675,14 @@ public sealed partial class RoomEnemySystem
             {
                 head.Layer = 7;
                 head.Properties = head.Properties.With(EnemyProperties.SolidToSamus);
-                instruction = BotwoonInitialInstruction;
+                instruction = BotwoonInstructionDefinitions.HiddenHeadInstruction;
             }
             else
             {
                 head.Layer = 2;
                 head.Properties = head.Properties.Without(EnemyProperties.SolidToSamus);
                 byte angle = CalculateCartridgeAngle(dx, dy);
-                instruction = ReadWord(
-                    _bus!, BotwoonMovementInstructionTable + (angle >> 5) * 2);
+                instruction = BotwoonInstructionDefinitions.HeadMovementInstruction(angle);
             }
             InstallBotwoonHeadInstruction(head, state, instruction);
         }
@@ -715,8 +705,7 @@ public sealed partial class RoomEnemySystem
         byte angle = CalculateCartridgeAngle(
             unchecked((short)(samus.XPosition - head.XPosition)),
             unchecked((short)(samus.YPosition - head.YPosition)));
-        ushort instruction = ReadWord(
-            _bus!, BotwoonSpitInstructionTable + (unchecked((byte)(angle + 16)) >> 5) * 2);
+        ushort instruction = BotwoonInstructionDefinitions.HeadSpitInstruction(angle);
         InstallBotwoonHeadInstruction(head, state, instruction);
         state.SpitAngle = unchecked((byte)(64 - angle));
         state.HeadFunction = state.Function == BotwoonEnemyFunction.SpitWhileHidden
@@ -755,17 +744,31 @@ public sealed partial class RoomEnemySystem
 
     private void UpdateBotwoonHealthPalette(RoomEnemySlot head, BotwoonEnemyState state)
     {
-        if (state.PalettePhaseByteOffset == 16)
+        if (state.PalettePhaseByteOffset ==
+            BotwoonHealthPaletteDefinitions.CompletePhaseByteOffset)
             return;
-        ushort threshold = ReadWord(
-            _bus!, BotwoonPaletteThresholdTable + state.PalettePhaseByteOffset);
-        if (unchecked((short)(head.Health - threshold)) >= 0)
+        if (!BotwoonHealthPaletteDefinitions.ShouldAdvance(
+                state.PalettePhaseByteOffset,
+                head.Health))
             return;
 
-        int source = BotwoonPaletteTable + 16 * state.PalettePhaseByteOffset;
         int destinationColor = state.PaletteDestinationByteOffset >> 1;
         int colorCount = 256 - destinationColor;
-        _cgram!.LoadFromBus(_bus!, source, colorCount, destinationColor);
+        if (TileArtwork?.BotwoonColors is { } colors)
+        {
+            // The retail actor owns OBJ palette seven. A restored/non-retail offset
+            // would copy past this authored image into adjacent ROM data; do not
+            // silently substitute a different visual result for that state.
+            if (destinationColor != BotwoonHealthPaletteDefinitions.DestinationColor ||
+                colorCount != BotwoonHealthPaletteDefinitions.ColorsPerPalette)
+                throw new InvalidDataException(
+                    $"Botwoon palette destination {destinationColor} is outside the retail sprite palette.");
+            int band = state.PalettePhaseByteOffset / sizeof(ushort);
+            for (int color = 0; color < colorCount; color++)
+                _cgram!.SetColor(destinationColor + color,
+                    colors.HealthColor(band, color));
+        }
+        else throw new InvalidOperationException("Botwoon requires installed health colors.");
         state.PalettePhaseByteOffset = unchecked((ushort)(state.PalettePhaseByteOffset + 2));
     }
 

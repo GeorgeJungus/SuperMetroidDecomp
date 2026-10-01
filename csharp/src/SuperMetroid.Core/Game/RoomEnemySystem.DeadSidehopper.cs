@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
@@ -10,21 +11,7 @@ public sealed partial class RoomEnemySystem
 {
     public const ushort DeadSidehopperDefinition = 0xed7f;
 
-    private const ushort DeadSidehopperInitialInstruction = 0xece3;
-    private const ushort DeadSidehopperLandingInstruction = 0xecac;
-    private const ushort DeadSidehopperCorpseInstruction = 0xece9;
-    private const ushort DeadSidehopperAlternateInstruction = 0xecef;
-    private const ushort DeadSidehopperConfiguration0 = 0xdd68;
-    private const ushort DeadSidehopperConfiguration2 = 0xdd78;
-    private const ushort DeadSidehopperCopyFunction0 = 0xe4f5;
-    private const ushort DeadSidehopperMoveFunction0 = 0xe468;
-    private const ushort DeadSidehopperGraphicsInitFunction0 = 0xdec1;
-    private const ushort DeadSidehopperCopyFunction2 = 0xe5f6;
-    private const ushort DeadSidehopperMoveFunction2 = 0xe564;
-    private const ushort DeadSidehopperGraphicsInitFunction2 = 0xdf08;
-    private const ushort DeadMonsterFinishedFunction = 0xdc08;
     private const int DeadMonsterWorkBufferAddress = 0x7e2000;
-    private const int DeadMonsterTileDataAddress = 0xb7c000;
     private const ushort DeadMonsterSolidProperty = 0x8000;
     private const ushort DeadMonsterInteractionRejectedProperty = 0x0400;
 
@@ -129,15 +116,14 @@ public sealed partial class RoomEnemySystem
         slot.YPosition = 184;
         slot.PaletteIndex = EnemyPaletteBits.Palette1;
         slot.YRadius = 21;
-        SetDeadSidehopperInstruction(slot, DeadSidehopperInitialInstruction);
+        SetDeadSidehopperInstruction(
+            slot,
+            DeadSidehopperInstructionProgramDefinitions.AliveIdle);
 
         DeadSidehopperEnemyState state = InitializeDeadSidehopperCorpseState(
             slot,
             graphicsVariant: 0,
-            DeadSidehopperConfiguration0,
-            DeadSidehopperCopyFunction0,
-            DeadSidehopperMoveFunction0,
-            DeadSidehopperGraphicsInitFunction0);
+            DeadSidehopperCorpseDefinitions.InitiallyAlive);
         state.Function = DeadSidehopperAiFunction.AliveWaitForCamera;
         state.PaletteStage = 0;
         state.HorizontalVelocity = 96;
@@ -148,15 +134,14 @@ public sealed partial class RoomEnemySystem
     private void InitializeAlternateDeadSidehopper(RoomEnemySlot slot)
     {
         slot.PaletteIndex = EnemyPaletteBits.Palette7;
-        SetDeadSidehopperInstruction(slot, DeadSidehopperAlternateInstruction);
+        SetDeadSidehopperInstruction(
+            slot,
+            DeadSidehopperInstructionProgramDefinitions.InitiallyDead);
 
         DeadSidehopperEnemyState state = InitializeDeadSidehopperCorpseState(
             slot,
             graphicsVariant: 2,
-            DeadSidehopperConfiguration2,
-            DeadSidehopperCopyFunction2,
-            DeadSidehopperMoveFunction2,
-            DeadSidehopperGraphicsInitFunction2);
+            DeadSidehopperCorpseDefinitions.InitiallyDead);
         state.PaletteStage = 0xffff;
         state.Function = DeadSidehopperAiFunction.WaitForSamusCollision;
     }
@@ -164,58 +149,33 @@ public sealed partial class RoomEnemySystem
     private DeadSidehopperEnemyState InitializeDeadSidehopperCorpseState(
         RoomEnemySlot slot,
         ushort graphicsVariant,
-        ushort configurationPointer,
-        ushort expectedCopyFunction,
-        ushort expectedMoveFunction,
-        ushort expectedGraphicsInitFunction)
+        DeadSidehopperCorpseDefinition definition)
     {
-        int configurationAddress = 0xa90000 | configurationPointer;
-        ushort tablePointer = ReadWord(_bus!, configurationAddress);
-        ushort vramTablePointer = ReadWord(_bus!, configurationAddress + 2);
-        ushort copyFunction = ReadWord(_bus!, configurationAddress + 4);
-        ushort moveFunction = ReadWord(_bus!, configurationAddress + 6);
-        ushort entryCount = ReadWord(_bus!, configurationAddress + 8);
-        ushort graphicsInitFunction = ReadWord(_bus!, configurationAddress + 10);
-        ushort rotationTablePointer = ReadWord(_bus!, configurationAddress + 12);
-        ushort finishFunction = ReadWord(_bus!, configurationAddress + 14);
-
-        if (copyFunction != expectedCopyFunction ||
-            moveFunction != expectedMoveFunction ||
-            graphicsInitFunction != expectedGraphicsInitFunction ||
-            finishFunction != DeadMonsterFinishedFunction)
-        {
-            throw new InvalidDataException(
-                $"Dead sidehopper configuration $A9:{configurationPointer:X4} selected " +
-                $"callbacks ${copyFunction:X4}/${moveFunction:X4}/" +
-                $"${graphicsInitFunction:X4}/${finishFunction:X4}.");
-        }
-        if (entryCount == 0)
+        if (definition.EntryCount == 0)
             throw new InvalidDataException("Dead sidehopper corpse configuration has zero rows.");
 
-        ushort yLimit = unchecked((ushort)(entryCount - 1));
+        ushort yLimit = unchecked((ushort)(definition.EntryCount - 1));
         ushort lateMoveEntryIndex = unchecked((ushort)(yLimit - 1));
-        ushort wrapOffset = unchecked((ushort)(
-            ReadWord(_bus!, 0xa90000 | unchecked((ushort)(rotationTablePointer + 2))) - 12));
         var state = new DeadSidehopperEnemyState(
             slot,
             graphicsVariant,
-            configurationPointer,
-            tablePointer,
-            vramTablePointer,
-            copyFunction,
-            moveFunction,
-            rotationTablePointer,
-            finishFunction,
-            entryCount,
+            definition.ConfigurationPointer,
+            definition.RottingTablePointer,
+            definition.VramTransferPointer,
+            definition.CopyFunction,
+            definition.MoveFunction,
+            definition.RotationTablePointer,
+            definition.FinishFunction,
+            definition.EntryCount,
             yLimit,
             lateMoveEntryIndex,
-            wrapOffset);
+            definition.WrapOffset);
         _deadSidehopperStates[slot.SlotIndex] = state;
 
         CorpseRottingTableProcessor.Initialize(
             _bus!,
-            0x7e0000 | tablePointer,
-            entryCount);
+            0x7e0000 | definition.RottingTablePointer,
+            definition.EntryCount);
         InitializeDeadSidehopperGraphics(graphicsVariant);
         return state;
     }
@@ -254,7 +214,9 @@ public sealed partial class RoomEnemySystem
                 if (MoveDeadSidehopper(slot, state, level))
                 {
                     state.JumpPhase = unchecked((ushort)((state.JumpPhase + 1) & 3));
-                    SetDeadSidehopperInstruction(slot, DeadSidehopperLandingInstruction);
+                    SetDeadSidehopperInstruction(
+                        slot,
+                        DeadSidehopperInstructionProgramDefinitions.AliveHopping);
                     state.Function = DeadSidehopperAiFunction.NoOperation;
                 }
                 return;
@@ -279,7 +241,9 @@ public sealed partial class RoomEnemySystem
                 }
 
                 state.Function = DeadSidehopperAiFunction.ActivatedMovement;
-                SetDeadSidehopperInstruction(slot, DeadSidehopperInitialInstruction);
+                SetDeadSidehopperInstruction(
+                    slot,
+                    DeadSidehopperInstructionProgramDefinitions.AliveIdle);
                 state.VerticalVelocity = DeadSidehopperLaunchDefinitions.Vertical[state.JumpPhase];
                 state.HorizontalVelocity = DeadSidehopperLaunchDefinitions.Horizontal[state.JumpPhase];
                 return;
@@ -400,20 +364,23 @@ public sealed partial class RoomEnemySystem
             return;
 
         state.PaletteFrameCounter = 0;
-        ushort sourcePointer = unchecked((ushort)(
-            32 * (state.PaletteStage - 1) - 0x1434));
+        var colors = TileArtwork?.AuxiliaryColors ?? throw new InvalidDataException(
+            "Dead-sidehopper palette transformation requires installed artwork.");
         for (int color = 0; color < 15; color++)
         {
             _cgram!.SetColor(
                 0x91 + color,
-                ReadWord(_bus!, 0xa90000 | unchecked((ushort)(sourcePointer + color * 2))));
+                colors.Resolve(SuperMetroid.Core.Assets.EnemyAuxiliaryPalette.DeadSidehopper,
+                    state.PaletteStage - 1, color));
         }
 
         state.PaletteStage = unchecked((ushort)(state.PaletteStage + 1));
         if (state.PaletteStage < 8)
             return;
 
-        SetDeadSidehopperInstruction(slot, DeadSidehopperCorpseInstruction);
+        SetDeadSidehopperInstruction(
+            slot,
+            DeadSidehopperInstructionProgramDefinitions.AliveCorpse);
         state.Function = DeadSidehopperAiFunction.WaitForSamusCollision;
         slot.Properties = unchecked((ushort)(slot.Properties | DeadMonsterSolidProperty));
         slot.YRadius = 12;
@@ -505,6 +472,7 @@ public sealed partial class RoomEnemySystem
         state.ProcessCallCount++;
         bool stillRotting = CorpseRottingTableProcessor.Step(
             _bus!,
+            EnemyWorkMemory,
             0x7e0000 | state.TablePointer,
             state.EntryCount,
             state.YLimit,
@@ -518,16 +486,20 @@ public sealed partial class RoomEnemySystem
 
     private void InitializeDeadSidehopperGraphics(ushort graphicsVariant)
     {
+        ReadOnlySpan<byte> installedTiles = InstalledDeadTourianCorpseTiles();
+        if (installedTiles.IsEmpty)
+            throw new InvalidDataException("Dead sidehopper requires installed corpse artwork.");
+
         int variantIndex = graphicsVariant == 0 ? 0 : 1;
         foreach (DeadSidehopperGraphicsCopy copy in
                  DeadSidehopperInitialGraphicsCopies[variantIndex])
         {
             for (int byteIndex = 0; byteIndex < copy.Length; byteIndex++)
             {
+                int sourceOffset = copy.SourceOffset + byteIndex;
                 _bus!.WriteByte(
                     DeadMonsterWorkBufferAddress + copy.DestinationOffset + byteIndex,
-                    _bus.ReadByte(
-                        DeadMonsterTileDataAddress + copy.SourceOffset + byteIndex));
+                    installedTiles[sourceOffset]);
             }
         }
     }
@@ -537,10 +509,8 @@ public sealed partial class RoomEnemySystem
         ushort yOffset,
         bool move)
     {
-        int rotationEntryAddress = 0xa90000 |
-            unchecked((ushort)(state.RotationTablePointer + (yOffset >> 3) * 2));
         ushort sourceOffset = unchecked((ushort)(
-            ReadWord(_bus!, rotationEntryAddress) + (yOffset & 7) * 2));
+            DeadMonsterRottingDefinitions.RotationOffset(state.RotationTablePointer, yOffset) + (yOffset & 7) * 2));
         ushort destinationOffset = (yOffset & 7) >= 6
             ? unchecked((ushort)(state.WrapOffset + sourceOffset))
             : sourceOffset;
@@ -591,29 +561,8 @@ public sealed partial class RoomEnemySystem
             LastDeadSidehopperSoundEffect = 0x0010;
     }
 
-    private void BuildDeadSidehopperVramTransfers(DeadSidehopperEnemyState state)
-    {
-        ushort cursor = state.VramTablePointer;
-        for (int recordIndex = 0; recordIndex < 64; recordIndex++, cursor += 8)
-        {
-            int address = 0xa90000 | cursor;
-            ushort size = ReadWord(_bus!, address);
-            if (size == 0)
-                return;
-
-            ushort sourceBankWord = ReadWord(_bus!, address + 2);
-            ushort sourceOffset = ReadWord(_bus!, address + 4);
-            ushort vramDestination = ReadWord(_bus!, address + 6);
-            int sourceAddress = ((sourceBankWord & 0xff00) << 8) | sourceOffset;
-            _deadSidehopperFrameVramTransfers.Add(new VramWriteEntry(
-                size,
-                sourceAddress,
-                vramDestination));
-        }
-
-        throw new InvalidDataException(
-            $"Dead sidehopper VRAM table $A9:{state.VramTablePointer:X4} has no terminator.");
-    }
+    private void BuildDeadSidehopperVramTransfers(DeadSidehopperEnemyState state) =>
+        AppendDeadMonsterVramTransfers(state.VramTablePointer);
 
     private void QueueDeadSidehopperFrameVramTransfers(VramWriteQueue? queue)
     {
@@ -646,7 +595,7 @@ public sealed partial class RoomEnemySystem
     }
 
     private ushort ReadDeadMonsterWorkWord(int wordOffset) =>
-        ReadWord(_bus!, DeadMonsterWorkBufferAddress + wordOffset * 2);
+        SnesWorkRam.ReadWord(EnemyWorkMemory, DeadMonsterWorkBufferAddress + wordOffset * 2);
 
     private void WriteDeadMonsterWorkWord(int wordOffset, ushort value) =>
         WriteWord(_bus!, DeadMonsterWorkBufferAddress + wordOffset * 2, value);

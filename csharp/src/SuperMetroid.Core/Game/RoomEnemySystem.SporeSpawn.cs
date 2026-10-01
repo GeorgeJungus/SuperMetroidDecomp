@@ -81,15 +81,9 @@ public sealed partial class RoomEnemySystem
 {
     public const ushort SporeSpawnDefinition = 0xdf3f;
 
-    private const ushort SporeSpawnInitialDeadInstruction = 0xe6b9;
-    private const ushort SporeSpawnInitialAliveInstruction = 0xe6c7;
-    private const ushort SporeSpawnFightStartedInstruction = 0xe6d5;
-    private const ushort SporeSpawnDeathInstruction = 0xe77d;
     private const ushort SporeSpawnDeathCenterX = 128;
     private const ushort SporeSpawnDeathCenterY = 624;
     private const ushort SporeSpawnCeilingY = 560;
-    private const int SporeSpawnInitialPaletteSource = 0xa5e359;
-    private const int SporeSpawnInitialPaletteDestination = 240;
 
     private readonly List<SporeSpawnDropRequest> _sporeSpawnDropRequests = new();
 
@@ -170,11 +164,12 @@ public sealed partial class RoomEnemySystem
         // Native writes these sixteen colors to target-palette row F. Room loading currently
         // presents completed fades directly, so install the identical final words in CGRAM
         // while retaining the independent target copy above.
-        for (int color = 0; color < 16; color++)
+        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
-            ushort value = ReadWord(_bus!, SporeSpawnInitialPaletteSource + color * 2);
-            state.WriteTargetColor(SporeSpawnInitialPaletteDestination + color, value);
-            _cgram!.SetColor(SporeSpawnInitialPaletteDestination + color, value);
+            ushort value = (TileArtwork?.SporeSpawnColors ?? throw new InvalidDataException(
+                "Spore Spawn spore palette requires installed artwork.")).ResolveSpore(color);
+            state.WriteTargetColor(SporeSpawnColorRomData.SporeDestination + color, value);
+            _cgram!.SetColor(SporeSpawnColorRomData.SporeDestination + color, value);
         }
 
         // SpawnEprojWithGfx searches the eighteen-slot pool downward. Four calls therefore
@@ -185,14 +180,14 @@ public sealed partial class RoomEnemySystem
         state.LoadedAsDefeated = RequireAreaMiniBossDefeated();
         if (state.LoadedAsDefeated)
         {
-            body.CurrentInstruction = SporeSpawnInitialDeadInstruction;
+            body.CurrentInstruction = SporeSpawnInstructionProgramDefinitions.InitialDead;
             body.Properties = body.Properties.With(EnemyProperties.SolidToSamus);
             UpdateSporeSpawnStalks(state);
             PublishSporeSpawnPlm(header: RoomPlmHeaders.ClearSporeSpawnCeiling);
             return;
         }
 
-        body.CurrentInstruction = SporeSpawnInitialAliveInstruction;
+        body.CurrentInstruction = SporeSpawnInstructionProgramDefinitions.InitialAlive;
         body.YPosition = unchecked((ushort)(body.YPosition - 128));
 
         // `flag_process_all_enemies = FFFF` is a global bank-$A0 activity override, not an
@@ -244,7 +239,7 @@ public sealed partial class RoomEnemySystem
         body.YPosition = unchecked((ushort)(body.YPosition + 1));
         if (unchecked((short)(body.YPosition - SporeSpawnDeathCenterY)) >= 0)
         {
-            body.CurrentInstruction = SporeSpawnFightStartedInstruction;
+            body.CurrentInstruction = SporeSpawnInstructionProgramDefinitions.FightStarted;
             body.InstructionTimer = 1;
         }
 

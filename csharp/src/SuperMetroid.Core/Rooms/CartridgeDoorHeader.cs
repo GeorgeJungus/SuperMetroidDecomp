@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Rooms;
 
@@ -22,28 +21,8 @@ public sealed record CartridgeDoorHeader(
     ushort SamusDistance,
     ushort SetupCodePointer)
 {
-    private const int DoorBank = 0x830000;
-
     /// <summary>Encoded size of one retail bank-$83 door header.</summary>
-    public const int SizeInBytes = 12;
-
-    /// <summary>Reads the packed door record named by a load station or room door list.</summary>
-    public static CartridgeDoorHeader Load(ISnesAddressSpace bus, ushort pointer)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        int address = DoorBank | pointer;
-        return new CartridgeDoorHeader(
-            pointer,
-            DestinationRoomPointer: RomDataReader.ReadWordFixedBank(bus, address),
-            BitFlags: bus.ReadByte(address + 2),
-            Orientation: bus.ReadByte(address + 3),
-            PlmX: bus.ReadByte(address + 4),
-            PlmY: bus.ReadByte(address + 5),
-            DestinationScreenX: bus.ReadByte(address + 6),
-            DestinationScreenY: bus.ReadByte(address + 7),
-            SamusDistance: RomDataReader.ReadWordFixedBank(bus, address + 8),
-            SetupCodePointer: RomDataReader.ReadWordFixedBank(bus, address + 10));
-    }
+    public const int SizeInBytes = DoorHeaderRomData.RecordByteCount;
 
     /// <summary>
     /// True only for the verified setup routine that writes BGMODE=7, A=D=$0100,

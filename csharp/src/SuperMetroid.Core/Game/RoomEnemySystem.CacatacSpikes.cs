@@ -5,11 +5,6 @@ public sealed partial class RoomEnemySystem
 {
     private const ushort CacatacSpikePreInstruction =
         EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_CacatacSpike;
-    private const int CacatacSpikeInstructionListTable = 0x86d96a;
-    private const ushort CacatacSpikeCardinalYVelocity = 0xfe00;
-    private const ushort CacatacSpikeCardinalXVelocity = 0x0200;
-    private const ushort CacatacSpikeDiagonalYVelocity = 0xfe80;
-    private const ushort CacatacSpikeDiagonalXVelocity = 0x0180;
 
     /// <summary>
     /// Ports <c>SpawnEnemyProjectileY_ParameterA_XGraphics</c> and initializer $86:D992.
@@ -33,22 +28,27 @@ public sealed partial class RoomEnemySystem
             unchecked((ushort)(source.PaletteIndex | source.VramTilesIndex)));
         projectile.DirectionParameter = rawDirection;
         projectile.Variable0 = rawDirection;
-        projectile.InstructionPointer = ReadWord(
-            _bus!,
-            CacatacSpikeInstructionListTable + rawDirection);
+        var direction = (CacatacSpikeDirection)rawDirection;
+        projectile.InstructionPointer = CacatacProjectileDefinitions.InstructionList(direction);
         projectile.XPosition = source.XPosition;
         projectile.XSubposition = source.XSubposition;
         projectile.YPosition = source.YPosition;
         projectile.YSubposition = source.YSubposition;
-        projectile.YVelocity = rawDirection >= (ushort)CacatacSpikeDirection.UpLeft
-            ? CacatacSpikeDiagonalYVelocity
-            : CacatacSpikeCardinalYVelocity;
-        projectile.XVelocity = rawDirection >= (ushort)CacatacSpikeDirection.UpLeft
-            ? CacatacSpikeDiagonalXVelocity
-            : CacatacSpikeCardinalXVelocity;
+        CacatacSpikeSpeedPair speeds = CacatacProjectileDefinitions.SpeedPair(direction);
+        projectile.YVelocity = speeds.Negative;
+        projectile.XVelocity = speeds.Positive;
     }
 
-    /// <summary>Ports pre-instruction $86:D9DB and all ten movement-table entries.</summary>
+    /// <summary>
+    /// Ports pre-instruction $86:D9DB and the ten callback pointers at
+    /// $86:D97E-$86:D991, selected by even direction bytes $00..$12.
+    /// In selector order the native callbacks are $DA8E, $DA98, $DA93,
+    /// $DA8E, $DA9D, $DA93, $DAA2, $DAB2, $DAAA, $DABA. The two left-facing
+    /// and two right-facing variants share callbacks; diagonals compose one
+    /// horizontal and one vertical signed-speed move. The native
+    /// pre-instruction culls the projectile after its selected movement.
+    /// These authored callback addresses do not form a uniform pointer stride.
+    /// </summary>
     private static void RunCacatacSpikePreInstruction(
         RoomEnemyProjectileSlot projectile,
         ushort cameraX,

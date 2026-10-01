@@ -13,12 +13,12 @@ internal static class GrappleJumpAimAudit
         foreach (bool aimUp in new[] { false, true })
         foreach (int fireDelay in new[] { 0, 1, 2, 4, 8 })
         {
-            var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
             var runtime = new SuperMetroidRuntime(bus);
             runtime.InitializeHud(HudSnapshot.CeresDebug);
             runtime.InitializeStartingCeresRoom();
             runtime.InitializeCeresStartSamus();
-            runtime.VramWrites.DrainTo(runtime.Vram, bus);
+            runtime.VramWrites.DrainTo(runtime.Vram, ReferenceMutableMemory.From(bus));
             runtime.LoadCartridgeRoomForDebug(RoomHeaderPointers.LandingSite, 672, 448);
             // A wide, flat synthetic floor leaves the jump trajectory independent
             // of retail obstacles. All pose and grapple tables remain retail data.

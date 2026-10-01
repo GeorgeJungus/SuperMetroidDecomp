@@ -11,7 +11,7 @@ internal static partial class Program
 {
     private static void VerifyPauseReserveArrow()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var samus = new SamusState { Health = 20, MaxHealth = 99, ReserveEnergy = 2,
             MaxReserveEnergy = 100, ReserveTankMode = 1, CollectedBeams = (ushort)SamusBeamFlags.Charge };
         var pause = new PauseMenuState(bus, samus, new Bank80SystemState(), AreaId.Crateria, 0, 0);
@@ -22,8 +22,8 @@ internal static partial class Program
         for (byte frame = 0; frame < 32; frame++)
         {
             pause.Step(0, 0, nmiFrameCounter8: frame);
-            CheckArrow(true, RomDataReader.ReadWordFixedBank(bus, 0x82ad5d + frame * 2),
-                RomDataReader.ReadWordFixedBank(bus, 0x82ad9d + frame * 2), $"AUTO phase {frame}");
+            CheckArrow(true, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x82ad5d + frame * 2),
+                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x82ad9d + frame * 2), $"AUTO phase {frame}");
             if (frame == 0) first = pause.Render();
             if (frame == 15)
             {

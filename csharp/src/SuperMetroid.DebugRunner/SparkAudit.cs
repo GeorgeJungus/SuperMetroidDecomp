@@ -42,8 +42,8 @@ internal static class SparkAudit
 
     public static int Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader electricDeath = CartridgeRoomHeader.Load(
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader electricDeath = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(
             bus,
             ElectricDeathRoom,
             new RoomStateSelectionContext(default, BossBits: BossBits.AreaBoss, false, false));
@@ -511,7 +511,7 @@ internal static class SparkAudit
 
     private static void VerifyAlwaysActiveRetailVariant(SuperMetroidAddressSpace bus)
     {
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(
             bus,
             MainShaftRoom,
             new RoomStateSelectionContext(default, BossBits: BossBits.AreaBoss, false, false));
@@ -658,7 +658,11 @@ internal static class SparkAudit
     private static void ArmProjectile(SamusProjectileSlot projectile, RoomEnemySlot target)
     {
         projectile.ClearFields();
-        projectile.Type = 0;
+        // Raw zero is the native empty-slot sentinel. Use the actual live uncharged
+        // Power Beam word so this audit reaches Spark's indestructible-shot callback.
+        projectile.Type = SamusProjectileTypeWord.CreateBeam(
+            equippedBeams: 0,
+            charged: false);
         projectile.Damage = 20;
         projectile.Direction = 0x0012;
         projectile.XPosition = target.XPosition;

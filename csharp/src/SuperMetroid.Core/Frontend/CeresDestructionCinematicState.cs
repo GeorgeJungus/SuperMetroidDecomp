@@ -3,19 +3,19 @@ using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// Cartridge-backed implementation of game state <c>$22</c>: Ceres explodes and the
+/// Installed-asset implementation of game state <c>$22</c>: Ceres explodes and the
 /// camera subsequently follows Samus's gunship toward Zebes.
 /// </summary>
 /// <remarks>
 /// Bank <c>$8B:C11B-$CADF</c> owns this sequence. The state deliberately retains the
-/// native phase boundaries, counters, 16.16 camera motion, Mode-7 matrix values, and ROM
-/// sprite lists. That makes a debugger watch useful: there is no host-authored video or
-/// timer that merely happens to end at the same gameplay room.
+/// native phase boundaries, counters, 16.16 camera motion, Mode-7 matrix values, and
+/// compiled cartridge sprite-list instructions. That makes a debugger watch useful:
+/// there is no host-authored video or timer that merely happens to end at the
+/// same gameplay room.
 /// </remarks>
 internal sealed partial class CeresDestructionCinematicState
 {
@@ -23,13 +23,17 @@ internal sealed partial class CeresDestructionCinematicState
     private readonly CartridgeAudioState? audio;
     private readonly SnesVram vram = new();
     private readonly SnesCgram cgram = new();
-    private readonly byte[] ceresTilemaps;
+    private byte[] ceresTilemaps;
+    [NonSerialized] private IntroCinematicArtworkCatalog? artwork;
+    [NonSerialized] private IIntroCinematicSpritePresentation? spriteArtwork;
     private readonly List<IntroDiscoverySprite> actors = [];
     private readonly Dictionary<IntroDiscoverySprite, int> ceresActorSlots = [];
     private readonly SamusPowerBombExplosionState stationExplosion = new();
     private RoomPaletteFxSystem? paletteFx;
+    [NonSerialized] private IPaletteFxColorSource? paletteFxColors;
     private IntroDiscoverySprite? zebesPlanetActor;
     private IntroDiscoverySprite? zebesCompletionStarActor;
+    private IntroDiscoverySprite? zebesTitleActor;
 
     private ushort backgroundX = unchecked((ushort)-44);
     private ushort backgroundXSubPosition;
@@ -49,10 +53,19 @@ internal sealed partial class CeresDestructionCinematicState
 
     public CeresDestructionCinematicState(
         ISnesAddressSpace bus,
-        CartridgeAudioState? audio = null)
+        CartridgeAudioState? audio = null,
+        PowerBombFixedColorCatalog? fixedColors = null,
+        IntroCinematicArtworkCatalog? artwork = null,
+        IPaletteFxColorSource? paletteFxColors = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.audio = audio;
+        this.paletteFxColors = paletteFxColors;
+        this.artwork = artwork ?? throw new InvalidOperationException(
+            "Ceres destruction requires installed cinematic artwork.");
+        spriteArtwork = new CeresSceneSpritePresentation(
+            artwork.CeresFlight.Sprites, artwork.CeresDestruction.Sprites);
+        stationExplosion.PresentationColors = fixedColors;
         // State $25 selects the common cinematic bank and destruction track eight.
         audio?.QueueMusicDelayed8(MusicCommand.Stop);
         audio?.QueueMusicDelayed8(
@@ -60,11 +73,78 @@ internal sealed partial class CeresDestructionCinematicState
         audio?.QueueMusicDelayed(
             MusicCommand.SelectTrack(CeresDestructionRomData.Music.CeresTrack),
             MusicCommandDelay.FromDelayedYArgument(CeresDestructionRomData.Music.DelayArgument));
-        ceresTilemaps = RomDataReader.Decompress(
-            bus,
-            CeresDestructionRomData.Assets.CeresTilemaps,
-            maximumOutputBytes: CeresDestructionRomData.Vram.CompressedTilemapLimit);
+        ceresTilemaps = LoadCeresTilemaps();
         SetupCeresDestruction();
+    }
+
+    /// <summary>Rebinds current host artwork after restoring a cinematic debugger state.</summary>
+    internal void BindFixedColors(PowerBombFixedColorCatalog? colors) =>
+        stationExplosion.PresentationColors = colors;
+
+    /// <summary>
+    /// Reattaches installed palette colors without restarting the cinematic's
+    /// engine-flicker program. The provider is host-owned, just like room FX;
+    /// retain it for lazy owner creation and older debugger-state reconstruction.
+    /// </summary>
+    internal void BindPaletteFxColors(IPaletteFxColorSource? colors)
+    {
+        paletteFxColors = colors;
+    }
+
+    /// <summary>
+    /// Rebinds host-owned artwork after restoring a debugger state. Only the native
+    /// graphics transfers already reached by the current phase are refreshed; counters,
+    /// actors, audio and gameplay timeline remain untouched. The shared Ceres palette
+    /// is refreshed only before the later engine-flicker palette program takes ownership.
+    /// </summary>
+    internal void BindArtwork(IntroCinematicArtworkCatalog? value)
+    {
+        artwork = value;
+        spriteArtwork = value is null ? null : new CeresSceneSpritePresentation(
+            value.CeresFlight.Sprites, value.CeresDestruction.Sprites);
+        if (value is null) return;
+        ceresTilemaps = LoadCeresTilemaps();
+        if (Phase < CeresDestructionPhase.WaitForZebesMusicQueue)
+            value.CeresFlight.Palette.LoadTo(cgram);
+        if (Phase <= CeresDestructionPhase.FadeOutCeres)
+        {
+            vram.LoadMode7CharacterBytes(value.CeresFlight.Mode7Characters.Span);
+            vram.LoadBytes(CeresDestructionRomData.Vram.ObjectCharacterDestinationByte,
+                value.CeresFlight.ObjectCharacters.Span);
+            vram.LoadBytes(CeresDestructionRomData.Vram.ObjectCharacterDestinationByte,
+                value.IntroObjectCharacters.Transfer.Span[..CeresDestructionRomData.Vram.SharedObjectCharacterBytes]);
+            int offset = Phase < CeresDestructionPhase.FlyingAwayFromExplosion
+                ? CeresDestructionRomData.Vram.CeresSceneTilemapOffset : 0;
+            vram.LoadMode7MapBytes(ceresTilemaps.AsSpan(offset,
+                CeresDestructionRomData.Vram.CeresSceneTilemapBytes));
+            if (Phase >= CeresDestructionPhase.FlyingAwayFromExplosion)
+                vram.LoadMode7MapBytes(ceresTilemaps.AsSpan(
+                    CeresDestructionRomData.Vram.ClearMapSourceOffset,
+                    CeresDestructionRomData.Vram.MapHalfBytes),
+                    CeresDestructionRomData.Vram.ClearMapDestinationWord);
+        }
+        else
+        {
+            vram.LoadMode7CharacterBytes(value.CeresFlight.Mode7Characters.Span);
+            vram.LoadMode7MapBytes(ceresTilemaps.AsSpan(
+                CeresDestructionRomData.Vram.MapHalfBytes,
+                CeresDestructionRomData.Vram.MapHalfBytes));
+            vram.LoadBytes(CeresDestructionRomData.Vram.ZebesTilemapDestinationByte,
+                value.CeresDestruction.ZebesMap.Transfer.Span);
+            vram.LoadBytes(CeresDestructionRomData.Vram.ObjectCharacterDestinationByte,
+                value.CeresDestruction.ZebesCharacters.Transfer.Span);
+        }
+    }
+
+    private byte[] LoadCeresTilemaps()
+    {
+        IntroCinematicArtworkCatalog content = artwork ?? throw new InvalidOperationException(
+            "Ceres destruction requires installed cinematic artwork.");
+        var maps = new byte[CeresDestructionRomData.Vram.CeresMinimumTilemapBytes];
+        content.CeresFlight.Mode7Maps.Span.CopyTo(maps);
+        content.CeresDestruction.CeresMaps.Span.CopyTo(
+            maps.AsSpan(content.CeresFlight.Mode7Maps.Length));
+        return maps;
     }
 
     public CeresDestructionPhase Phase { get; private set; }
@@ -250,7 +330,9 @@ internal sealed partial class CeresDestructionCinematicState
                 paletteFx = new RoomPaletteFxSystem();
                 paletteFx.SpawnDefinition(bus, CeresDestructionRomData.PaletteFx.EngineFlicker, 0);
             }
-            paletteFx.Step(bus, cgram, 0, 0, false, false);
+            paletteFx.Step(bus, cgram,
+                paletteFxColors ?? throw new InvalidOperationException(
+                    "Ceres palette FX requires installed palette colors."), 0, 0, false, false);
             if (paletteFx.SoundRequests.Count != 0 || paletteFx.MusicRequests.Count != 0)
                 throw new InvalidDataException("Ceres engine palette program unexpectedly requested audio.");
         }
@@ -263,14 +345,10 @@ internal sealed partial class CeresDestructionCinematicState
 
     private void SetupCeresDestruction()
     {
-        byte[] characters = RomDataReader.Decompress(
-            bus,
-            CeresDestructionRomData.Assets.Mode7Characters,
-            maximumOutputBytes: CeresDestructionRomData.Vram.Mode7CharacterBytes);
-        byte[] objectCharacters = RomDataReader.Decompress(
-            bus,
-            CeresDestructionRomData.Assets.CeresObjectCharacters,
-            maximumOutputBytes: CeresDestructionRomData.Vram.Mode7CharacterBytes);
+        IntroCinematicArtworkCatalog content = artwork ?? throw new InvalidOperationException(
+            "Ceres destruction requires installed cinematic artwork.");
+        byte[] characters = content.CeresFlight.Mode7Characters.ToArray();
+        byte[] objectCharacters = content.CeresFlight.ObjectCharacters.ToArray();
         RequireMinimum(characters, CeresDestructionRomData.Vram.Mode7CharacterBytes,
             "Ceres destruction Mode-7 characters");
         // The stream is four adjacent native work-RAM regions, not merely the two Ceres
@@ -301,15 +379,26 @@ internal sealed partial class CeresDestructionCinematicState
         // decompressed source's stale characters for explosion spritemaps.
         vram.LoadBytes(
             CeresDestructionRomData.Vram.ObjectCharacterDestinationByte,
-            ReadBusBytes(
-                CeresDestructionRomData.Assets.SharedObjectCharacters,
-                CeresDestructionRomData.Vram.SharedObjectCharacterBytes));
-        cgram.LoadFromBus(bus, CeresDestructionRomData.Assets.Palette);
+            content.IntroObjectCharacters.Transfer.Span
+                [..CeresDestructionRomData.Vram.SharedObjectCharacterBytes]);
+        content.CeresFlight.Palette.LoadTo(cgram);
 
         actors.Clear();
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.InitialAsteroids));
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.InitialSmallAsteroids));
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.InitialVortex));
+        for (int index = 0; index < CeresDestructionActorDefinitions.InitialActorCount; index++)
+        {
+            CeresDestructionActorDefinition definition =
+                CeresDestructionActorDefinitions.InitialActor(index);
+            if (artwork?.CeresDestruction.DestructionActors is { } layout)
+            {
+                CeresDestructionActorPlacement placement = layout[index];
+                definition = definition with
+                {
+                    X = checked((ushort)placement.X),
+                    Y = checked((ushort)placement.Y),
+                };
+            }
+            actors.Add(CreateActor(definition));
+        }
         ceresActorSlots.Clear();
         ceresActorSlots.Add(actors[0], CeresDestructionRomData.Sprites.AsteroidSlot);
         ceresActorSlots.Add(actors[1], CeresDestructionRomData.Sprites.SmallAsteroidSlot);
@@ -319,14 +408,10 @@ internal sealed partial class CeresDestructionCinematicState
 
     private void SetupZebesReveal()
     {
-        byte[] zebesTilemap = RomDataReader.Decompress(
-            bus,
-            CeresDestructionRomData.Assets.ZebesTilemap,
-            maximumOutputBytes: CeresDestructionRomData.Vram.CompressedTilemapLimit);
-        byte[] zebesCharacters = RomDataReader.Decompress(
-            bus,
-            CeresDestructionRomData.Assets.ZebesCharacters,
-            maximumOutputBytes: CeresDestructionRomData.Vram.Mode7CharacterBytes);
+        IntroCinematicArtworkCatalog content = artwork ?? throw new InvalidOperationException(
+            "Zebes reveal requires installed cinematic artwork.");
+        byte[] zebesTilemap = content.CeresDestruction.ZebesMap.Transfer.ToArray();
+        byte[] zebesCharacters = content.CeresDestruction.ZebesCharacters.Transfer.ToArray();
         RequireMinimum(zebesTilemap, CeresDestructionRomData.Vram.ZebesTilemapMinimumBytes,
             "Zebes reveal tilemap");
         RequireMinimum(zebesCharacters, CeresDestructionRomData.Vram.Mode7CharacterBytes,
@@ -375,14 +460,15 @@ internal sealed partial class CeresDestructionCinematicState
         angle = CeresDestructionRomData.Motion.ApproachAngle;
         zoom = CeresDestructionRomData.Motion.IdentityScale;
         actors.Clear();
-        zebesPlanetActor = CreateActor(CeresDestructionRomData.Sprites.ZebesPlanet);
+        zebesPlanetActor = CreateZebesActor(0);
         actors.Add(zebesPlanetActor);
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.UpperLeftStar));
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.UpperRightStar));
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.LowerLeftStar));
-        zebesCompletionStarActor = CreateActor(CeresDestructionRomData.Sprites.LowerRightStar);
+        actors.Add(CreateZebesActor(1));
+        actors.Add(CreateZebesActor(2));
+        actors.Add(CreateZebesActor(3));
+        zebesCompletionStarActor = CreateZebesActor(4);
         actors.Add(zebesCompletionStarActor);
-        actors.Add(CreateActor(CeresDestructionRomData.Sprites.PlanetTitle));
+        zebesTitleActor = CreateZebesActor(5);
+        actors.Add(zebesTitleActor);
         Phase = CeresDestructionPhase.PlanetZebesTitle;
     }
 
@@ -423,16 +509,33 @@ internal sealed partial class CeresDestructionCinematicState
     private bool MusicQueueFinished() =>
         audio is null ? --musicQueueTimer <= 0 : !audio.HasQueuedMusic;
 
-    private byte[] ReadBusBytes(int address, int count)
+    private static IntroDiscoverySprite CreateActor(
+        CeresDestructionActorDefinition definition)
     {
-        var result = new byte[count];
-        for (int index = 0; index < result.Length; index++)
-            result[index] = bus.ReadByte(address + index);
-        return result;
+        var actor = new IntroDiscoverySprite(
+            definition.X,
+            definition.Y,
+            definition.Attributes,
+            definition.InstructionList);
+        actor.PreInstructionPointerForDiscovery(definition.ActivePreInstruction);
+        return actor;
     }
 
-    private static IntroDiscoverySprite CreateActor(CeresCinematicActorDefinition definition) =>
-        new(definition.X, definition.Y, definition.PaletteBits, definition.InstructionPointer);
+    private IntroDiscoverySprite CreateZebesActor(int index)
+    {
+        CeresDestructionActorDefinition definition =
+            CeresDestructionActorDefinitions.ZebesActor(index);
+        if (artwork?.CeresDestruction.RevealActors is { } layout)
+        {
+            CeresRevealActorPlacement placement = layout[index];
+            definition = definition with
+            {
+                X = checked((ushort)placement.X),
+                Y = checked((ushort)placement.Y),
+            };
+        }
+        return CreateActor(definition);
+    }
 
     private static void AddSignedSixteenSixteen(
         ref ushort whole,

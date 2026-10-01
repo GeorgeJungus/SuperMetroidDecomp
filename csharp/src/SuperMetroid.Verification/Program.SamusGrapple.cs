@@ -173,6 +173,64 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(59, connected.CameraPreviousY!.Value,
         "connection common tail clamps previous Y to twelve pixels from native body");
 
+    // The Grapple-speedkeep movie connects on the same frame that hit-interruption
+    // expiry publishes a super-special pose. Native frame 412 already installs the
+    // swinging function and rope geometry, but UpdateSamusPose suppresses Grapple's
+    // lower-priority command nine. Recreate the relevant frame-411 values here: the
+    // ordinary `$52` body and its 1.4000 + 0.B000 running momentum must survive until
+    // the following connected-function call.
+    SamusState deferredConnectionSamus = CreateSamus(
+        SamusPoseIds.FallingRightPose,
+        32,
+        56);
+    deferredConnectionSamus.Kinematics.YSpeed = 1;
+    SamusGrappleMovement.BeginFiring(bus, deferredConnectionSamus);
+    SamusGrappleMovement.StepFiring(
+        bus,
+        firingLevel,
+        deferredConnectionSamus,
+        (ushort)SnesButton.X);
+    deferredConnectionSamus.Pose = SamusPoseIds.NormalJumpForwardLeftPose;
+    // Native frame 411 is already aimed left while the previously launched endpoint
+    // reaches its block. Keep that accepted direction in sync so the firing-pose-change
+    // pre-handler does not legitimately restart the beam before collision dispatch.
+    deferredConnectionSamus.Grapple.FireDirection = 7;
+    deferredConnectionSamus.HorizontalSpeed.BaseSpeed = 1;
+    deferredConnectionSamus.HorizontalSpeed.BaseSubspeed = 0x4000;
+    deferredConnectionSamus.HorizontalSpeed.ExtraRunSpeed = 0;
+    deferredConnectionSamus.HorizontalSpeed.ExtraRunSubspeed = 0xb000;
+    deferredConnectionSamus.Kinematics.YSpeed = 3;
+    deferredConnectionSamus.Kinematics.YSubspeed = 0x6070;
+
+    GrappleMovementResult deferredConnection = SamusGrappleMovement.StepFiring(
+        bus,
+        firingLevel,
+        deferredConnectionSamus,
+        (ushort)SnesButton.X,
+        deferConnectionPoseChange: true);
+    AssertTrue(deferredConnection.Connected && !deferredConnection.OwnsMovement,
+        "connection publishes its pose without prematurely taking beta movement");
+    AssertEqual(GrapplePhase.ConnectedSwinging, deferredConnectionSamus.Grapple.Phase,
+        "deferred connection still installs the native Grapple function");
+    AssertEqual(SamusPoseIds.NormalJumpForwardLeftPose, deferredConnectionSamus.Pose,
+        "higher-priority pose owner can retain the ordinary body");
+    AssertEqual(1, deferredConnectionSamus.HorizontalSpeed.BaseSpeed,
+        "suppressed Grapple pose retains base whole speed");
+    AssertEqual(0x4000, deferredConnectionSamus.HorizontalSpeed.BaseSubspeed,
+        "suppressed Grapple pose retains base fractional speed");
+    AssertEqual(0xb000, deferredConnectionSamus.HorizontalSpeed.ExtraRunSubspeed,
+        "suppressed Grapple pose retains extra running momentum");
+    AssertEqual(3, deferredConnectionSamus.Kinematics.YSpeed,
+        "suppressed Grapple pose retains vertical whole speed");
+    AssertEqual(0x6070, deferredConnectionSamus.Kinematics.YSubspeed,
+        "suppressed Grapple pose retains vertical fractional speed");
+    AssertTrue(deferredConnection.PendingConnection is
+        { Pose: SamusPoseIds.GrappleSwingLeftPose, Swinging: true },
+        "connection exposes the lower-priority command-nine pose for late dispatch");
+    AssertTrue(!deferredConnection.CameraPreviousX.HasValue &&
+        !deferredConnection.CameraPreviousY.HasValue,
+        "suppressed connection does not run command-nine camera correction");
+
     // BTS one must use the same accepted-connection path, but setup CFB5 also creates an
     // independent bank-$84 object and clears BTS before returning flags $41. This direct
     // firing test guards the integration seam; the complete ROM instruction timeline is
@@ -308,12 +366,12 @@ static void VerifySamusGrappleSwingAndRelease()
     // that the shared reaction side effect is retained independently of collision carry.
     foreach ((ushort collisionWord, bool expectedCancellation, int expectedPlms) in new[]
     {
-        // A clear-carry type-four endpoint survives all four fractional probes, so each
-        // probe allocates its own one-handler native no-op slot.  Solid type C stops at
-        // the first carry-set probe and therefore allocates exactly one.
+        // `$94:A85B` runs all four fractional probes unless a carry+overflow connection
+        // is accepted. Both air type four and solid type C therefore allocate four
+        // one-handler native no-op slots; only the fourth reaction decides cancellation.
         ((ushort)0x4000, false, 4),
         ((ushort)0x7000, false, 0),
-        ((ushort)0xc000, true, 1),
+        ((ushort)0xc000, true, 4),
         ((ushort)0xf000, true, 0),
     })
     {
@@ -411,13 +469,22 @@ static void VerifySamusGrappleSwingAndRelease()
     {
         for (byte direction = 0; direction < 10; direction++)
         {
-            byte sourceMovementType = family == 1 ? (byte)5 : (byte)6;
-            WritePoseDefinition(bus, SamusPoseIds.FallingRightPose,
-                [0x08, sourceMovementType, 0xff, direction, 0x00, 0x00, 0x05, 0x15]);
+            SamusMovementType sourceMovementType = family == 1
+                ? SamusMovementType.Crouching
+                : SamusMovementType.Falling;
+            // Exercise the whole connection-table cross-product through real authored
+            // aim/movement combinations. Immutable mechanics metadata is not test input.
+            int sourcePoseIndex = Enumerable.Range(0, 253).FirstOrDefault(pose =>
+                SamusPoseDispatchDefinitions.ReadMovement((byte)pose) == (byte)sourceMovementType &&
+                SamusPoseAimDefinitions.Read((byte)pose) == direction,
+                -1);
+            if (sourcePoseIndex < 0)
+                continue;
+            byte sourcePose = (byte)sourcePoseIndex;
 
             var connectionSamus = new SamusState
             {
-                Pose = SamusPoseIds.FallingRightPose,
+                Pose = sourcePose,
                 XPosition = 40,
                 YPosition = 40,
             };
@@ -605,13 +672,10 @@ static void VerifySamusGrappleSwingAndRelease()
     AssertEqual(2, grappleFlare.Palette, "grapple flare retains ROM palette bits");
     AssertEqual(3, grappleFlare.Priority, "grapple flare retains ROM priority bits");
 
-    // UpdateGrappleBeamTiles reads one 32-byte endpoint source and one angle-selected
-    // 128-byte segment source from bank-$9B pointer tables, but queues bank $9A as the DMA
-    // source. Give this angle unique pointers so a hard-coded host tile cannot pass.
-    WriteTestWord(bus, 0x9bc342, 0x1234);
-    WriteTestWord(bus, 0x9bc344, 0x1434);
-    int foldedAngleOffset = (samus.Grapple.Angle.RawValue >> 9) & 0xfe;
-    WriteTestWord(bus, 0x9bc346 + foldedAngleOffset, 0x5678);
+    // Selector provenance is now compiled even without installed artwork. The
+    // independent all-angle cartridge comparison covers its exact sector boundaries.
+    int segmentSource = SuperMetroid.Core.Assets.GrappleTileDefinitions.TransferFor(
+        SuperMetroid.Core.Assets.GrappleTileDefinitions.SegmentAssetFor(samus.Grapple.Angle.RawValue)).SourceAddress;
 
     // $94:AFBA recalculates the angle from endpoint minus flare (1,-49).
     // Coarse octant division selects angle zero, giving a (0,-8) segment step.
@@ -628,9 +692,9 @@ static void VerifySamusGrappleSwingAndRelease()
         layer1Y: 50);
 
     AssertEqual(2, grappleVramWrites.Entries.Count, "grapple queues endpoint and segment tiles");
-    AssertEqual(new VramWriteEntry(0x20, 0x9a1234, 0x6200), grappleVramWrites.Entries[0],
+    AssertEqual(new VramWriteEntry(0x20, 0x9a8200, 0x6200), grappleVramWrites.Entries[0],
         "grapple endpoint tile DMA record");
-    AssertEqual(new VramWriteEntry(0x80, 0x9a5678, 0x6210), grappleVramWrites.Entries[1],
+    AssertEqual(new VramWriteEntry(0x80, segmentSource, 0x6210), grappleVramWrites.Entries[1],
         "grapple angle-selected segment DMA record");
     AssertEqual(2, samus.Grapple.FlareCounter,
         "post-Samus grapple tile pass increments flare counter");

@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Game;
 
@@ -39,17 +38,29 @@ public static class SamusInsideBlockReactions
                 ApplyConveyor(block.Behavior);
                 return;
             }
-            ushort table = Word(QuicksandRomData.InsideAreaTables + AreaIds.ToIndex(area) * 2);
-            ushort header = Word(QuicksandRomData.CollisionBank | unchecked((ushort)(table + block.Bts.AreaReactionIndex * 2)));
+            SpecialAirReactionDefinition areaReaction =
+                SpecialAirReactionDefinitions.ResolveInside(
+                    area,
+                    block.Bts.AreaReactionIndex);
+            ushort header = areaReaction.HeaderPointer;
             if (header == 0) return;
-            ushort setup = Word(QuicksandRomData.PlmBank | header);
+            bool hasCompiledReaction = QuicksandDefinitions.TryGetReaction(
+                header,
+                out QuicksandReactionDefinition reaction);
+            ushort setup = hasCompiledReaction
+                ? reaction.SetupPointer
+                : areaReaction.SetupPointer;
+            if (hasCompiledReaction && plms is not null &&
+                !plms.TrySpawnQuicksandReaction(block.Index, header))
+            {
+                return;
+            }
             switch (setup)
             {
                 case SamusEaterPlmRomData.FloorSetup:
                 case SamusEaterPlmRomData.CeilingSetup:
                     (plms ?? throw new InvalidOperationException("Samus Eater reaction requires the room PLM owner."))
-                        .TrySpawnSamusEater(bus, level, block, header,
-                            setup == SamusEaterPlmRomData.CeilingSetup, samus);
+                        .TrySpawnSamusEater(level, block, header, samus);
                     break;
                 case QuicksandRomData.SurfaceSetup:
                     // Native setup cancels running momentum even for center/top samples,
@@ -61,26 +72,29 @@ public static class SamusInsideBlockReactions
                     speed.ExtraRunSpeed = speed.ExtraRunSubspeed = speed.BaseSpeed = 0;
                     speed.BaseSubspeed &= 0x7fff;
                     if (!bottomPoint) return;
-                    int suitIndex = (samus.EquippedItems & (ushort)SamusEquipmentFlags.GravitySuit) != 0 ? 2 : 0;
+                    QuicksandSurfacePhysics physics =
+                        QuicksandDefinitions.SurfacePhysics(
+                            (samus.EquippedItems &
+                                (ushort)SamusEquipmentFlags.GravitySuit) != 0);
                     switch (body.YDirection & 3)
                     {
                         case 0:
                         case 3:
                             body.YSpeed = body.YSubspeed = 0;
-                            SetExtra(Word(QuicksandRomData.StationarySurfaceDisplacement + suitIndex) << 8);
+                            SetExtra(physics.StationaryDisplacement << 8);
                             break;
                         case 1:
-                            ushort limit = Word(QuicksandRomData.SurfaceJumpLimit + suitIndex);
+                            ushort limit = physics.UpwardSpeedLimit;
                             // The original compares the middle word of the 16.16 speed.
                             if ((ushort)(body.VerticalSpeedFixed >> 8) > limit)
                             {
                                 body.YSpeed = (ushort)(limit >> 8);
                                 body.YSubspeed = unchecked((ushort)(limit << 8));
                             }
-                            SetExtra(Word(QuicksandRomData.MovingSurfaceDisplacement + suitIndex) << 8);
+                            SetExtra(physics.MovingDisplacement << 8);
                             break;
                         case 2:
-                            SetExtra(Word(QuicksandRomData.MovingSurfaceDisplacement + suitIndex) << 8);
+                            SetExtra(physics.MovingDisplacement << 8);
                             break;
                     }
                     break;
@@ -95,7 +109,6 @@ public static class SamusInsideBlockReactions
                     break;
             }
         }
-        ushort Word(int address) => RomDataReader.ReadWordFixedBank(bus, address);
         void ApplyConveyor(byte bts)
         {
             bool groundedOnly = bts is ConveyorBlockRomData.GroundedRight or ConveyorBlockRomData.GroundedLeft;
@@ -124,16 +137,28 @@ public static class SamusInsideBlockReactions
     /// </summary>
     public static bool ReactCollision(ISnesAddressSpace bus, SamusKinematicsState body,
         RoomCollisionBlock block, bool vertical, ref int displacement, out bool surfaceContact,
-        SamusCollisionDirection? blockReactionDirection = null)
+        SamusCollisionDirection? blockReactionDirection = null,
+        RoomPlmSystem? plms = null)
     {
         surfaceContact = false;
         if (!block.Bts.UsesAreaReactionTable) return false;
-        ushort table = RomDataReader.ReadWordFixedBank(bus,
-            QuicksandRomData.CollisionAreaTables + AreaIds.ToIndex(body.SandCollisionArea) * 2);
-        ushort header = RomDataReader.ReadWordFixedBank(bus, QuicksandRomData.CollisionBank |
-            unchecked((ushort)(table + block.Bts.AreaReactionIndex * 2)));
+        SpecialAirReactionDefinition areaReaction =
+            SpecialAirReactionDefinitions.ResolveCollision(
+                body.SandCollisionArea,
+                block.Bts.AreaReactionIndex);
+        ushort header = areaReaction.HeaderPointer;
         if (header == 0) return false;
-        ushort setup = RomDataReader.ReadWordFixedBank(bus, QuicksandRomData.PlmBank | header);
+        bool hasCompiledReaction = QuicksandDefinitions.TryGetReaction(
+            header,
+            out QuicksandReactionDefinition reaction);
+        ushort setup = hasCompiledReaction
+            ? reaction.SetupPointer
+            : areaReaction.SetupPointer;
+        if (hasCompiledReaction && plms is not null &&
+            !plms.TrySpawnQuicksandReaction(block.Index, header))
+        {
+            return false;
+        }
         if (setup == QuicksandRomData.SubmergingCollision)
         {
             body.YSpeed = body.YSubspeed = body.YAcceleration = body.YSubacceleration = 0;

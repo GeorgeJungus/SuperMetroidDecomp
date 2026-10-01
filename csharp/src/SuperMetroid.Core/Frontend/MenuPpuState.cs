@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend;
@@ -24,35 +23,45 @@ internal sealed class MenuPpuState
     {
         ArgumentNullException.ThrowIfNull(bus);
         BindWorldArtwork(bus, worldArtwork);
-        if (mapTiles is null) Vram.LoadBytes(0x6000, RomDataReader.ReadFixedBank(bus, MapTileAtlasFormat.SourceAddress, MapTileAtlasFormat.ByteCount));
-        else mapTiles.LoadTo(Vram, 0x6000);
+        BindMapTiles(bus, mapTiles);
         BindMapSprites(bus, sprites);
-        if (mapPalettes is null) Cgram.LoadFromBus(bus, FileSelectMapRomData.EntryPalette);
-        else for (int color = 0; color < SnesCgram.ColorCount; color++) Cgram.SetColor(color, mapPalettes.FileSelect[color]);
+        BindMapPalettes(bus, mapPalettes);
         // Saved-map views do not consume this template: the world view excludes
         // BG2 from its layers, and room select installs its own complete frame.
         // Other menus still require the shared native initialization.
         if (loadInitialBackground)
-            Vram.LoadBytes(Bg2TilemapWord * 2, RomDataReader.ReadFixedBank(bus,
-                FileSelectMapRomData.InitialMenuBackground, FileSelectMapRomData.TilemapBytes));
+            throw new InvalidOperationException(
+                "Menu PPU requires an installed background page from its owning menu.");
     }
 
     /// <summary>Refreshes the two world character regions only; retains tilemaps and ongoing palette state.</summary>
     public void BindWorldArtwork(ISnesAddressSpace bus, WorldMapArtwork? worldArtwork)
     {
-        if (worldArtwork is null)
-        {
-            Vram.LoadBytes(WorldMapArtworkFormat.ForegroundDestination, RomDataReader.ReadFixedBank(bus, WorldMapArtworkFormat.ForegroundSource, WorldMapArtworkFormat.ForegroundBytes));
-            Vram.LoadBytes(WorldMapArtworkFormat.BackgroundDestination, RomDataReader.ReadFixedBank(bus, WorldMapArtworkFormat.BackgroundSource, WorldMapArtworkFormat.BackgroundBytes));
-        }
-        else worldArtwork.LoadTo(Vram);
+        (worldArtwork ?? throw new InvalidOperationException(
+            "Menu PPU requires installed world-map artwork.")).LoadTo(Vram);
     }
 
     public SnesVram Vram { get; } = new();
+
+    public void BindMapTiles(ISnesAddressSpace bus, MapTileAtlas? mapTiles)
+    {
+        (mapTiles ?? throw new InvalidOperationException(
+            "Menu PPU requires installed map tiles.")).LoadTo(Vram, 0x6000);
+    }
+
     public void BindMapSprites(ISnesAddressSpace bus, MapSpriteCatalog? sprites)
     {
-        if (sprites is null) Vram.LoadBytes(MapSpriteFormat.FileSelectDestination, RomDataReader.ReadFixedBank(bus, MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount));
-        else sprites.LoadArtworkTo(Vram, MapSpriteFormat.FileSelectDestination);
+        (sprites ?? throw new InvalidOperationException(
+            "Menu PPU requires installed sprite artwork."))
+            .LoadArtworkTo(Vram, MapSpriteFormat.FileSelectDestination);
+    }
+
+    public void BindMapPalettes(ISnesAddressSpace bus, MapStaticPalettes? mapPalettes)
+    {
+        MapStaticPalettes palettes = mapPalettes ?? throw new InvalidOperationException(
+            "Menu PPU requires installed palettes.");
+        for (int color = 0; color < SnesCgram.ColorCount; color++)
+            Cgram.SetColor(color, palettes.FileSelect[color]);
     }
 
     public SnesCgram Cgram { get; } = new();

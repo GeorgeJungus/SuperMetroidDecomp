@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Core.Hardware.SnesAddressMath;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -25,22 +26,43 @@ public sealed partial class SamusState
     /// <summary>The exact pending bank-$92 definitions consumed by accepted NMI.</summary>
     public SamusTileTransferState TileTransfers { get; } = new();
 
+    [NonSerialized] private SamusSuitColorCatalog? suitColors;
+    /// <summary>Host-bound normal suit colors; excluded from debugger-state graphs.</summary>
+    public SamusSuitColorCatalog? SuitColors
+    {
+        get => suitColors;
+        set => suitColors = value;
+    }
+
+    [NonSerialized] private SamusFullBodyCycleColorCatalog? fullBodyCycleColors;
+    /// <summary>Host-bound animation colors; excluded from debugger-state graphs.</summary>
+    public SamusFullBodyCycleColorCatalog? FullBodyCycleColors
+    {
+        get => fullBodyCycleColors;
+        set => fullBodyCycleColors = value;
+    }
+
+    [NonSerialized] private SamusChargeColorCatalog? chargeColors;
+    /// <summary>Host-bound charge and Hyper-shot body colors; not serialized.</summary>
+    public SamusChargeColorCatalog? ChargeColors
+    {
+        get => chargeColors;
+        set => chargeColors = value;
+    }
+
     /// <summary>
     /// Copies <c>SamusPalettes_PowerSuit</c> at <c>$9B:9400</c> to palette-buffer/CGRAM
     /// entries 192–207, porting <c>Samus_LoadSuitPalette</c>'s no-suit branch.
     /// </summary>
-    public static void LoadPowerSuitPalette(ISnesAddressSpace bus, SnesCgram cgram)
+    public static void LoadPowerSuitPalette(ISnesAddressSpace bus, SnesCgram cgram,
+        SamusSuitColorCatalog? suitColors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
 
         // OBJ palettes begin at CGRAM 128. Spritemap palette 4 therefore resolves to 192,
         // exactly matching CopyToSamusSuitPalette's &palette_buffer[192] destination.
-        cgram.LoadFromBus(
-            bus,
-            SamusRenderingRomData.Body.PowerSuitPalette,
-            colorCount: SamusRenderingRomData.Body.SuitPaletteColorCount,
-            destinationIndex: SamusRenderingRomData.Body.SuitPaletteCgramIndex);
+        SamusNormalSuitPalette.LoadPower(cgram, suitColors);
     }
 
     /// <summary>
@@ -52,16 +74,7 @@ public sealed partial class SamusState
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
 
-        int paletteAddress = EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-            ? SamusRenderingRomData.Body.GravitySuitPalette
-            : EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                ? SamusRenderingRomData.Body.VariaSuitPalette
-                : SamusRenderingRomData.Body.PowerSuitPalette;
-        cgram.LoadFromBus(
-            bus,
-            paletteAddress,
-            colorCount: SamusRenderingRomData.Body.SuitPaletteColorCount,
-            destinationIndex: SamusRenderingRomData.Body.SuitPaletteCgramIndex);
+        SamusNormalSuitPalette.Load(cgram, EquippedItems, suitColors);
     }
 
     /// <summary>
@@ -84,7 +97,7 @@ public sealed partial class SamusState
         // recomputes water/lava delay from the NEW pose radius at Y + radius - 1, while
         // Gravity Suit takes the ordinary speed-divisor path.
         AnimationFrameBuffer = LiquidPhysics.DeterminePoseChangeAnimationBuffer(this);
-        AnimationDelayListAddress = ResolveAnimationDelayList(bus);
+        AnimationDelayListAddress = ResolveAnimationDelayList();
         byte initialDelay = ReadAnimationByte(bus, AnimationFrame);
         if ((initialDelay & 0x80) != 0)
         {
@@ -119,7 +132,7 @@ public sealed partial class SamusState
         Pose = pose;
         if (refreshRadius)
             RefreshCollisionRadii(bus);
-        AnimationDelayListAddress = ResolveAnimationDelayList(bus);
+        AnimationDelayListAddress = ResolveAnimationDelayList();
         AnimationFrame = frame;
         AnimationFrameTimer = timer;
         LastAnimationDelayCommand = null;
@@ -435,7 +448,7 @@ public sealed partial class SamusState
 
     private void EnsureAnimationInitialized(ISnesAddressSpace bus)
     {
-        int expectedList = ResolveAnimationDelayList(bus);
+        int expectedList = ResolveAnimationDelayList();
         if (AnimationDelayListAddress != expectedList)
         {
             throw new InvalidOperationException(
@@ -443,16 +456,15 @@ public sealed partial class SamusState
         }
     }
 
-    private int ResolveAnimationDelayList(ISnesAddressSpace bus)
+    private int ResolveAnimationDelayList()
     {
-        ushort pointer = ReadWord(
-            bus,
-            AddWithinBank(SamusMovementRomData.Poses.AnimationDelayListPointers, Pose * 2));
+        ushort pointer = SamusAnimationDelayDefinitions.PointerForPose(Pose);
         return SamusMovementRomData.Banks.Pose | pointer;
     }
 
     private byte ReadAnimationByte(ISnesAddressSpace bus, ushort byteIndex) =>
-        bus.ReadByte(AddWithinBank(AnimationDelayListAddress, byteIndex));
+        SamusAnimationDelayDefinitions.ReadAnimationByte(bus,
+            unchecked((ushort)AnimationDelayListAddress), byteIndex);
 
     /// <summary>
     /// Reads the shared ordinary-Dash delay list selected indirectly through `$91:B5D1`.
@@ -460,11 +472,10 @@ public sealed partial class SamusState
     /// </summary>
     private static byte ReadDefaultRunningAnimationByte(ISnesAddressSpace bus, ushort byteIndex)
     {
-        ushort listPointer = SamusRunningCadenceDefinitions.ReadWord(
+        return SamusRunningCadenceDefinitions.ReadAnimationByte(
             bus,
-            SamusMovementRomData.Poses.DefaultRunningAnimationDelayListPointer);
-        return SamusRunningCadenceDefinitions.ReadByte(bus,
-            (int)new SnesAddress(0x91, listPointer).AddWithinBank(byteIndex));
+            SamusRunningCadenceDefinitions.DefaultRunningDelayListPointer,
+            byteIndex);
     }
 
     /// <summary>
@@ -490,9 +501,6 @@ public sealed partial class SamusState
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
 
-        int poseDefinition = AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            Pose * SamusMovementRomData.Poses.DefinitionByteCount);
         SamusMovementType movementType = ReadMovementType(bus);
 
         // `$90:85E2-$90:85FC` applies invincibility flicker to the body spritemaps, not to
@@ -502,7 +510,7 @@ public sealed partial class SamusState
         // stricter `$90:C663` rule and may still disappear on that same odd frame.
         bool bodyVisible = KnockbackTimer != 0 ||
             InvincibilityTimer == 0 ||
-            Shinespark.ShineTimer != 0 ||
+            SharedShineTimer != 0 ||
             (nmiFrameCounter & 1) == 0;
         if (!bodyVisible)
         {
@@ -524,7 +532,7 @@ public sealed partial class SamusState
 
         // $90:8C94 sign-extends the byte at pose-definition offset four. Pose $01 stores
         // +6, moving the art origin six pixels above Samus's world-space center.
-        sbyte graphicsYOffset = unchecked((sbyte)bus.ReadByte(AddWithinBank(poseDefinition, 4)));
+        sbyte graphicsYOffset = ReadGraphicsYOffset(bus);
         SpritemapXPosition = unchecked((ushort)(renderX - layer1X));
         if (movementType == SamusMovementType.Standing &&
             Pose is SamusPoseIds.ForwardFacingPowerSuitPose or SamusPoseIds.ForwardFacingSuitedPose &&
@@ -544,9 +552,9 @@ public sealed partial class SamusState
             // wrapped `$0AFA` spritemap-position word is observable and is preserved here.
             int landingOffsetIndex = (Pose - SamusPoseIds.NormalLandingRightPose) * 4 +
                 AnimationFrame;
-            ushort landingOffset = ReadWord(
-                bus,
-                AddWithinBank(SamusRenderingRomData.Body.LandingVerticalOffsets, landingOffsetIndex));
+            if (TileTransfers.Artwork is not { } landingArt ||
+                !landingArt.TryLandingYOffset(landingOffsetIndex, out ushort landingOffset))
+                throw new InvalidDataException($"Samus landing offset {landingOffsetIndex} lacks installed art.");
             SpritemapYPosition = unchecked((ushort)(
                 renderY - landingOffset - layer1Y));
         }
@@ -555,14 +563,14 @@ public sealed partial class SamusState
             Pose < SamusPoseIds.MorphBallGroundLeftPose)
         {
             // `$90:8D3C` indexes a signed byte by `2*(pose-$35)+animation frame` instead
-            // of using the pose-definition graphics offset. Reading the cartridge table
-            // directly retains ordinary crouch/morph/stand/unmorph values and the four
-            // valid-but-unused zero records `$39/$3A/$3F/$40`. Animation commands replace
-            // retail poses before a command/operand index can escape this two-byte record.
-            int transitionOffsetAddress = AddWithinBank(
-                SamusRenderingRomData.Body.PostureTransitionVerticalOffsets,
-                (Pose - SamusPoseIds.CrouchingTransitionRightPose) * 2 + AnimationFrame);
-            sbyte transitionOffset = unchecked((sbyte)bus.ReadByte(transitionOffsetAddress));
+            // of using the pose-definition graphics offset. Installed visual bytes
+            // retain ordinary crouch/morph/stand/unmorph values and the four
+            // valid-but-unused zero records `$39/$3A/$3F/$40`. An out-of-range
+            // selection rejects; neighboring cartridge bytes are not a runtime fallback.
+            int postureIndex = (Pose - SamusPoseIds.CrouchingTransitionRightPose) * 2 + AnimationFrame;
+            if (TileTransfers.Artwork is not { } postureArt ||
+                !postureArt.TryPostureYOffset(postureIndex, out sbyte transitionOffset))
+                throw new InvalidDataException($"Samus posture offset {postureIndex} lacks installed art.");
             SpritemapYPosition = unchecked((ushort)(renderY + transitionOffset - layer1Y));
         }
         else if (Pose is SamusPoseIds.DrainedCrouchingRightPose or SamusPoseIds.DrainedCrouchingLeftPose)
@@ -570,9 +578,10 @@ public sealed partial class SamusState
             // `$90:8DC1` indexes the shared 32-byte table at `$90:8DEF` directly with the
             // animation byte index. Several indices intentionally name command operands,
             // because the external controller can publish those literal indices for a
-            // visible frame. Reading ROM keeps that odd layout authoritative.
-            sbyte drainedOffset = unchecked((sbyte)bus.ReadByte(
-                AddWithinBank(SamusRenderingRomData.Body.DrainedVerticalOffsets, AnimationFrame)));
+            // visible frame. The installed 32-byte table preserves that odd layout.
+            if (TileTransfers.Artwork is not { } drainedArt ||
+                !drainedArt.TryDrainedYOffset(AnimationFrame, out sbyte drainedOffset))
+                throw new InvalidDataException($"Samus drained offset {AnimationFrame} lacks installed art.");
             SpritemapYPosition = unchecked((ushort)(renderY + drainedOffset - layer1Y));
         }
         else if ((Pose is SamusPoseIds.DrainedStandingRightPose or SamusPoseIds.DrainedStandingLeftPose) &&
@@ -587,11 +596,13 @@ public sealed partial class SamusState
             SpritemapYPosition = unchecked((ushort)(renderY - graphicsYOffset - layer1Y));
         }
 
-        ushort topBase = ReadWord(
-            bus,
-            AddWithinBank(SamusRenderingRomData.Body.TopSpritemapBaseIndices, Pose * 2));
+        var spritemaps = TileTransfers.Artwork?.Spritemaps ?? throw new InvalidOperationException(
+            "Samus rendering requires installed spritemap artwork.");
+        ushort topBase = spritemaps.TopBase(Pose);
         TopSpritemapIndex = unchecked((ushort)(topBase + AnimationFrame));
-        oam.AddSamusSpritemap(bus, TopSpritemapIndex, SpritemapXPosition, SpritemapYPosition);
+        oam.AddSamusSpritemap(bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+            "Samus zero-pointer spritemap requires WRAM."),
+            TopSpritemapIndex, SpritemapXPosition, SpritemapYPosition, spritemaps);
 
         // `$90:868D-$90:86C4` writes one small OBJ directly between the top and bottom
         // spritemap calls when unsuited pose `$00` faces the screen. This is not a visor:
@@ -668,11 +679,12 @@ public sealed partial class SamusState
         BottomSpritemapIndex = 0;
         if (drawBottom)
         {
-            ushort bottomBase = ReadWord(
-                bus,
-                AddWithinBank(SamusRenderingRomData.Body.BottomSpritemapBaseIndices, Pose * 2));
+            ushort bottomBase = spritemaps.BottomBase(Pose);
             BottomSpritemapIndex = unchecked((ushort)(bottomBase + AnimationFrame));
-            oam.AddSamusSpritemap(bus, BottomSpritemapIndex, SpritemapXPosition, SpritemapYPosition);
+            oam.AddSamusSpritemap(bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Samus zero-pointer spritemap requires WRAM."),
+                BottomSpritemapIndex, SpritemapXPosition, SpritemapYPosition,
+                spritemaps);
         }
 
         // Native Samus_Draw always performs this selection after its conditional OAM work.
@@ -836,10 +848,7 @@ public sealed partial class SamusState
         if (echoX == 0)
             return;
 
-        int poseDefinition = AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            Pose * SamusMovementRomData.Poses.DefinitionByteCount);
-        sbyte graphicsYOffset = unchecked((sbyte)bus.ReadByte(AddWithinBank(poseDefinition, 4)));
+        sbyte graphicsYOffset = ReadGraphicsYOffset(bus);
         short screenY = unchecked((short)(echoY - graphicsYOffset - layer1Y));
 
         // The original accepts screen Y 0..247. Horizontal clipping remains OAM/PPU work,
@@ -847,13 +856,18 @@ public sealed partial class SamusState
         if (screenY < 0 || screenY >= 248)
             return;
 
+        var spritemaps = TileTransfers.Artwork?.Spritemaps ?? throw new InvalidOperationException(
+            "Samus speed-booster echo requires installed spritemap artwork.");
         ushort screenX = unchecked((ushort)(echoX - layer1X));
-        oam.AddSamusSpritemap(bus, TopSpritemapIndex, screenX, unchecked((ushort)screenY));
+        oam.AddSamusSpritemap(bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+            "Samus zero-pointer spritemap requires WRAM."),
+            TopSpritemapIndex, screenX, unchecked((ushort)screenY),
+            spritemaps);
         if (BottomSpritemapIndex != 0)
-            oam.AddSamusSpritemap(bus, BottomSpritemapIndex, screenX, unchecked((ushort)screenY));
+            oam.AddSamusSpritemap(bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Samus zero-pointer spritemap requires WRAM."),
+                BottomSpritemapIndex, screenX, unchecked((ushort)screenY),
+                spritemaps);
     }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        (ushort)(bus.ReadByte(address) | (bus.ReadByte(AddWithinBank(address, 1)) << 8));
 
 }

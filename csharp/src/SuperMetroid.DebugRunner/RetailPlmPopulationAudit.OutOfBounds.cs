@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
@@ -31,11 +32,11 @@ internal static partial class RetailPlmPopulationAudit
     /// </summary>
     public static int AuditOutOfBoundsSetup(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
         foreach (OutOfBoundsPlmScenario scenario in OutOfBoundsPlmScenarios)
         {
-            CartridgeRoomHeader defaultRoom = CartridgeRoomHeader.Load(bus, scenario.RoomPointer);
-            CartridgeRoomState exactState = CartridgeRoomState.Load(bus, scenario.StatePointer);
+            CartridgeRoomHeader defaultRoom = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, scenario.RoomPointer);
+            CartridgeRoomState exactState = SuperMetroid.AssetExtraction.CartridgeRoomStateImporter.Load(bus, scenario.StatePointer);
             if (exactState.PlmPointer != scenario.PopulationPointer)
             {
                 throw new InvalidDataException(
@@ -77,7 +78,7 @@ internal static partial class RetailPlmPopulationAudit
                 assets.LevelData,
                 streamer,
                 new SnesVram(),
-                exactState.PlmPointer,
+                RoomPlmPopulationImporter.Read(bus, exactState.PlmPointer),
                 system,
                 room.AreaIndex,
                 getSamus: () => new SamusState(),

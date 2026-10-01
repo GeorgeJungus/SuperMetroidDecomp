@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -10,11 +11,12 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const ushort KraidInitialArmInstruction = KraidInstructionLists.InitialArm;
-    private const ushort KraidInitialLintInstruction = KraidInstructionLists.InitialLint;
-    private const ushort KraidInitialLintSpritemap = 0xa5df;
-    private const ushort KraidInitialFootInstruction = KraidInstructionLists.InitialFoot;
-    private const ushort KraidNailInstruction = KraidInstructionLists.Nail;
+    private const ushort KraidInitialArmInstruction =
+        KraidArmInstructionProgramDefinitions.RisingOrSinking;
+    private const ushort KraidInitialLintInstruction =
+        KraidLintInstructionLists.InitialLint;
+    private const ushort KraidInitialFootInstruction =
+        KraidFootInstructionProgramDefinitions.Initial;
 
     /// <summary>Most recent Kraid-private sound request in the current enemy frame.</summary>
     public KraidSoundRequest? LastKraidSoundEffect { get; private set; }
@@ -36,14 +38,10 @@ public sealed partial class RoomEnemySystem
             // immediately before that initializer are not cosmetic bookkeeping: they
             // restore the defeated arena on every room load so the broken ceiling and
             // removed floor spikes cannot return when the player exits and re-enters.
-            _cgram!.LoadFromBus(_bus!, 0xa786c7, colorCount: 16, destinationIndex: 96);
+            LoadKraidColorBand(KraidPaletteSource.RoomBackdrop, 96);
             state.BackgroundTilemapWords.AsSpan().Fill(KraidBackgroundRomData.BlankTile);
             state.BackgroundTilemapsPrepared = true;
-            _vram!.ExecuteQueuedWrite(
-                _bus!,
-                KraidBackgroundRomData.RoomBackgroundTileAddress,
-                KraidBackgroundRomData.RoomBackgroundTileBytes,
-                KraidBackgroundRomData.RoomBackgroundTileVramWord);
+            UploadKraidRoomBackgroundTiles();
             _kraidPlmRequests.AddRange(KraidPlmDefinitions.DefeatedRoom);
             // The body is the owner of `$A7:C715-$C815`; deleting it here skips the two
             // BG2 clears and four standard-BG3 restoration DMAs. The other seven physical
@@ -84,7 +82,7 @@ public sealed partial class RoomEnemySystem
 
         // Background palette three's target colors are written at CGRAM palette eleven in
         // native target-palette storage. The software renderer exposes that buffer directly.
-        _cgram!.LoadFromBus(_bus!, 0xa7aaa6, colorCount: 16, destinationIndex: 176);
+        LoadKraidColorBand(KraidPaletteSource.InitialTarget, 176);
         EarthquakeType = 5;
     }
 
@@ -123,7 +121,7 @@ public sealed partial class RoomEnemySystem
         lint.PaletteIndex = _slots[0].PaletteIndex;
         lint.InstructionTimer = 0x7fff;
         lint.CurrentInstruction = KraidInitialLintInstruction;
-        lint.SpritemapPointer = KraidInitialLintSpritemap;
+        lint.SpritemapPointer = KraidLintVisualDefinitions.InitialFrame;
         lint.VariableA = (ushort)KraidAiFunction.LintInactive;
         lint.VariableC = expectedSlot == 2 ? (ushort)0 : (ushort)0xfff0;
     }
@@ -157,9 +155,8 @@ public sealed partial class RoomEnemySystem
         nail.VariableB = 40;
         nail.Properties = nail.Properties.With(EnemyProperties.Invisible);
         nail.InstructionTimer = 0x7fff;
-        nail.CurrentInstruction = KraidNailInstruction;
-        nail.SpritemapPointer = ReadWord(
-            _bus!, EnemyRomTablePointers.Kraid.InitialNailSpritemapWord);
+        nail.CurrentInstruction = KraidNailInstructionProgramDefinitions.Loop;
+        nail.SpritemapPointer = KraidVisualDefinitions.InitialNailFrame;
         state.Parts[nail.SlotIndex].NextFunction = KraidAiFunction.FingernailInitialize;
         nail.VariableA = (ushort)KraidAiFunction.HandleFunctionTimer;
         nail.VariableF = 64;
@@ -251,16 +248,10 @@ public sealed partial class RoomEnemySystem
         {
             _cgram!.SetColor(
                 112 + color,
-                ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.Kraid.HealthPaletteWords +
-                        (sourceColor + color) * 2));
+                ReadKraidColor(KraidPaletteSource.Health, sourceColor + color));
             _cgram.SetColor(
                 240 + color,
-                ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.Kraid.SecondaryPaletteWords +
-                        (sourceColor + color) * 2));
+                ReadKraidColor(KraidPaletteSource.Secondary, sourceColor + color));
         }
     }
 }

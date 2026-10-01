@@ -10,7 +10,10 @@ public sealed partial class RoomEnemySystem
         {
             var projectile = AllocateEnemyProjectile();
             if (projectile is null) continue;
-            InitializeEnemyProjectileFromDefinition(projectile, (RoomEnemyProjectileKind)TourianStatueRomData.DescentDust, 0);
+            InitializeEnemyProjectileFromDefinition(
+                projectile,
+                RoomEnemyProjectileKind.TourianStatueDescentDust,
+                0);
             projectile.Variable0 = 128;
             projectile.Variable1 = 188;
         }
@@ -19,22 +22,38 @@ public sealed partial class RoomEnemySystem
     /// <summary>$87:8320/832F use the native bank-$86 definitions and eye-position tables.</summary>
     public void SpawnTourianUnlockEffect(ushort parameter, bool soul)
     {
-        if (parameter > 6 || (parameter & 1) != 0) throw new ArgumentOutOfRangeException(nameof(parameter));
+        TourianStatueEyePosition position =
+            TourianStatueUnlockDefinitions.EyePosition(parameter);
         var projectile = AllocateEnemyProjectile();
         if (projectile is null) return;
-        InitializeEnemyProjectileFromDefinition(projectile,
-            (RoomEnemyProjectileKind)(soul ? TourianStatueRomData.Soul : TourianStatueRomData.EyeGlow), 0);
-        projectile.XPosition = ReadWord(_bus!, TourianStatueRomData.EyeX + parameter);
-        projectile.YPosition = ReadWord(_bus!, TourianStatueRomData.EyeY + parameter);
+        InitializeEnemyProjectileFromDefinition(
+            projectile,
+            soul
+                ? RoomEnemyProjectileKind.TourianStatueSoul
+                : RoomEnemyProjectileKind.TourianStatueEyeGlow,
+            0);
+        projectile.XPosition = position.X;
+        projectile.YPosition = position.Y;
         if (soul) projectile.YVelocity = unchecked((ushort)-1024);
-        else _cgram!.LoadFromBus(_bus!, TourianStatueRomData.EyeColors + parameter * 4, 4, 249);
+        else
+            (TileArtwork?.TourianStatueColors ?? throw new InvalidOperationException(
+                "Tourian statue eye requires installed colors."))
+                .ApplyEye(_cgram!, parameter);
     }
 
     private void SpawnTourianParticleChild(RoomEnemyProjectileSlot parent, ushort definition)
     {
         var projectile = AllocateEnemyProjectile();
         if (projectile is null) return;
-        InitializeEnemyProjectileFromDefinition(projectile, (RoomEnemyProjectileKind)definition, 0);
+        RoomEnemyProjectileKind kind = definition switch
+        {
+            TourianStatueRomData.Splash => RoomEnemyProjectileKind.TourianStatueSplash,
+            TourianStatueRomData.Particle => RoomEnemyProjectileKind.TourianStatueParticle,
+            TourianStatueRomData.Tail => RoomEnemyProjectileKind.TourianStatueTail,
+            _ => throw new InvalidDataException(
+                $"Tourian statue child requested unsupported projectile definition $86:{definition:X4}."),
+        };
+        InitializeEnemyProjectileFromDefinition(projectile, kind, 0);
         projectile.XPosition = parent.XPosition;
         projectile.YPosition = parent.YPosition;
         if (definition == TourianStatueRomData.Splash)
@@ -98,7 +117,9 @@ public sealed partial class RoomEnemySystem
                 EarthquakeTimer |= 0x20;
                 break;
             case TourianStatueRomData.AddY:
-                projectile.YPosition += ReadWord(_bus!, TourianStatueRomData.ProjectileBank | (cursor + 2));
+                projectile.YPosition += ReadEnemyProjectileInstructionMechanicsWord(
+                    projectile,
+                    unchecked((ushort)(cursor + 2)));
                 cursor += 2;
                 break;
             default: return false;

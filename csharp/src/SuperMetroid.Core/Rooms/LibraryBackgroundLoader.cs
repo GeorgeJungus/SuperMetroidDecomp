@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Rooms;
 
@@ -19,7 +19,11 @@ public static class LibraryBackgroundLoader
         ISnesAddressSpace bus,
         SnesVram vram,
         ushort listPointer,
-        ushort activeDoorPointer)
+        ushort activeDoorPointer,
+        RoomBackgroundTilemapCatalog? tilemapArt = null,
+        RoomSkyTilemapCatalog? skyArt = null,
+        HudTileAtlas? hudArt = null,
+        RoomCharacterAtlasCatalog? characterArt = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(vram);
@@ -30,97 +34,131 @@ public static class LibraryBackgroundLoader
                 $"Library-background pointers must address the high half of bank $8F, not ${listPointer:X4}.");
         }
 
-        ushort cursor = listPointer;
-        int executedCommands = 0;
+        if (LibraryBackgroundProgramDefinitions.TryGet(listPointer,
+                out LibraryBackgroundProgram program))
+            return ExecuteProgram(bus, vram, program, activeDoorPointer,
+                tilemapArt, skyArt, hudArt, characterArt);
+
+        // All retail high-bank lists are compiled. Once the host has bound every
+        // direct-transfer catalog, a missing list is a definition error rather
+        // than permission to interpret unknown cartridge bytes at runtime.
+        throw new InvalidDataException(
+            $"Library-background program $8F:{listPointer:X4} is not compiled.");
+    }
+
+    /// <summary>Executes an already-defined program; constructed fixtures never require a runtime byte decoder.</summary>
+    public static LibraryBackgroundExecutionResult ExecuteProgram(
+        ISnesAddressSpace bus, SnesVram vram, LibraryBackgroundProgram program,
+        ushort activeDoorPointer, RoomBackgroundTilemapCatalog? tilemapArt = null,
+        RoomSkyTilemapCatalog? skyArt = null, HudTileAtlas? hudArt = null,
+        RoomCharacterAtlasCatalog? characterArt = null)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(vram);
+        ArgumentNullException.ThrowIfNull(program);
         ushort? bg3CharacterBaseWord = null;
-        for (int guard = 0; guard < RoomAssetRomData.LibraryBackground.MaximumCommandsPerList; guard++)
+        foreach (LibraryBackgroundInstruction instruction in program.Instructions)
         {
-            ushort commandAddress = cursor;
-            ushort command = ReadWord(bus, cursor);
-            cursor = unchecked((ushort)(cursor + 2));
-            executedCommands++;
-
-            switch ((LibraryBackgroundCommand)command)
+            switch (instruction.Command)
             {
-                case LibraryBackgroundCommand.End:
-                    return new LibraryBackgroundExecutionResult(
-                        executedCommands,
-                        bg3CharacterBaseWord);
-
                 case LibraryBackgroundCommand.TransferToVram:
-                    cursor = TransferToVram(bus, vram, cursor);
+                    TransferToVram(bus, vram, instruction.SourceAddress,
+                        instruction.Destination, instruction.ByteCount,
+                        skyArt, hudArt, characterArt);
                     break;
-
                 case LibraryBackgroundCommand.DecompressToWorkRam:
-                    cursor = DecompressToWorkRam(bus, cursor);
+                    DecompressToWorkRam(bus, instruction.SourceAddress,
+                        instruction.Destination, tilemapArt);
                     break;
-
                 case LibraryBackgroundCommand.ClearFxTilemap:
-                    // The retail command is unused, but its implementation is fully named:
-                    // fill the shared $7E:4000 buffer and transfer $F00 bytes to VRAM $5880.
                     FillAndTransfer(bus, vram, RoomAssetRomData.LibraryBackground.ClearFx);
                     break;
-
                 case LibraryBackgroundCommand.TransferToVramForKraid:
-                    cursor = TransferToVram(bus, vram, cursor);
-                    // `$82:EA66` writes BG34NBA=$02 after the transfer. BG3 therefore
-                    // consumes characters at word $2000 while Kraid's private BG2 map owns
-                    // word $4000. Return the register-derived base to the room PPU owner.
+                    TransferToVram(bus, vram, instruction.SourceAddress,
+                        instruction.Destination, instruction.ByteCount,
+                        skyArt, hudArt, characterArt);
                     bg3CharacterBaseWord =
                         RoomAssetRomData.LibraryBackground.KraidHudCharacterBaseWord;
                     break;
-
                 case LibraryBackgroundCommand.ClearBg2:
                     ClearBg2(bus, vram, includeKraidPage: false);
                     break;
-
                 case LibraryBackgroundCommand.ClearBg2ForKraid:
                     ClearBg2(bus, vram, includeKraidPage: true);
                     break;
-
                 case LibraryBackgroundCommand.TransferForDoor:
-                {
-                    ushort candidateDoor = ReadWord(bus, cursor);
-                    cursor = unchecked((ushort)(cursor + 2));
-                    if (candidateDoor == activeDoorPointer)
-                        cursor = TransferToVram(bus, vram, cursor);
-                    else
-                        cursor = unchecked((ushort)(cursor + 7));
+                    if (instruction.DoorPointer == activeDoorPointer)
+                        TransferToVram(bus, vram, instruction.SourceAddress,
+                            instruction.Destination, instruction.ByteCount,
+                            skyArt, hudArt, characterArt);
                     break;
-                }
-
                 default:
                     throw new InvalidDataException(
-                        $"Unknown library-background command ${command:X4} at $8F:{commandAddress:X4}.");
+                        $"Unknown compiled library-background command {instruction.Command} " +
+                        $"in list $8F:{program.Pointer:X4}.");
             }
         }
 
-        throw new InvalidDataException(
-            $"Library-background list $8F:{listPointer:X4} did not terminate within 128 commands.");
+        return new LibraryBackgroundExecutionResult(
+            program.Instructions.Count + 1, bg3CharacterBaseWord);
     }
 
-    private static ushort TransferToVram(ISnesAddressSpace bus, SnesVram vram, ushort cursor)
+    private static void TransferToVram(ISnesAddressSpace bus, SnesVram vram,
+        int sourceAddress, ushort destinationWord, ushort byteCount,
+        RoomSkyTilemapCatalog? skyArt, HudTileAtlas? hudArt,
+        RoomCharacterAtlasCatalog? characterArt)
     {
-        int sourceAddress = ReadLong(bus, cursor);
-        ushort destinationWord = ReadWord(bus, unchecked((ushort)(cursor + 3)));
-        ushort byteCount = ReadWord(bus, unchecked((ushort)(cursor + 5)));
         if (byteCount == 0)
         {
             throw new InvalidDataException(
-                $"Library-background transfer at $8F:{cursor:X4} uses unsupported DMA size zero.");
+                $"Library-background transfer from ${sourceAddress:X6} uses unsupported DMA size zero.");
         }
 
         // Command 2 configures the same $2118/$2119 consecutive-word DMA represented by
-        // ExecuteQueuedWrite. Its destination is a VRAM word, not a host byte offset.
-        vram.ExecuteQueuedWrite(bus, sourceAddress, byteCount, destinationWord);
-        return unchecked((ushort)(cursor + 7));
+        // memory or installed-art transfers. Its destination is a VRAM word, not a byte offset.
+        SnesDmaSourceKind sourceKind = SnesDmaSourceMap.Classify(SnesAddress.FromBusAddress(sourceAddress));
+        if (sourceKind is SnesDmaSourceKind.WorkRam or SnesDmaSourceKind.SaveRam)
+            vram.ExecuteQueuedMemoryWrite(RequireWorkMemory(bus), sourceAddress, byteCount, destinationWord);
+        else if (characterArt is not null &&
+            sourceAddress == RoomAssetRomData.LibraryBackground.TourianStatueGhost.SourceAddress)
+        {
+            // A bound installation owns this visual source. An unexpected list shape
+            // must fail instead of silently reverting to the ROM's stock pixels.
+            if (byteCount != RoomAssetRomData.LibraryBackground.TourianStatueGhost.TransferByteCount)
+                throw new InvalidDataException(
+                    $"Tourian statue-ghost transfer requested {byteCount} bytes, " +
+                    $"not {RoomAssetRomData.LibraryBackground.TourianStatueGhost.TransferByteCount}.");
+            vram.ExecuteQueuedAssetWrite(characterArt.Get(sourceAddress).Transfer.Span,
+                destinationWord);
+        }
+        else if (hudArt is not null && sourceAddress == HudTileAtlasFormat.SourceAddress &&
+            byteCount == HudTileAtlasFormat.CharacterByteCount)
+            vram.ExecuteQueuedAssetWrite(
+                hudArt.Transfer.Span[..HudTileAtlasFormat.CharacterByteCount], destinationWord);
+        else if (skyArt is not null && skyArt.TryResolve(sourceAddress, byteCount,
+                out ReadOnlyMemory<byte> selected))
+            vram.ExecuteQueuedAssetWrite(selected.Span, destinationWord);
+        else if (sourceAddress >= RoomAssetRomData.LibraryBackground.RomSourceAddressFloor &&
+            skyArt is not null && hudArt is not null && characterArt is not null)
+        {
+            // The installed host binds all three direct-transfer catalogs. A source
+            // or byte count that none of them owns must not silently substitute the
+            // cartridge's stock presentation data for a missing/invalid resource.
+            throw new InvalidDataException(
+                $"Installed library-background art does not own ROM transfer " +
+                $"${sourceAddress:X6} ({byteCount} bytes).");
+        }
+        else
+            throw new InvalidDataException(
+                $"Library-background transfer ${sourceAddress:X6} has no installed artwork.");
     }
 
-    private static ushort DecompressToWorkRam(ISnesAddressSpace bus, ushort cursor)
+    private static void DecompressToWorkRam(ISnesAddressSpace bus, int sourceAddress,
+        ushort destination, RoomBackgroundTilemapCatalog? tilemapArt)
     {
-        int sourceAddress = ReadLong(bus, cursor);
-        ushort destination = ReadWord(bus, unchecked((ushort)(cursor + 3)));
-        byte[] decompressed = RomDataReader.Decompress(bus, sourceAddress);
+        byte[] decompressed = (tilemapArt ?? throw new InvalidOperationException(
+            "Library-background decompression requires installed tilemaps."))
+            .Get(sourceAddress).Transfer.ToArray();
         if (destination + decompressed.Length > RoomAssetRomData.LibraryBackground.BankByteCount)
         {
             throw new InvalidDataException(
@@ -131,7 +169,6 @@ public static class LibraryBackgroundLoader
             bus.WriteByte(
                 RoomAssetRomData.LibraryBackground.WorkRamBank | (destination + index),
                 decompressed[index]);
-        return unchecked((ushort)(cursor + 5));
     }
 
     private static void ClearBg2(ISnesAddressSpace bus, SnesVram vram, bool includeKraidPage)
@@ -142,14 +179,14 @@ public static class LibraryBackgroundLoader
         FillWords(bus, transfer.WorkRamDestination, transfer.ByteCount, transfer.FillValue);
         if (includeKraidPage)
         {
-            vram.ExecuteQueuedWrite(
-                bus,
+            vram.ExecuteQueuedMemoryWrite(
+                RequireWorkMemory(bus),
                 transfer.WorkRamSourceAddress,
                 transfer.ByteCount,
                 RoomAssetRomData.LibraryBackground.KraidBg2VramDestinationWord);
         }
-        vram.ExecuteQueuedWrite(
-            bus,
+        vram.ExecuteQueuedMemoryWrite(
+            RequireWorkMemory(bus),
             transfer.WorkRamSourceAddress,
             transfer.ByteCount,
             transfer.VramDestinationWord);
@@ -162,12 +199,16 @@ public static class LibraryBackgroundLoader
         RoomAssetRomData.TilemapTransfer transfer)
     {
         FillWords(bus, transfer.WorkRamDestination, transfer.ByteCount, transfer.FillValue);
-        vram.ExecuteQueuedWrite(
-            bus,
+        vram.ExecuteQueuedMemoryWrite(
+            RequireWorkMemory(bus),
             transfer.WorkRamSourceAddress,
             transfer.ByteCount,
             transfer.VramDestinationWord);
     }
+
+    private static ISnesMutableMemory RequireWorkMemory(ISnesAddressSpace bus) =>
+        bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+            "Library-background staging transfers require live WRAM.");
 
     private static void FillWords(
         ISnesAddressSpace bus,
@@ -190,21 +231,7 @@ public static class LibraryBackgroundLoader
         }
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, ushort pointer)
-    {
-        int address = RoomAssetRomData.LibraryBackground.CommandBank | pointer;
-        return unchecked((ushort)(
-            bus.ReadByte(address) |
-            (bus.ReadByte(RoomAssetRomData.LibraryBackground.CommandBank |
-                unchecked((ushort)(pointer + 1))) << 8)));
-    }
 
-    private static int ReadLong(ISnesAddressSpace bus, ushort pointer) =>
-        bus.ReadByte(RoomAssetRomData.LibraryBackground.CommandBank | pointer) |
-        (bus.ReadByte(RoomAssetRomData.LibraryBackground.CommandBank |
-            unchecked((ushort)(pointer + 1))) << 8) |
-        (bus.ReadByte(RoomAssetRomData.LibraryBackground.CommandBank |
-            unchecked((ushort)(pointer + 2))) << 16);
 }
 
 /// <summary>

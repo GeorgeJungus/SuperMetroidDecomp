@@ -15,11 +15,11 @@ internal static partial class Program
         var guard = new SaveMarkerReadGuard(bus);
         for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
         {
-            int pointer = RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.SavePointMapPointers + area * 2);
+            int pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.SavePointMapPointers + area * 2);
             int nativeMask = 0;
             for (int index = 0; index < MapSaveMarkerDefinitions.SlotsPerArea; index++)
             {
-                ushort x = RomDataReader.ReadWordFixedBank(bus, FileSelectMapRomData.MenuObjectBank | (pointer + index * 4));
+                ushort x = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.MenuObjectBank | (pointer + index * 4));
                 if (x == ushort.MaxValue) break;
                 if (x != ushort.MaxValue - 1) nativeMask |= 1 << index;
             }
@@ -34,11 +34,13 @@ internal static partial class Program
             var typedArea = (AreaId)area;
             if (!MapSaveMarkerDefinitions.Indices(typedArea).Contains(index))
             {
-                AssertThrows<InvalidDataException>(() => new FileSelectStationMarker(bus, typedArea, index), "cartridge rejects unused marker index");
+                AssertThrows<InvalidDataException>(() => new FileSelectStationMarker(bus,
+                    typedArea, index, original.SaveMarkers), "cartridge rejects unused marker index");
                 AssertThrows<InvalidDataException>(() => new FileSelectStationMarker(guard, typedArea, index, original.SaveMarkers), "compiled definition rejects same unused marker index");
                 continue;
             }
-            var native = new FileSelectStationMarker(bus, typedArea, index);
+            var native = new FileSelectStationMarker(bus, typedArea, index,
+                original.SaveMarkers);
             var installed = new FileSelectStationMarker(guard, typedArea, index, original.SaveMarkers);
             AssertEqual((native.MapX, native.MapY), (installed.MapX, installed.MapY), "stock selected marker coordinates");
             for (int frame = 0; frame < 128; frame++)
@@ -112,12 +114,14 @@ internal static partial class Program
 
         byte[] Draw(FileSelectStationMarker marker)
         {
-            var oam = new OamBuffer(); oam.BeginFrame(); marker.Draw(guard, oam, 24, 8); oam.FinalizeFrame();
+            var oam = new OamBuffer(); oam.BeginFrame();
+            marker.Draw(guard, oam, 24, 8, original.Sprites);
+            oam.FinalizeFrame();
             return oam.LowTable.ToArray().Concat(oam.HighTable.ToArray()).ToArray();
         }
     }
 
-    private sealed class SaveMarkerReadGuard : ISnesAddressSpace
+    private sealed class SaveMarkerReadGuard : ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> blocked = new();
@@ -127,14 +131,33 @@ internal static partial class Program
             for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
             {
                 int entry = FileSelectMapRomData.SavePointMapPointers + area * 2;
-                int list = RomDataReader.ReadWordFixedBank(source, entry);
+                int list = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), entry);
                 blocked.Add(entry); blocked.Add(entry + 1);
                 for (int offset = 0; offset < MapSaveMarkerDefinitions.SlotsPerArea * 4; offset++)
                     blocked.Add(FileSelectMapRomData.MenuObjectBank | (list + offset));
             }
         }
-        public byte ReadByte(int address) => blocked.Contains(address)
-            ? throw new InvalidOperationException("Installed selected-save marker read cartridge coordinate table.") : source.ReadByte(address);
+        private void RejectMarkerSource(int address)
+        {
+            if (blocked.Contains(address))
+                throw new InvalidOperationException("Installed selected-save marker read cartridge coordinate table.");
+        }
+        public byte ReadByte(int address)
+        {
+            RejectMarkerSource(address);
+            return source.ReadByte(address);
+        }
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectMarkerSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Save-marker guard source does not expose WRAM.")).ReadWorkRamByte(address);
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Save-marker guard source does not expose SRAM.")).ReadSaveRamByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

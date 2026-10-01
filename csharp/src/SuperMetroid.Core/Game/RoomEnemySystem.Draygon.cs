@@ -1,3 +1,4 @@
+
 namespace SuperMetroid.Core.Game;
 
 /// <summary>
@@ -7,15 +8,10 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const ushort DraygonBodyDefinition = 0xde3f;
-    private const ushort DraygonEyeDefinition = 0xde7f;
-    private const ushort DraygonTailDefinition = 0xdebf;
-    private const ushort DraygonArmsDefinition = 0xdeff;
-
-    private const int DraygonIntroPalette = 0xa5a217;
-    private const int DraygonIntroEvirTiles = 0xb19400;
-    private const int DraygonFightIntroDanceData = 0xa5ce07;
-    private const int DraygonEvirMovementLatencies = 0xa5a19f;
+    private const ushort DraygonBodyDefinition = DraygonEnemyDefinitionPointers.Body;
+    private const ushort DraygonEyeDefinition = DraygonEnemyDefinitionPointers.Eye;
+    private const ushort DraygonTailDefinition = DraygonEnemyDefinitionPointers.Tail;
+    private const ushort DraygonArmsDefinition = DraygonEnemyDefinitionPointers.Arms;
 
     private DraygonEnemyState? _draygon;
 
@@ -37,7 +33,8 @@ public sealed partial class RoomEnemySystem
         // The native copy targets colors 144..168. This runtime has one concrete CGRAM
         // surface instead of a second fade-target array, so publish those exact 25 colors
         // immediately; the room's normal fade-in controls when they become visible.
-        _cgram!.LoadFromBus(_bus!, DraygonIntroPalette, colorCount: 25, destinationIndex: 144);
+        (TileArtwork?.DraygonColors ?? throw new InvalidOperationException(
+            "Draygon requires installed color artwork.")).ApplyIntro(_cgram!);
 
         // $7E:2000 is the enemy BG2 staging surface and the following NMI copies it to
         // VRAM word $4800. Fill all $800 words, not merely the currently visible page.
@@ -50,7 +47,7 @@ public sealed partial class RoomEnemySystem
         _vram!.LoadBytes(0x9000, bg2Bytes); // VRAM word $4800 expressed as a byte address.
 
         body.PaletteIndex = EnemyPaletteBits.Palette7;
-        body.CurrentInstruction = DraygonInstructionLists.Ilist_9889;
+        body.CurrentInstruction = DraygonInstructionProgramDefinitions.BodyFacingLeftIdle;
         body.InstructionTimer = 1;
 
         _processAllEnemies = true;
@@ -77,7 +74,7 @@ public sealed partial class RoomEnemySystem
             case DraygonEyeDefinition:
                 if (part.SlotIndex != 1)
                     throw new InvalidDataException("Draygon's eye must own native slot $0040.");
-                part.CurrentInstruction = DraygonInstructionLists.Ilist_9944;
+                part.CurrentInstruction = DraygonInstructionProgramDefinitions.EyeFacingLeftIdle;
                 part.VariableA = 0x804b; // Literal RTS until the body publishes facing AI.
                 state.Eye = part;
                 return;
@@ -85,7 +82,7 @@ public sealed partial class RoomEnemySystem
             case DraygonTailDefinition:
                 if (part.SlotIndex != 2)
                     throw new InvalidDataException("Draygon's tail must own native slot $0080.");
-                part.CurrentInstruction = DraygonInstructionLists.Ilist_99FC;
+                part.CurrentInstruction = DraygonInstructionProgramDefinitions.TailFacingLeftInitialFakeWhip;
                 part.PaletteIndex = EnemyPaletteBits.Palette7;
                 state.Tail = part;
                 return;
@@ -95,7 +92,7 @@ public sealed partial class RoomEnemySystem
                     throw new InvalidDataException("Draygon's arms must own native slot $00C0.");
                 // Body init briefly writes $9813 before this record exists. Retail part init
                 // clears that lost write and installs the ordinary idle loop at $97E7.
-                part.CurrentInstruction = DraygonInstructionLists.Ilist_97E7;
+                part.CurrentInstruction = DraygonInstructionProgramDefinitions.ArmsFacingLeftIdle;
                 part.PaletteIndex = EnemyPaletteBits.Palette7;
                 part.Layer = 2;
                 state.Arms = part;
@@ -250,10 +247,19 @@ public sealed partial class RoomEnemySystem
         {
             if (state.FunctionTimer == 0)
             {
-                byte[] tiles = new byte[0x0600];
-                for (int index = 0; index < tiles.Length; index++)
-                    tiles[index] = _bus!.ReadByte(DraygonIntroEvirTiles + index);
-                _vram!.LoadBytes(0xda00, tiles); // Native VRAM word destination $6D00.
+                RoomEnemyDefinition evir = RoomEnemyDefinitionCatalog.Get(EvirDefinition);
+                if ((evir.TileDataSize & 0x7fff) !=
+                    DraygonIntroPresentationDefinitions.EvirTilesByteCount)
+                    throw new InvalidDataException(
+                        "Draygon opening Evir sheet no longer has the compiled transfer length.");
+                if (TileArtwork?.TryResolve(evir.TileDataAddress,
+                        DraygonIntroPresentationDefinitions.EvirTilesByteCount,
+                        out ReadOnlyMemory<byte> installedTiles) != true)
+                    throw new InvalidDataException(
+                        "Installed Evir graphics are missing for Draygon's opening transfer.");
+                _vram!.LoadBytes(
+                    DraygonIntroPresentationDefinitions.EvirTilesVramByteAddress,
+                    installedTiles.Span);
                 state.IntroEvirGraphicsLoaded = true;
 
                 // CreateSpriteAtPos searches descending, so these become native indexes
@@ -291,7 +297,7 @@ public sealed partial class RoomEnemySystem
         byte nmiFrameCounter8)
     {
         ObserveDraygonTurretCadence(state, samus, nmiFrameCounter8);
-        if (state.FunctionTimer >= 0x04d0)
+        if (state.FunctionTimer >= DraygonIntroDanceDefinitions.DurationFrames)
         {
             state.Function = DraygonAiFunction.SwoopRightSetup;
             state.FunctionTimer = 0;
@@ -304,26 +310,27 @@ public sealed partial class RoomEnemySystem
         for (int slotIndex = 31; slotIndex >= 28; slotIndex--)
         {
             RoomSpriteObjectSlot sprite = _roomSpriteObjects[slotIndex];
-            int latencyAddress = DraygonEvirMovementLatencies + (slotIndex - 28) * 2;
             ushort streamIndex = unchecked((ushort)(
-                state.FightIntroDanceIndex + ReadWord(_bus!, latencyAddress)));
+                state.FightIntroDanceIndex +
+                DraygonIntroDanceDefinitions.MovementLatencyForSlot(slotIndex)));
             if (unchecked((short)streamIndex) < 0 || !sprite.IsActive)
                 continue;
 
-            byte xDelta = _bus!.ReadByte(DraygonFightIntroDanceData + streamIndex);
-            byte yDelta = _bus.ReadByte(
-                DraygonFightIntroDanceData + unchecked((ushort)(streamIndex + 1)));
-            if (xDelta == 0x80 && yDelta == 0x80)
+            DraygonIntroMovement movement =
+                DraygonIntroDanceDefinitions.ResolveMovement(streamIndex);
+
+            if (movement.DeletesSprite)
             {
                 sprite.Clear();
                 continue;
             }
 
-            sprite.XPosition = unchecked((ushort)(sprite.XPosition + unchecked((sbyte)xDelta)));
-            sprite.YPosition = unchecked((ushort)(sprite.YPosition + unchecked((sbyte)yDelta)));
+            sprite.XPosition = unchecked((ushort)(sprite.XPosition + movement.XDelta));
+            sprite.YPosition = unchecked((ushort)(sprite.YPosition + movement.YDelta));
         }
 
-        state.FightIntroDanceIndex = unchecked((ushort)(state.FightIntroDanceIndex + 4));
+        state.FightIntroDanceIndex = unchecked((ushort)(
+            state.FightIntroDanceIndex + DraygonIntroDanceDefinitions.StreamIndexAdvance));
         state.IntroDanceFrames++;
         state.FunctionTimer = unchecked((ushort)(state.FunctionTimer + 1));
     }
@@ -340,7 +347,7 @@ public sealed partial class RoomEnemySystem
 
         BuildDraygonSwoopYPositions(state, samus);
         state.Function = DraygonAiFunction.SwoopRightDescending;
-        InstallDraygonInstruction(state.Body, DraygonInstructionLists.Ilist_97D1);
+        InstallDraygonInstruction(state.Body, DraygonInstructionProgramDefinitions.BodyFacingRightReset);
         state.FacingRight = true;
     }
 
@@ -396,7 +403,7 @@ public sealed partial class RoomEnemySystem
         if ((uint)pathIndex >= state.SwoopYPositions.Length)
             throw new InvalidDataException($"Draygon descent path index {pathIndex} is outside WRAM.");
         if (body.VariableB == 0x0068)
-            InstallDraygonInstruction(state.Arms!, DraygonInstructionLists.Ilist_9C06);
+            InstallDraygonInstruction(state.Arms!, DraygonInstructionProgramDefinitions.ArmsFacingRightNearSwoopApex);
 
         body.YPosition = state.SwoopYPositions[pathIndex];
         body.VariableB = unchecked((ushort)(body.VariableB - 4));
@@ -438,7 +445,7 @@ public sealed partial class RoomEnemySystem
         if ((uint)pathIndex >= state.SwoopYPositions.Length)
             throw new InvalidDataException($"Draygon ascent path index {pathIndex} is outside WRAM.");
         if (body.VariableB == 0x0068)
-            InstallDraygonInstruction(state.Arms!, DraygonInstructionLists.Ilist_9BDA);
+            InstallDraygonInstruction(state.Arms!, DraygonInstructionProgramDefinitions.ArmsFacingRightIdle);
 
         body.YPosition = state.SwoopYPositions[pathIndex];
         body.VariableB = unchecked((ushort)(body.VariableB + 4));
@@ -473,7 +480,7 @@ public sealed partial class RoomEnemySystem
         state.Body.VariableD = unchecked((ushort)(velocity >> 16));
         state.Body.VariableE = unchecked((ushort)velocity);
         state.Function = DraygonAiFunction.SwoopLeftDescending;
-        InstallDraygonInstruction(state.Body, DraygonInstructionLists.Ilist_97BB);
+        InstallDraygonInstruction(state.Body, DraygonInstructionProgramDefinitions.BodyFacingLeftReset);
         state.FacingRight = false;
         state.Body.VariableB = state.Body.VariableC;
     }
@@ -491,7 +498,7 @@ public sealed partial class RoomEnemySystem
         if ((uint)pathIndex >= state.SwoopYPositions.Length)
             throw new InvalidDataException($"Draygon descent path index {pathIndex} is outside WRAM.");
         if (body.VariableB == 0x0068)
-            InstallDraygonInstruction(state.Arms!, DraygonInstructionLists.Ilist_9813);
+            InstallDraygonInstruction(state.Arms!, DraygonInstructionProgramDefinitions.ArmsFacingLeftNearSwoopApex);
 
         body.YPosition = state.SwoopYPositions[pathIndex];
         body.VariableB = unchecked((ushort)(body.VariableB - 4));
@@ -541,7 +548,7 @@ public sealed partial class RoomEnemySystem
         if ((uint)pathIndex >= state.SwoopYPositions.Length)
             throw new InvalidDataException($"Draygon ascent path index {pathIndex} is outside WRAM.");
         if (body.VariableB == 0x0068)
-            InstallDraygonInstruction(state.Arms!, DraygonInstructionLists.Ilist_97E7);
+            InstallDraygonInstruction(state.Arms!, DraygonInstructionProgramDefinitions.ArmsFacingLeftIdle);
 
         body.YPosition = state.SwoopYPositions[pathIndex];
         body.VariableB = unchecked((ushort)(body.VariableB + 4));
@@ -602,15 +609,15 @@ public sealed partial class RoomEnemySystem
         state.GoopYOscillationAngle = 0;
         // Retail's leftward setup briefly requests the right-facing apex arm list before
         // the body reset opcode replaces all four lists. Preserve the literal write.
-        InstallDraygonInstruction(state.Arms!, DraygonInstructionLists.Ilist_9C06);
+        InstallDraygonInstruction(state.Arms!, DraygonInstructionProgramDefinitions.ArmsFacingRightNearSwoopApex);
         state.Function = movingRight
             ? DraygonAiFunction.GoopRight
             : DraygonAiFunction.GoopLeft;
         InstallDraygonInstruction(
             body,
             movingRight
-                ? DraygonInstructionLists.Ilist_97D1
-                : DraygonInstructionLists.Ilist_97BB);
+                ? DraygonInstructionProgramDefinitions.BodyFacingRightReset
+                : DraygonInstructionProgramDefinitions.BodyFacingLeftReset);
         state.FacingRight = movingRight;
     }
 
@@ -665,8 +672,8 @@ public sealed partial class RoomEnemySystem
             InstallDraygonInstruction(
                 state.Body,
                 movingRight
-                    ? DraygonInstructionLists.Ilist_9C90
-                    : DraygonInstructionLists.Ilist_98FE);
+                    ? DraygonInstructionProgramDefinitions.BodyFacingRightFireGoop
+                    : DraygonInstructionProgramDefinitions.BodyFacingLeftFireGoop);
         }
 
         MoveDraygonAlongGoopPath(state, movingRight);
@@ -683,8 +690,8 @@ public sealed partial class RoomEnemySystem
         InstallDraygonInstruction(
             state.Arms!,
             movingRight
-                ? DraygonInstructionLists.Ilist_9BDA
-                : DraygonInstructionLists.Ilist_97E7);
+                ? DraygonInstructionProgramDefinitions.ArmsFacingRightIdle
+                : DraygonInstructionProgramDefinitions.ArmsFacingLeftIdle);
         state.Function = movingRight
             ? DraygonAiFunction.GoopRightRecovery
             : DraygonAiFunction.GoopLeftRecovery;
@@ -800,20 +807,20 @@ public sealed partial class RoomEnemySystem
         eye.CurrentInstruction = angle switch
         {
             < 0x20 => facingRight
-                ? DraygonInstructionLists.Ilist_9D5C
-                : DraygonInstructionLists.Ilist_99BA,
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightLookingUp
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftLookingUp,
             < 0x60 => facingRight
-                ? DraygonInstructionLists.Ilist_9D50
-                : DraygonInstructionLists.Ilist_99B4,
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightLookingRight
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftLookingRight,
             < 0xa0 => facingRight
-                ? DraygonInstructionLists.Ilist_9D62
-                : DraygonInstructionLists.Ilist_99C0,
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightLookingDown
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftLookingDown,
             < 0xe0 => facingRight
-                ? DraygonInstructionLists.Ilist_9D56
-                : DraygonInstructionLists.Ilist_99AE,
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightLookingLeft
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftLookingLeft,
             _ => facingRight
-                ? DraygonInstructionLists.Ilist_9D5C
-                : DraygonInstructionLists.Ilist_99BA,
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightLookingUp
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftLookingUp,
         };
         eye.InstructionTimer = 1;
         eye.Timer = 0;
@@ -843,24 +850,24 @@ public sealed partial class RoomEnemySystem
 
         DraygonEnemyState state = _draygon ??
             throw new InvalidDataException("Draygon instruction ran without encounter state.");
-        int bank = slot.Definition.Bank << 16;
         switch (instruction)
         {
             case DraygonCodePointers.Instruction_Draygon_SetInstList_Body_Eye_Tail_Arms:
                 state.Body.CurrentInstruction =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 2)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 2)));
                 state.Eye!.CurrentInstruction =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 4)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 4)));
                 state.Tail!.CurrentInstruction =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 6)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 6)));
                 state.Arms!.CurrentInstruction =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 8)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 8)));
                 state.Body.InstructionTimer = state.Eye.InstructionTimer =
                     state.Tail.InstructionTimer = state.Arms.InstructionTimer = 1;
                 cursor = unchecked((ushort)(cursor + 10));
                 return true;
 
             case DraygonCodePointers.Instruction_Draygon_RoomLoadingInterruptCmd_BeginHUDDraw:
+            case DraygonCodePointers.Instruction_Draygon_RoomLoadingInterruptCmd_BeginHUDDrawDuplicate:
                 state.RoomLoadingIrqCommand = 0x000c;
                 cursor = unchecked((ushort)(cursor + 2));
                 return true;
@@ -868,32 +875,34 @@ public sealed partial class RoomEnemySystem
             case DraygonCodePointers.Instruction_Draygon_EyeFunctionInY:
                 if (state.Eye is null)
                     throw new InvalidDataException("Draygon eye-function opcode ran before eye load.");
-                state.Eye.VariableA = ReadWord(_bus!, bank | unchecked((ushort)(cursor + 2)));
+                state.Eye.VariableA = ReadEnemyInstructionMechanicsWord(
+                    slot, unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
 
             case DraygonCodePointers.Instruction_Draygon_FunctionInY:
-                slot.VariableA = ReadWord(_bus!, bank | unchecked((ushort)(cursor + 2)));
+                slot.VariableA = ReadEnemyInstructionMechanicsWord(
+                    slot, unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
 
             case DraygonCodePointers.Instruction_DraygonBody_DisplaceGraphics:
                 state.BodyGraphicsXDisplacement =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 2)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 2)));
                 state.BodyGraphicsYDisplacement =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 4)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 4)));
                 cursor = unchecked((ushort)(cursor + 6));
                 return true;
 
             case DraygonCodePointers.Instruction_Draygon_QueueSFXInY_Lib2_Max6:
                 state.LastSoundLibrary2 =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 2)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
 
             case DraygonCodePointers.Instruction_Draygon_QueueSFXInY_Lib3_Max6:
                 state.LastSoundLibrary3 =
-                    ReadWord(_bus!, bank | unchecked((ushort)(cursor + 2)));
+                    ReadEnemyInstructionMechanicsWord(slot, unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
 
@@ -918,8 +927,8 @@ public sealed partial class RoomEnemySystem
                 return true;
 
             case DraygonCodePointers.Instruction_Draygon_ParalyseDraygonTailAndArms:
-                InstallDraygonInstruction(state.Tail!, DraygonInstructionLists.Ilist_97B9);
-                InstallDraygonInstruction(state.Arms!, DraygonInstructionLists.Ilist_97B9);
+                InstallDraygonInstruction(state.Tail!, DraygonInstructionProgramDefinitions.Sleep);
+                InstallDraygonInstruction(state.Arms!, DraygonInstructionProgramDefinitions.Sleep);
                 cursor = unchecked((ushort)(cursor + 2));
                 return true;
 
@@ -930,9 +939,9 @@ public sealed partial class RoomEnemySystem
                 return true;
 
             case DraygonCodePointers.Instruction_Draygon_BodyFunctionInY:
-                state.Function = (DraygonAiFunction)ReadWord(
-                    _bus!,
-                    bank | unchecked((ushort)(cursor + 2)));
+                state.Function = (DraygonAiFunction)ReadEnemyInstructionMechanicsWord(
+                    slot,
+                    unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
 

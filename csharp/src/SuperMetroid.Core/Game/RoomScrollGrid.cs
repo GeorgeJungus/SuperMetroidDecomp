@@ -41,20 +41,25 @@ public sealed class RoomScrollGrid
     /// </summary>
     public ReadOnlySpan<byte> Storage => _cells;
 
-    /// <summary>Loads an explicit bank-$8F scroll table and mirrors it into authentic WRAM.</summary>
-    public static RoomScrollGrid LoadExplicit(
+    /// <summary>Installs an application-owned copy of the native 50-byte scroll allocation.</summary>
+    public static RoomScrollGrid LoadCompiled(
         ISnesAddressSpace bus,
-        int sourceAddress,
+        ReadOnlySpan<byte> storage,
         int widthInScreens,
         int heightInScreens)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        SnesAddress source = SnesAddress.FromBusAddress(sourceAddress);
+        if (storage.Length != StorageByteCount)
+        {
+            throw new ArgumentException(
+                $"Compiled room scroll storage must contain exactly {StorageByteCount} bytes.",
+                nameof(storage));
+        }
 
         var grid = new RoomScrollGrid(bus, widthInScreens, heightInScreens);
         for (int index = 0; index < StorageByteCount; index++)
         {
-            byte value = bus.ReadByte((int)source.AddWithinBank(index));
+            byte value = storage[index];
             grid._cells[index] = value;
             bus.WriteByte(WorkRamAddress + index, value);
         }
@@ -62,9 +67,6 @@ public sealed class RoomScrollGrid
         return grid;
     }
 
-    /// <summary>Loads Landing Site's 9x5 table beginning at ROM <c>$8F:9283</c>.</summary>
-    public static RoomScrollGrid LoadLandingSite(ISnesAddressSpace bus) =>
-        LoadExplicit(bus, LandingSiteRomAddress, widthInScreens: 9, heightInScreens: 5);
 
     /// <summary>
     /// Builds the implicit scroll table used when a room state's scroll word is nonnegative.
@@ -123,7 +125,9 @@ public sealed class RoomScrollGrid
             throw new ArgumentOutOfRangeException(nameof(index));
         return index < StorageByteCount
             ? _cells[index]
-            : _bus.ReadByte(WorkRamAddress + index);
+            : (_bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Native scroll edge reads require WRAM."))
+                .ReadWorkRamByte(WorkRamAddress + index);
     }
 
     /// <summary>

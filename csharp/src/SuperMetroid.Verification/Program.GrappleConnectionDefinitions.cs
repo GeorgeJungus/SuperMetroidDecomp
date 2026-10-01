@@ -11,11 +11,9 @@ internal static partial class Program
     private static void VerifyGrappleConnectionDefinitions(SuperMetroidAddressSpace rom)
     {
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
-        var read = typeof(SamusGrappleMovement).GetMethod("ReadConnectionRecord", BindingFlags.NonPublic | BindingFlags.Static)!
-            .CreateDelegate<Func<ISnesAddressSpace, int, (ushort Function, ushort Handler)>>();
         var guard = new GrappleConnectionReadGuard(rom);
         // All three table bases and every serialized direction byte, including native
-        // reads into the next authored table. Unaligned reads retain the old fallback.
+        // reads into the next authored table. Other addresses fail explicitly.
         int compiled = 0;
         foreach (int table in new[] { 0x9bc3c6, 0x9bc3ee, 0x9bc416 })
         for (int direction = 0; direction <= byte.MaxValue; direction++)
@@ -23,18 +21,25 @@ internal static partial class Program
         {
             int address = table + direction * 4 + alignment;
             bool authored = address < 0x9bc43e && alignment == 0;
-            guard.ForbidReads = authored;
-            AssertEqual(authored, GrappleConnectionDefinitions.TryResolveConnection(address, out var entry), "Connection authored/address boundary");
-            var expected = (Word(address), Word(address + 2));
-            if (authored) { AssertEqual(expected, entry, "Both native connection words"); compiled++; }
-            AssertEqual(expected, read(guard, address), "Actual connection record reader");
+            if (authored)
+            {
+                AssertEqual((Word(address), Word(address + 2)), GrappleConnectionDefinitions.ResolveConnection(address),
+                    "Both native connection words");
+                compiled++;
+            }
+            else
+            {
+                AssertThrows<InvalidDataException>(
+                    () => GrappleConnectionDefinitions.ResolveConnection(address),
+                    "Unknown or unaligned connection address fails instead of reading adjacent ROM");
+            }
         }
         AssertEqual(60, compiled, "Default 30 + vertical 20 + crouching 10 authored reads");
         guard.ForbidReads = true;
         VerifyGrappleConnectionDispatch(rom);
         VerifyGrappleSpecialConnections(rom, guard);
         VerifyGrappleCancellationAndDrop(rom);
-        Console.WriteLine("Grapple connection definitions: 100 native words and 48 policy bytes, 3072 aligned/unaligned reads, real connection/angle/cancel/drop dispatch pass with migrated reads forbidden.");
+        Console.WriteLine("Grapple connection definitions: 100 native words and 48 policy bytes, 3072 address classifications with loud non-catalog rejection, and real connection/angle/cancel/drop dispatch pass with migrated reads forbidden.");
     }
 
     private static void VerifyGrappleConnectionDispatch(SuperMetroidAddressSpace rom)
@@ -50,8 +55,11 @@ internal static partial class Program
         for (int vertical = 0; vertical < 3; vertical++)
         foreach (bool enemy in new[] { false, true })
         {
-            metadata.Movement = movement; metadata.Direction = direction;
-            samus.Pose = SamusPoseIds.FacingRightNormalPose;
+            int sourcePose = Enumerable.Range(0, 253).FirstOrDefault(pose =>
+                rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 1) == movement, -1);
+            if (sourcePose < 0) continue; // Native unused movement $0C has no authored pose.
+            metadata.SourcePose = samus.Pose = (byte)sourcePose;
+            metadata.Direction = direction;
             samus.XPosition = samus.YPosition = 512;
             samus.Kinematics.YSpeed = vertical == 1 ? (ushort)1 : (ushort)0;
             samus.Kinematics.YSubspeed = vertical == 2 ? (ushort)1 : (ushort)0;
@@ -65,7 +73,7 @@ internal static partial class Program
             if (movement == 26)
             {
                 AssertEqual(GrapplePhase.ConnectedLocked, g.Phase, "Draygon bypass phase");
-                AssertEqual(SamusPoseIds.FacingRightNormalPose, samus.Pose, "Draygon retains held body pose");
+                AssertEqual(metadata.SourcePose, samus.Pose, "Draygon retains held body pose");
                 AssertEqual(512, samus.XPosition, "Draygon retains body position");
                 continue;
             }
@@ -140,22 +148,33 @@ internal static partial class Program
             .CreateDelegate<Func<ISnesAddressSpace, RoomLevelData, SamusState, ushort, GrappleMovementResult?>>();
         var drop = typeof(SamusGrappleMovement).GetMethod("SelectDroppedPose", BindingFlags.NonPublic | BindingFlags.Static)!
             .CreateDelegate<Func<ISnesAddressSpace, SamusState, byte>>();
-        var metadata = new GrappleFiringReadGuard(rom);
-        var guard = new GrappleConnectionReadGuard(metadata);
+        // Exercise only combinations owned by actual pose records. Older coverage routed
+        // invented movement/aim pairs through pose $FD and rewrote the adjacent executable
+        // bytes in a fake bus; that did not represent a cartridge-reachable state.
+        var guard = new GrappleConnectionReadGuard(rom);
         var empty = CreateRoom(64, 64, new ushort[4096], new byte[4096]);
         var samus = new SamusState { Pose = SamusPoseIds.FacingRightNormalPose, XPosition = 512, YPosition = 512 };
         for (byte movement = 0; movement < 28; movement++)
-        foreach (byte direction in new byte[] { 2, 1, 0xff })
+        {
+            bool banned = rom.ReadByte(0x9bb8b8 + movement) != 0;
+            AssertEqual(banned, GrappleConnectionDefinitions.CancelsFiring((SamusMovementType)movement), "Every native cancellation byte");
+        }
+
+        for (byte movement = 0; movement < 28; movement++)
+        foreach (int sourcePose in Enumerable.Range(0, 253).Where(pose =>
+            rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 1) == movement))
         foreach (ushort timer in new ushort[] { 0, 1, 2, 9, 10, ushort.MaxValue })
         {
             bool banned = rom.ReadByte(0x9bb8b8 + movement) != 0;
-            AssertEqual(banned, GrappleConnectionDefinitions.CancelsFiring((SamusMovementType)movement), "Native cancellation byte");
-            metadata.Movement = movement; metadata.Direction = direction;
+            byte direction = rom.ReadByte(
+                SamusMovementRomData.Poses.Definitions + sourcePose * 8 + 3);
+            samus.Pose = (byte)sourcePose;
             samus.Grapple.Phase = GrapplePhase.Firing; samus.Grapple.FireDirection = 2;
             samus.Grapple.PoseChangeAutoFireTimer = timer;
             samus.LiquidPhysics.BeginFrameSoundRequests();
             var result = cancel(guard, empty, samus, 0);
-            bool cancelled = banned || direction == 0xff || (direction != 2 && timer <= 1);
+            bool invalidDirection = (direction & 0xf0) != 0;
+            bool cancelled = banned || invalidDirection || (direction != 2 && timer <= 1);
             AssertEqual(cancelled ? GrapplePhase.Inactive : GrapplePhase.Firing, samus.Grapple.Phase, "Actual cancellation/refire phase");
             AssertEqual(!cancelled && direction == 2, !result.HasValue, "Unchanged aim retains current dispatch");
             AssertEqual(cancelled ? 0 : direction != 2 ? 10 : Math.Max(0, timer - 1), samus.Grapple.PoseChangeAutoFireTimer, "Cancellation/refire timer ordering");
@@ -163,15 +182,21 @@ internal static partial class Program
         for (byte direction = 0; direction < 10; direction++)
         for (int radius = 0; radius <= ushort.MaxValue; radius++)
         {
-            metadata.Direction = direction; samus.Kinematics.YRadius = (ushort)radius;
+            int sourcePose = Enumerable.Range(0, 253).First(pose =>
+                rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction &&
+                pose is not (SamusPoseIds.GrappleSwingRightPose or SamusPoseIds.GrappleSwingLeftPose));
+            samus.Pose = (byte)sourcePose;
+            samus.Kinematics.YRadius = (ushort)radius;
             AssertEqual(rom.ReadByte((radius < 17 ? 0x9bc9c4 : 0x9bc9ba) + direction), drop(guard, samus), "Actual directional drop at every radius");
         }
-        foreach (bool left in new[] { false, true })
-        for (int direction = 10; direction <= byte.MaxValue; direction++)
+        foreach (int sourcePose in Enumerable.Range(0, 253).Where(pose =>
+            rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 3) >= 10 &&
+            pose is not (SamusPoseIds.GrappleSwingRightPose or SamusPoseIds.GrappleSwingLeftPose)))
         foreach (ushort radius in new ushort[] { 0, 16, 17, ushort.MaxValue })
         {
-            metadata.SourcePose = samus.Pose = left ? SamusPoseIds.FacingLeftNormalPose : SamusPoseIds.FacingRightNormalPose;
-            metadata.Direction = (byte)direction; samus.Kinematics.YRadius = radius;
+            samus.Pose = (byte)sourcePose;
+            samus.Kinematics.YRadius = radius;
+            bool left = SamusState.IsFacingLeft(rom, (byte)sourcePose);
             int expected = radius < 17 ? (left ? 0x28 : 0x27) : (left ? 2 : 1);
             AssertEqual(expected, drop(guard, samus), "Non-fireable drop direction retains facing fallback");
         }
@@ -184,9 +209,11 @@ internal static partial class Program
         }
     }
 
-    private sealed class GrappleConnectionReadGuard(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class GrappleConnectionReadGuard(ISnesAddressSpace source) : ISnesAddressSpace, IImportCartridgeSource
     {
         public bool ForbidReads = true;
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address)
         {
             if (ForbidReads && (address is >= 0x9bb8b8 and < 0x9bb8d4 or >= 0x9bc3c6 and < 0x9bc48e or >= 0x9bc9ba and < 0x9bc9ce))

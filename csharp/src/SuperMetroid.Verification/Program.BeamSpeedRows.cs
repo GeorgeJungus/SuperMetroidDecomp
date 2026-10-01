@@ -7,7 +7,9 @@ internal static partial class Program
 {
     private static void VerifyBeamSpeedRows()
     {
-        var retail = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        byte AimPose(byte direction) => (byte)Enumerable.Range(0, 253).First(pose =>
+            retail.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction);
         var room = new RoomLevelData(16, 16, new ushort[256], new byte[256],
             new ushort[256], new byte[8]);
         for (ushort combination = 0; combination < 12; combination++)
@@ -15,8 +17,7 @@ internal static partial class Program
         {
             // Mechanics now use compiled native rows, not editable presentation data.
             var bus = new BeamSpeedRowAddressSpace(retail);
-            bus.WriteByte(SamusMovementRomData.Poses.Definitions + 8 + 3, direction);
-            var samus = new SamusState { Pose = 1, XPosition = 128, YPosition = 128,
+            var samus = new SamusState { Pose = AimPose(direction), XPosition = 128, YPosition = 128,
                 EquippedBeams = combination };
             var projectiles = new SamusProjectileSystem();
             var result = projectiles.StepFrame(bus, room, samus, (ushort)SnesButton.X,
@@ -37,11 +38,12 @@ internal static partial class Program
         ushort Word(int address) => (ushort)(retail.ReadByte(address) | retail.ReadByte(address + 1) << 8);
         var guarded = new BeamSpeedRowAddressSpace(retail);
         for (int address = 0x90c2d1; address < 0x90c37b; address += 2)
-            AssertEqual(Word(address), SamusProjectileMotionDefinitions.ReadWord(guarded, address),
+            AssertEqual(Word(address), SamusProjectileMotionDefinitions.ReadWord(address),
                 "All 85 compiled motion words match the pinned ROM without authored reads");
-        for (int address = 0x90c2b0; address < 0x90c3a0; address++)
-            AssertEqual(Word(address), SamusProjectileMotionDefinitions.ReadWord(retail, address),
-                "Exact-address dispatch preserves neighboring and unaligned word reads");
+        foreach (int address in new[] { 0x908000, 0x90c2d0, 0x90c2d2, 0x90c37b, 0x90ffff })
+            AssertThrows<InvalidDataException>(
+                () => SamusProjectileMotionDefinitions.ReadWord(address),
+                "Unknown or unaligned projectile motion address fails instead of reading adjacent ROM");
         for (ushort combination = 0; combination < 16; combination++)
         for (ushort direction = 0; direction < 10; direction++)
         {
@@ -58,8 +60,7 @@ internal static partial class Program
         for (byte direction = 0; direction < 10; direction++)
         {
             var bus = new BeamSpeedRowAddressSpace(retail);
-            bus.WriteByte(SamusMovementRomData.Poses.Definitions + 8 + 3, direction);
-            var samus = new SamusState { Pose = 1, XPosition = 128, YPosition = 128,
+            var samus = new SamusState { Pose = AimPose(direction), XPosition = 128, YPosition = 128,
                 SelectedHudItem = weapon, Missiles = 10, SuperMissiles = 10 };
             var projectiles = new SamusProjectileSystem();
             var bombs = new SamusBombProjectileSystem();
@@ -94,16 +95,23 @@ internal static partial class Program
                 AssertEqual(y, ((uint)owner.YPosition << 16) | owner.YSubposition, "Missile Y trajectory retains fixed-point carry");
             }
         }
-        Console.WriteLine("Projectile motion definitions: 85 native words, neighboring/unaligned reads, 120 beam launches, 160 indexed initializations and 120 missile trajectory frames pass with motion ROM reads forbidden.");
+        Console.WriteLine("Projectile motion definitions: 85 native words, loud non-catalog rejection, 120 beam launches, 160 indexed initializations and 120 missile trajectory frames pass with motion ROM reads forbidden.");
     }
 
-    private sealed class BeamSpeedRowAddressSpace(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class BeamSpeedRowAddressSpace(ISnesAddressSpace source) : ISnesAddressSpace,
+        ISnesMutableMemory, IImportCartridgeSource
     {
+        public byte ReadWorkRamByte(int address) => ReadByte(address);
+        public byte ReadSaveRamByte(int address) => ReadByte(address);
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         private readonly Dictionary<int, byte> _overrides = new();
         public byte ReadByte(int address)
         {
-            if (address is >= 0x90c2d1 and < 0x90c37b)
-                throw new InvalidOperationException($"Compiled projectile motion unexpectedly reads ROM ${address:X6}.");
+            if (address is >= 0x90c2d1 and < 0x90c37b or
+                >= SamusBeamPreInstructionCodes.UnchargedTable and < SamusBeamPreInstructionCodes.UnchargedTable + 32 or
+                >= SamusBeamPreInstructionCodes.ChargedTable and < SamusBeamPreInstructionCodes.ChargedTable + 32)
+                throw new InvalidOperationException($"Compiled projectile mechanics unexpectedly read ROM ${address:X6}.");
             return _overrides.TryGetValue(address, out byte value) ? value : source.ReadByte(address);
         }
         public void WriteByte(int address, byte value) => _overrides[address] = value;

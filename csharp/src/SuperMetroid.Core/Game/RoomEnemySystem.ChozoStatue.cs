@@ -78,12 +78,7 @@ public readonly record struct ChozoStatuePlmRequest(
 public sealed partial class RoomEnemySystem
 {
     private const ushort N00bTubeCracksDefinition = 0xf0bf;
-    private const ushort ChozoStatueDefinition = 0xf0ff;
 
-    private const ushort LowerNorfairChozoInstructionList = 0xe39d;
-    private const ushort LowerNorfairChozoActiveInstructionList = 0xe3a7;
-    private const ushort WreckedShipChozoInstructionList = 0xe457;
-    private const ushort WreckedShipChozoActiveInstructionList = 0xe461;
     private const ushort EmptyBankAaSpritemap = 0x804d;
 
     private readonly ChozoStatueState?[] _chozoStatueStates =
@@ -103,11 +98,11 @@ public sealed partial class RoomEnemySystem
         _chozoStatuePlmRequests;
 
     /// <summary>Consumes each published request once through the shared bank-$84 slot allocator.</summary>
-    public void ApplyPendingChozoStatuePlms(ISnesAddressSpace bus, RoomLevelData level, RoomPlmSystem plms)
+    public void ApplyPendingChozoStatuePlms(RoomLevelData level, RoomPlmSystem plms)
     {
         while (_chozoStatuePlmRequests.Count != 0)
         {
-            plms.TrySpawnChozoStatuePlm(bus, level, _chozoStatuePlmRequests[0]);
+            plms.TrySpawnChozoStatuePlm(level, _chozoStatuePlmRequests[0]);
             _chozoStatuePlmRequests.RemoveAt(0);
         }
     }
@@ -149,12 +144,8 @@ public sealed partial class RoomEnemySystem
     /// </summary>
     private void InitializeN00bTubeCracks()
     {
-        for (int color = 0; color < 32; color++)
-        {
-            _cgram!.SetColor(
-                144 + color,
-                ReadWord(_bus!, EnemyRomTablePointers.ChozoStatue.PaletteWords + color * 2));
-        }
+        (TileArtwork?.ChozoAndTubeColors ?? throw new InvalidDataException(
+            "Tube crack colors require installed artwork.")).ApplyTubeCracks(_cgram!);
     }
 
     /// <summary>Ports $AA:E725-$E7A1 for both shipped parameter-two variants.</summary>
@@ -191,26 +182,27 @@ public sealed partial class RoomEnemySystem
 
         if (statue.Parameter2 == 0)
         {
-            statue.CurrentInstruction = WreckedShipChozoInstructionList;
-            LoadChozoStatuePalette(rowNineSource: 0xaae31d, rowTenSource: 0xaae33d);
+            statue.CurrentInstruction =
+                ChozoStatueInstructionProgramDefinitions.WreckedShipInitial;
+            LoadChozoStatuePalette(wreckedShip: true);
             PublishHardcodedChozoPlm(ChozoStatuePlmRomData.WreckedShipHand, blockX: 0x4a, blockY: 0x17);
             PublishHardcodedChozoPlm(ChozoStatuePlmRomData.BlockSlopeAccess, blockX: 0x17, blockY: 0x1d);
         }
         else
         {
-            statue.CurrentInstruction = LowerNorfairChozoInstructionList;
-            LoadChozoStatuePalette(rowNineSource: 0xaae35d, rowTenSource: 0xaae37d);
+            statue.CurrentInstruction =
+                ChozoStatueInstructionProgramDefinitions.LowerNorfairInitial;
+            LoadChozoStatuePalette(wreckedShip: false);
             PublishHardcodedChozoPlm(ChozoStatuePlmRomData.LowerNorfairHand, blockX: 0x0c, blockY: 0x1d);
         }
     }
 
-    private void LoadChozoStatuePalette(int rowNineSource, int rowTenSource)
+    private void LoadChozoStatuePalette(bool wreckedShip)
     {
-        for (int color = 0; color < 16; color++)
-        {
-            _cgram!.SetColor(144 + color, ReadWord(_bus!, rowNineSource + color * 2));
-            _cgram.SetColor(160 + color, ReadWord(_bus!, rowTenSource + color * 2));
-        }
+        var colors = TileArtwork?.ChozoAndTubeColors ?? throw new InvalidDataException(
+            "Chozo statue colors require installed artwork.");
+        if (wreckedShip) colors.ApplyWreckedShip(_cgram!);
+        else colors.ApplyLowerNorfair(_cgram!);
     }
 
     /// <summary>
@@ -223,7 +215,7 @@ public sealed partial class RoomEnemySystem
         ArgumentNullException.ThrowIfNull(level);
         EnsureLoaded();
         RoomEnemySlot statue = _slots[0];
-        if (statue.EnemyDefinitionPointer != ChozoStatueDefinition)
+        if (statue.EnemyDefinitionPointer != ChozoStatueEnemyDefinitions.EnemyDefinitionPointer)
             throw new InvalidOperationException("Chozo hand trigger requires statue $F0FF in enemy slot zero.");
 
         int triggerBlockX = statue.Parameter2 == 0 ? 0x4a : ChozoStatuePlmRomData.LowerNorfairTriggerX;
@@ -275,7 +267,8 @@ public sealed partial class RoomEnemySystem
             case ChozoStatuePreInstruction.WaitForLowerNorfairHandTrigger:
                 if (statue.Parameter1 != 0)
                 {
-                    statue.CurrentInstruction = LowerNorfairChozoActiveInstructionList;
+                    statue.CurrentInstruction =
+                        ChozoStatueInstructionProgramDefinitions.LowerNorfairActivated;
                     statue.InstructionTimer = 1;
                 }
                 return;
@@ -283,7 +276,8 @@ public sealed partial class RoomEnemySystem
             case ChozoStatuePreInstruction.WaitForWreckedShipHandTrigger:
                 if (RequireAreaBossDefeated() && statue.Parameter1 != 0)
                 {
-                    statue.CurrentInstruction = WreckedShipChozoActiveInstructionList;
+                    statue.CurrentInstruction =
+                        ChozoStatueInstructionProgramDefinitions.WreckedShipActivated;
                     statue.InstructionTimer = 1;
                     state.VariableA = unchecked((ushort)-256);
                     state.VariableB = 256;
@@ -304,7 +298,7 @@ public sealed partial class RoomEnemySystem
         ushort opcode,
         ref ushort cursor)
     {
-        if (statue.EnemyDefinitionPointer != ChozoStatueDefinition)
+        if (statue.EnemyDefinitionPointer != ChozoStatueEnemyDefinitions.EnemyDefinitionPointer)
             return false;
 
         ChozoStatueState state = RequireChozoStatueState(statue);
@@ -384,8 +378,9 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private ushort ReadChozoInstructionOperand(ushort cursor) =>
-        ReadWord(_bus!, 0xaa0000 | unchecked((ushort)(cursor + 2)));
+    private static ushort ReadChozoInstructionOperand(ushort cursor) =>
+        ChozoStatueInstructionProgramDefinitions.ReadMechanicsWord(
+            unchecked((ushort)(cursor + 2)));
 
     private void ProcessChozoStatueMovement(
         RoomEnemySlot statue,

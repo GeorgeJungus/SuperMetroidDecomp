@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Game;
 
@@ -76,11 +77,6 @@ public sealed class RoomSpriteObjectSlot
 public sealed partial class RoomEnemySystem
 {
     private const int RoomSpriteObjectSlotCount = 32;
-    private const int RoomSpriteObjectInstructionTable = 0xb4bda8;
-    private const ushort SpriteObjectRepeatLastInstruction = 0xbcf0;
-    private const ushort SpriteObjectTerminateInstruction = 0xbd07;
-    private const ushort SpriteObjectGotoInstruction = 0xbd12;
-
     private readonly RoomSpriteObjectSlot[] _roomSpriteObjects =
         Enumerable.Range(0, RoomSpriteObjectSlotCount)
             .Select(index => new RoomSpriteObjectSlot(index))
@@ -122,9 +118,7 @@ public sealed partial class RoomEnemySystem
             slot.XPosition = x;
             slot.YPosition = y;
             slot.GraphicsIndex = graphicsIndex;
-            slot.InstructionPointer = ReadWord(
-                _bus!,
-                RoomSpriteObjectInstructionTable + (ushort)kind * 2);
+            slot.InstructionPointer = RoomSpriteObjectDefinitions.InstructionPointer(kind);
             LoadRoomSpriteObjectFrame(slot);
             return slot;
         }
@@ -155,9 +149,9 @@ public sealed partial class RoomEnemySystem
                 continue;
 
             slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer + 4));
-            ushort durationOrOpcode = ReadWord(
-                _bus!,
-                0xb40000 | slot.InstructionPointer);
+            ushort durationOrOpcode =
+                RoomSpriteObjectInstructionProgramDefinitions.ReadMechanicsWord(
+                    slot.InstructionPointer);
             if (IsNegative16(durationOrOpcode))
             {
                 slot.InstructionTimer = durationOrOpcode;
@@ -170,32 +164,32 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void ProcessRoomSpriteObjectOpcode(RoomSpriteObjectSlot slot)
+    private static void ProcessRoomSpriteObjectOpcode(RoomSpriteObjectSlot slot)
     {
         switch (slot.InstructionTimer)
         {
-            case SpriteObjectRepeatLastInstruction:
+            case RoomSpriteObjectInstructionProgramDefinitions.RepeatLast:
                 // Repeat-last backs up to the timed record that preceded the opcode and
                 // pins its timer at $7FFF. Its already selected spritemap remains visible.
                 slot.InstructionPointer = unchecked((ushort)(slot.InstructionPointer - 4));
                 slot.InstructionTimer = 0x7fff;
                 return;
 
-            case SpriteObjectTerminateInstruction:
+            case RoomSpriteObjectInstructionProgramDefinitions.Terminate:
                 slot.Clear();
                 return;
 
-            case SpriteObjectGotoInstruction:
-                slot.InstructionPointer = ReadWord(
-                    _bus!,
-                    0xb40000 | unchecked((ushort)(slot.InstructionPointer + 2)));
+            case RoomSpriteObjectInstructionProgramDefinitions.Goto:
+                slot.InstructionPointer =
+                    RoomSpriteObjectInstructionProgramDefinitions.ReadMechanicsWord(
+                        unchecked((ushort)(slot.InstructionPointer + 2)));
                 // `$B4:BD12` installs the destination's first word as the timer and returns.
                 // Usually that word is a duration, but preserving an opcode destination lets
                 // the ordinary next-frame dispatcher handle chained control records exactly
                 // as cartridge data specifies instead of assuming every Goto targets art.
-                slot.InstructionTimer = ReadWord(
-                    _bus!,
-                    0xb40000 | slot.InstructionPointer);
+                slot.InstructionTimer =
+                    RoomSpriteObjectInstructionProgramDefinitions.ReadMechanicsWord(
+                        slot.InstructionPointer);
                 if (!IsNegative16(slot.InstructionTimer))
                     LoadRoomSpriteObjectFrame(slot);
                 return;
@@ -207,9 +201,10 @@ public sealed partial class RoomEnemySystem
         }
     }
 
-    private void LoadRoomSpriteObjectFrame(RoomSpriteObjectSlot slot)
+    private static void LoadRoomSpriteObjectFrame(RoomSpriteObjectSlot slot)
     {
-        ushort duration = ReadWord(_bus!, 0xb40000 | slot.InstructionPointer);
+        ushort duration = RoomSpriteObjectInstructionProgramDefinitions.ReadMechanicsWord(
+            slot.InstructionPointer);
         if (duration == 0 || IsNegative16(duration))
         {
             throw new InvalidDataException(
@@ -218,9 +213,8 @@ public sealed partial class RoomEnemySystem
         }
 
         slot.InstructionTimer = duration;
-        slot.SpritemapPointer = ReadWord(
-            _bus!,
-            0xb40000 | unchecked((ushort)(slot.InstructionPointer + 2)));
+        ushort operand = unchecked((ushort)(slot.InstructionPointer + 2));
+        slot.SpritemapPointer = RoomSpriteObjectVisualDefinitions.FrameAt(operand);
     }
 
     /// <summary>Ports <c>DrawSpriteObjects</c> at <c>$B4:BD32</c>.</summary>
@@ -245,15 +239,21 @@ public sealed partial class RoomEnemySystem
                 continue;
             }
 
-            oam.AddEnemySpritemap(
-                _bus!,
-                bank: 0xb4,
-                slot.SpritemapPointer,
-                screenX,
-                screenY,
-                paletteBits: new SnesObjAttributeWord(slot.GraphicsIndex).PaletteBits,
-                baseTileIndex: unchecked((ushort)
-                    new SnesObjAttributeWord(slot.GraphicsIndex).TileNumber));
+            ushort paletteBits = new SnesObjAttributeWord(slot.GraphicsIndex).PaletteBits;
+            ushort baseTileIndex = unchecked((ushort)
+                new SnesObjAttributeWord(slot.GraphicsIndex).TileNumber);
+            var spritemaps = TileArtwork?.Spritemaps ?? throw new InvalidOperationException(
+                "Room sprite objects require installed sprite artwork.");
+            if (!spritemaps.TryGetDisplay(
+                    RoomSpriteObjectVisualDefinitions.Bank, slot.SpritemapPointer,
+                    out ReadOnlyMemory<EnemySpritemapPart> installed))
+            {
+                throw new InvalidDataException(
+                    $"Installed room sprite-object artwork lacks " +
+                    $"$B4:{slot.SpritemapPointer:X4} for {slot.Kind}.");
+            }
+            oam.AddEnemySpritemap(installed.Span, screenX, screenY,
+                paletteBits, baseTileIndex);
         }
     }
 }

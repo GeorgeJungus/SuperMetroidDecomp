@@ -1,19 +1,20 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>Executes the sixteen queued transfers issued by the reward landing actor.</summary>
 internal sealed class EndingRewardGraphicsUpload
 {
-    private readonly ISnesAddressSpace bus;
-    private readonly byte[] graphics;
+    private byte[] graphics;
+    private int completedChunks;
 
-    public EndingRewardGraphicsUpload(ISnesAddressSpace bus)
+    public EndingRewardGraphicsUpload(ISnesAddressSpace bus,
+        EndingRewardIconArtwork? artwork = null)
     {
-        this.bus = bus;
-        graphics = RomDataReader.Decompress(bus, EndingCreditsRomData.Assets.PostCreditsMode7Characters,
-            EndingCreditsRomData.Rendering.DecompressionLimit);
+        ArgumentNullException.ThrowIfNull(bus);
+        graphics = (artwork ?? throw new InvalidOperationException(
+            "Ending reward requires installed icon artwork.")).Transfer.ToArray();
         if (graphics.Length < EndingRewardGraphicsUploadDefinitions.SourceBytes)
             throw new InvalidDataException("Post-credits icon graphics do not fill the native WRAM upload range.");
     }
@@ -22,10 +23,22 @@ internal sealed class EndingRewardGraphicsUpload
     {
         if ((uint)index >= EndingRewardJumpDefinitions.UploadCount)
             throw new ArgumentOutOfRangeException(nameof(index));
-        int source = RomDataReader.ReadWordFixedBank(bus,
-            EndingRewardGraphicsUploadDefinitions.SourceTable + index * sizeof(ushort));
-        int destination = RomDataReader.ReadWordFixedBank(bus,
-            EndingRewardGraphicsUploadDefinitions.DestinationTable + index * sizeof(ushort));
+        UploadChunk(vram, index);
+        completedChunks = Math.Max(completedChunks, index + 1);
+    }
+
+    /// <summary>Restores already-queued chunks without advancing the native actor.</summary>
+    public void BindArtwork(EndingRewardIconArtwork artwork, SnesVram vram)
+    {
+        graphics = artwork?.Transfer.ToArray() ?? throw new ArgumentNullException(nameof(artwork));
+        for (int index = 0; index < completedChunks; index++)
+            UploadChunk(vram, index);
+    }
+
+    private void UploadChunk(SnesVram vram, int index)
+    {
+        int source = EndingRewardGraphicsUploadDefinitions.SourceWord(index);
+        int destination = EndingRewardGraphicsUploadDefinitions.DestinationWord(index);
         // The queued transfer writes both VRAM ports with increment-after-high.
         // These bytes already contain the interleaved Mode-7 map/character data.
         vram.LoadBytes(destination * sizeof(ushort), graphics.AsSpan(

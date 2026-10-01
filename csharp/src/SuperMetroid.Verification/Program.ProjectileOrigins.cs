@@ -44,7 +44,7 @@ internal static partial class Program
         foreach (bool running in new[] { false, true })
         for (ushort direction = 0; direction < 16; direction++)
         {
-            var actual = SamusProjectileOriginDefinitions.Read(bus, running, direction);
+            var actual = SamusProjectileOriginDefinitions.Read(running, direction);
             AssertEqual((Word((running ? 0x90c22c : 0x90c204) + direction * 2),
                 Word((running ? 0x90c240 : 0x90c218) + direction * 2)), actual,
                 "Forty native origin words and cross-row/cooldown overreads");
@@ -52,8 +52,10 @@ internal static partial class Program
         Console.WriteLine("Projectile origins: forty native words and 343872 real position initializations cover all direction words, every pose, coordinate boundaries and adjacent cooldown reads with authored reads forbidden.");
     }
 
-    private sealed class ProjectileOriginReadGuard(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class ProjectileOriginReadGuard(ISnesAddressSpace source) : ISnesAddressSpace, IImportCartridgeSource
     {
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address)
         {
             if (address is >= 0x90c204 and < 0x90c28f)

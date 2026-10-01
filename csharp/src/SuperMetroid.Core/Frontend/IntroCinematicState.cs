@@ -4,7 +4,6 @@ using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rom;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Frontend;
@@ -19,6 +18,114 @@ namespace SuperMetroid.Core.Frontend;
 /// </remarks>
 public sealed partial class IntroCinematicState
 {
+    /// <summary>Current host appearance; snapshots retain simulation state, not external overrides.</summary>
+    [NonSerialized] private ProjectileTrailCatalog? trailArtwork;
+    [NonSerialized] private bool trailArtworkRefreshPending;
+    public ProjectileTrailCatalog? TrailArtwork
+    {
+        get => trailArtwork;
+        set { trailArtwork = value; trailArtworkRefreshPending = value?.Tiles is not null; }
+    }
+    /// <summary>Current timed-projectile composition selected by the host.</summary>
+    [field: NonSerialized]
+    public ProjectileSpriteCatalog? ProjectileCompositions { get; set; }
+    /// <summary>Host-owned frame artwork for the Mother Brain flashback projectile slots.</summary>
+    public ProjectileFrameBindingCatalog? ProjectileFrameBindings
+    {
+        get => flashbackProjectiles.FrameBindings;
+        set => flashbackProjectiles.FrameBindings = value;
+    }
+    [NonSerialized] private IntroNarrationPresentation? narrationPresentation;
+    [NonSerialized] private IntroFontAtlas? introFont;
+    [NonSerialized] private IntroCinematicArtworkCatalog? characterArtwork;
+    [NonSerialized] private BeamTileCatalog? beamArtwork;
+    [NonSerialized] private SamusBodyArtworkCatalog? samusBodyArtwork;
+    [NonSerialized] private SamusHurtColorCatalog? samusHurtColors;
+    /// <summary>Editable suit-flash colors used by the cinematic's ordinary Samus hurt handler.</summary>
+    public void BindSamusHurtColors(SamusHurtColorCatalog? value) => samusHurtColors = value;
+    /// <summary>Rebinds installed Samus pixels to active and later intro flashbacks.</summary>
+    public void BindSamusBodyArtwork(SamusBodyArtworkCatalog? value)
+    {
+        samusBodyArtwork = value;
+        flashbackSamus?.TileTransfers.BindArtwork(value);
+        babyDiscovery?.Samus.TileTransfers.BindArtwork(value);
+    }
+    /// <summary>Current host-owned narration content; debugger states retain only playback state.</summary>
+    public IntroNarrationPresentation? NarrationPresentation
+    {
+        get => narrationPresentation;
+        set
+        {
+            narrationPresentation = value;
+            objects?.BindNarration(value);
+        }
+    }
+    /// <summary>Current host-owned opening font; restored states must explicitly rebind it.</summary>
+    public void BindIntroFont(IntroFontAtlas? value)
+    {
+        introFont = value;
+        if (value is not null)
+            ApplyIntroFont(value.Transfer.Span);
+    }
+    /// <summary>Rebinds the beam DMA left resident under the opening OBJ sheets.</summary>
+    public void BindBeamArtwork(BeamTileCatalog? value)
+    {
+        beamArtwork = value;
+        if (value is not null)
+            SamusProjectileSystem.LoadBeamTiles(bus, vram, equippedBeams: 0,
+                artwork: value);
+    }
+    /// <summary>Rebinds installed BG and OBJ pixels after restoring emulated state.</summary>
+    public void BindCharacterArtwork(IntroCinematicArtworkCatalog? value)
+    {
+        characterArtwork = value;
+        ceresFlight?.BindArtwork(value?.CeresFlight);
+        if (value is not null)
+        {
+            // A restored fade keeps its current CGRAM/accumulators, but later scene
+            // targets must use the currently selected installed palette.
+            var baseline = new SnesCgram();
+            value.Palette.LoadTo(baseline);
+            baseline.Colors.CopyTo(introPalette);
+            if (Phase == IntroCinematicPhase.WaitForInitialMusicQueue)
+                value.Palette.LoadTo(cgram);
+            if (Phase >= IntroCinematicPhase.WaitForPageOneMusicQueue &&
+                Phase < IntroCinematicPhase.CeresFlight)
+            {
+                // The divider occupies only rows 24-27. Preserve live typewriter
+                // words and caret state in every other row on debugger rebind.
+                value.FinalLine.Words.Span.CopyTo(textTilemap.AsSpan(
+                    IntroCinematicRomData.Text.FinalLineDestinationStart,
+                    IntroCinematicRomData.Text.FinalLineWordCount));
+                vram.ExecuteWordTransfer(value.FinalLine.Words.Span,
+                    (ushort)(IntroCinematicRomData.Layers.NarrationTilemapWord +
+                        IntroCinematicRomData.Text.FinalLineDestinationStart), 1);
+            }
+            vram.LoadBytes(IntroCinematicRomData.Vram.BackgroundCharacterDestinationByte,
+                value.BackgroundCharacters.Transfer.Span);
+            vram.LoadBytes(IntroCinematicRomData.Vram.SamusHeadTilemapDestinationByte,
+                value.PortraitTilemap.Span);
+            // The active eye rectangle overlays the base portrait after its VRAM upload.
+            objects?.BindEyeArtwork(value.EyeFrames);
+            // $8B:A66F replaces the initial BG3 card with live typewriter words
+            // when page one begins. Never overwrite that current state on restore.
+            if (Phase < IntroCinematicPhase.WaitForPageOneMusicQueue)
+                vram.LoadBytes(IntroCinematicRomData.Vram.NarrationTilemapDestinationByte,
+                    value.InitialNarrationTilemap.Span);
+            vram.LoadBytes(IntroCinematicRomData.Vram.BackgroundPagesDestinationByte,
+                value.BackgroundPages.Span);
+            vram.LoadBytes(IntroCinematicRomData.Vram.IntroObjectCharactersDestinationByte,
+                value.IntroObjectCharacters.Transfer.Span);
+            vram.LoadBytes(IntroCinematicRomData.Vram.CinematicObjectCharactersDestinationByte,
+                value.CinematicObjectCharacters.Transfer.Span);
+            // $8B:A3AC uploads beam tiles after the opening OBJ sheets; retain that
+            // overlap without reloading the beam palette over a restored scene palette.
+            SamusProjectileSystem.LoadBeamTiles(bus, vram, equippedBeams: 0,
+                beamArtwork);
+        }
+        else
+            objects?.BindEyeArtwork(null);
+    }
     private const int ScreenWidth = SnesPpuLayout.ScreenWidthPixels;
     private const int ScreenHeight = SnesPpuLayout.ScreenHeightPixels;
 
@@ -38,7 +145,7 @@ public sealed partial class IntroCinematicState
     private readonly SamusBombProjectileSystem flashbackBombProjectiles = new();
     private readonly ushort[] textTilemap =
         new ushort[IntroCinematicRomData.Layers.TextTilemapWordCount];
-    private readonly byte[] japaneseBlankCharacter;
+    private byte[] japaneseBlankCharacter = [];
     private readonly ushort[] introPalette = new ushort[SnesCgram.ColorCount];
     private IntroCinematicObjectSystem? objects;
     private CinematicPaletteFader? paletteFader;
@@ -58,41 +165,35 @@ public sealed partial class IntroCinematicState
     private int timer = 8;
     private int fadeDelay;
 
-    public IntroCinematicState(ISnesAddressSpace bus, CartridgeAudioState? audio = null)
+    public IntroCinematicState(
+        ISnesAddressSpace bus,
+        CartridgeAudioState? audio = null,
+        IntroFontAtlas? introFont = null,
+        IntroCinematicArtworkCatalog? characterArtwork = null,
+        BeamTileCatalog? beamArtwork = null,
+        SamusBodyArtworkCatalog? samusBodyArtwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         this.bus = bus;
         this.audio = audio;
+        this.introFont = introFont ?? throw new InvalidOperationException(
+            "Opening cinematic requires the installed font atlas.");
+        this.characterArtwork = characterArtwork ?? throw new InvalidOperationException(
+            "Opening cinematic requires installed artwork.");
+        this.beamArtwork = beamArtwork;
+        this.samusBodyArtwork = samusBodyArtwork;
         audio?.QueueMusicDelayed8(MusicCommand.Stop);
         audio?.QueueMusicDelayed8(
             MusicCommand.LoadData(IntroCinematicRomData.Music.OpeningDataIndex));
-        cgram.LoadFromBus(bus, IntroCinematicRomData.Assets.Palette);
+        characterArtwork.Palette.LoadTo(cgram);
         cgram.Colors.CopyTo(introPalette);
 
-        byte[] bgCharacters = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.BackgroundCharacters,
-            maximumOutputBytes: IntroCinematicRomData.Vram.BackgroundCharacterBytes);
-        byte[] fontOne = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.FontOne,
-            maximumOutputBytes: IntroCinematicRomData.Vram.FontOneBytes);
-        byte[] samusHeadTilemap = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.SamusHeadTilemap,
-            maximumOutputBytes: IntroCinematicRomData.Vram.SamusHeadTilemapBytes);
-        byte[] bg1Pages = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.BackgroundPageTilemaps,
-            maximumOutputBytes: IntroCinematicRomData.Vram.BackgroundPageTilemapBytes);
-        byte[] introObjects = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.ObjectCharacters,
-            maximumOutputBytes: IntroCinematicRomData.Vram.ObjectCharacterBytes);
-        byte[] firstNarrationTilemap = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.FirstNarrationTilemap,
-            maximumOutputBytes: IntroCinematicRomData.Vram.NarrationTilemapBytes);
+        byte[] bgCharacters = characterArtwork.BackgroundCharacters.Transfer.ToArray();
+        byte[] fontOne = introFont.Transfer.ToArray();
+        byte[] samusHeadTilemap = characterArtwork.PortraitTilemap.ToArray();
+        byte[] bg1Pages = characterArtwork.BackgroundPages.ToArray();
+        byte[] introObjects = characterArtwork.CinematicObjectCharacters.Transfer.ToArray();
+        byte[] firstNarrationTilemap = characterArtwork.InitialNarrationTilemap.ToArray();
 
         RequireMinimum(bgCharacters, IntroCinematicRomData.Vram.BackgroundCharacterBytes,
             "intro BG1/BG2 characters");
@@ -109,15 +210,10 @@ public sealed partial class IntroCinematicState
         // BTS[$1E8E-$1E9D] aliases $7F:8290-$829F while the first font is resident in
         // decompression RAM. $8B:A86A repeats precisely this character when blanking the
         // optional Japanese glyph area; retain the source before host staging is discarded.
-        japaneseBlankCharacter = fontOne.AsSpan(
-            IntroCinematicRomData.Text.JapaneseBlankSourceOffset,
-            IntroCinematicRomData.Text.JapaneseBlankCharacterByteCount).ToArray();
-
         // Literal VMADD values from `$8B:A469-$A529`, converted to physical byte offsets.
         vram.LoadBytes(IntroCinematicRomData.Vram.BackgroundCharacterDestinationByte,
             bgCharacters.AsSpan(0, IntroCinematicRomData.Vram.BackgroundCharacterBytes));
-        vram.LoadBytes(IntroCinematicRomData.Vram.FontOneDestinationByte,
-            fontOne.AsSpan(0, IntroCinematicRomData.Vram.FontOneBytes));
+        ApplyIntroFont(fontOne);
         vram.LoadBytes(IntroCinematicRomData.Vram.SamusHeadTilemapDestinationByte,
             samusHeadTilemap.AsSpan(0, IntroCinematicRomData.Vram.SamusHeadTilemapBytes));
         vram.LoadBytes(IntroCinematicRomData.Vram.NarrationTilemapDestinationByte,
@@ -125,26 +221,32 @@ public sealed partial class IntroCinematicState
         vram.LoadBytes(IntroCinematicRomData.Vram.BackgroundPagesDestinationByte,
             bg1Pages.AsSpan(0, IntroCinematicRomData.Vram.BackgroundPageTilemapBytes));
         vram.LoadBytes(IntroCinematicRomData.Vram.IntroObjectCharactersDestinationByte,
-            RomDataReader.ReadFixedBank(
-                bus,
-                IntroCinematicRomData.Assets.IntroObjectCharacters,
-                IntroCinematicRomData.Vram.BackgroundPageTilemapBytes));
+            characterArtwork.IntroObjectCharacters.Transfer.ToArray());
         vram.LoadBytes(IntroCinematicRomData.Vram.CinematicObjectCharactersDestinationByte,
             introObjects.AsSpan(0, IntroCinematicRomData.Vram.ObjectCharacterBytes));
 
         // $8B:A3AC performs the ordinary beam tile/palette upload before copying the full
         // intro palette. The projectile tile DMA remains resident for both gameplay
         // flashbacks; restore the later intro CGRAM copy after using the shared helper.
-        SamusProjectileSystem.LoadBeamTilesAndPalette(bus, vram, cgram, equippedBeams: 0);
-        cgram.LoadFromBus(bus, IntroCinematicRomData.Assets.Palette);
+        SamusProjectileSystem.LoadBeamTilesAndPalette(bus, vram, cgram,
+            equippedBeams: 0, beamArtwork);
+        characterArtwork.Palette.LoadTo(cgram);
 
-        // Font two is decompressed only after the initial VRAM setup in the native routine.
-        // Retain the validation now even though English is the fresh-save default.
-        _ = RomDataReader.Decompress(
-            bus,
-            IntroCinematicRomData.Assets.JapaneseFontTwo,
-            maximumOutputBytes: IntroCinematicRomData.Vram.JapaneseFontTwoBytes);
         Phase = IntroCinematicPhase.WaitForInitialMusicQueue;
+    }
+
+    private void ApplyIntroFont(ReadOnlySpan<byte> transfer)
+    {
+        if (transfer.Length != IntroFontAtlasFormat.ByteCount)
+        {
+            throw new InvalidDataException(
+                $"Opening font contains {transfer.Length} bytes; expected " +
+                $"{IntroFontAtlasFormat.ByteCount}.");
+        }
+        japaneseBlankCharacter = transfer.Slice(
+            IntroCinematicRomData.Text.JapaneseBlankSourceOffset,
+            IntroCinematicRomData.Text.JapaneseBlankCharacterByteCount).ToArray();
+        vram.LoadBytes(IntroCinematicRomData.Vram.FontOneDestinationByte, transfer);
     }
 
     public IntroCinematicPhase Phase { get; private set; }
@@ -411,7 +513,7 @@ public sealed partial class IntroCinematicState
                     // brightness owner: the narration has just deliberately reached
                     // INIDISP zero, while $8B:BDE4 restores full brightness only after
                     // the fourteen-frame delayed music command has completed.
-                    ceresFlight = new IntroCeresFlightState(bus);
+                    ceresFlight = new IntroCeresFlightState(bus, characterArtwork?.CeresFlight);
                     Phase = IntroCinematicPhase.CeresFlight;
                 }
                 break;
@@ -559,6 +661,7 @@ public sealed partial class IntroCinematicState
         // Shared Samus handlers read the nonzero cinematic-function word to select
         // intro palette restoration and suppress gameplay-only sound/landing effects.
         flashbackSamus.LiquidPhysics.CinematicFunctionActive = true;
+        flashbackSamus.TileTransfers.BindArtwork(samusBodyArtwork);
         flashbackSamus.RefreshCollisionRadii(bus);
         flashbackSamus.InitializeAnimation(bus);
         flashbackSamus.CommitPoseHistory(bus);
@@ -574,16 +677,14 @@ public sealed partial class IntroCinematicState
         // Retain the exact 224-word level-data copy as debugger-visible state. The later
         // $91:8784 demo movement/collision translation will consume this array; loading it
         // now proves the visual BG1 screen is not standing in for the collision contract.
-        MotherBrainLevelData = RomDataReader.ReadFixedBank(
-            bus,
-            IntroCinematicRomData.Assets.MotherBrainLevelData,
-            IntroCinematicRomData.Flashback.MotherBrainLevelByteCount);
+        MotherBrainLevelData = IntroMotherBrainCollisionDefinitions.CopySourceBytes();
         flashbackLevel = CreateMotherBrainLevel(MotherBrainLevelData);
         flashbackProjectiles.Reset();
         flashbackDemoInput = new DemoInputState();
         flashbackDemoInput.Clear();
         flashbackDemoInput.Enable();
-        flashbackDemoInput.LoadObject(bus, IntroCinematicRomData.Flashback.DemoInputObject);
+        flashbackDemoInput.LoadObject(bus, IntroMotherBrainInputDefinitions.HeaderStart,
+            definitionWord: IntroMotherBrainInputDefinitions.ReadWord);
 
         // $8B:B018 replaces the target palette with kPalettes_Intro, decomposes every
         // component, clears only the incoming gameplay ranges, and immediately composes.
@@ -849,7 +950,8 @@ public sealed partial class IntroCinematicState
 
     private void StepMotherBrainDemo()
     {
-        flashbackDemoInput!.Step(bus, specialInstruction: HandleMotherBrainDemoInstruction);
+        flashbackDemoInput!.Step(bus, specialInstruction: HandleMotherBrainDemoInstruction,
+            instructionWord: IntroMotherBrainInputDefinitions.ReadWord);
 
         // HandleHUDSpecificBehaviorAndProjectiles calls the shared cooldown owner before
         // its ordinary-projectile half. Standing pose two cannot place bombs, but running
@@ -993,7 +1095,7 @@ public sealed partial class IntroCinematicState
         // `$90:E84D` runs the ordinary Samus palette handler even in intro-demo state.
         // This supplies the alternating hurt colors and eventual suit-palette restoration;
         // invincibility flicker remains independently enforced by Samus.Draw.
-        SamusHurtFlashPalette.Update(bus, cgram, samus, demoInput);
+        SamusHurtFlashPalette.Update(bus, cgram, samus, demoInput, samusHurtColors);
 
         // `$8B:8E0D` ages the two hit words after both Samus state handlers, but before the
         // cinematic-object walker can publish a new Rinka collision later in this frame.
@@ -1065,6 +1167,14 @@ public sealed partial class IntroCinematicState
     // trail state, so a consumer must never call it to redraw an already captured frame.
     private OamBuffer PrepareMotherBrainOam()
     {
+        // Both direct rendering and detached capture enter here once per display.
+        // The intro's standard OBJ upload owns these same trail regions; its separate
+        // compressed cinematic sheet starts later and must not be replaced.
+        if (trailArtworkRefreshPending)
+        {
+            trailArtwork!.Tiles!.LoadTo(vram);
+            trailArtworkRefreshPending = false;
+        }
         var oam = new OamBuffer();
         oam.BeginFrame();
         if (flashbackMotherBrain!.IsVisible)
@@ -1073,21 +1183,21 @@ public sealed partial class IntroCinematicState
             // suppresses Samus and both projectile passes together; it is not merely a
             // Mother Brain visibility bit.
             flashbackSamus!.Draw(bus, oam, layer1X: 0, layer1Y: 0, nmiFrameCounter);
-            flashbackProjectiles.DrawLiveProjectiles(bus, oam, 0, 0, nmiFrameCounter);
-            flashbackProjectiles.HandleTrailsAndDraw(bus, oam, 0, 0, timeIsFrozen: false);
-            flashbackProjectiles.DrawExplosions(bus, oam, 0, 0);
-            flashbackRinkas?.Draw(bus, oam);
+            flashbackProjectiles.DrawLiveProjectiles(bus, oam, 0, 0, nmiFrameCounter, ProjectileCompositions);
+            flashbackProjectiles.HandleTrailsAndDraw(bus, oam, 0, 0, timeIsFrozen: false, TrailArtwork);
+            flashbackProjectiles.DrawExplosions(bus, oam, 0, 0, ProjectileCompositions);
+            flashbackRinkas?.Draw(bus, oam, characterArtwork?.RinkaSprites);
         }
-        flashbackMotherBrainExplosions?.Draw(bus, oam);
+        flashbackMotherBrainExplosions?.Draw(oam,
+            (characterArtwork ?? throw new InvalidOperationException(
+                "Intro Mother Brain explosions require installed character artwork.")).MotherBrainExplosionSprites);
         if (flashbackMotherBrain.IsVisible && flashbackMotherBrain.SpriteMapPointer != 0)
         {
             // cinematic_var15=$FFFF makes DrawIntroSprites draw Samus first and cinematic
             // actors afterward. Retaining that OAM insertion order preserves overlap wins.
-            oam.AddOnScreenSpritemap(
-                bus,
-                (int)new SnesAddress(
-                    IntroCinematicRomData.Banks.Spritemaps,
-                    flashbackMotherBrain.SpriteMapPointer),
+            (characterArtwork ?? throw new InvalidOperationException(
+                "Intro Mother Brain sprites require installed character artwork.")).MotherBrainSprites.Draw(
+                flashbackMotherBrain.SpriteMapPointer, oam,
                 IntroMotherBrainSpriteState.XPosition,
                 IntroMotherBrainSpriteState.YPosition,
                 IntroMotherBrainSpriteState.PaletteBits);
@@ -1117,7 +1227,8 @@ public sealed partial class IntroCinematicState
     {
         var oam = new OamBuffer();
         oam.BeginFrame();
-        babyDiscovery!.DrawActors(oam);
+        babyDiscovery!.DrawActors(oam, characterArtwork?.EggEffectSprites,
+            characterArtwork?.DiscoveryActorSprites);
 
         // This cinematic deliberately keeps layer1_x_pos at zero. Samus starts at $178,
         // outside the 256-pixel viewport, and the demo makes her enter from the right; the
@@ -1151,7 +1262,7 @@ public sealed partial class IntroCinematicState
     {
         var oam = new OamBuffer();
         oam.BeginFrame();
-        scientistCutscene!.Draw(bus, oam);
+        scientistCutscene!.Draw(bus, oam, characterArtwork?.ScientistSprites);
         oam.FinalizeFrame();
         return oam;
     }
@@ -1249,14 +1360,10 @@ public sealed partial class IntroCinematicState
             // crossfades, and is restored when the next narration page starts.
             // The spritemap itself lives in bank $8C and OBSEL=$03 selects word $6000 as
             // the OBJ character base, matching the initial $9A:D200 -> VMADD $6000 DMA.
-            oam.AddOnScreenSpritemap(
-                bus,
-                (int)new SnesAddress(
-                    IntroCinematicRomData.Banks.Spritemaps,
-                    objects.SpriteMapPointer),
-                originX: objects.CaretX,
-                originY: objects.CaretY,
-                paletteBits: IntroCinematicRomData.Objects.ScientistPalette.Raw);
+            (characterArtwork ?? throw new InvalidOperationException(
+                "Intro caret sprites require installed character artwork.")).CaretSprites.Draw(
+                objects.SpriteMapPointer, oam, objects.CaretX, objects.CaretY,
+                IntroCinematicRomData.Objects.ScientistPalette.Raw);
         }
         oam.FinalizeFrame();
 
@@ -1333,13 +1440,11 @@ public sealed partial class IntroCinematicState
         }
 
         // $8B:A72B supplies the four-row ornamental divider at rows 24-27.
-        for (int index = 0; index < IntroCinematicRomData.Text.FinalLineWordCount; index++)
-        {
-            textTilemap[IntroCinematicRomData.Text.FinalLineDestinationStart + index] =
-                RomDataReader.ReadWordFixedBank(
-                    bus,
-                    IntroCinematicRomData.Assets.FinalTextLine + index * sizeof(ushort));
-        }
+        (characterArtwork ?? throw new InvalidOperationException(
+            "Opening cinematic requires installed artwork."))
+            .FinalLine.Words.Span.CopyTo(textTilemap.AsSpan(
+                IntroCinematicRomData.Text.FinalLineDestinationStart,
+                IntroCinematicRomData.Text.FinalLineWordCount));
 
         // `menu.menu_tilemap` begins $600 bytes into the same WRAM union. Its byte offset
         // $11E therefore aliases words 911/912 of the staging map; both receive $1C29.
@@ -1352,7 +1457,13 @@ public sealed partial class IntroCinematicState
             textTilemap,
             IntroCinematicRomData.Layers.NarrationTilemapWord,
             1);
-        objects = new IntroCinematicObjectSystem(bus, vram, textTilemap, audio);
+        objects = new IntroCinematicObjectSystem(
+            bus,
+            vram,
+            textTilemap,
+            audio,
+            narrationPresentation,
+            characterArtwork?.EyeFrames);
         audio?.QueueMusicDelayed8(MusicCommand.Stop);
         audio?.QueueMusicDelayed8(
             MusicCommand.LoadData(IntroCinematicRomData.Music.DiscoveryDataIndex));

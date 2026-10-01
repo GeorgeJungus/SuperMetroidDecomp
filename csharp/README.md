@@ -1,12 +1,18 @@
 # C# port workspace
 
-This directory contains the actively developed, cartridge-backed C# translation. It targets
+This directory contains the actively developed C# translation. Cartridge access belongs to
+asset import, not gameplay: Core contains no ROM allocation, cartridge reader, cartridge
+decompressor, or importer reference. A complete extracted installation opens mutable WRAM/SRAM
+and installed presentation resources without opening the retained private ROM. Source-level
+boundary auditing and platform acceptance are tracked in
+[the ROM-free migration audit](test-fixtures/ROM-FREE-SOURCE-ACCESS-549.md); this architectural
+boundary is not a claim of complete gameplay parity. It targets
 `.NET 10` on Windows and treats warnings as errors. Open `SuperMetroid.slnx` in Visual Studio
 or use the commands below from this directory. The playable build is fully managed and requires
 the .NET 10 SDK; it no longer builds or deploys a native audio DLL or requires the C++ workload.
 
-`SuperMetroid.slnx` includes all 11 non-Android projects, grouped as apps, libraries, tools,
-and verification. `SuperMetroid.Full.slnx` includes all 12 projects and requires the Android
+`SuperMetroid.slnx` includes all 14 non-Android projects, grouped as apps, libraries, tools,
+and verification. `SuperMetroid.Full.slnx` includes all 15 projects and requires the Android
 workload. See the [current project inventory](../docs/project-inventory.md) for ownership and
 the [shared test support](test-support/README.md) for fixture imports.
 
@@ -19,6 +25,18 @@ dotnet run --project src/SuperMetroid.IntegrationVerification -c Release -- --as
 Add a private ROM path and optional reference-audio directory after `--asset-import` for full
 installation tests. Other integration commands retain their flags; the default integration
 suite requires the private ROM and extracted audio in the repository working directory.
+
+Static resource dependency auditing is separate from gameplay verification:
+
+```powershell
+dotnet run --project src/SuperMetroid.ResourceAudit -c Release -- --root .. --json ../out/resource-audit.json
+```
+
+It compares compiled resource references with production provider definitions, inventories
+resource lookups from source, and fails on missing definitions **or unresolved coverage**.
+No ROM, installed art, saves, frames or controller inputs are opened. The audit is not
+currently clean; findings are development work, not proof that every listed identity is a
+reachable player bug. See [scope, build integration and report format](src/SuperMetroid.ResourceAudit/README.md).
 
 This file is the authoritative high-level status summary. Detailed Samus movement coverage,
 original routine addresses, and focused verification evidence live in
@@ -50,8 +68,10 @@ playable in sequence.
 dotnet run --project src/SuperMetroid.Game
 ```
 
-First launch offers a ROM picker and extracts the required audio automatically. Later launches
-use the installed copy in `%LOCALAPPDATA%/SuperMetroid/game/`. The supported image is Japan/USA
+First launch offers a ROM picker and extracts the required assets automatically. Later launches
+validate and use the extracted resources in `%LOCALAPPDATA%/SuperMetroid/game/` without
+opening its private ROM copy. An incomplete installation enters the import/repair path.
+The supported image is Japan/USA
 NTSC v1.0, with or without a copier header. See [ROM setup](ROM-SETUP.md) for storage and CLI usage.
 Startup also accepts one explicit ROM path or the `SUPERMETROID_ROM` environment variable:
 
@@ -198,6 +218,31 @@ Existing saves resolve the native area/load-station record. Their native load-ap
 presentation runs its ROM palette effect and complete 360-frame locked front-facing sequence
 before restoring ordinary movement.
 
+### Automatic Windows session logs
+
+Every Windows game launch automatically captures stdout and stderr under `logs` beside
+`SuperMetroid.Game.exe`, regardless of the launch working directory or INI/GitHub settings.
+Console output remains visible. Each session has a unique timestamped
+`SuperMetroid-<UTC timestamp>-<PID>-<unique ID>.zip` containing only `session.log`: build version,
+startup/configuration messages, full fatal and recoverable exceptions, their existing runtime
+context, and reporting/shutdown output. Send the ZIP from the affected session when reporting
+a failure; no shell redirection or GitHub login is required.
+
+Normal exit finalizes the ZIP. A fatal boundary also publishes it **before** waiting for Enter,
+including background-thread failures. A flushed sibling `.log` remains while the process runs;
+if the process is forcibly killed, send that text instead. Failed archive writes preserve the
+text and print their full exception without a modal dialog. The executable's directory must
+allow creation of `logs`. Archives are local and not uploaded automatically; they do not
+bundle ROMs, assets, saves, debugger states or input recordings. Paths and console diagnostics
+can contain personal information, so review logs before public posting. Logs are not
+automatically deleted between sessions.
+
+Focused implementation confirmation (no gameplay):
+
+```powershell
+dotnet run --project src/SuperMetroid.DesktopVerification -- --session-log-audit "C:\path\to\SuperMetroid.Game.dll"
+```
+
 ### Automatic input recordings and replay
 
 Every normal game reset creates an always-on recording under
@@ -263,10 +308,10 @@ verification evidence. The current high-level gap list is maintained in this REA
 
 ### Enemies
 
-The enemy pass is complete as a translated subsystem. `RoomEnemySystem` parses the terminated
-bank-$A1 populations, bank-$B4 graphics sets, and complete bank-$A0 definitions, preserving
-native slot order, spawn snapshots, graphics staging, boss bookkeeping, and the normal
-scheduler.
+The enemy pass is complete as a translated subsystem. `RoomEnemySystem` consumes compiled
+ordered populations, graphics sets and complete enemy definitions, preserving native slot
+order, spawn snapshots, graphics staging, boss bookkeeping and the normal scheduler.
+Installed PNG/JSON catalogs supply presentation; Core cannot read cartridge bytes.
 
 Every retail definition referenced by a named room-state population has a translated dispatch
 path. The audit suite covers initialization and main AI, instruction lists, long lifecycle and
@@ -296,7 +341,8 @@ Implemented room infrastructure includes:
 - translated encounter mutations for Bomb Torizo, Spore Spawn, Botwoon, Crocomire, Shitroid,
   and Mother Brain.
 
-Room loading now parses every six-byte population record exactly once in ROM order. It allocates
+Room loading now consumes immutable decoded PLM placements exactly once in native order. Core
+cannot parse population/header/scroll/item-graphics bytes from a cartridge bus. It allocates
 the native forty-slot pool from highest ID downward before dispatching reusable setup handlers;
 synchronous-delete setups free their physical slot for the next record just as `$84:846A` does.
 Unsupported headers throw with population pointer, record index, header/setup/list pointers,
@@ -306,7 +352,8 @@ family and its shared bank-$A5 firing-control words.
 
 Room headers expose FX, X-ray, room-main, PLM, background, and setup pointers, but only the
 translated consumers are executed. Room loading now selects the door-matched sixteen-byte FX
-record and runs its bank-$8D palette-object bitset through a shared ROM interpreter; unsupported
+record from compiled definitions and runs its bank-$8D palette-object bitset through a shared
+compiled-program interpreter; unsupported
 setup/pre-instruction/audio side effects fail with their native pointers. FX types, liquid/tide
 state, palette blending, bank-$87 animated tiles, and X-ray room-data-driven BG2 substitution are
 not general yet. Arbitrary room setup code and room-main code are also not generally dispatched;
@@ -343,12 +390,15 @@ only buffered delivery of the resulting 48 kHz stereo PCM.
 Runtime upload commands resolve against the SHA-verified catalog in
 the installed `game/audio/` directory. Developer tools may still use
 `../standalone-assets/audio`. Exact `.spcu` streams remain
-the source of sequence, instrument, and SFX command data; BRR decoding now occurs only during
-asset extraction. Runtime voices read 16-bit mono PCM WAVs and apply pitch, pan, envelopes,
+the source of sequence and SFX command data; the manifest's per-bank `instruments` arrays now
+own the editable source/noise selector, ADSR bytes, gain byte, and pitch-base word installed
+after each upload. BRR decoding occurs only during asset extraction. Runtime voices read
+16-bit mono PCM WAVs and apply pitch, pan, envelopes,
 looping, cancellation/voice stealing, Gaussian interpolation, noise, pitch modulation, and FIR
 echo dynamically in C#. The manifest maps 935 bank/source aliases onto 112 deduplicated WAVs,
 each with a stable ID, sample rate, loop frame, and SHA-256 digest. Unknown commands, malformed
-streams/WAVs, missing sources, invalid loops, address misses, and digest mismatches throw.
+streams/WAVs, incomplete or inconsistent instrument banks, missing sources, invalid loops,
+address misses, and digest mismatches throw.
 
 Every currently translated audio publisher is connected: title, intro, Ceres, room and boss
 music; file-select/options/pause feedback; Samus movement, damage, liquid, X-ray, Crystal Flash,
@@ -452,6 +502,8 @@ Asset operations share the DebugRunner developer executable under the `assets` s
 dotnet run --project src/SuperMetroid.DebugRunner -- assets ../standalone-assets/raw ../standalone-assets/png
 dotnet run --project src/SuperMetroid.DebugRunner -- assets audio ../standalone-assets/raw ../standalone-assets/audio
 dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-replace ../standalone-assets/audio sample-00-00 replacement.wav preserve
+dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-override-init "$env:LOCALAPPDATA\SuperMetroid"
+dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-replace "$env:LOCALAPPDATA\SuperMetroid\overrides\audio" sample-00-00 replacement.wav preserve
 dotnet run --project src/SuperMetroid.DebugRunner -- assets room ../standalone-assets/raw ../standalone-assets/rooms/LandingSite.png
 ```
 
@@ -461,8 +513,64 @@ validates an uncompressed mono PCM16 WAV, retains the named sample ID and every 
 updates its rate/count/hash, and defaults to preserving the loop time across sample-rate changes.
 Pass `none` to disable looping or a non-negative PCM frame index to set it explicitly. Supported
 replacement rates are 8-384 kHz; the managed mixer normalizes pitch to the source rate. Running
-the ordinary `audio` extraction again restores every stock WAV. Gameplay still reads general
-cartridge code/data directly; audio alone uses its extracted catalog at runtime.
+the ordinary `audio` extraction again restores every stock WAV and instrument definition.
+
+For the installed game, initialize `overrides/audio` once with `audio-override-init`, then point
+`audio-replace` at that directory or edit its manifest. Startup validates the immutable
+`game/audio` catalog first and the override second; corrupt stock or user content fails loudly
+instead of silently choosing the other copy. The override sits outside the replaceable `game/`
+directory, survives stock repair/application updates, and is selected by both Windows and
+Android after restart. Initialization refuses to overwrite an existing override directory.
+
+Instrument edits currently live in `audio-manifest.json`, under the desired bank's
+`instruments` array. Every bank must retain exactly instruments `0` through `41`. `usesNoise`
+must match bit 7 of `sourceOrNoiseRate`; the remaining low bits select either the PCM source or
+the SNES noise rate. `adsr1`, `adsr2`, and `gain` are native DSP bytes, while `pitchBase` is the
+native unsigned 16-bit pitch scale. Restart the game after editing so the immutable catalog is
+validated and rebound. Direct edits inside `game/audio` are stock-content diagnostics and can be
+replaced by repair; installed presentation edits belong in `overrides/audio`.
+
+Sound effects are decoded into the manifest's `soundPrograms` catalog. Each effect in
+`soundLibraries` has a stable ID such as `sfx-1-01` and names the channel programs it routes.
+Routing pointers and voice-allocation configurations are compiled engine mechanics and cannot
+be overridden. A program may edit operands or substitute a same-size operation, but its encoded
+byte count must retain `byteCapacity`; this prevents an authored edit from relocating into an
+adjacent resident-driver table. Instruction arguments are:
+
+- `playNote`: instrument, volume, pan, note (`246` retains the previous note), duration.
+- `setAdsr`: ADSR1, ADSR2, and the two native reserved bytes.
+- `pitchSlideLegato` / `pitchSlide`: subnote delta and target note.
+- `beginRepeat`: repeat count; `endRepeat` closes it; `repeatForever` loops indefinitely.
+- `enableNoise` and `end`: no operands.
+
+The loader recompiles and validates every program after each audio-bank upload. Unknown
+operations, reserved instrument opcodes, missing program references, routing changes, and
+encoded-size changes fail with the responsible stable ID instead of falling back to opaque data.
+
+Music banks likewise expose three address-stable layers: `musicTracks` contains top-level phrase,
+repeat, and fast-forward flow; `musicPhrases` routes eight channels; and `musicPrograms` contains
+notes plus named effects such as `setInstrument`, `setTempo`, `enableVibrato`, `callPattern`, and
+`configureEcho`. A channel instruction keeps its optional length/articulation bytes in `timing`,
+its readable operation name, exact `opcode`, and effect operands in `arguments`. Track, phrase,
+and program IDs include the bank data index and native address so references remain unambiguous.
+As with SFX, edits must retain each program's `byteCapacity`; overlapping native entry points are
+accepted only while they compile to the same bytes. Conflicting aliases, missing phrases/called
+programs, changed routing identities, or malformed effect operand counts fail explicitly.
+
+Each validated audio selection has a canonical `ContentIdentity`: SHA-256 over the normalized
+manifest, which already contains every upload/WAV digest and all authored definitions. Windows
+and Android combine that value with the selected map/projectile identities, supported source
+revision, and compiled Core build into a framed installation identity printed at session start.
+Formatting-only JSON changes retain identity; any audible or visual content edit changes the
+responsible component and aggregate digest. New controller recordings and debugger states store
+that installed-content identity alongside the supported source-revision digest. Older artifact
+schemas remain loadable with an explicit compatibility warning. Installed hosts obtain the known
+revision digest from the verified catalog and no longer reopen the private ROM merely to hash it.
+
+Gameplay consumes compiled mechanics, installed presentation catalogs and active console
+memory. Cartridge decoding is isolated in AssetExtraction. See
+`test-fixtures/ROM-FREE-SOURCE-ACCESS-549.md` for the source/type audit and remaining
+installation/platform acceptance; the ROM-free boundary is not whole-game parity proof.
 
 ## Testing policy
 

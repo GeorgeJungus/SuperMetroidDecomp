@@ -42,9 +42,9 @@ public sealed partial class RoomEnemySystem
         statue.PaletteIndex = 0;
         statue.InstructionTimer = 1;
         statue.Timer = 0;
-        statue.CurrentInstruction = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.TourianStatue.InstructionListWords + statue.Parameter1);
+        statue.CurrentInstruction =
+            TourianEntranceStatueInstructionProgramDefinitions.GetInitialInstruction(
+                statue.Parameter1);
 
         // Only the first of the three enemy records creates the fixed screen actors. The
         // native allocator searches from slot $22 down, so this exact call order gives the
@@ -68,19 +68,8 @@ public sealed partial class RoomEnemySystem
         // Statue init writes target palette rows $F and $A from $AA:D785/$D765.
         // This runtime exposes the currently visible CGRAM buffer, so install those rows
         // directly while retaining every cartridge color word.
-        for (int color = 0; color < 16; color++)
-        {
-            _cgram!.SetColor(
-                240 + color,
-                ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.TourianStatue.BaseDecorationPaletteWords + color * 2));
-            _cgram.SetColor(
-                160 + color,
-                ReadWord(
-                    _bus!,
-                    EnemyRomTablePointers.TourianStatue.StatuePaletteWords + color * 2));
-        }
+        (TileArtwork?.TourianStatueColors ?? throw new InvalidDataException(
+            "Tourian entrance statues require installed palette artwork.")).ApplyEntrance(_cgram!);
     }
 
     private void SpawnTourianEntranceStatueProjectile(

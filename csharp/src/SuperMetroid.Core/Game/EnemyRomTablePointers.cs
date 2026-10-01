@@ -10,8 +10,13 @@ internal static class EnemyRomTablePointers
     public static class Common
     {
         /// <summary>256 signed 16-bit sine/cosine samples at $A0:B443 (512 bytes).</summary>
+        /// <remarks>
+        /// Physical view of <see cref="EnemyTrigonometryTables.SignedSine"/>
+        /// within the 320-word prefix/full-cycle region. Proof: #625 / #910.
+        /// </remarks>
         public const int SignedSineCosineWords = 0xa0b443;
-        /// <summary>Sixteen 32-byte slope-height profiles at $94:8B2B (512 bytes).</summary>
+        /// <summary>Thirty-two 16-byte slope-height profiles at $94:8B2B (512 bytes).</summary>
+        /// <remarks>Physical alias of <see cref="SlopeHeightDefinitions.Read"/>. Proof: #625 / #914.</remarks>
         public const int SlopeHeightBytes = 0x948b2b;
     }
 
@@ -43,8 +48,6 @@ internal static class EnemyRomTablePointers
     /// <summary>Chozo-statue palette and motion tables in bank $AA.</summary>
     public static class ChozoStatue
     {
-        /// <summary>Sixteen statue palette words at $AA:E2DD (32 bytes).</summary>
-        public const int PaletteWords = 0xaae2dd;
         /// <summary>Thirty-two signed statue movement velocities at $AA:E630 (64 bytes).</summary>
         public const int CarryVelocityWords = 0xaae630;
         /// <summary>Thirty-two carried-Samus X offsets at $AA:E670 (64 bytes).</summary>
@@ -64,8 +67,8 @@ internal static class EnemyRomTablePointers
         public const int WingSpritemapPointers = 0xa6db02;
         /// <summary>Ridley rotation divisors at $A6:D712.</summary>
         public const int RidleyRotationDivisorBytes = 0xa6d712;
-        /// <summary>Ceres Ridley fade component steps at $A6:E269.</summary>
-        public const int RidleyFadeComponentBytes = 0xa6e269;
+        /// <summary>Sixteen three-color Ceres Ridley eye-fade palette rows at $A6:E2AA.</summary>
+        public const int RidleyEyeFadePaletteRows = 0xa6e2aa;
     }
 
     /// <summary>Crocomire death graphics-transfer tables.</summary>
@@ -124,6 +127,12 @@ internal static class EnemyRomTablePointers
     /// <summary>Kraid palettes, hitboxes, growth, and projectile motion data.</summary>
     public static class Kraid
     {
+        /// <summary>Eight ordered Kraid room-population records at $A1:9EB5.</summary>
+        public const int PopulationRecords = 0xa19eb5;
+
+        /// <summary>Fake Kraid's ordinary enemy-population record at $A1:A0EA.</summary>
+        public const int FakeKraidPopulationRecord = 0xa1a0ea;
+
         /// <summary>$A7:BE3E, Function_KraidNail_Initialize.upwardsVelocityPointers; selected when the sibling's Y velocity is negative.</summary>
         public const int NailUpwardVelocityPointers = 0xa7be3e;
 
@@ -238,5 +247,18 @@ internal static class EnemyRomTablePointers
     {
         /// <summary>Parameterized instruction-list pointer words at $A8:CC30.</summary>
         public const int InitialInstructionListWords = 0xa8cc30;
+        /// <summary>Six four-color/timer palette records at $A8:CCC1 (60 bytes).</summary>
+        public const int PaletteAnimationRecords = 0xa8ccc1;
+    }
+
+    /// <summary>Retail populations used to validate Ripper-family OAM mode.</summary>
+    public static class Ripper
+    {
+        /// <summary>GRipper room-population record at $A1:B16D.</summary>
+        public const int GRipperPopulationRecord = 0xa1b16d;
+        /// <summary>Ripper II room-population record at $A1:A48B.</summary>
+        public const int Ripper2PopulationRecord = 0xa1a48b;
+        /// <summary>Ordinary Ripper room-population record at $A1:9452.</summary>
+        public const int RipperPopulationRecord = 0xa19452;
     }
 }

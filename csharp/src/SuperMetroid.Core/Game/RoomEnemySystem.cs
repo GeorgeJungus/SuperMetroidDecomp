@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Core.Hardware.SnesAddressMath;
 using SuperMetroid.Core.Rooms;
@@ -6,8 +7,8 @@ using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Core.Game;
 
 /// <summary>
-/// ROM-backed room-enemy loader, scheduler, instruction interpreter, and draw queues for
-/// the portions of bank $A0 currently exercised by normal Landing Site.
+/// Room-enemy loader, scheduler, instruction interpreter, and draw queues. Retail
+/// gameplay definitions are compiled; installed artwork supplies pixels and colors.
 /// </summary>
 /// <remarks>
 /// This deliberately retains the cartridge's 32 fixed slots and its native slot offsets
@@ -51,6 +52,41 @@ public sealed partial class RoomEnemySystem
     private GunshipLoadScenario _gunshipLoadScenario;
     private SamusState? _samusAtEnemyInitialization;
 
+    /// <summary>Current host-owned timer artwork; rebound after debugger-state restoration.</summary>
+    [field: NonSerialized]
+    public EscapeTimerTileAtlas? EscapeTimerArtwork { get; set; }
+
+    /// <summary>Host-bound Ceres Ridley fade and retreat colors; rebound after state restore.</summary>
+    [field: NonSerialized]
+    public CeresRidleyColorCatalog? CeresRidleyColors { get; set; }
+
+    /// <summary>Host-bound Ceres Mode-7 zoom colors; rebound after state restore.</summary>
+    [field: NonSerialized]
+    public CeresRidleyMode7ColorCatalog? CeresRidleyMode7Colors { get; set; }
+
+    [NonSerialized] private EscapeTypewriterPresentation? escapeTypewriterPresentation;
+    /// <summary>Current host-owned escape-warning text, rebound after debugger restoration.</summary>
+    public EscapeTypewriterPresentation? EscapeTypewriterPresentation
+    {
+        get => escapeTypewriterPresentation;
+        set
+        {
+            escapeTypewriterPresentation = value;
+            EscapeTypewriterState? active = _motherBrain?.EscapeTypewriter;
+            if (active?.ProgramId == EscapeTypewriterProgramId.Zebes)
+            {
+                if (value is null) active.UnbindProgram();
+                else active.BindProgram(value.Get(EscapeTypewriterProgramId.Zebes));
+            }
+            EscapeTypewriterState? ceres = _ridleyState?.CeresEscapeTypewriter;
+            if (ceres?.ProgramId == EscapeTypewriterProgramId.Ceres)
+            {
+                if (value is null) ceres.UnbindProgram();
+                else ceres.BindProgram(value.Get(EscapeTypewriterProgramId.Ceres));
+            }
+        }
+    }
+
     public RoomEnemySystem()
     {
         for (int slotIndex = 0; slotIndex < _slots.Length; slotIndex++)
@@ -72,6 +108,17 @@ public sealed partial class RoomEnemySystem
 
     /// <summary>The room's terminated bank-$B4 graphics-set records.</summary>
     public IReadOnlyList<RoomEnemyGraphicsSetEntry> GraphicsSet => _graphicsSet;
+
+    /// <summary>
+    /// Installed enemy presentation. Drawing or a named artwork transfer requires its
+    /// corresponding catalog; null does not enable a cartridge-backed fallback.
+    /// </summary>
+    [field: NonSerialized]
+    public EnemyTileArtworkCatalog? TileArtwork { get; set; }
+
+    /// <summary>Installed standard BG3 characters shared with Kraid's death restoration.</summary>
+    [field: NonSerialized]
+    public HudTileAtlas? HudTileArtwork { get; set; }
 
     public ushort PopulationPointer { get; private set; }
     public ushort TilesetPointer { get; private set; }
@@ -413,11 +460,13 @@ public sealed partial class RoomEnemySystem
         // $A0:8A6D does not even inspect the room's enemy set when the first population
         // word is the terminator. This is observable: an empty room must not overwrite
         // CGRAM or VRAM merely because its state happens to retain a non-empty set pointer.
-        if (ReadWord(bus, RoomEnemyRomLayout.PopulationBank | populationPointer) != 0xffff)
+        RoomEnemyPopulationDefinition population =
+            ResolveRoomEnemyPopulation(bus, populationPointer);
+        if (!population.Records.IsEmpty)
             LoadGraphicsSet(bus, tilesetPointer, vram, cgram);
         LoadPopulation(
             bus,
-            populationPointer,
+            population,
             level,
             samus,
             controllerInput,
@@ -809,7 +858,7 @@ public sealed partial class RoomEnemySystem
         GunshipSaveRequested = save;
         top.VariableF = GunshipCodePointers.WaitForExitPadToOpen;
         pad.InstructionTimer = 1;
-        pad.CurrentInstruction = GunshipInstructionLists.EntrancePadOpening;
+        pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadOpening;
         top.VariableA = 144;
         LastGunshipEvent = GunshipFrameEvent.SavePromptAnswered;
     }
@@ -863,9 +912,7 @@ public sealed partial class RoomEnemySystem
                 }
                 if (!slot.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap))
                 {
-                    oam.AddEnemySpritemap(
-                        _bus!,
-                        slot.Definition.Bank,
+                    DrawEnemySpritemap(oam, slot.Definition.Bank,
                         slot.SpritemapPointer,
                         originX,
                         originY,
@@ -874,51 +921,37 @@ public sealed partial class RoomEnemySystem
                     continue;
                 }
 
-                // Extended spritemaps begin with a low-byte component count followed by
-                // eight-byte {X,Y,spritemap,hitbox} records. Steam uses one component, but
-                // retaining the native list format is necessary for bosses and composite
-                // enemies that share this bank-$A0 draw path.
-                int extendedAddress = (slot.Definition.Bank << 16) | slot.SpritemapPointer;
-                int componentCount = _bus!.ReadByte(extendedAddress);
-                ushort componentPointer = unchecked((ushort)(slot.SpritemapPointer + 2));
-                for (int component = 0; component < componentCount; component++)
+                if (TileArtwork?.ExtendedFrames?.TryGetDisplay(slot.Definition.Bank,
+                        slot.SpritemapPointer,
+                        out ReadOnlyMemory<EnemyExtendedDrawComponent> installed) == true)
                 {
-                    int componentAddress = (slot.Definition.Bank << 16) | componentPointer;
-                    ushort componentX = unchecked((ushort)(originX + ReadWord(_bus, componentAddress)));
-                    ushort componentY = unchecked((ushort)(originY + ReadWord(_bus, AddWithinBank(componentAddress, 2))));
-                    ushort ordinarySpritemap = ReadWord(_bus, AddWithinBank(componentAddress, 4));
-
-                    // $FFFE names ProcessExtendedTilemap's command stream. Extra-property
-                    // $8000 is the native producer gate: Crocomire clears it while sinking
-                    // so the last BG2 image can be erased row-by-row without being restored
-                    // by the still-current extended spritemap on every draw pass.
-                    ushort componentMarker = ReadWord(
-                        _bus,
-                        (slot.Definition.Bank << 16) | ordinarySpritemap);
-                    if (componentMarker == 0xfffe)
+                    // Resolve both halves through one presentation binding. Validate
+                    // the composition before any BG2 side effects; physical selectors
+                    // continue to belong to compiled animation and collision programs.
+                    ushort selected = TileArtwork.ExtendedFrames.GetDisplayPointer(
+                        slot.Definition.Bank, slot.SpritemapPointer);
+                    ApplyInstalledEnemyBg2Frame(slot, selected);
+                    // This installed frame owns only the composite's visual offsets
+                    // and OAM parts. Collision still uses the original engine-owned
+                    // extended hitbox records, never the editable JSON geometry.
+                    foreach (EnemyExtendedDrawComponent component in installed.Span)
                     {
-                        if (slot.ExtraProperties.HasAny(
-                            EnemyExtraProperties.NewInstructionFrame))
-                            ProcessExtendedEnemyBg2Tilemap(slot.Definition.Bank, ordinarySpritemap);
-                    }
-                    else if (
-                        ((componentX + 128) & 0xfe00) == 0 &&
-                        ((componentY + 128) & 0xfe00) == 0)
-                    {
-                        oam.AddEnemySpritemap(
-                            _bus,
-                            slot.Definition.Bank,
-                            ordinarySpritemap,
-                            componentX,
-                            componentY,
-                            drawPaletteIndex,
-                            slot.VramTilesIndex,
+                        ushort componentX = unchecked((ushort)(originX + component.OffsetX));
+                        ushort componentY = unchecked((ushort)(originY + component.OffsetY));
+                        if (((componentX + 128) & 0xfe00) != 0 ||
+                            ((componentY + 128) & 0xfe00) != 0)
+                            continue;
+                        oam.AddEnemySpritemap(component.Parts.Span, componentX,
+                            componentY, drawPaletteIndex, slot.VramTilesIndex,
                             clipVerticalWrap: true,
                             originYIsOnScreen: (componentY >> 8) == 0);
                     }
-
-                    componentPointer = unchecked((ushort)(componentPointer + 8));
+                    continue;
                 }
+
+                throw new InvalidDataException(
+                    $"Enemy ${slot.EnemyDefinitionPointer:X4} extended frame " +
+                    $"${slot.Definition.Bank:X2}:{slot.SpritemapPointer:X4} has no installed presentation.");
             }
 
             // EnemyGraphicsDrawnHook runs after the complete ordinary enemy queue. Mother
@@ -970,34 +1003,34 @@ public sealed partial class RoomEnemySystem
         SnesVram vram,
         SnesCgram cgram)
     {
-        int cursor = RoomEnemyRomLayout.TilesetBank | tilesetPointer;
+        RoomEnemyGraphicsSetDefinition graphicsSet =
+            ResolveRoomEnemyGraphicsSet(bus, tilesetPointer);
         int nextEnemyTileIndex = 0;
         int nextStagingOffset = RoomEnemyRomLayout.OrdinaryStagingOffset;
 
-        while (true)
+        foreach (RoomEnemyGraphicsSetHeader source in graphicsSet.Records.Span)
         {
-            ushort definitionPointer = ReadWord(bus, cursor);
-            if (definitionPointer == 0xffff)
-                return;
+            ushort definitionPointer = source.DefinitionPointer;
             if (_graphicsSet.Count == MaximumGraphicsSetCount)
             {
                 throw new InvalidDataException(
                     $"Enemy graphics set $B4:{tilesetPointer:X4} exceeds the native four-entry arrays.");
             }
 
-            ushort vramDestination = ReadWord(bus, AddWithinBank(cursor, 2));
-            RoomEnemyDefinition definition = ReadDefinition(bus, definitionPointer);
+            ushort vramDestination = source.VramDestination;
+            // Retail enemy headers are immutable gameplay definitions. Graphics uploads
+            // use the selected extracted artwork, but
+            // the header itself must not be re-read from the cartridge on room entry.
+            RoomEnemyDefinition definition = ResolveRoomEnemyDefinition(bus, definitionPointer);
 
             // ProcessEnemyTilesets copies one complete sixteen-color OBJ palette from the
             // enemy's selected code/data bank. Its assembly masks the entire low byte before
             // adding the native eight-row OBJ bias. Retail records use values zero through
             // seven, but retaining the wider mask makes corrupt data fail visibly.
             int destinationColor = ((vramDestination & 0x00ff) + 8) * 16;
-            cgram.LoadFromBus(
-                bus,
-                (definition.Bank << 16) | definition.PalettePointer,
-                colorCount: 16,
-                destinationIndex: destinationColor);
+            (TileArtwork ?? throw new InvalidOperationException(
+                "Enemy population requires installed palette artwork."))
+                .LoadPaletteTo(definitionPointer, cgram, destinationColor);
 
             int byteCount = definition.TileDataSize & 0x7fff;
             int stagingOffset = (definition.TileDataSize & 0x8000) != 0
@@ -1011,10 +1044,7 @@ public sealed partial class RoomEnemySystem
                     $"offset ${vramByteOffset:X4}, size ${byteCount:X4}.");
             }
 
-            var tileBytes = new byte[byteCount];
-            for (int byteIndex = 0; byteIndex < tileBytes.Length; byteIndex++)
-                tileBytes[byteIndex] = bus.ReadByte(AddWithinBank(definition.TileDataAddress, byteIndex));
-            vram.LoadBytes(vramByteOffset, tileBytes);
+            TileArtwork!.LoadTo(definitionPointer, byteCount, vram, vramByteOffset);
 
             _graphicsSet.Add(new RoomEnemyGraphicsSetEntry(
                 definitionPointer,
@@ -1029,53 +1059,30 @@ public sealed partial class RoomEnemySystem
             // makes malformed/high-bit records visible instead of silently normalized.
             nextEnemyTileIndex = unchecked((ushort)(nextEnemyTileIndex + (definition.TileDataSize >> 5)));
             nextStagingOffset = unchecked((ushort)(nextStagingOffset + definition.TileDataSize));
-            cursor = AddWithinBank(cursor, 4);
         }
     }
 
     private void LoadPopulation(
         ISnesAddressSpace bus,
-        ushort populationPointer,
+        RoomEnemyPopulationDefinition populationDefinition,
         RoomLevelData? level,
         SamusState? samus,
         ushort controllerInput,
         ushort cameraX,
         ushort cameraY)
     {
-        int cursor = RoomEnemyRomLayout.PopulationBank | populationPointer;
-        int slotIndex = 0;
-        while (true)
+        ReadOnlySpan<RoomEnemyPopulationRecord> records = populationDefinition.Records.Span;
+        for (int slotIndex = 0; slotIndex < records.Length; slotIndex++)
         {
-            ushort definitionPointer = ReadWord(bus, cursor);
-            if (definitionPointer == 0xffff)
-            {
-                // InitializeEnemies returns early for an initially empty population. It has
-                // already zeroed both enemy counters, but it does not rewrite the previous
-                // first-free index or death quota. Preserve that retail quirk on reloads.
-                if (slotIndex == 0)
-                    return;
-
-                DeathQuota = bus.ReadByte(AddWithinBank(cursor, 2));
-                EnemyCount = unchecked((ushort)slotIndex);
-                FirstFreeEnemyIndex = unchecked((ushort)(slotIndex * NativeSlotSize));
-                return;
-            }
+            RoomEnemyPopulationRecord population = records[slotIndex];
+            ushort definitionPointer = population.DefinitionPointer;
             if (slotIndex == MaximumEnemyCount)
             {
                 throw new InvalidDataException(
-                    $"Enemy population $A1:{populationPointer:X4} has more than 32 records.");
+                    $"Enemy population $A1:{populationDefinition.Pointer:X4} has more than 32 records.");
             }
 
-            RoomEnemyPopulationRecord population = new(
-                definitionPointer,
-                ReadWord(bus, AddWithinBank(cursor, 2)),
-                ReadWord(bus, AddWithinBank(cursor, 4)),
-                ReadWord(bus, AddWithinBank(cursor, 6)),
-                ReadWord(bus, AddWithinBank(cursor, 8)),
-                ReadWord(bus, AddWithinBank(cursor, 10)),
-                ReadWord(bus, AddWithinBank(cursor, 12)),
-                ReadWord(bus, AddWithinBank(cursor, 14)));
-            RoomEnemyDefinition definition = ReadDefinition(bus, definitionPointer);
+            RoomEnemyDefinition definition = ResolveRoomEnemyDefinition(bus, definitionPointer);
             RoomEnemySlot slot = _slots[slotIndex];
             InitializeSlotFromDefinition(slot, population, definition);
             if (definition.BossId != 0)
@@ -1091,9 +1098,17 @@ public sealed partial class RoomEnemySystem
                     : (ushort)0x804d
                 : (ushort)0;
 
-            slotIndex++;
-            cursor = AddWithinBank(cursor, 16);
         }
+
+        // InitializeEnemies returns early for an initially empty population. It has
+        // already zeroed both enemy counters, but does not rewrite the previous
+        // first-free index or death quota. Nonempty populations publish these after
+        // all initialization callbacks, exactly as the native terminator path does.
+        if (records.IsEmpty)
+            return;
+        DeathQuota = populationDefinition.DeathQuota;
+        EnemyCount = unchecked((ushort)records.Length);
+        FirstFreeEnemyIndex = unchecked((ushort)(records.Length * NativeSlotSize));
     }
 
     private void InitializeSlotFromDefinition(
@@ -1186,10 +1201,10 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_Stoke when slot.EnemyDefinitionPointer == StokeDefinition:
                 InitializeStoke(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_MamaTurtle when slot.EnemyDefinitionPointer == MamaTurtleDefinition:
+            case EnemyAiCodePointers.InitAI_MamaTurtle when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.MamaPointer:
                 InitializeMamaTurtle(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_BabyTurtle when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+            case EnemyAiCodePointers.InitAI_BabyTurtle when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                 InitializeBabyTurtle(slot);
                 return;
             case EnemyAiCodePointers.InitAI_Puyo when slot.EnemyDefinitionPointer == PuyoDefinition:
@@ -1267,7 +1282,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_Ridley when slot.EnemyDefinitionPointer == NorfairRidleyDefinition:
                 InitializeNorfairRidley(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_RidleyExplosion when slot.EnemyDefinitionPointer == NorfairRidleyExplosionDefinition:
+            case EnemyAiCodePointers.InitAI_RidleyExplosion when slot.EnemyDefinitionPointer == RidleyExplosionDefinitions.EnemyDefinition:
                 InitializeNorfairRidleyExplosion(
                     slot,
                     _slots[0],
@@ -1308,18 +1323,18 @@ public sealed partial class RoomEnemySystem
                 InitializeChoot(slot);
                 return;
             case EnemyAiCodePointers.InitAI_Sciser when slot.EnemyDefinitionPointer == SciserDefinition:
-                InitializeCrawler(slot, SciserInitialInstructionTable, speciesInstructionOffset: 8);
+                InitializeCrawler(slot, CrawlerAnimationFamily.Sciser, speciesInstructionOffset: 8);
                 return;
             case EnemyAiCodePointers.InitAI_Zero when slot.EnemyDefinitionPointer == ZeroDefinition:
-                InitializeCrawler(slot, ZeroInitialInstructionTable, speciesInstructionOffset: 10);
+                InitializeCrawler(slot, CrawlerAnimationFamily.Zero, speciesInstructionOffset: 10);
                 return;
             case EnemyAiCodePointers.InitAI_Viola when slot.EnemyDefinitionPointer == ViolaDefinition:
-                InitializeCrawler(slot, ViolaInitialInstructionTable, speciesInstructionOffset: 6);
+                InitializeCrawler(slot, CrawlerAnimationFamily.Viola, speciesInstructionOffset: 6);
                 return;
             case EnemyAiCodePointers.InitAI_Zeela when slot.EnemyDefinitionPointer == ZeelaDefinition:
             case EnemyAiCodePointers.InitAI_Sova when slot.EnemyDefinitionPointer == SovaDefinition:
             case EnemyAiCodePointers.InitAI_Zoomer_MZoomer when slot.EnemyDefinitionPointer is ZoomerDefinition or StoneZoomerDefinition:
-                InitializeCrawler(slot, SharedCrawlerInitialInstructionTable);
+                InitializeCrawler(slot, CrawlerAnimationFamily.Shared);
                 return;
             case EnemyAiCodePointers.InitAI_HZoomer when slot.EnemyDefinitionPointer == HZoomerDefinition:
                 InitializeHZoomer(slot);
@@ -1335,7 +1350,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_Sbug when slot.EnemyDefinitionPointer is SbugDefinition or Sbug2Definition:
                 InitializeSbug(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_Mochtroid when slot.EnemyDefinitionPointer == MochtroidDefinition:
+            case EnemyAiCodePointers.InitAI_Mochtroid when slot.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid:
                 InitializeMochtroid(slot);
                 return;
             case EnemyAiCodePointers.InitAI_Metroid when slot.EnemyDefinitionPointer == MetroidDefinition:
@@ -1404,10 +1419,10 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_Zeb_Zebbo when IsBrinstarPipeBugDefinition(slot.EnemyDefinitionPointer):
                 InitializeBrinstarPipeBug(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_Gamet when slot.EnemyDefinitionPointer == NorfairPipeBugDefinition:
+            case EnemyAiCodePointers.InitAI_Gamet when slot.EnemyDefinitionPointer == PipeBugDefinitions.NorfairEnemyDefinition:
                 InitializeNorfairPipeBug(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_Geega when slot.EnemyDefinitionPointer == YellowPipeBugDefinition:
+            case EnemyAiCodePointers.InitAI_Geega when slot.EnemyDefinitionPointer == PipeBugDefinitions.YellowEnemyDefinition:
                 InitializeYellowPipeBug(slot);
                 return;
             case EnemyAiCodePointers.InitAI_Botwoon when slot.EnemyDefinitionPointer == BotwoonDefinition:
@@ -1425,10 +1440,10 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_KzanBottom when slot.EnemyDefinitionPointer == KzanBottomDefinition:
                 InitializeKzanBottom(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_Hibashi when slot.EnemyDefinitionPointer == HibashiDefinition:
+            case EnemyAiCodePointers.InitAI_Hibashi when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
                 InitializeHibashi(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_Puromi when slot.EnemyDefinitionPointer == NuclearWaffleDefinition:
+            case EnemyAiCodePointers.InitAI_Puromi when slot.EnemyDefinitionPointer == NuclearWaffleDefinitions.EnemyDefinition:
                 InitializeNuclearWaffle(slot);
                 return;
             case EnemyAiCodePointers.InitAI_MiniKraid when slot.EnemyDefinitionPointer == FakeKraidDefinition:
@@ -1497,7 +1512,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_MotherBrainTubes when slot.EnemyDefinitionPointer == MotherBrainFallingTubeDefinition:
                 InitializeMotherBrainFallingTube(slot);
                 return;
-            case EnemyAiCodePointers.InitAI_BabyMetroidCutscene when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinition:
+            case EnemyAiCodePointers.InitAI_BabyMetroidCutscene when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinitions.EnemyDefinition:
                 InitializeMotherBrainBabyMetroid(slot);
                 return;
             case EnemyAiCodePointers.InitAI_CorpseTorizo when slot.EnemyDefinitionPointer == DeadTorizoDefinition:
@@ -1523,7 +1538,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.InitAI_NoobTubeCrack when slot.EnemyDefinitionPointer == N00bTubeCracksDefinition:
                 InitializeN00bTubeCracks();
                 return;
-            case EnemyAiCodePointers.InitAI_Chozo when slot.EnemyDefinitionPointer == ChozoStatueDefinition:
+            case EnemyAiCodePointers.InitAI_Chozo when slot.EnemyDefinitionPointer == ChozoStatueEnemyDefinitions.EnemyDefinitionPointer:
                 InitializeChozoStatue(slot);
                 return;
             case EnemyAiCodePointers.RTL_A2804C:
@@ -1540,7 +1555,7 @@ public sealed partial class RoomEnemySystem
             EnemyProperties.ProcessInstructions | EnemyProperties.IgnoreSamusCollision);
         slot.InstructionTimer = 1;
         slot.Timer = 0;
-        slot.CurrentInstruction = GunshipInstructionLists.TopHull;
+        slot.CurrentInstruction = GunshipInstructionProgramDefinitions.TopHull;
         slot.PaletteIndex = EnemyPaletteBits.Palette7;
         if (_gunshipLoadScenario == GunshipLoadScenario.EscapingCeres)
         {
@@ -1569,8 +1584,8 @@ public sealed partial class RoomEnemySystem
         slot.InstructionTimer = 1;
         slot.Timer = 0;
         slot.CurrentInstruction = slot.Parameter2 != 0
-            ? GunshipInstructionLists.BottomEntrancePad
-            : GunshipInstructionLists.BottomHull;
+            ? GunshipInstructionProgramDefinitions.BottomEntrancePad
+            : GunshipInstructionProgramDefinitions.BottomHull;
 
         // $A2:A6F1 reads enemy_drawing_queue[(cur_enemy_index >> 1) + 106].
         // For the two Landing Site bottom slots those WRAM addresses alias the preceding
@@ -1645,7 +1660,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.MainAI_MotherBrainTubes when slot.EnemyDefinitionPointer == MotherBrainFallingTubeDefinition:
                 RunMotherBrainFallingTubeMain(slot);
                 return;
-            case EnemyAiCodePointers.MainAI_BabyMetroidCutscene when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinition:
+            case EnemyAiCodePointers.MainAI_BabyMetroidCutscene when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinitions.EnemyDefinition:
                 RunMotherBrainBabyMetroidMain(slot, samus, cameraX, cameraY);
                 return;
             case EnemyAiCodePointers.MainAI_CorpseTorizo when slot.EnemyDefinitionPointer == DeadTorizoDefinition:
@@ -1686,7 +1701,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.MainAI_Stoke when slot.EnemyDefinitionPointer == StokeDefinition:
                 RunStokeMain(slot, RequireStokeState(slot), level);
                 return;
-            case EnemyAiCodePointers.MainAI_MamaTurtle when slot.EnemyDefinitionPointer == MamaTurtleDefinition:
+            case EnemyAiCodePointers.MainAI_MamaTurtle when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.MamaPointer:
                 RunMamaTurtleMain(
                     slot,
                     RequireMamaTurtleState(slot),
@@ -1695,7 +1710,7 @@ public sealed partial class RoomEnemySystem
                     controllerInput,
                     nmiFrameCounter8);
                 return;
-            case EnemyAiCodePointers.MainAI_BabyTurtle when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+            case EnemyAiCodePointers.MainAI_BabyTurtle when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                 RunBabyTurtleMain(slot, RequireBabyTurtleState(slot), samus, level);
                 return;
             case EnemyAiCodePointers.MainAI_Puyo when slot.EnemyDefinitionPointer == PuyoDefinition:
@@ -1822,7 +1837,7 @@ public sealed partial class RoomEnemySystem
                     level,
                     samusProjectiles);
                 return;
-            case EnemyAiCodePointers.MainAI_RidleyExplosion when slot.EnemyDefinitionPointer == NorfairRidleyExplosionDefinition:
+            case EnemyAiCodePointers.MainAI_RidleyExplosion when slot.EnemyDefinitionPointer == RidleyExplosionDefinitions.EnemyDefinition:
                 RunNorfairRidleyExplosionMain(slot);
                 return;
             case EnemyAiCodePointers.MainAI_Boulder when slot.EnemyDefinitionPointer == BoulderDefinition:
@@ -1890,7 +1905,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.MainAI_Sbug when slot.EnemyDefinitionPointer is SbugDefinition or Sbug2Definition:
                 RunSbugMain(slot, samus, level);
                 return;
-            case EnemyAiCodePointers.MainAI_Mochtroid when slot.EnemyDefinitionPointer == MochtroidDefinition:
+            case EnemyAiCodePointers.MainAI_Mochtroid when slot.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid:
                 RunMochtroidMain(slot, samus, level);
                 return;
             case EnemyAiCodePointers.MainAI_Metroid when slot.EnemyDefinitionPointer == MetroidDefinition:
@@ -1955,8 +1970,8 @@ public sealed partial class RoomEnemySystem
                 RunKiHunterMain(slot, RequireKiHunterState(slot), samus, level);
                 return;
             case EnemyAiCodePointers.MainAI_Zeb_Zebbo when IsBrinstarPipeBugDefinition(slot.EnemyDefinitionPointer):
-            case EnemyAiCodePointers.MainAI_Gamet when slot.EnemyDefinitionPointer == NorfairPipeBugDefinition:
-            case EnemyAiCodePointers.MainAI_Geega when slot.EnemyDefinitionPointer == YellowPipeBugDefinition:
+            case EnemyAiCodePointers.MainAI_Gamet when slot.EnemyDefinitionPointer == PipeBugDefinitions.NorfairEnemyDefinition:
+            case EnemyAiCodePointers.MainAI_Geega when slot.EnemyDefinitionPointer == PipeBugDefinitions.YellowEnemyDefinition:
                 RunPipeBugMain(
                     slot,
                     RequirePipeBugState(slot),
@@ -1983,10 +1998,10 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.MainAI_KzanBottom when slot.EnemyDefinitionPointer == KzanBottomDefinition:
                 RunKzanBottomMain(slot);
                 return;
-            case EnemyAiCodePointers.MainAI_Hibashi when slot.EnemyDefinitionPointer == HibashiDefinition:
+            case EnemyAiCodePointers.MainAI_Hibashi when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
                 RunHibashiMain(slot, RequireHibashiState(slot));
                 return;
-            case EnemyAiCodePointers.MainAI_Puromi when slot.EnemyDefinitionPointer == NuclearWaffleDefinition:
+            case EnemyAiCodePointers.MainAI_Puromi when slot.EnemyDefinitionPointer == NuclearWaffleDefinitions.EnemyDefinition:
                 RunNuclearWaffleMain(slot, RequireNuclearWaffleState(slot));
                 return;
             case EnemyAiCodePointers.MainAI_MiniKraid when slot.EnemyDefinitionPointer == FakeKraidDefinition:
@@ -2062,7 +2077,7 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.MainAI_HurtAI_Shaktool when slot.EnemyDefinitionPointer == ShaktoolDefinition:
                 RunShaktoolMain(slot, RequireShaktoolState(slot), level);
                 return;
-            case EnemyAiCodePointers.MainAI_Chozo when slot.EnemyDefinitionPointer == ChozoStatueDefinition:
+            case EnemyAiCodePointers.MainAI_Chozo when slot.EnemyDefinitionPointer == ChozoStatueEnemyDefinitions.EnemyDefinitionPointer:
                 RunChozoStatueMain(slot, RequireChozoStatueState(slot));
                 return;
             default:
@@ -2210,8 +2225,7 @@ public sealed partial class RoomEnemySystem
         if (samus is null)
             throw new InvalidOperationException("Post-Ceres gunship bounce lost Samus.");
 
-        int tableAddress = GunshipRomData.LandingBrakeMovementTable + top.VariableE * 2;
-        short yDelta = unchecked((short)ReadWord(_bus!, tableAddress));
+        short yDelta = GunshipMotionDefinitions.LandingBrakeYDelta(top.VariableE);
         samus.YPosition = unchecked((ushort)(samus.YPosition + yDelta));
         for (int component = 0; component < 3; component++)
         {
@@ -2230,7 +2244,7 @@ public sealed partial class RoomEnemySystem
         top.VariableC = 0;
         samus.XPosition = unchecked((ushort)(top.XPosition + 1));
         pad.InstructionTimer = 1;
-        pad.CurrentInstruction = GunshipInstructionLists.EntrancePadOpening;
+        pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadOpening;
         top.VariableA = 144;
         LastGunshipEvent = GunshipFrameEvent.LandingPadOpened;
     }
@@ -2248,7 +2262,7 @@ public sealed partial class RoomEnemySystem
         RoomEnemySlot pad = _slots[top.SlotIndex + 2];
         top.VariableF = GunshipCodePointers.FinishLanding;
         pad.InstructionTimer = 1;
-        pad.CurrentInstruction = GunshipInstructionLists.EntrancePadClosing;
+        pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadClosing;
         top.VariableA = 144;
         LastGunshipEvent = GunshipFrameEvent.LandingPadClosed;
     }
@@ -2277,9 +2291,10 @@ public sealed partial class RoomEnemySystem
         if (oldTimer != 1 && (short)top.VariableD >= 0)
             return;
 
-        int tableAddress = GunshipRomData.IdleBobTable + (top.VariableC & 3) * 2;
-        top.VariableD = _bus!.ReadByte(tableAddress);
-        sbyte yDelta = unchecked((sbyte)_bus.ReadByte(tableAddress + 1));
+        GunshipIdleBobDefinition bob = GunshipMotionDefinitions.IdleBob(
+            unchecked((ushort)(top.VariableC & 3)));
+        top.VariableD = bob.Timer;
+        sbyte yDelta = bob.YDelta;
         for (int component = 0; component < 3; component++)
         {
             RoomEnemySlot slot = _slots[top.SlotIndex + component];
@@ -2315,7 +2330,7 @@ public sealed partial class RoomEnemySystem
             samus.PrimeGraphics(_bus!);
             pad.YPosition = unchecked((ushort)(top.YPosition - 1));
             pad.InstructionTimer = 1;
-            pad.CurrentInstruction = GunshipInstructionLists.EntrancePadOpening;
+            pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadOpening;
             top.VariableA = 144;
             LastGunshipEvent = GunshipFrameEvent.EntryStarted;
         }
@@ -2339,7 +2354,7 @@ public sealed partial class RoomEnemySystem
         RoomEnemySlot pad = _slots[top.SlotIndex + 2];
         top.VariableF = GunshipCodePointers.WaitForEntranceToClose;
         pad.InstructionTimer = 1;
-        pad.CurrentInstruction = GunshipInstructionLists.EntrancePadClosing;
+        pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadClosing;
         top.VariableA = 144;
         LastGunshipEvent = GunshipFrameEvent.EntryPadClosing;
     }
@@ -2390,7 +2405,7 @@ public sealed partial class RoomEnemySystem
         RoomEnemySlot pad = _slots[top.SlotIndex + 2];
         top.VariableF = GunshipCodePointers.FinishSamusExit;
         pad.InstructionTimer = 1;
-        pad.CurrentInstruction = GunshipInstructionLists.EntrancePadClosing;
+        pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadClosing;
         top.VariableA = 144;
         LastGunshipEvent = GunshipFrameEvent.ExitPadClosing;
         QueueEnemySound(SoundEffectLibrary3Sounds.GunshipEntrancePadClosing, maximumQueued: 6);
@@ -2405,19 +2420,19 @@ public sealed partial class RoomEnemySystem
             throw new InvalidOperationException("Gunship takeoff requires the runtime VRAM queue.");
 
         int transferIndex = top.VariableB;
-        if ((uint)transferIndex >= 5)
+        if ((uint)transferIndex >= GunshipLiftoffTransferDefinitions.Frames.Length)
             throw new InvalidDataException("Gunship takeoff tile index escaped its five-entry table.");
-        ushort source = ReadWord(
-            _bus!, EnemyRomTablePointers.Gunship.LiftoffGraphicsSourceWords + transferIndex * 2);
-        ushort destination = ReadWord(
-            _bus!, EnemyRomTablePointers.Gunship.LiftoffVramDestinationWords + transferIndex * 2);
-        vramWriteQueue.Enqueue(
-            sizeInBytes: 0x0400,
-            sourceAddress: 0x940000 | source,
-            encodedVramDestination: destination);
+        GunshipLiftoffTransferDefinition transfer =
+            GunshipLiftoffTransferDefinitions.Frames[transferIndex];
+        if (TileArtwork?.GunshipLiftoff is not null)
+            vramWriteQueue.EnqueueAsset(transfer.Asset,
+                GunshipLiftoffTransferDefinitions.ByteCount, transfer.DestinationWord);
+        else
+            vramWriteQueue.Enqueue(GunshipLiftoffTransferDefinitions.ByteCount,
+                transfer.SourceAddress, transfer.DestinationWord);
 
         top.VariableB++;
-        if (top.VariableB >= 5)
+        if (top.VariableB >= GunshipLiftoffTransferDefinitions.Frames.Length)
         {
             top.VariableF = GunshipCodePointers.FireUpEngines;
             top.VariableB = 0;
@@ -2516,6 +2531,59 @@ public sealed partial class RoomEnemySystem
         return unchecked((ushort)Math.Min(current + 2, maximum));
     }
 
+    private void DrawEnemySpritemap(OamBuffer oam, byte bank, ushort pointer,
+        ushort originX, ushort originY, ushort paletteBits, ushort baseTileIndex,
+        bool clipVerticalWrap = false, bool originYIsOnScreen = true)
+    {
+        if (TileArtwork?.Spritemaps?.TryGetDisplay(bank, pointer,
+                out ReadOnlyMemory<EnemySpritemapPart> installed) == true)
+        {
+            oam.AddEnemySpritemap(installed.Span, originX, originY,
+                paletteBits, baseTileIndex, clipVerticalWrap, originYIsOnScreen);
+            return;
+        }
+        // The common empty frame is compiled definition data, not missing artwork.
+        if (CommonEnemyEmptyExtendedFrameDefinitions.HasEmptySpritemap(bank, pointer))
+            return;
+        throw new InvalidDataException(
+            $"Enemy sprite ${bank:X2}:{pointer:X4} requires an installed display composition.");
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static",
+        Justification = "The instance interpreter selector is a reflection seam for existing focused fixtures.")]
+    private ushort ReadEnemyVisualSelector(RoomEnemySlot slot, ushort operandAddress)
+    {
+        if (slot.EnemyDefinitionPointer == MotherBrainBodyDefinition &&
+            operandAddress == MotherBrainBodyInstructionProgramDefinitions.InitialDummyVisualOperand)
+            return MotherBrainBodyInstructionProgramDefinitions.ReadInitialDummyVisualSelector(
+                operandAddress);
+        if (slot.EnemyDefinitionPointer == MotherBrainBodyDefinition &&
+            MotherBrainHandBeamBodyInstructionDefinitions.ContainsWord(operandAddress))
+        {
+            return MotherBrainHandBeamBodyInstructionDefinitions.ReadVisualSelector(
+                operandAddress);
+        }
+        if (slot.EnemyDefinitionPointer == MotherBrainBodyDefinition)
+            return MotherBrainBodyInstructionProgramDefinitions.ReadVisualSelector(operandAddress);
+        if (slot.EnemyDefinitionPointer == MotherBrainFallingTubeDefinition)
+            return MotherBrainFallingTubeInstructionDefinitions.ReadVisualSelector(
+                operandAddress);
+        if (slot.EnemyDefinitionPointer == MotherBrainHeadDefinition &&
+            MotherBrainHeadInstructionProgramDefinitions.ContainsWord(operandAddress))
+        {
+            return MotherBrainHeadInstructionProgramDefinitions.ReadWord(operandAddress);
+        }
+        if (EnemySpritemapDefinitions.TryFrameAt(
+                slot.EnemyDefinitionPointer, operandAddress, out ushort frame))
+            return frame;
+        if (CompiledEnemyVisualSelectors.TryGet(slot.Definition.Bank,
+                operandAddress, out ushort selected))
+            return selected;
+        throw new InvalidDataException(
+            $"Enemy ${slot.EnemyDefinitionPointer:X4} has no compiled visual selector " +
+            $"${slot.Definition.Bank:X2}:${operandAddress:X4}.");
+    }
+
     private void ProcessInstructions(
         RoomEnemySlot slot,
         SamusState? samus,
@@ -2536,13 +2604,12 @@ public sealed partial class RoomEnemySystem
         ushort cursor = slot.CurrentInstruction;
         for (int commandCount = 0; commandCount < 64; commandCount++)
         {
-            ushort word = ReadWord(_bus!, (slot.Definition.Bank << 16) | cursor);
+            ushort word = ReadEnemyInstructionMechanicsWord(slot, cursor);
             if ((word & 0x8000) == 0)
             {
                 slot.InstructionTimer = word;
-                slot.SpritemapPointer = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                slot.SpritemapPointer = ReadEnemyVisualSelector(slot,
+                    unchecked((ushort)(cursor + 2)));
                 slot.CurrentInstruction = unchecked((ushort)(cursor + 4));
                 slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
                 return;
@@ -2554,9 +2621,9 @@ public sealed partial class RoomEnemySystem
                     slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
                     return;
                 case CommonEnemyInstructionCodes.Goto:
-                    cursor = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    cursor = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                     break;
                 case CommonEnemyInstructionCodes.Sleep:
                     slot.CurrentInstruction = cursor;
@@ -2570,9 +2637,9 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case MotherBrainInstructionCodes.Instruction_BabyMetroid_GotoInitial
-                    when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinition:
+                    when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinitions.EnemyDefinition:
                 case MotherBrainInstructionCodes.Instruction_BabyMetroid_GotoDrainingMotherBrain
-                    when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinition:
+                    when slot.EnemyDefinitionPointer == MotherBrainBabyMetroidDefinitions.EnemyDefinition:
                     _ = TryRunMotherBrainBabyInstruction(word, ref cursor);
                     break;
                 case EnemyInstructionCodePointers.RTL_A288C5 when slot.EnemyDefinitionPointer == BoyonDefinition:
@@ -2587,9 +2654,9 @@ public sealed partial class RoomEnemySystem
                 case EnemyInstructionCodePointers.Instruction_Stoke_SpawnFireball when slot.EnemyDefinitionPointer == StokeDefinition:
                     SpawnStokeProjectile(
                         slot,
-                        ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2))));
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2))));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Stoke_SetMovingLeft when slot.EnemyDefinitionPointer == StokeDefinition:
@@ -2600,7 +2667,7 @@ public sealed partial class RoomEnemySystem
                     SetStokeMovingRight(RequireStokeState(slot));
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_BabyTurtle_Crawl when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+                case MamaTurtleInstructionCodes.Crawl when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                     ProcessBabyTurtleCrawlInstruction(
                         slot,
                         RequireBabyTurtleState(slot),
@@ -2608,49 +2675,49 @@ public sealed partial class RoomEnemySystem
                         level);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_BabyTurtle_LoopOrTurnAroundIfMovedTooFar when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+                case MamaTurtleInstructionCodes.LoopOrTurnAroundIfMovedTooFar when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                     cursor = SelectBabyTurtleCrawlLoop(slot, RequireBabyTurtleState(slot));
                     break;
-                case EnemyInstructionCodePointers.Instruction_MamaTurtle_EnterShell when slot.EnemyDefinitionPointer == MamaTurtleDefinition:
+                case MamaTurtleInstructionCodes.EnterShell when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.MamaPointer:
                     StartMamaTurtleEnteringShell(RequireMamaTurtleState(slot));
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_MamaTurtle_RiseToHoverRightwards when slot.EnemyDefinitionPointer == MamaTurtleDefinition:
+                case MamaTurtleInstructionCodes.RiseToHoverRightwards when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.MamaPointer:
                     StartMamaTurtleRisingToHover(
                         RequireMamaTurtleState(slot),
                         rightward: true);
-                    cursor = MamaTurtleSpinningInstruction;
+                    cursor = MamaTurtleInstructionProgramDefinitions.MamaSpinning;
                     break;
-                case EnemyInstructionCodePointers.Instruction_MamaTurtle_RiseToHoverLeftwards when slot.EnemyDefinitionPointer == MamaTurtleDefinition:
+                case MamaTurtleInstructionCodes.RiseToHoverLeftwards when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.MamaPointer:
                     StartMamaTurtleRisingToHover(
                         RequireMamaTurtleState(slot),
                         rightward: false);
-                    cursor = MamaTurtleSpinningInstruction;
+                    cursor = MamaTurtleInstructionProgramDefinitions.MamaSpinning;
                     break;
-                case EnemyInstructionCodePointers.Instruction_BabyTurtle_LeaveShell when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+                case MamaTurtleInstructionCodes.LeaveShell when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                     cursor = SelectBabyTurtleLeaveShell(
                         slot,
                         RequireBabyTurtleState(slot),
                         samus,
                         unchecked((ushort)(cursor + 2)));
                     break;
-                case EnemyInstructionCodePointers.Instruction_BabyTurtle_LeftShell when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+                case MamaTurtleInstructionCodes.LeftShell when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                     cursor = FinishBabyTurtleLeavingShell(
                         slot,
                         RequireBabyTurtleState(slot),
                         samus);
                     break;
-                case EnemyInstructionCodePointers.Instruction_BabyTurtle_Set_Spinning_Stoppable when slot.EnemyDefinitionPointer == BabyTurtleDefinition:
+                case MamaTurtleInstructionCodes.SetSpinningStoppable when slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                     RequireBabyTurtleState(slot).Function =
                         BabyTurtleAiFunction.SpinningStoppable;
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_MamaTurtle_PlaySpinningSFX when slot.EnemyDefinitionPointer is
-                    MamaTurtleDefinition or BabyTurtleDefinition:
+                case MamaTurtleInstructionCodes.PlaySpinningSound when slot.EnemyDefinitionPointer is
+                    MamaTurtleEnemyDefinitionCatalog.MamaPointer or MamaTurtleEnemyDefinitionCatalog.BabyPointer:
                     LastMamaTurtleSoundEffect = MamaTurtleSpinSound;
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case DragonAnimationFinishedInstruction
+                case DragonInstructionProgramDefinitions.AttackFinishedCallback
                     when slot.EnemyDefinitionPointer == DragonDefinition:
                     FinishDragonAttackAnimation(slot);
                     cursor = unchecked((ushort)(cursor + 2));
@@ -2673,22 +2740,22 @@ public sealed partial class RoomEnemySystem
                 case CommonEnemyInstructionCodes.DecrementTimerAndGotoDuplicate:
                     slot.Timer = unchecked((ushort)(slot.Timer - 1));
                     cursor = slot.Timer != 0
-                        ? ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)))
+                        ? ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)))
                         : unchecked((ushort)(cursor + 4));
                     break;
                 case CommonEnemyInstructionCodes.SetTimer:
-                    slot.Timer = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    slot.Timer = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_CommonA7_CallFunctionInY when IsPhantoonPartDefinition(slot.EnemyDefinitionPointer):
                 {
-                    ushort function = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    ushort function = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                     bool stop = ProcessPhantoonInstructionFunction(
                         slot,
                         function,
@@ -2699,26 +2766,14 @@ public sealed partial class RoomEnemySystem
                     break;
                 }
                 case CommonEnemyInstructionCodes.WaitFrames:
-                    slot.InstructionTimer = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    slot.InstructionTimer = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                     slot.CurrentInstruction = unchecked((ushort)(cursor + 4));
                     return;
                 case CommonEnemyInstructionCodes.CopyToVram:
                 {
-                    int descriptor = (slot.Definition.Bank << 16) |
-                        unchecked((ushort)(cursor + 2));
-                    ushort byteCount = ReadWord(_bus!, descriptor);
-                    int sourceAddress = _bus!.ReadByte(descriptor + 2) |
-                        (_bus.ReadByte(descriptor + 3) << 8) |
-                        (_bus.ReadByte(descriptor + 4) << 16);
-                    ushort vramDestination = unchecked((ushort)(
-                        _bus.ReadByte(descriptor + 5) |
-                        (_bus.ReadByte(descriptor + 6) << 8)));
-                    var bytes = new byte[byteCount];
-                    for (int byteIndex = 0; byteIndex < bytes.Length; byteIndex++)
-                        bytes[byteIndex] = _bus.ReadByte(sourceAddress + byteIndex);
-                    _vram!.LoadBytes(vramDestination * 2, bytes);
+                    ApplyEnemyInstructionVramTransfer(slot, cursor);
 
                     // The descriptor is seven bytes rather than words. The next command is
                     // therefore at opcode+2+7, an odd bank address used intentionally by
@@ -2804,9 +2859,8 @@ public sealed partial class RoomEnemySystem
                 case EnemyInstructionCodePointers.Instruction_Cacatac_SpawnSpikeProjectileWithParameterInY when slot.EnemyDefinitionPointer == CacatacDefinition:
                     SpawnCacatacSpike(
                         slot,
-                        ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) |
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
                             unchecked((ushort)(cursor + 2))));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
@@ -2876,41 +2930,45 @@ public sealed partial class RoomEnemySystem
                 case EnemyInstructionCodePointers.Instruction_Yard_MovementFunctionInY when slot.EnemyDefinitionPointer == YardDefinition:
                     // Yard animation bytecode owns movement dispatch. The word after the
                     // opcode is a same-bank function pointer, not a branch destination.
-                    RequireYardState(slot).MovementFunction = (YardMovementFunction)ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    RequireYardState(slot).MovementFunction = (YardMovementFunction)
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Yard_HidingInstListInY when slot.EnemyDefinitionPointer == YardDefinition:
-                    RequireYardState(slot).HidingInstructionList = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    RequireYardState(slot).HidingInstructionList =
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Yard_DirectionInY when slot.EnemyDefinitionPointer == YardDefinition:
                 {
                     YardEnemyState yard = RequireYardState(slot);
-                    yard.Direction = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    yard.Direction = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                     if (yard.Direction >= 8)
                     {
                         throw new InvalidDataException(
                             $"Yard instruction selected invalid direction {yard.Direction}.");
                     }
-                    yard.AirborneFacingDirection = ReadWord(
-                        _bus!,
-                        YardDirectionData + yard.Direction * 8 + 6);
+                    yard.AirborneFacingDirection =
+                        YardDirectionDefinitions.ForDirection(yard.Direction)
+                            .AirborneFacingDirection;
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 }
                 case EnemyInstructionCodePointers.Instruction_Yard_MoveByPixelsInY when slot.EnemyDefinitionPointer == YardDefinition:
-                    slot.XPosition = unchecked((ushort)(slot.XPosition + ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)))));
-                    slot.YPosition = unchecked((ushort)(slot.YPosition + ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 4)))));
+                    slot.XPosition = unchecked((ushort)(slot.XPosition +
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)))));
+                    slot.YPosition = unchecked((ushort)(slot.YPosition +
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 4)))));
                     cursor = unchecked((ushort)(cursor + 6));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Yard_GoBack4BytesIfHidingOr50PercentChance when slot.EnemyDefinitionPointer == YardDefinition:
@@ -2924,9 +2982,9 @@ public sealed partial class RoomEnemySystem
                     // Sidehopper's list passes a library-two sound operand, then the native
                     // instruction returns the cursor after that operand. Audio playback is
                     // an outer concern; publishing the exact word keeps the event observable.
-                    LastHopperSoundEffect = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    LastHopperSoundEffect = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Hopper_ReadyToHop when IsHopperDefinition(slot.EnemyDefinitionPointer):
@@ -2952,24 +3010,24 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Metroid_PlayRandomMetroidSFX when slot.EnemyDefinitionPointer == MetroidDefinition:
-                    // Eight ROM words supply the idle cry. GenerateRandomNumber advances
-                    // exactly once and the low three result bits choose the table entry.
-                    int soundIndex = _nextRandom!() & 7;
-                    LastMetroidSoundEffectLibrary2 = ReadWord(
-                        _bus!,
-                        MetroidRandomSoundTable + soundIndex * 2);
+                    // GenerateRandomNumber advances exactly once and the low three result
+                    // bits choose one of the eight cartridge-defined idle cries.
+                    LastMetroidSoundEffectLibrary2 =
+                        MetroidBehaviorDefinitions.RandomCrySoundEffect(_nextRandom!());
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Crawlers_FunctionInY:
-                    RequireCrawlerState(slot).Function = (CrawlerEnemyFunction)ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    RequireCrawlerState(slot).Function =
+                        (CrawlerEnemyFunction)ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_HZoomer_FunctionInY when slot.EnemyDefinitionPointer == HZoomerDefinition:
-                    RequireCrawlerState(slot).Function = (CrawlerEnemyFunction)ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    RequireCrawlerState(slot).Function =
+                        (CrawlerEnemyFunction)ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_Skree_SetAttackReadyFlag:
@@ -3094,32 +3152,32 @@ public sealed partial class RoomEnemySystem
                     slot.Properties = slot.Properties.Without(EnemyProperties.IgnoreSamusCollision);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_Hibashi_PlaySFX when slot.EnemyDefinitionPointer == HibashiDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_PlaySFX when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
                     PlayHibashiEruptionSound();
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame0 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame1 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame2 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame3 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame4 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame5 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame6 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame7 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame8 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame9 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameA when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameB when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameC when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameD when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameE when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameF when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame10 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame11 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame12 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame13 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame14 when slot.EnemyDefinitionPointer == HibashiDefinition:
-                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame15 when slot.EnemyDefinitionPointer == HibashiDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame0 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame1 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame2 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame3 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame4 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame5 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame6 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame7 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame8 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame9 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameA when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameB when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameC when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameD when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameE when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrameF when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame10 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame11 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame12 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame13 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame14 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_ActivityFrame15 when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
                     // These 22 bank-$A6 routines are laid out at an exact $14-byte stride.
                     // Each routine selects the correspondingly indexed Y-offset/radius pair;
                     // deriving that index from the executed ROM address keeps the dispatcher
@@ -3127,7 +3185,7 @@ public sealed partial class RoomEnemySystem
                     ApplyHibashiActivityFrame(slot, (word - 0x8e13) / 0x14);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case EnemyInstructionCodePointers.Instruction_Hibashi_FinishActivity when slot.EnemyDefinitionPointer == HibashiDefinition:
+                case EnemyInstructionCodePointers.Instruction_Hibashi_FinishActivity when slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition:
                     FinishHibashiActivity(slot);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
@@ -3172,9 +3230,8 @@ public sealed partial class RoomEnemySystem
                     // function address in native variable A for main AI to dispatch next
                     // frame, then resumes immediately after the two-byte operand.
                     RequireWalkingSpacePirateState(slot).Function =
-                        (WalkingSpacePirateFunction)ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) |
+                        (WalkingSpacePirateFunction)ReadEnemyInstructionMechanicsWord(
+                            slot,
                             unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
@@ -3183,9 +3240,8 @@ public sealed partial class RoomEnemySystem
                         slot,
                         RequireWalkingSpacePirateState(slot),
                         movingRight: false,
-                        ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) |
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
                             unchecked((ushort)(cursor + 2))));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
@@ -3194,9 +3250,8 @@ public sealed partial class RoomEnemySystem
                         slot,
                         RequireWalkingSpacePirateState(slot),
                         movingRight: true,
-                        ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) |
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
                             unchecked((ushort)(cursor + 2))));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
@@ -3221,9 +3276,9 @@ public sealed partial class RoomEnemySystem
                             "Ceres Ridley fireball branch requires the active Samus actor.");
                     }
                     cursor = unchecked((short)(samus.Health - 30)) < 0
-                        ? ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)))
+                        ? ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)))
                         : unchecked((ushort)(cursor + 4));
                     break;
                 case CeresEnemyCodePointers.RidleyGotoIfNotHoldingBaby:
@@ -3231,39 +3286,44 @@ public sealed partial class RoomEnemySystem
                     ushort branchOperand = grabbedBranch.GrabState != 0
                         ? (ushort)2
                         : (ushort)4;
-                    cursor = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + branchOperand)));
+                    cursor = ReadEnemyInstructionMechanicsWord(
+                        slot,
+                        unchecked((ushort)(cursor + branchOperand)));
                     break;
                 case CeresEnemyCodePointers.RidleyGotoIfHoldingBaby:
                     RidleyEnemyState carryBranch = RequireRidley(slot);
                     cursor = carryBranch.GrabState != 0
                         ? unchecked((ushort)(cursor + 4))
-                        : ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                        : ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     break;
                 case EnemyInstructionCodePointers.Inst_RidleyCeres_UpdateSamusPrevPosition_HeldYDisplacement:
-                    RequireRidley(slot).FeetDistanceIndex = ReadWord(
-                        _bus!,
-                        (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                    RequireRidley(slot).FeetDistanceIndex =
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case CeresEnemyCodePointers.RidleyGotoIfNotFacingLeft:
                     RidleyEnemyState ridley = RequireRidley(slot);
                     cursor = ridley.FacingDirection != 0
-                        ? ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)))
+                        ? ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)))
                         : unchecked((ushort)(cursor + 4));
                     break;
                 case CeresEnemyCodePointers.MoveRidley:
                     slot.XPosition = unchecked((ushort)(
                         slot.XPosition +
-                        ReadWord(_bus!, (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)))));
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)))));
                     slot.YPosition = unchecked((ushort)(
                         slot.YPosition +
-                        ReadWord(_bus!, (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 4)))));
+                        ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 4)))));
                     cursor = unchecked((ushort)(cursor + 6));
                     break;
                 case CeresEnemyCodePointers.FaceRidleyLeft:
@@ -3320,15 +3380,15 @@ public sealed partial class RoomEnemySystem
                     slot.VariableD = unchecked((ushort)(slot.VariableD - 1));
                     if (slot.VariableD != 0)
                     {
-                        cursor = ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                        cursor = ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     }
                     else
                     {
-                        cursor = ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 4)));
+                        cursor = ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 4)));
                         slot.Properties = slot.Properties.Without(
                             EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
                     }
@@ -3352,9 +3412,9 @@ public sealed partial class RoomEnemySystem
                     int xDistance = Math.Abs(unchecked((short)(slot.XPosition - samus.XPosition)));
                     int yDistance = Math.Abs(unchecked((short)(slot.YPosition - samus.YPosition)));
                     cursor = xDistance >= 0x30 || yDistance >= 0x30
-                        ? ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)))
+                        ? ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)))
                         : unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyInstructionCodePointers.Instruction_CeresDoor_GotoYIfAreaBossIsAlive:
@@ -3367,16 +3427,16 @@ public sealed partial class RoomEnemySystem
                     // X=$0008 and clipped Samus at X=$001D after the getaway cutscene.
                     cursor = RequireAreaBossDefeated()
                         ? unchecked((ushort)(cursor + 4))
-                        : ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                        : ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     break;
                 case EnemyInstructionCodePointers.Instruction_CeresDoor_GotoYIfCeresRidleyHasNotEscaped:
                     cursor = CeresStatus != 0
                         ? unchecked((ushort)(cursor + 4))
-                        : ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                        : ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     break;
                 case CeresEnemyCodePointers.MakeCeresDoorIntangible:
                     slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
@@ -3416,15 +3476,15 @@ public sealed partial class RoomEnemySystem
                 case EnemyInstructionCodePointers.Instruction_BabyMetroid_GotoNormal when slot.EnemyDefinitionPointer == ShitroidDefinition:
                     // Instruction 3 returns the calm animation list directly; it does not
                     // consume an operand from the calling list.
-                    cursor = ShitroidInstructionLists.Normal;
+                    cursor = ShitroidInstructionProgramDefinitions.Normal;
                     break;
                 case EnemyInstructionCodePointers.Instruction_GotoLatchedOn when slot.EnemyDefinitionPointer == ShitroidDefinition:
                     // Instruction 4 restarts the aggressive/draining loop.
-                    cursor = ShitroidInstructionLists.LatchedOn;
+                    cursor = ShitroidInstructionProgramDefinitions.LatchedOn;
                     break;
                 case EnemyInstructionCodePointers.Instruction_BabyMetroid_GotoRemorse when slot.EnemyDefinitionPointer == ShitroidDefinition:
                     // Instruction 6 restarts the departure loop.
-                    cursor = ShitroidInstructionLists.Remorse;
+                    cursor = ShitroidInstructionProgramDefinitions.Remorse;
                     break;
                 case EnemyInstructionCodePointers.Instruction_BabyMetroid_GotoY_OrPlayRemorseSFX when slot.EnemyDefinitionPointer == ShitroidDefinition:
                     // Instruction 5 samples the existing RNG word; it does not generate a
@@ -3432,10 +3492,9 @@ public sealed partial class RoomEnemySystem
                     // bit plays cry $52 and falls through beyond that operand.
                     if ((RequireRandomNumber() & 0x8000) == 0)
                     {
-                        cursor = ReadWord(
-                            _bus!,
-                            (slot.Definition.Bank << 16) |
-                                unchecked((ushort)(cursor + 2)));
+                        cursor = ReadEnemyInstructionMechanicsWord(
+                            slot,
+                            unchecked((ushort)(cursor + 2)));
                     }
                     else
                     {
@@ -3516,6 +3575,389 @@ public sealed partial class RoomEnemySystem
             $"Enemy ${slot.EnemyDefinitionPointer:X4} instruction list exceeded 64 commands without a frame.");
     }
 
+    /// <summary>
+    /// Applies the bank-$A0 common $814B command. Installed Torizo tile art
+    /// resolves by its compiled descriptor. Unknown transfers cannot fall back
+    /// to an address-based cartridge decoder.
+    /// </summary>
+    private void ApplyEnemyInstructionVramTransfer(RoomEnemySlot slot,
+        ushort instruction)
+    {
+        if (slot.EnemyDefinitionPointer is not (BombTorizoDefinition or GoldenTorizoDefinition) ||
+            !TorizoInstructionVramTransferDefinitions.TryGet(
+                instruction, out TorizoInstructionVramTransferDefinition transfer))
+            throw new InvalidDataException(
+                $"Enemy tile transfer ${slot.Definition.Bank:X2}:${instruction:X4} has no compiled descriptor.");
+        var installed = TileArtwork?.TorizoInstructionVram ?? throw new InvalidDataException(
+            "Torizo instruction-time tile transfers require installed artwork.");
+        if (!installed.TryResolve(transfer.SourceAddress, transfer.ByteCount,
+                out ReadOnlyMemory<byte> characters))
+            throw new InvalidDataException(
+                $"Torizo tile transfer $AA:${instruction:X4} has no installed art.");
+        _vram!.LoadBytes(transfer.DestinationWord * 2, characters.Span);
+    }
+
+    /// <summary>
+    /// Resolves simulation-owned enemy instruction words from compiled definitions.
+    /// Presentation selectors resolve separately to installed artwork identities.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "The instance interpreter owns this dispatcher and tests replace it by reflection.")]
+    private ushort ReadEnemyInstructionMechanicsWord(RoomEnemySlot slot, ushort address)
+    {
+        if (slot.EnemyDefinitionPointer is BombTorizoDefinition or GoldenTorizoDefinition)
+            return TorizoInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is
+            GunshipEnemyDefinitions.Top or
+            GunshipEnemyDefinitions.BottomEntrance)
+        {
+            return GunshipInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer ==
+            MotherBrainBabyMetroidDefinitions.EnemyDefinition)
+        {
+            return MotherBrainBabyInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == BotwoonDefinition)
+            return BotwoonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ShaktoolDefinition)
+            return ShaktoolInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == EscapeEtecoonDefinition)
+            return EscapeEtecoonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == EscapeDachoraDefinition)
+            return EscapeDachoraInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is
+            KraidTopLintDefinition or
+            KraidMiddleLintDefinition or
+            KraidBottomLintDefinition)
+        {
+            return KraidLintInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == CrocomireTongueDefinition)
+            return CrocomireTongueInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == CrocomireDefinition)
+            return CrocomireInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ChozoStatueEnemyDefinitions.EnemyDefinitionPointer)
+            return ChozoStatueInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == FakeKraidDefinition)
+            return FakeKraidInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == CeresDoorInstructionProgramDefinitions.EnemyDefinitionPointer)
+            return CeresDoorInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == YardDefinition)
+            return YardInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsWalkingSpacePirateDefinition(slot.EnemyDefinitionPointer))
+        {
+            return WalkingSpacePirateInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (IsWallSpacePirateDefinition(slot.EnemyDefinitionPointer))
+        {
+            return WallSpacePirateInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (IsNinjaSpacePirateDefinition(slot.EnemyDefinitionPointer))
+        {
+            return NinjaSpacePirateInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (IsWorkRobotDefinition(slot.EnemyDefinitionPointer))
+            return WorkRobotInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsPhantoonPartDefinition(slot.EnemyDefinitionPointer))
+            return PhantoonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == KraidArmDefinition)
+            return KraidArmInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == KraidFootDefinition)
+            return KraidFootInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is
+            KraidGoodNailDefinition or KraidBadNailDefinition)
+        {
+            return KraidNailInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == TourianEntranceStatueDefinition)
+        {
+            return TourianEntranceStatueInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (slot.EnemyDefinitionPointer is
+            MamaTurtleEnemyDefinitionCatalog.MamaPointer or
+            MamaTurtleEnemyDefinitionCatalog.BabyPointer)
+        {
+            return MamaTurtleInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == SporeSpawnDefinition)
+            return SporeSpawnInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == RinkaDefinition)
+            return RinkaInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsFuneNamiheDefinition(slot.EnemyDefinitionPointer))
+            return FuneNamiheInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == AtomicDefinition)
+            return AtomicInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is SbugDefinition or Sbug2Definition)
+            return SbugInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == SparkDefinition)
+            return SparkInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == NuclearWaffleDefinitions.EnemyDefinition)
+            return NuclearWaffleInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == HibashiDefinitions.EnemyDefinition)
+            return HibashiInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == BlueBrinstarFaceBlockDefinition)
+        {
+            return BlueBrinstarFaceBlockInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (slot.EnemyDefinitionPointer == BoulderDefinition)
+            return BoulderInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == BoyonDefinition)
+            return BoyonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == SkulteraDefinition)
+            return SkulteraInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == WaverDefinition)
+            return WaverInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MetareeDefinition)
+            return SkreeMetareeInstructionProgramDefinitions.ReadMetareeMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == SkreeDefinition)
+            return SkreeMetareeInstructionProgramDefinitions.ReadSkreeMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ZoaDefinition)
+            return ZoaInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == DragonDefinition)
+            return DragonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsBrinstarPipeBugDefinition(slot.EnemyDefinitionPointer))
+            return BrinstarPipeBugInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == PipeBugDefinitions.NorfairEnemyDefinition)
+            return NorfairPipeBugInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == PipeBugDefinitions.YellowEnemyDefinition)
+            return YellowPipeBugInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == CacatacDefinition)
+            return CacatacInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MagdolliteDefinition)
+            return MagdolliteInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsKiHunterDefinition(slot.EnemyDefinitionPointer))
+            return KiHunterInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == OwtchDefinition)
+            return OwtchInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == StokeDefinition)
+            return StokeInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is
+            GRipperDefinition or Ripper2Definition or RipperDefinition)
+        {
+            return RipperInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == KzanTopDefinition)
+            return KzanInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is
+            MellowDefinition or MellaDefinition or MemuDefinition)
+        {
+            return FlyInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == BullDefinition)
+            return BullInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == KagoDefinition)
+            return KagoInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ChootDefinition)
+            return ChootInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == NorfairLavaJumpingEnemyDefinition)
+            return NorfairLavaJumperInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == BeetomDefinition)
+            return BeetomInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == AlcoonDefinition)
+            return AlcoonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MultiviolaDefinition)
+            return MultiviolaInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == PolypDefinition)
+            return PolypInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == PowampDefinition)
+            return PowampInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == WreckedShipGhostDefinition)
+        {
+            return WreckedShipGhostInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (slot.EnemyDefinitionPointer == PuyoDefinition)
+            return PuyoInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == DeadTorizoDefinition)
+            return DeadTorizoInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == DeadSidehopperDefinition)
+            return DeadSidehopperInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsDeadTourianCorpseDefinition(slot.EnemyDefinitionPointer))
+            return DeadTourianCorpseInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ShitroidDefinition)
+            return ShitroidInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == RioDefinition)
+            return RioInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MaridiaLargeSnailDefinition)
+            return MaridiaLargeSnailInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == EtecoonDefinition)
+            return EtecoonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ElevatorDefinition)
+            return ElevatorInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid)
+            return MochtroidInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsPlatformDefinition(slot.EnemyDefinitionPointer))
+            return PlatformInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsHopperDefinition(slot.EnemyDefinitionPointer))
+            return HopperInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == HZoomerDefinition)
+            return HZoomerInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == SciserDefinition)
+            return SciserInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ZeroDefinition)
+            return ZeroInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ViolaDefinition)
+            return ViolaInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is
+            ZeelaDefinition or SovaDefinition or ZoomerDefinition or StoneZoomerDefinition)
+        {
+            return SharedCrawlerInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == DachoraDefinition)
+            return DachoraInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == FirefleaDefinition)
+            return FirefleaInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ZebetiteDefinition)
+            return ZebetiteInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer is EvirDefinition or EvirProjectileDefinition)
+            return EvirInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MorphBallEyeDefinition)
+            return MorphBallEyeInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == YappingMawDefinition)
+            return YappingMawInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MetroidDefinition)
+            return MetroidInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == NorfairRioDefinition)
+            return NorfairRioInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == LowerNorfairRioDefinition)
+            return LowerNorfairRioInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == GrowingShutterDefinition)
+            return GrowingShutterInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsVerticalShutterDefinition(slot.EnemyDefinitionPointer))
+            return VerticalShutterInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == ShootableHorizontalShutterDefinition)
+        {
+            return HorizontalShutterInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == CeresSteamDefinitions.EnemyDefinition)
+            return CeresSteamInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MotherBrainBodyDefinition)
+        {
+            if (MotherBrainHandBeamBodyInstructionDefinitions.ContainsWord(address))
+                return MotherBrainHandBeamBodyInstructionDefinitions.ReadMechanicsWord(address);
+            return MotherBrainBodyInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == MotherBrainFallingTubeDefinition)
+            return MotherBrainFallingTubeInstructionDefinitions.ReadMechanicsWord(address);
+
+        if (slot.EnemyDefinitionPointer == MotherBrainHeadDefinition &&
+            MotherBrainHeadInstructionProgramDefinitions.ContainsWord(address))
+        {
+            return MotherBrainHeadInstructionProgramDefinitions.ReadWord(address);
+        }
+
+        if (IsRidleyDefinition(slot.EnemyDefinitionPointer))
+            return RidleyInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (IsDraygonDefinition(slot.EnemyDefinitionPointer))
+            return DraygonInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        throw new InvalidDataException(
+            $"Enemy ${slot.EnemyDefinitionPointer:X4} instruction mechanics pointer " +
+            $"${slot.Definition.Bank:X2}:{address:X4} has no compiled owner.");
+    }
+
     private void DetermineWhichEnemiesToProcess(ushort cameraX, ushort cameraY)
     {
         _activeEnemyIndexes.Clear();
@@ -3574,73 +4016,42 @@ public sealed partial class RoomEnemySystem
             throw new InvalidOperationException("A room enemy population must be loaded first.");
     }
 
-    /// <summary>
-    /// Parses one complete 64-byte enemy header from the fixed bank-$A0 definition table.
-    /// Keeping this reader public lets debugger tooling inspect unsupported actors without
-    /// pretending their initialization or main AI has already been translated.
-    /// </summary>
-    public static RoomEnemyDefinition ReadDefinition(ISnesAddressSpace bus, ushort pointer)
+    /// <summary>Uses compiled retail definitions unless a constructed test bus explicitly supplies fixtures.</summary>
+    private static RoomEnemyDefinition ResolveRoomEnemyDefinition(
+        ISnesAddressSpace bus, ushort pointer)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        int address = RoomEnemyRomLayout.DefinitionBank | pointer;
-        return new RoomEnemyDefinition(
-            TileDataSize: ReadWord(bus, address),
-            PalettePointer: ReadWord(bus, AddWithinBank(address, 2)),
-            Health: ReadWord(bus, AddWithinBank(address, 4)),
-            Damage: ReadWord(bus, AddWithinBank(address, 6)),
-            XRadius: ReadWord(bus, AddWithinBank(address, 8)),
-            YRadius: ReadWord(bus, AddWithinBank(address, 10)),
-            Bank: bus.ReadByte(AddWithinBank(address, 12)),
-            HurtAiTime: bus.ReadByte(AddWithinBank(address, 13)),
-            HurtSoundEffect: ReadWord(bus, AddWithinBank(address, 14)),
-            BossId: ReadWord(bus, AddWithinBank(address, 16)),
-            InitializationAiPointer: ReadWord(bus, AddWithinBank(address, 18)),
-            PartCount: ReadWord(bus, AddWithinBank(address, 20)),
-            Unused16: ReadWord(bus, AddWithinBank(address, 22)),
-            MainAiPointer: ReadWord(bus, AddWithinBank(address, 24)),
-            GrappleAiPointer: ReadWord(bus, AddWithinBank(address, 26)),
-            HurtAiPointer: ReadWord(bus, AddWithinBank(address, 28)),
-            FrozenAiPointer: ReadWord(bus, AddWithinBank(address, 30)),
-            TimeFrozenAiPointer: ReadWord(bus, AddWithinBank(address, 32)),
-            DeathAnimation: ReadWord(bus, AddWithinBank(address, 34)),
-            Unused24: ReadWord(bus, AddWithinBank(address, 36)),
-            Unused26: ReadWord(bus, AddWithinBank(address, 38)),
-            PowerBombReactionPointer: ReadWord(bus, AddWithinBank(address, 40)),
-            VariantIndex: ReadWord(bus, AddWithinBank(address, 42)),
-            Unused2C: ReadWord(bus, AddWithinBank(address, 44)),
-            Unused2E: ReadWord(bus, AddWithinBank(address, 46)),
-            TouchAiPointer: ReadWord(bus, AddWithinBank(address, 48)),
-            ShotAiPointer: ReadWord(bus, AddWithinBank(address, 50)),
-            InitialSpritemapPointer: ReadWord(bus, AddWithinBank(address, 52)),
-            TileDataAddress: ReadLong(bus, AddWithinBank(address, 54)),
-            Layer: bus.ReadByte(AddWithinBank(address, 57)),
-            ItemDropChancesPointer: ReadWord(bus, AddWithinBank(address, 58)),
-            VulnerabilityPointer: ReadWord(bus, AddWithinBank(address, 60)),
-            NamePointer: ReadWord(bus, AddWithinBank(address, 62)));
+        if (bus is IRoomEnemyFixtureSource fixture)
+            return fixture.ReadEnemyDefinition(pointer);
+        return RoomEnemyAuxiliaryDefinitionCatalog.TryGet(pointer, out RoomEnemyDefinition auxiliary)
+            ? auxiliary
+            : RoomEnemyDefinitionCatalog.Get(pointer);
     }
+
+    private static RoomEnemyPopulationDefinition ResolveRoomEnemyPopulation(
+        ISnesAddressSpace bus, ushort pointer) =>
+        bus is IRoomEnemyFixtureSource fixture
+            ? fixture.ReadEnemyPopulation(pointer)
+            : RoomEnemyPopulationDefinitions.Get(pointer);
+
+    private static RoomEnemyGraphicsSetDefinition ResolveRoomEnemyGraphicsSet(
+        ISnesAddressSpace bus, ushort pointer) =>
+        bus is IRoomEnemyFixtureSource fixture
+            ? fixture.ReadEnemyGraphicsSet(pointer)
+            : RoomEnemyGraphicsSetDefinitions.Get(pointer);
 
     private RoomEnemySpawnNameWords ReadSpawnNameWords(RoomEnemyDefinition definition)
     {
         if (definition.NamePointer == 0)
             return default;
 
-        int address = RoomEnemyRomLayout.TilesetBank | definition.NamePointer;
-        return new RoomEnemySpawnNameWords(
-            ReadWord(_bus!, address),
-            ReadWord(_bus!, AddWithinBank(address, 2)),
-            ReadWord(_bus!, AddWithinBank(address, 4)),
-            ReadWord(_bus!, AddWithinBank(address, 6)),
-            ReadWord(_bus!, AddWithinBank(address, 8)),
-            ReadWord(_bus!, AddWithinBank(address, 12)));
+        return _bus is IRoomEnemyFixtureSource fixture
+            ? fixture.ReadEnemySpawnNameWords(definition.NamePointer)
+            : RoomEnemySpawnNameDefinitions.Get(definition.NamePointer);
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        (ushort)(bus.ReadByte(address) | (bus.ReadByte(AddWithinBank(address, 1)) << 8));
-
-    private static int ReadLong(ISnesAddressSpace bus, int address) =>
-        bus.ReadByte(address) |
-        (bus.ReadByte(AddWithinBank(address, 1)) << 8) |
-        (bus.ReadByte(AddWithinBank(address, 2)) << 16);
-
     private static bool IsNegative16(int value) => (short)unchecked((ushort)value) < 0;
+
+    /// <summary>Live enemy staging memory; no cartridge reader can satisfy this dependency.</summary>
+    private ISnesMutableMemory EnemyWorkMemory => _bus as ISnesMutableMemory
+        ?? throw new InvalidOperationException("Enemy staging requires live WRAM.");
 }

@@ -47,6 +47,7 @@ public sealed partial class SuperMetroidGame
     }
     private int selectedSaveSlot;
     private bool loadingExistingSave;
+    private SuperMetroidSaveSlot? spacetimeIntroRestartSlot;
     private int postCeresLoadFramesRemaining = -1;
     private byte postCeresFadeBrightness;
     private int postCeresFadeCounter = 1;
@@ -244,6 +245,10 @@ public sealed partial class SuperMetroidGame
     /// <summary>Runs one dispatcher frame and returns the PPU-visible result.</summary>
     public FrontendFrame Step(ushort controllerInput)
     {
+        // Derive the door-owned native disable flag before any producer can queue
+        // audio. This also restores its meaning for legacy snapshots without adding
+        // another serialized flag that could disagree with the coroutine phase.
+        audio.DoorTransitionSoundsDisabled = GameState == SuperMetroidGameState.LoadingNextRoomB;
         bool messageWasActive = runtime?.MessageBox.IsActive == true;
         var gameplayAudio = new GameplayAudioFramePublication(audio);
         FrameNumber++;
@@ -257,12 +262,18 @@ public sealed partial class SuperMetroidGame
                 // `Vector_RESET_Async` ultimately stores state one and initializes
                 // `cinematic_function` to `CinematicFunctionOpening` at $8B:9B68.
                 audio.Reset();
-                title = new TitleSequenceState(bus, audio);
+                title = new TitleSequenceState(
+                    bus,
+                    audio,
+                    mapPresentation?.TitleGradient,
+                    mapPresentation?.TitlePalette,
+                    mapPresentation?.TitleGraphics);
                 lastAudioRuntimeGameplayPublication = null;
                 lastAudioRoomStatePointer = null;
                 fileSelect = null;
                 fileSelectMap = null;
                 gameOver = null;
+                spacetimeIntroRestartSlot = null;
                 GameState = SuperMetroidGameState.OpeningCinematic;
                 PublishMenu(title);
                 break;
@@ -273,7 +284,7 @@ public sealed partial class SuperMetroidGame
                 if (title.FileSelectRequested)
                 {
                     // `$8B:9F52` sets game_state=4 only after the slow fade reaches black.
-                    fileSelect = new FileSelectMenuState(bus, audio);
+                    fileSelect = new FileSelectMenuState(bus, audio, mapPresentation);
                     GameState = SuperMetroidGameState.FileSelectMenus;
                     PublishMenu(fileSelect);
                 }
@@ -314,7 +325,8 @@ public sealed partial class SuperMetroidGame
                         audio,
                         optionSlot?.ControllerBindings,
                         optionSlot?.IconCancelEnabled ?? false,
-                        optionSlot?.MoonwalkEnabled ?? false);
+                        optionSlot?.MoonwalkEnabled ?? false,
+                        mapPresentation: mapPresentation);
                     GameState = SuperMetroidGameState.GameOptionsMenu;
                     PublishMenu(options);
                 }
@@ -325,7 +337,7 @@ public sealed partial class SuperMetroidGame
                 PublishMenu(options);
                 if (options.FileSelectRequested)
                 {
-                    fileSelect = new FileSelectMenuState(bus, audio);
+                    fileSelect = new FileSelectMenuState(bus, audio, mapPresentation);
                     GameState = SuperMetroidGameState.FileSelectMenus;
                     PublishMenu(fileSelect);
                 }
@@ -333,9 +345,55 @@ public sealed partial class SuperMetroidGame
                 {
                     if (loadingExistingSave)
                     {
-                        fileSelectMap = null;
-                        GameState = SuperMetroidGameState.FileSelectMap;
-                        PublishBlack();
+                        SuperMetroidSaveSlot selectedSlot = saveRam.ReadSlot(selectedSaveSlot)
+                            ?? throw new InvalidDataException(
+                                "The selected save became invalid before startup dispatch.");
+                        if (selectedSlot.LoadingGameState ==
+                            SaveLoadingGameStates.OpeningCinematic)
+                        {
+                            // $82:EEB4 dispatches the zero word written by SpaceTime Beam
+                            // to the intro while the already-loaded Samus inventory remains
+                            // live. Retain that inventory for Ceres setup, but do not restore
+                            // the corrupted progression planes into the fresh run.
+                            spacetimeIntroRestartSlot = selectedSlot;
+                            if (gameOptions.SkipOpeningCinematic)
+                            {
+                                intro = null;
+                                GameState = SuperMetroidGameState.SetUpNewGame;
+                                PublishBlack();
+                            }
+                            else
+                            {
+                                intro = new IntroCinematicState(
+                                    bus, audio, mapPresentation?.IntroFont, introCinematicArt,
+                                    beamArtwork, samusBodyArt)
+                                {
+                                    ProjectileCompositions = projectileCompositions,
+                                    ProjectileFrameBindings = projectileFrameBindings,
+                                    TrailArtwork = trailArtwork,
+                                    NarrationPresentation = mapPresentation?.IntroNarration,
+                                };
+                                intro.BindSamusHurtColors(mapPresentation?.SamusHurtColors);
+                                GameState = SuperMetroidGameState.IntroCinematic;
+                                PublishIntro(intro);
+                            }
+                        }
+                        else if (selectedSlot.LoadingGameState == SaveLoadingGameStates.CeresDestruction)
+                        {
+                            StartSavedCeresDestruction(selectedSlot);
+                        }
+                        else if (selectedSlot.LoadingGameState == SaveLoadingGameStates.CeresElevatorArrival)
+                        {
+                            // The saved $1F word selects loading directly, without a map.
+                            GameState = SuperMetroidGameState.SetUpNewGame;
+                            PublishBlack();
+                        }
+                        else
+                        {
+                            fileSelectMap = null;
+                            GameState = SuperMetroidGameState.FileSelectMap;
+                            PublishBlack();
+                        }
                     }
                     else if (gameOptions.SkipOpeningCinematic)
                     {
@@ -349,7 +407,16 @@ public sealed partial class SuperMetroidGame
                     }
                     else
                     {
-                        intro = new IntroCinematicState(bus, audio);
+                        intro = new IntroCinematicState(
+                            bus, audio, mapPresentation?.IntroFont, introCinematicArt,
+                            beamArtwork, samusBodyArt)
+                        {
+                            ProjectileCompositions = projectileCompositions,
+                            ProjectileFrameBindings = projectileFrameBindings,
+                            TrailArtwork = trailArtwork,
+                            NarrationPresentation = mapPresentation?.IntroNarration,
+                        };
+                        intro.BindSamusHurtColors(mapPresentation?.SamusHurtColors);
                         GameState = SuperMetroidGameState.IntroCinematic;
                         PublishIntro(intro);
                     }
@@ -590,7 +657,7 @@ public sealed partial class SuperMetroidGame
                 break;
 
             case SuperMetroidGameState.GameOverMenu:
-                gameOver ??= new GameOverMenuState(bus, audio);
+                gameOver ??= new GameOverMenuState(bus, audio, mapPresentation);
                 gameOver.Step(controllerInput);
                 PublishMenu(gameOver);
                 if (gameOver.ContinueRequested)
@@ -614,6 +681,11 @@ public sealed partial class SuperMetroidGame
                 loadingExistingSave = true;
                 SuperMetroidSaveSlot mapSlot = saveRam.ReadSlot(selectedSaveSlot)
                     ?? throw new InvalidDataException("The selected save became invalid before map selection.");
+                if (mapSlot.LoadingGameState == SaveLoadingGameStates.CeresDestruction)
+                {
+                    StartSavedCeresDestruction(mapSlot);
+                    break;
+                }
                 if (mapSlot.Area != (ushort)AreaId.Ceres)
                 {
                     if (fileSelectMap is null)
@@ -628,7 +700,8 @@ public sealed partial class SuperMetroidGame
                     if (fileSelectMap.OptionsRequested)
                     {
                         options = new GameOptionsMenuState(bus, audio, mapSlot.ControllerBindings,
-                            mapSlot.IconCancelEnabled, mapSlot.MoonwalkEnabled);
+                            mapSlot.IconCancelEnabled, mapSlot.MoonwalkEnabled,
+                            mapPresentation: mapPresentation);
                         fileSelectMap = null;
                         GameState = SuperMetroidGameState.GameOptionsMenu;
                         PublishMenu(options);
@@ -757,7 +830,7 @@ public sealed partial class SuperMetroidGame
                 // The native teardown also reconciles equipment-dependent momentum.
                 // Keep the speed pair until the next gameplay frame, as the cartridge does.
                 resumedSamus.HorizontalSpeed.ReconcilePauseSpeedBoosterState(
-                    bus, (resumedSamus.EquippedItems & (ushort)SamusEquipmentFlags.SpeedBooster) != 0);
+                    (resumedSamus.EquippedItems & (ushort)SamusEquipmentFlags.SpeedBooster) != 0);
                 runtime.Plms.ReleaseMapStationInputOnUnpause(resumedSamus);
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
                 pauseMenu = null;
@@ -789,31 +862,22 @@ public sealed partial class SuperMetroidGame
                     // GameState_33 saves the live area-six/station-zero slot only after
                     // INIDISP reaches forced blank. This is the durable post-Ridley Ceres
                     // checkpoint the retail loader later replaces with Zebes arrival.
-                    SamusState samus = runtime.Samus
-                        ?? throw new InvalidOperationException(
-                            "Ceres blackout completed without a live Samus state.");
-                    saveRam.SaveSlot(
-                        selectedSaveSlot,
-                        SuperMetroidSaveSnapshot.Capture(
-                            samus,
-                            runtime.System,
-                            area: 6,
-                            saveStation: 0,
-                            gameTime: runtime.GameTime,
-                            controllerBindings: runtime.ControllerBindings,
-                            moonwalkEnabled: runtime.MoonwalkEnabled,
-                            iconCancelEnabled: runtime.IconCancelEnabled));
+                    AutomaticCheckpointSaver.SaveCeresDeparture(bus, runtime, selectedSaveSlot);
                     SaveRamChanged?.Invoke();
                     runtime.Enemies.CeresStatus = 0;
                     runtime.EscapeTimer.Clear();
-                    ceresDestruction = new CeresDestructionCinematicState(bus, audio);
+                    ceresDestruction = new CeresDestructionCinematicState(
+                        bus, audio, mapPresentation?.PowerBombFixedColors,
+                        introCinematicArt, mapPresentation?.RoomPaletteFx);
                     GameState = SuperMetroidGameState.CeresGoesBoom;
                     PublishBlack();
                 }
                 break;
 
             case SuperMetroidGameState.CeresGoesBoom:
-                ceresDestruction ??= new CeresDestructionCinematicState(bus, audio);
+                ceresDestruction ??= new CeresDestructionCinematicState(
+                    bus, audio, mapPresentation?.PowerBombFixedColors,
+                    introCinematicArt, mapPresentation?.RoomPaletteFx);
                 ceresDestruction.Step();
                 PublishCeresDestruction(ceresDestruction);
                 if (ceresDestruction.Finished)
@@ -881,6 +945,8 @@ public sealed partial class SuperMetroidGame
                     audio.QueueSound(SoundEffectLibrary1Sounds.CancelAll, maximumQueued: 15);
                 }
                 audio.QueueSound(SoundEffectLibrary2Sounds.CancelAll, maximumQueued: 15);
+                // $82:E279 follows both entry cancellation commands, not precedes them.
+                audio.DoorTransitionSoundsDisabled = true;
                 doorTransition.Begin(runtime);
                 // State $09 calls state $0A synchronously for ordinary doors; state $0A
                 // publishes state $0B before returning. Consequently neither intermediate
@@ -894,7 +960,15 @@ public sealed partial class SuperMetroidGame
                     publishSoundWaitAudio: () => CollectDoorSoundWaitAudioRequests(runtime!));
                 PublishGameplay(runtime!);
                 if (doorTransition.Phase == DoorTransitionPhase.Complete)
+                {
+                    audio.DoorTransitionSoundsDisabled = false;
+                    // The cartridge resumes spin audio only after sound admission is
+                    // restored at the final fade boundary, not on each fade frame.
+                    if (SamusSpinSoundCommand.Select(bus, runtime!.Samus!) is { } spinSound)
+                        audio.QueueSoundAndGetAccumulator(spinSound, maximumQueued: 9,
+                            soundSuppressed: runtime.IsAttractDemo || (short)runtime.PowerBombExplosionStatus < 0);
                     GameState = SuperMetroidGameState.MainGameplay;
+                }
                 break;
 
             case SuperMetroidGameState.SamusEscapesFromZebes:
@@ -936,6 +1010,14 @@ public sealed partial class SuperMetroidGame
                             endingSamus.CollectedItems,
                             endingSamus.CollectedBeams),
                         runtime.JapaneseText);
+                    endingCredits.BindEndingText(mapPresentation?.EndingText);
+                    endingCredits.BindFlightArtwork(introCinematicArt?.CeresFlight);
+                    endingCredits.BindMode7Artwork(endingMode7Art);
+                    endingCredits.BindObjectArtwork(endingObjectArt);
+                    endingCredits.BindPaletteArtwork(endingPaletteArt);
+                    endingCredits.BindPaletteFxColors(mapPresentation?.RoomPaletteFx);
+                    endingCredits.BindEndingFont(mapPresentation?.EndingFont);
+                    endingCredits.BindStaffCredits(mapPresentation?.StaffCredits);
                     GameState = SuperMetroidGameState.EndingAndCredits;
                     PublishBlack();
                 }
@@ -1050,6 +1132,9 @@ public sealed partial class SuperMetroidGame
             if (samus.Shinespark.ConsumeStoredShineWarningSoundRequest())
                 audio.QueueSoundAndGetAccumulator(ShinesparkSounds.StoredWarning, 9,
                     soundSuppressed: samus.Shinespark.StoredShineWarningSoundSuppressed);
+            if (samus.Shinespark.ConsumeChargeCancellationSoundRequest())
+                audio.QueueSoundAndGetAccumulator(SoundEffectLibrary1Sounds.CancelAll, 9,
+                    soundSuppressed: samus.Shinespark.ChargeCancellationSoundSuppressed);
             if (samus.Shinespark.ConsumeLaunchSoundRequest())
                 audio.QueueSoundAndGetAccumulator(ShinesparkSounds.Launch, 9,
                     soundSuppressed: samus.Shinespark.LaunchSoundSuppressed);
@@ -1250,7 +1335,9 @@ public sealed partial class SuperMetroidGame
             "Death palette target was not prepared.")).Step(runtime.Cgram);
     }
 
-    private bool SetupSelectedGame()
+    /// <summary>Allocates and binds the gameplay owner without selecting a room.</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(runtime))]
+    private void CreateSelectedGameRuntime()
     {
         ushort incomingRandom = FrontendRandomOwner.RandomNumber;
         runtime = new SuperMetroidRuntime(
@@ -1258,55 +1345,176 @@ public sealed partial class SuperMetroidGame
             playerInvincibilityEnabled: gameOptions.Invincibility,
             infiniteAmmoEnabled: gameOptions.InfiniteAmmo,
             mapRevealMode: gameOptions.MapReveal,
-            preventEscapeTimeout: gameOptions.PreventEscapeTimeout);
+            preventEscapeTimeout: gameOptions.PreventEscapeTimeout,
+            initialPaletteArt: gameplayBasePalettes);
         // Runtime allocation is a managed ownership change, not Vector_RESET.
         // Publish before room initialization so random-consuming enemies see it too.
         runtime.System.SetRandomNumber(incomingRandom);
         runtime.MapPresentation = mapPresentation;
+        runtime.StandardObjectArt = standardObjectArt;
+        runtime.SamusBodyArt = samusBodyArt;
+        runtime.RoomCharacterArt = roomCharacterArt;
+        runtime.RoomPaletteArt = roomPaletteArt;
+        runtime.RoomMetatileArt = roomMetatileArt;
+        runtime.RoomVisualLayouts = roomVisualLayouts;
+        runtime.RoomPlmShotBlockVisuals = roomPlmShotBlockVisuals;
+        runtime.RoomPlmGrappleBlockVisuals = roomPlmGrappleBlockVisuals;
+        runtime.RoomPlmStationVisuals = roomPlmStationVisuals;
+        runtime.RoomPlmBlueDoorVisuals = roomPlmBlueDoorVisuals;
+        runtime.RoomPlmColoredDoorVisuals = roomPlmColoredDoorVisuals;
+        runtime.RoomPlmGreyDoorVisuals = roomPlmGreyDoorVisuals;
+        runtime.RoomPlmEyeDoorVisuals = roomPlmEyeDoorVisuals;
+        runtime.RoomPlmMotherBrainGlassVisuals = roomPlmMotherBrainGlassVisuals;
+        runtime.RoomPlmNoobTubeVisuals = roomPlmNoobTubeVisuals;
+        runtime.RoomPlmDownwardGateVisuals = roomPlmDownwardGateVisuals;
+        runtime.RoomPlmElevatorPlatformVisuals = roomPlmElevatorPlatformVisuals;
+        runtime.RoomPlmEscapeGateVisuals = roomPlmEscapeGateVisuals;
+        runtime.RoomPlmBombTorizoHandVisuals = roomPlmBombTorizoHandVisuals;
+        runtime.RoomPlmDraygonCannonVisuals = roomPlmDraygonCannonVisuals;
+        runtime.RoomPlmChozoStatueVisuals = roomPlmChozoStatueVisuals;
+        runtime.RoomPlmLinkedRestoreVisuals = roomPlmLinkedRestoreVisuals;
+        runtime.RoomPlmTourianAccessVisuals = roomPlmTourianAccessVisuals;
+        runtime.RoomPlmSpeedBoosterVisuals = roomPlmSpeedBoosterVisuals;
+        runtime.RoomPlmMaridiaElevatubeVisuals = roomPlmMaridiaElevatubeVisuals;
+        runtime.RoomPlmSporeSpawnCeilingVisuals = roomPlmSporeSpawnCeilingVisuals;
+        runtime.RoomPlmSamusEaterVisuals = roomPlmSamusEaterVisuals;
+        runtime.RoomPlmBotwoonWallVisuals = roomPlmBotwoonWallVisuals;
+        runtime.RoomPlmKraidVisuals = roomPlmKraidVisuals;
+        runtime.RoomPlmCrocomireVisuals = roomPlmCrocomireVisuals;
+        runtime.RoomPlmMotherBrainFakeDeathVisuals = roomPlmMotherBrainFakeDeathVisuals;
+        runtime.RoomPlmCollectibleVisuals = roomPlmCollectibleVisuals;
+        runtime.RoomPlmDynamicCollectibleArt = roomPlmDynamicCollectibleArt;
+        runtime.XrayRevealVisuals = xrayRevealVisuals;
+        runtime.RoomBackgroundTilemapArt = roomBackgroundTilemapArt;
+        runtime.RoomSkyTilemapArt = roomSkyTilemapArt;
+        runtime.ProjectileCompositions = projectileCompositions;
+        runtime.ProjectileFrameBindings = projectileFrameBindings;
+        runtime.TrailArtwork = trailArtwork;
+        runtime.ChargeFlarePlacement = chargeFlarePlacement;
+        runtime.ChargeFlareCompositions = chargeFlareCompositions;
+        runtime.GrappleArtwork = grappleArtwork;
+        runtime.BeamArtwork = beamArtwork;
+        runtime.Enemies.TileArtwork = enemyTileArtwork;
         runtime.JapaneseText = options?.JapaneseText ?? false;
         runtime.ControllerBindings = options?.ControllerBindings ?? ControllerBindings.Default;
         runtime.MoonwalkEnabled = options?.MoonwalkEnabled ?? false;
         runtime.IconCancelEnabled = options?.IconCancelEnabled ?? false;
+    }
+
+    /// <summary>
+    /// $82:EECC-$EED4 dispatches saved mode $22 to the initial destruction cinematic.
+    /// Restore the SRAM mirror/inventory, but do not initialize any Ceres room or actors.
+    /// The existing cinematic handoff later loads Zebes station eighteen.
+    /// </summary>
+    private void StartSavedCeresDestruction(SuperMetroidSaveSlot slot)
+    {
+        CreateSelectedGameRuntime();
+        runtime!.RestoreSavedPlayerState(slot);
+        // Unlike an ongoing escape, a file-select resume has a fresh gameplay
+        // owner. Construct its ordinary HUD now so the cinematic's later room
+        // handoff retains initialized HUD state and standard graphics transfers.
+        InitializeSelectedGameHud(slot);
+        runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
+        ApplySelectedGameOptions();
+        ceresDestruction = new CeresDestructionCinematicState(
+            bus, audio, mapPresentation?.PowerBombFixedColors,
+            introCinematicArt, mapPresentation?.RoomPaletteFx);
+        GameState = SuperMetroidGameState.CeresGoesBoom;
+        PublishBlack();
+    }
+
+    private void ApplySelectedGameOptions()
+    {
+        // Live edits in options take precedence over the snapshot loaded at file select.
+        if (options is null) return;
+        runtime!.ControllerBindings = options.ControllerBindings;
+        runtime.MoonwalkEnabled = options.MoonwalkEnabled;
+        runtime.IconCancelEnabled = options.IconCancelEnabled;
+    }
+
+    /// <summary>
+    /// Shared saved-game HUD construction for playable and cinematic checkpoints.
+    /// The saved inventory supplies counters/icons; native initialization clears
+    /// the persisted HUD selection before the first live gameplay update.
+    /// </summary>
+    private void InitializeSelectedGameHud(SuperMetroidSaveSlot slot) =>
+        runtime!.InitializeHud(new HudSnapshot(
+            slot.Health,
+            slot.MaxHealth,
+            slot.Missiles,
+            slot.MaxMissiles,
+            slot.SuperMissiles,
+            slot.MaxSuperMissiles,
+            slot.PowerBombs,
+            slot.MaxPowerBombs,
+            slot.EquippedItems,
+            // $91:E00D clears selection before $80:9A79 builds the visible HUD.
+            SelectedItem: 0,
+            slot.ReserveEnergy,
+            slot.ReserveMode));
+
+    private bool SetupSelectedGame()
+    {
+        CreateSelectedGameRuntime();
+
+        if (spacetimeIntroRestartSlot is { } restartSlot)
+        {
+            // The cart loaded the old inventory before $82:EEB4 selected the intro. Ceres
+            // setup then starts from fresh progression while retaining equipment and other
+            // resources. The flashback specifically replaces and then clears Missiles.
+            runtime.InitializeHud(new HudSnapshot(
+                Health: restartSlot.Health,
+                MaxHealth: restartSlot.MaxHealth,
+                Missiles: 0,
+                MaxMissiles: 0,
+                SuperMissiles: restartSlot.SuperMissiles,
+                MaxSuperMissiles: restartSlot.MaxSuperMissiles,
+                PowerBombs: restartSlot.PowerBombs,
+                MaxPowerBombs: restartSlot.MaxPowerBombs,
+                EquippedItems: restartSlot.EquippedItems,
+                SelectedItem: 0,
+                ReserveHealth: restartSlot.ReserveEnergy,
+                ReserveMode: restartSlot.ReserveMode));
+            runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
+            runtime.InitializeStartingCeresRoom();
+            runtime.InitializeCeresStartSamus();
+            SamusState restartedSamus = runtime.Samus
+                ?? throw new InvalidOperationException(
+                    "SpaceTime restart did not create the Ceres Samus state.");
+            RestoreSpacetimeRestartInventory(restartedSamus, restartSlot);
+            restartedSamus.SelectedHudItem = 0;
+            restartedSamus.AutoCancelHudItemIndex = 0;
+            AutomaticCheckpointSaver.SaveCeresArrival(bus, runtime, selectedSaveSlot);
+            SaveRamChanged?.Invoke();
+            spacetimeIntroRestartSlot = null;
+            loadingExistingSave = false;
+            return true;
+        }
 
         if (loadingExistingSave)
         {
             SuperMetroidSaveSlot slot = saveRam.ReadSlot(selectedSaveSlot)
                 ?? throw new InvalidDataException(
                     $"Selected save slot {selectedSaveSlot} became invalid during startup.");
-            runtime.InitializeHud(new HudSnapshot(
-                slot.Health,
-                slot.MaxHealth,
-                slot.Missiles,
-                slot.MaxMissiles,
-                slot.SuperMissiles,
-                slot.MaxSuperMissiles,
-                slot.PowerBombs,
-                slot.MaxPowerBombs,
-                slot.EquippedItems,
-                // `$91:E00D` clears the SRAM mirror's persisted HUD selection before
-                // `$80:9A79` constructs the visible HUD for a loaded game.
-                SelectedItem: 0,
-                slot.ReserveEnergy,
-                slot.ReserveMode));
-            runtime.GameTime.Load(
-                slot.GameTimeFrames,
-                slot.GameTimeSeconds,
-                slot.GameTimeMinutes,
-                slot.GameTimeHours);
+            InitializeSelectedGameHud(slot);
+            runtime.GameTime.Load(slot.GameTimeFrames, slot.GameTimeSeconds,
+                slot.GameTimeMinutes, slot.GameTimeHours);
             runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
 
             // Preserve the already-translated Ceres elevator entrance for its checkpoint.
             // Every other station uses the general cartridge-backed loader below.
-            if (slot.Area == 6 && slot.SaveStation == 0)
+            if (slot.LoadingGameState == SaveLoadingGameStates.CeresElevatorArrival)
             {
+                // Room selection and actors must see the restored mirror, not a
+                // fresh runtime followed by an after-the-fact progression overwrite.
+                runtime.RestoreSavedPlayerState(slot);
                 runtime.InitializeStartingCeresRoom();
                 runtime.InitializeCeresStartSamus();
-                slot.ApplyTo(
-                    runtime.Samus ?? throw new InvalidOperationException(
-                        "Ceres initialization did not create Samus."),
-                    runtime.System);
+                slot.ApplyTo(runtime.Samus ?? throw new InvalidOperationException(
+                    "Ceres initialization did not create Samus."));
                 runtime.Samus.SelectedHudItem = 0;
                 runtime.Samus.AutoCancelHudItemIndex = 0;
+                ApplySelectedGameOptions();
                 return true;
             }
 
@@ -1315,12 +1523,7 @@ public sealed partial class SuperMetroidGame
             // InitializeSavedGame also serves direct diagnostic loads, so it restores
             // those fields itself. At this frontend boundary, the player's live edits
             // take precedence over that original snapshot, just like cartridge WRAM.
-            if (options is not null)
-            {
-                runtime.ControllerBindings = options.ControllerBindings;
-                runtime.MoonwalkEnabled = options.MoonwalkEnabled;
-                runtime.IconCancelEnabled = options.IconCancelEnabled;
-            }
+            ApplySelectedGameOptions();
             CartridgeRoomState loadedState = runtime.ActiveRoom?.State
                 ?? throw new InvalidOperationException(
                     "Saved-game appearance started without an active room state.");
@@ -1344,30 +1547,35 @@ public sealed partial class SuperMetroidGame
         // loads the area-six station-zero room and finally runs SamusCode_08. This is the
         // same cartridge-backed sequence used by the room diagnostic; there is no host
         // terrain image, hand-placed Samus, or alternate playable-only initialization.
-        runtime.InitializeHud(HudSnapshot.CeresDebug);
+        runtime!.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
-        SamusState samus = runtime.Samus
-            ?? throw new InvalidOperationException("Ceres initialization did not create Samus.");
-
         // CinematicFunction_Intro_Func73 at `$8B:C100` publishes area six/station zero
         // and calls the ordinary `$81:8000` saver immediately before state $1F. Both the
         // full cinematic and host-configured skip converge here, so neither path can omit
         // the automatic checkpoint.
-        saveRam.SaveSlot(
-            selectedSaveSlot,
-            SuperMetroidSaveSnapshot.Capture(
-                samus,
-                runtime.System,
-                area: 6,
-                saveStation: 0,
-                gameTime: runtime.GameTime,
-                controllerBindings: runtime.ControllerBindings,
-                moonwalkEnabled: runtime.MoonwalkEnabled,
-                iconCancelEnabled: runtime.IconCancelEnabled));
+        AutomaticCheckpointSaver.SaveCeresArrival(bus, runtime, selectedSaveSlot);
         SaveRamChanged?.Invoke();
         return true;
+    }
+
+    /// <summary>
+    /// Applies the inventory that remains live across a SpaceTime-triggered intro. Native
+    /// $8B:A395 temporarily replaces both missile words for the Mother Brain flashback and
+    /// $8B:B76C clears them afterward; no equivalent stores touch Super Missiles or Power
+    /// Bombs. The frontend cinematic uses isolated actor state, so its gameplay consequence
+    /// is made explicit at the shared Ceres handoff.
+    /// </summary>
+    internal static void RestoreSpacetimeRestartInventory(
+        SamusState samus,
+        SuperMetroidSaveSlot slot)
+    {
+        ArgumentNullException.ThrowIfNull(samus);
+        ArgumentNullException.ThrowIfNull(slot);
+        slot.ApplyTo(samus);
+        samus.Missiles = 0;
+        samus.MaxMissiles = 0;
     }
 
     /// <summary>

@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Game;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Game;
 /// The simple looping bank-$87 animated-tile object spawned directly by a room-FX type.
 /// </summary>
 /// <remarks>
-/// Lava, acid, and rain do not obtain their visible characters from the room tileset.
-/// Their bank-$88 type initializer calls <c>SpawnAnimtiles</c> with one of three object
+/// Lava, acid, rain, and spores do not obtain their visible characters from the room tileset.
+/// Their bank-$88 type initializer calls <c>SpawnAnimtiles</c> with one of four object
 /// headers. Each header owns an instruction list, transfer size, and VRAM destination.
 /// Keeping this as an instruction-list owner matters: copying one convenient frame would
 /// make the first still image look plausible while discarding the cartridge's cadence and
@@ -21,6 +21,7 @@ internal sealed class RoomFxAnimatedTilesState
     private ushort instructionTimer;
     private ushort transferByteCount;
     private ushort encodedVramDestination;
+    private RoomFxAnimatedTileObjectDefinition? compiledMechanics;
 
     /// <summary>Whether a room-FX animated-tile object currently owns this slot.</summary>
     public bool IsActive { get; private set; }
@@ -40,6 +41,7 @@ internal sealed class RoomFxAnimatedTilesState
             RoomFxType.Lava => AnimatedTileObjectPointers.Lava,
             RoomFxType.Acid => AnimatedTileObjectPointers.Acid,
             RoomFxType.Rain => AnimatedTileObjectPointers.Rain,
+            RoomFxType.Spores => AnimatedTileObjectPointers.Spores,
             _ => 0,
         };
         LoadDefinition(bus, definition);
@@ -54,9 +56,11 @@ internal sealed class RoomFxAnimatedTilesState
         if (objectPointer == 0)
             return;
 
-        instructionPointer = ReadWord(bus, objectPointer);
-        transferByteCount = ReadWord(bus, unchecked((ushort)(objectPointer + 2)));
-        encodedVramDestination = ReadWord(bus, unchecked((ushort)(objectPointer + 4)));
+        if (!RoomFxAnimatedTileMechanicsDefinitions.TryResolve(objectPointer, out compiledMechanics))
+            throw new InvalidDataException($"Room-FX animation $87:{objectPointer:X4} is not compiled.");
+        instructionPointer = compiledMechanics.InstructionPointer;
+        transferByteCount = compiledMechanics.TransferByteCount;
+        encodedVramDestination = compiledMechanics.EncodedVramDestination;
         instructionTimer = 1;
         IsActive = true;
 
@@ -72,7 +76,8 @@ internal sealed class RoomFxAnimatedTilesState
     /// Supported retail lists contain timed source frames, <c>goto</c>, and no other
     /// commands; encountering anything else fails loudly instead of freezing the texture.
     /// </summary>
-    public void Step(ISnesAddressSpace bus, SnesVram vram, VramWriteQueue? writes = null)
+    public void Step(ISnesAddressSpace bus, SnesVram vram, VramWriteQueue? writes = null,
+        RoomFxAnimatedTileAtlas? artwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(vram);
@@ -87,7 +92,7 @@ internal sealed class RoomFxAnimatedTilesState
         ushort cursor = instructionPointer;
         for (int guard = 0; guard < 32; guard++)
         {
-            ushort instructionOrDuration = ReadWord(bus, cursor);
+            ushort instructionOrDuration = ReadMechanicsWord(cursor);
             if ((instructionOrDuration & 0x8000) == 0)
             {
                 if (instructionOrDuration == 0)
@@ -97,14 +102,18 @@ internal sealed class RoomFxAnimatedTilesState
                         $"frame at $87:{cursor:X4}.");
                 }
 
-                ushort sourcePointer = ReadWord(bus, unchecked((ushort)(cursor + 2)));
+                int sourceAddress = RoomFxAnimatedTileArtworkDefinitions.SourceAddress(
+                    compiledMechanics ?? throw new InvalidOperationException("Room-FX animation lost its mechanics."), cursor);
                 instructionTimer = instructionOrDuration;
                 instructionPointer = unchecked((ushort)(cursor + 4));
-                LastSourceAddress = RoomFxRomData.Banks.AnimatedTiles | sourcePointer;
+                LastSourceAddress = sourceAddress;
                 if (writes is not null)
-                    writes.Enqueue(transferByteCount, LastSourceAddress.Value, encodedVramDestination);
+                    writes.Enqueue(transferByteCount, sourceAddress, encodedVramDestination);
+                else if (artwork is not null)
+                    artwork.LoadFrame(vram, sourceAddress, transferByteCount, encodedVramDestination);
                 else
-                    vram.ExecuteHardwareDmaWrite(bus, LastSourceAddress.Value, transferByteCount, encodedVramDestination);
+                    throw new InvalidOperationException(
+                        "Room-FX character transfers require installed animation artwork or a deferred artwork queue.");
                 return;
             }
 
@@ -115,7 +124,7 @@ internal sealed class RoomFxAnimatedTilesState
                     return;
 
                 case AnimatedTileInstructionCodes.Goto:
-                    cursor = ReadWord(bus, unchecked((ushort)(cursor + 2)));
+                    cursor = ReadMechanicsWord(unchecked((ushort)(cursor + 2)));
                     break;
 
                 default:
@@ -141,10 +150,19 @@ internal sealed class RoomFxAnimatedTilesState
         instructionTimer = 0;
         transferByteCount = 0;
         encodedVramDestination = 0;
+        compiledMechanics = null;
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, ushort pointer) =>
-        RomDataReader.ReadWordFixedBank(
-            bus,
-            RoomFxRomData.Banks.AnimatedTiles | pointer);
+    private ushort ReadMechanicsWord(ushort pointer)
+    {
+        if (compiledMechanics is null)
+            throw new InvalidOperationException("Room-FX animation requires compiled mechanics.");
+        if (compiledMechanics.TryReadMechanicsWord(pointer, out ushort value))
+            return value;
+
+        throw new InvalidDataException(
+            $"Room-FX animated-tile object $87:{objectPointer:X4} reached non-catalog " +
+            $"mechanics word $87:{pointer:X4}.");
+    }
+
 }

@@ -12,11 +12,9 @@ public static class SamusSpecialSuperPalette
 {
     /// <returns>True when the special branch owned—and wrote—the visible Samus palette.</returns>
     public static bool Update(
-        ISnesAddressSpace bus,
         SnesCgram cgram,
         SamusState samus)
     {
-        ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
         ArgumentNullException.ThrowIfNull(samus);
 
@@ -25,19 +23,16 @@ public static class SamusSpecialSuperPalette
             return false;
 
         ushort suitOffset = samus.EquippedItems.GetSuitPaletteTableOffset();
-        int pointerTable = (flags & 1) != 0
-            ? SamusPaletteRomData.FullBodyCycles.SpeedBoostPointers
-            : SamusPaletteRomData.Common.NormalSuitPointers;
-        ushort palettePointer = ReadWord(bus, pointerTable + suitOffset);
-        cgram.LoadFromBus(
-            bus,
-            SamusPaletteRomData.Banks.Palette | palettePointer,
-            SamusPaletteRomData.Common.ColorsPerObjPalette,
-            SamusPaletteRomData.Common.SamusObjPaletteStart);
+        ushort palettePointer = (flags & 1) != 0
+            ? SamusPaletteRomData.FullBodyCycles.SpeedBoostPalettePointer(suitOffset)
+            : SamusPaletteRomData.Common.NormalSuitPalettePointer(suitOffset);
+        if ((flags & 1) == 0)
+            SamusNormalSuitPalette.Load(cgram, samus.EquippedItems, samus.SuitColors);
+        else
+            (samus.FullBodyCycleColors ?? throw new InvalidOperationException(
+                "Metroid-attachment palette requires installed Samus full-body cycle colors."))
+                .Apply(cgram, palettePointer);
         samus.SpecialSuperPaletteFlags = unchecked((ushort)(flags + 1));
         return true;
     }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 }

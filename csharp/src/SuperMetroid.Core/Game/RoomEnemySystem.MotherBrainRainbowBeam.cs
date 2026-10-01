@@ -1,3 +1,6 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Hardware;
+
 namespace SuperMetroid.Core.Game;
 
 /// <summary>
@@ -19,7 +22,7 @@ public sealed partial class RoomEnemySystem
         SamusState samus,
         SamusBombProjectileSystem? sharedProjectiles)
     {
-        var sequence = new MotherBrainRainbowBeamAttackSequence();
+        var sequence = new MotherBrainRainbowBeamAttackSequence(MotherBrainCorpseArtwork);
         SynchronizeLiveMotherBrainRainbowActor(state, sequence);
         sequence.StartAttackCycle();
         state.RainbowBeamSequence = sequence;
@@ -188,7 +191,7 @@ public sealed partial class RoomEnemySystem
         // $A9:D1E4 runs after body AI. Its health handler is enabled during revival,
         // but $AD:E3D5 waits until the corpse-state word reaches final-combat state 2.
         if (sequence.HealthBasedPaletteHandlingEnabled && sequence.Phase2CorpseState >= 2)
-            MotherBrainHealthPalette.Apply(_bus!, _cgram!, state.Head!.Health);
+            MotherBrainHealthPalette.Apply(_bus!, _cgram!, state.Head!.Health, MotherBrainHealthColors);
         ApplyLiveMotherBrainDeath(state, sequence, current);
         state.LastRainbowBeamExplosion = current.Explosion;
         if (current.SoundQueued)
@@ -319,9 +322,99 @@ public sealed partial class RoomEnemySystem
     private void ApplyMotherBrainRainbowTileTransfer(
         MotherBrainSpriteTileTransferRequest transfer)
     {
+        if (TileArtwork is not null &&
+            MotherBrainSpecialSpriteArtworkDefinitions.TryForSource(
+                transfer.SourceAddress, out MotherBrainSpecialSpriteSheetDefinition sheet))
+        {
+            int page = sheet.ResolvePage(
+                transfer.SourceAddress, transfer.Size, transfer.VramDestination);
+            MotherBrainSpecialSpriteArtworkCatalog artwork = TileArtwork.MotherBrainSpecialSprites ??
+                throw new InvalidDataException(
+                    $"Installed enemy artwork is missing {sheet.FileName}.");
+            _vram!.LoadBytes(transfer.VramDestination * 2,
+                artwork.Get(sheet.SourceAddress).Transfer.Span.Slice(
+                    page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
+                    transfer.Size));
+            return;
+        }
+        if (MotherBrainEscapeTextArtworkDefinitions.ContainsSource(transfer.SourceAddress) &&
+            TileArtwork is not null)
+        {
+            int page = -1;
+            for (int index = 0; index < MotherBrainEscapeTextArtworkDefinitions.PageSources.Length;
+                 index++)
+            {
+                if (transfer.SourceAddress ==
+                    MotherBrainEscapeTextArtworkDefinitions.PageSources[index])
+                {
+                    page = index;
+                    break;
+                }
+            }
+            if (page < 0 ||
+                transfer.Size != MotherBrainEscapeTextArtworkDefinitions.PageByteCounts[page] ||
+                transfer.VramDestination !=
+                    MotherBrainEscapeTextArtworkDefinitions.PageDestinations[page])
+                throw new InvalidDataException(
+                    $"Invalid Mother Brain escape-text sprite transfer {transfer}.");
+
+            RoomCharacterAtlas artwork = TileArtwork.MotherBrainEscapeText ??
+                throw new InvalidDataException(
+                    "Installed enemy artwork is missing mother-brain-escape-text-tiles.png.");
+            int offset = checked((int)transfer.SourceAddress -
+                MotherBrainEscapeTextArtworkDefinitions.SourceAddress);
+            _vram!.LoadBytes(transfer.VramDestination * 2,
+                artwork.Transfer.Span.Slice(offset, transfer.Size));
+            return;
+        }
+        if (MotherBrainCorpseArtworkDefinitions.ContainsSource(transfer.SourceAddress) &&
+            TileArtwork is not null)
+        {
+            // The native list supplies both the source page and its OBJ destination.
+            // Keep that scheduling intact, but source the transferred pixels from the
+            // installed sheet instead of making a visual read from cartridge ROM.
+            int page = -1;
+            for (int index = 0; index < MotherBrainCorpseArtworkDefinitions.VramPageSources.Length;
+                 index++)
+            {
+                if (transfer.SourceAddress ==
+                    MotherBrainCorpseArtworkDefinitions.VramPageSources[index])
+                {
+                    page = index;
+                    break;
+                }
+            }
+            if (page < 0 ||
+                transfer.Size != MotherBrainCorpseArtworkDefinitions.VramPageByteCount ||
+                transfer.VramDestination !=
+                    MotherBrainCorpseArtworkDefinitions.VramPageDestinations[page])
+                throw new InvalidDataException(
+                    $"Invalid Mother Brain corpse sprite transfer {transfer}.");
+
+            RoomCharacterAtlas artwork = MotherBrainCorpseArtwork!;
+            int offset = checked((int)transfer.SourceAddress -
+                MotherBrainCorpseArtworkDefinitions.SourceAddress);
+            _vram!.LoadBytes(transfer.VramDestination * 2,
+                artwork.Transfer.Span.Slice(offset, transfer.Size));
+            return;
+        }
+        if (EscapeTimerArtwork?.TryLoadNativeTransfer(
+            _vram!, unchecked((int)transfer.SourceAddress), transfer.Size, transfer.VramDestination) == true)
+            return;
+        if ((transfer.SourceAddress >> 16) is not (0x7e or 0x7f))
+        {
+            // Every cartridge-backed source used by this encounter has an installed
+            // art owner above. The remaining live transfer is the mutable $7E:9000
+            // corpse buffer; an unknown ROM source must never silently reintroduce
+            // a cartridge dependency in an installed game.
+            throw new InvalidDataException(
+                $"Mother Brain sprite transfer {transfer} has no installed artwork binding.");
+        }
         var bytes = new byte[transfer.Size];
+        ISnesMutableMemory memory = _bus as ISnesMutableMemory ??
+            throw new InvalidOperationException("Mother Brain's mutable sprite transfer requires WRAM.");
         for (int index = 0; index < bytes.Length; index++)
-            bytes[index] = _bus!.ReadByte(unchecked((int)transfer.SourceAddress + index));
+            bytes[index] = memory.ReadWorkRamByte(unchecked((int)transfer.SourceAddress + index));
         _vram!.LoadBytes(transfer.VramDestination * 2, bytes);
     }
 

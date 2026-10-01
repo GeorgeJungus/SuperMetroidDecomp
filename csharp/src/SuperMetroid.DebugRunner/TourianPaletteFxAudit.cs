@@ -8,15 +8,15 @@ internal static class TourianPaletteFxAudit
 {
     public static int Run(string romPath)
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
         int[] expectedCounts = [1, 2, 2, 2, 2, 2, 1, 0];
         for (int count = 1; count <= 8; count++)
         {
             var fx = new RoomPaletteFxSystem();
             var cgram = new SnesCgram();
             for (int i = 0; i < count; i++) fx.SpawnDefinition(bus, 0xf7a1, 0);
-            fx.Step(bus, cgram, 0, 0, false, false);
-            fx.Step(bus, cgram, 0, 0, false, false);
+            fx.Step(bus, cgram, new ReferencePaletteFxColorSource(bus), 0, 0, false, false);
+            fx.Step(bus, cgram, new ReferencePaletteFxColorSource(bus), 0, 0, false, false);
             if (fx.ActiveCount != expectedCounts[count - 1])
                 throw new InvalidDataException($"F621 with {count} allocations left {fx.ActiveCount} objects, expected {expectedCounts[count - 1]}.");
         }

@@ -81,18 +81,8 @@ public sealed partial class RoomEnemySystem
 {
     internal const ushort FakeKraidDefinition = 0xe0ff;
 
-    private const ushort FakeKraidInitialLeftInstruction = 0x99ae;
-    private const ushort FakeKraidInitialRightInstruction = 0x99fc;
-    private const ushort FakeKraidLeftWalkInstruction = 0x99ac;
-    private const ushort FakeKraidLeftAlternateWalkInstruction = 0x99c4;
-    private const ushort FakeKraidLeftSpitInstruction = 0x99dc;
-    private const ushort FakeKraidRightWalkInstruction = 0x99fa;
-    private const ushort FakeKraidRightAlternateWalkInstruction = 0x9a12;
-    private const ushort FakeKraidRightSpitInstruction = 0x9a2a;
     private const ushort FakeKraidSpitSound = 0x0016;
     private const ushort FakeKraidSpikeSound = 0x003f;
-    private const int FakeKraidSpitVelocityTable = 0xa69a48;
-    private const int FakeKraidSpikeYOffsetTable = 0x869e7d;
 
     private readonly FakeKraidEnemyState?[] _fakeKraidStates =
         new FakeKraidEnemyState?[MaximumEnemyCount];
@@ -134,12 +124,14 @@ public sealed partial class RoomEnemySystem
         slot.Timer = 0;
         state.WalkDelta = -4;
         state.FacingDelta = -4;
-        slot.CurrentInstruction = FakeKraidInitialLeftInstruction;
+        slot.CurrentInstruction =
+            FakeKraidInstructionProgramDefinitions.StepForwardsFacingLeft;
         if (unchecked((short)(slot.XPosition - samus.XPosition)) < 0)
         {
             state.WalkDelta = 4;
             state.FacingDelta = 4;
-            slot.CurrentInstruction = FakeKraidInitialRightInstruction;
+            slot.CurrentInstruction =
+                FakeKraidInstructionProgramDefinitions.StepForwardsFacingRight;
         }
     }
 
@@ -231,20 +223,20 @@ public sealed partial class RoomEnemySystem
             if (state.FacingDelta < 0)
             {
                 return state.WalkDelta >= 0
-                    ? unchecked((ushort)(FakeKraidLeftAlternateWalkInstruction + 2))
-                    : unchecked((ushort)(FakeKraidLeftWalkInstruction + 2));
+                    ? FakeKraidInstructionProgramDefinitions.StepBackwardsFacingLeft
+                    : FakeKraidInstructionProgramDefinitions.StepForwardsFacingLeft;
             }
 
             return state.WalkDelta < 0
-                ? unchecked((ushort)(FakeKraidRightAlternateWalkInstruction + 2))
-                : unchecked((ushort)(FakeKraidRightWalkInstruction + 2));
+                ? FakeKraidInstructionProgramDefinitions.StepBackwardsFacingRight
+                : FakeKraidInstructionProgramDefinitions.StepForwardsFacingRight;
         }
 
         state.SpitDecisionTimer = unchecked((ushort)(
             (ReadFakeKraidRandomNumber() & 3) + 3));
         return state.FacingDelta < 0
-            ? FakeKraidLeftSpitInstruction
-            : FakeKraidRightSpitInstruction;
+            ? FakeKraidInstructionProgramDefinitions.FireSpitFacingLeft
+            : FakeKraidInstructionProgramDefinitions.FireSpitFacingRight;
     }
 
     /// <summary>Ports animation opcodes <c>$A6:9BC4</c>/<c>$A6:9C02</c>.</summary>
@@ -253,17 +245,16 @@ public sealed partial class RoomEnemySystem
         FakeKraidEnemyState state,
         bool movingRight)
     {
-        int tableOffset = movingRight ? 8 : 0;
         short xOffset = movingRight ? (short)4 : (short)-4;
         for (int projectile = 0; projectile < 2; projectile++)
         {
-            ushort xVelocity = ReadWord(
-                _bus!,
-                FakeKraidSpitVelocityTable + tableOffset + projectile * 4);
-            ushort yVelocity = ReadWord(
-                _bus!,
-                FakeKraidSpitVelocityTable + tableOffset + projectile * 4 + 2);
-            if (SpawnFakeKraidSpit(slot, xOffset, xVelocity, yVelocity))
+            FakeKraidSpitLaunch launch =
+                FakeKraidProjectileDefinitions.SpitLaunch(movingRight, projectile);
+            if (SpawnFakeKraidSpit(
+                    slot,
+                    xOffset,
+                    launch.XVelocity,
+                    launch.YVelocity))
                 state.SpawnedSpitCount++;
         }
     }
@@ -307,9 +298,7 @@ public sealed partial class RoomEnemySystem
             projectile,
             kind,
             unchecked((ushort)(source.VramTilesIndex | source.PaletteIndex)));
-        short yOffset = unchecked((short)ReadWord(
-            _bus!,
-            FakeKraidSpikeYOffsetTable + row * 2));
+        short yOffset = FakeKraidProjectileDefinitions.SpikeYOffset(row);
         projectile.XPosition = source.XPosition;
         projectile.YPosition = unchecked((ushort)(source.YPosition + yOffset));
         projectile.XSubposition = 0;

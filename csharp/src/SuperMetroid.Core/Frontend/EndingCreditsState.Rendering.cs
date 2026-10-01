@@ -2,7 +2,6 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -139,12 +138,24 @@ internal sealed partial class EndingCreditsState
     // immutable packet consumer nor repeated rendering may advance sprite state.
     private OamBuffer PrepareSprites()
     {
-        if (rewardGesture is not null) return rewardGesture.Draw();
-        if (rewardJump is not null) return rewardJump.Draw();
+        if (rewardGesture is not null) return rewardGesture.Draw(objectArtwork?.RewardSprites);
+        if (rewardJump is not null) return rewardJump.Draw(objectArtwork?.RewardSprites);
         var oam = new OamBuffer();
         oam.BeginFrame();
         foreach (EndingSprite wrapper in sprites.OrderByDescending(actor => actor.NativeSlot))
-            wrapper.Sprite.Draw(bus, oam);
+        {
+            IIntroCinematicSpritePresentation? spriteArt = wrapper.Role switch
+            {
+                <= EndingSpriteRole.CloudBottomB => objectArtwork?.CloudSprites,
+                >= EndingSpriteRole.ExplodingZebes and
+                    <= EndingSpriteRole.ExplosionAfterglow => objectArtwork?.ExplosionSprites,
+                >= EndingSpriteRole.OperationWasText and
+                    <= EndingSpriteRole.ClearTimeDigit => objectArtwork?.CompletionTextSprites,
+                EndingSpriteRole.RewardSamus => objectArtwork?.RewardSprites,
+                _ => null,
+            };
+            wrapper.Sprite.Draw(bus, oam, installedArt: spriteArt);
+        }
         oam.FinalizeFrame();
         return oam;
     }

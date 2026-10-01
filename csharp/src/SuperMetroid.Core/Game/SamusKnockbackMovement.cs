@@ -398,13 +398,48 @@ public static class SamusKnockbackMovement
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
-        if (samus.KnockbackTimer != 0 || samus.KnockbackDirection == 0)
+        if (!IsExpiredHitInterruptionPending(samus))
             return false;
 
-        // UpdateSamusPose jumps straight to command one without installing its
-        // proposed falling pose. The next normal mover owns the floor transition.
-        EndWithoutPoseChange(samus);
+        FinishExpiredHitInterruption(bus, samus);
         return true;
+    }
+
+    /// <summary>
+    /// Samples the zero-timer arm of <c>Samus_HitInterruption</c> at <c>$90:DDE9</c>.
+    /// The result must be retained until bank $91 applies transitions: an animation
+    /// command can clear <c>knockback_dir</c> after this decision without cancelling it.
+    /// </summary>
+    public static bool IsExpiredHitInterruptionPending(SamusState samus)
+    {
+        ArgumentNullException.ThrowIfNull(samus);
+        return samus.KnockbackTimer == 0 && samus.KnockbackDirection != 0;
+    }
+
+    /// <summary>
+    /// Applies transition command one at <c>$91:F31D</c> for a previously sampled
+    /// hurt-expiry request, including when a higher-priority animation command has
+    /// since replaced the current movement handler.
+    /// </summary>
+    public static void FinishExpiredHitInterruption(ISnesAddressSpace bus, SamusState samus)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(samus);
+
+        // Command one always calls `$90:EC7E`, even when command eight first installed
+        // an animation-owned pose. That overlap is observable: a turn from radius 19 to
+        // radius 10 moves Samus down nine pixels while preserving her feet. Reading the
+        // history record instead of assuming a hurt pose also covers the no-animation
+        // path, where both radii ordinarily match and the alignment is a no-op.
+        ushort previousRadius = SamusState.ReadPoseYRadius(
+            bus,
+            unchecked((byte)samus.PoseHistory.PreviousPose));
+        ushort targetRadius = SamusState.ReadPoseYRadius(bus, samus.Pose);
+        samus.AlignBottomAfterPoseChange(previousRadius, targetRadius);
+
+        // UpdateSamusPose jumps straight to command one without installing its own
+        // proposed falling pose. Any higher-priority command-three pose is already live.
+        EndWithoutPoseChange(samus);
     }
 
     private static KnockbackMovementResult EndWithoutPoseChange(SamusState samus)
@@ -420,6 +455,11 @@ public static class SamusKnockbackMovement
         // The native expiry command restores the normal input pointer as well as
         // movement, including when hurt interrupted a still-input-locked bomb rise.
         samus.BombJumpPoseInputLocked = false;
+        // `$91:F31D` installs the ordinary movement pointer. A Shinespark windup can
+        // have been initialized after `$90:DDE9` latched this expiry, so replace that
+        // special pointer while retaining its independently owned palette and timer.
+        if (samus.Shinespark.Phase is not (ShinesparkPhase.Inactive or ShinesparkPhase.Stored))
+            samus.Shinespark.RelinquishMovementHandler();
         // Exact `$91:F31D` cleanup shared by humanoid and morphed completion. The falling
         // flag has no independent host field yet; Y-direction two is its movement-visible
         // publication and is consumed by every translated normal/ball dispatcher.

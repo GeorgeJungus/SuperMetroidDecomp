@@ -1,4 +1,5 @@
 using static SuperMetroid.Core.Hardware.SnesAddressMath;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
@@ -78,7 +79,6 @@ public sealed partial class RoomEnemySystem
     private const ushort ShitroidTouchAi = EnemyAiCodePointers.BankA9.ShitroidTouch;
     private const ushort ShitroidShotAi = EnemyAiCodePointers.BankA9.ShitroidShot;
     private const ushort ShitroidPowerBombAi = EnemyAiCodePointers.BankA9.ShitroidPowerBomb;
-    private const ushort DefaultEnemyVulnerability = 0xec1c;
 
     /// <summary>Runs the common radius-based Samus/enemy touch pass for translated actors.</summary>
     /// <param name="samus">Live player state receiving the native touch callback.</param>
@@ -131,9 +131,9 @@ public sealed partial class RoomEnemySystem
             bool isOrdinarySpacePirate =
                 IsOrdinarySpacePirateDefinition(slot.EnemyDefinitionPointer) &&
                 slot.Definition.TouchAiPointer == SpacePirateTouchAi;
-            bool isMamaTurtle = slot.EnemyDefinitionPointer == MamaTurtleDefinition &&
+            bool isMamaTurtle = slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.MamaPointer &&
                 slot.Definition.TouchAiPointer == MamaTurtleTouchAi;
-            bool isBabyTurtle = slot.EnemyDefinitionPointer == BabyTurtleDefinition &&
+            bool isBabyTurtle = slot.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer &&
                 slot.Definition.TouchAiPointer == BabyTurtleTouchAi;
             bool isMagdollite = slot.EnemyDefinitionPointer == MagdolliteDefinition &&
                 slot.Definition.TouchAiPointer == MagdolliteTouchAi;
@@ -162,7 +162,7 @@ public sealed partial class RoomEnemySystem
                 slot.Definition.TouchAiPointer == BotwoonTouchAi;
             bool isSporeSpawn = slot.EnemyDefinitionPointer == SporeSpawnDefinition &&
                 slot.Definition.TouchAiPointer == SporeSpawnTouchAi;
-            bool isCeresSteam = slot.EnemyDefinitionPointer == CeresSteamDefinition &&
+            bool isCeresSteam = slot.EnemyDefinitionPointer == CeresSteamDefinitions.EnemyDefinition &&
                 slot.Definition.TouchAiPointer == CeresSteamTouchAi;
             bool isBombTorizo = slot.EnemyDefinitionPointer == BombTorizoDefinition &&
                 slot.Definition.TouchAiPointer == BombTorizoTouchAi;
@@ -176,7 +176,7 @@ public sealed partial class RoomEnemySystem
             bool isCrocomireTongue = slot.EnemyDefinitionPointer == CrocomireTongueDefinition &&
                 slot.Definition.TouchAiPointer == CommonNormalEnemyTouchAi;
             bool isPhantoon = slot.EnemyDefinitionPointer == PhantoonBodyDefinition &&
-                slot.Definition.TouchAiPointer == PhantoonTouchHitboxCallback;
+                slot.Definition.TouchAiPointer == PhantoonCollisionDefinitions.TouchAi;
             bool isDraygonBody = slot.EnemyDefinitionPointer == DraygonBodyDefinition &&
                 slot.Definition.TouchAiPointer == DraygonTouchAi;
             bool isMotherBrainHead = slot.EnemyDefinitionPointer == MotherBrainHeadDefinition &&
@@ -191,14 +191,13 @@ public sealed partial class RoomEnemySystem
             bool isDeadTourianCorpse = HasDeadTourianCorpseTouchOrShotCallback(slot);
             bool isShitroid = slot.EnemyDefinitionPointer == ShitroidDefinition &&
                 slot.Definition.TouchAiPointer == ShitroidTouchAi;
-            // A handful of utility/terrain enemies intentionally point touch AI at an RTL
-            // in their own bank. Detect the native opcode instead of adding a name-specific
-            // exception for every inert actor. The collision is still reported, but the
-            // callback performs no damage, knockback, or actor reaction.
-            bool isLiteralNoOpTouchAi = slot.Definition.TouchAiPointer != 0 &&
-                _bus!.ReadByte(
-                    (slot.Definition.Bank << 16) |
-                    slot.Definition.TouchAiPointer) == 0x6b;
+            // Fifteen inventoried header/hitbox callbacks are literal RTL routines. Classify
+            // their bank-qualified identities rather than probing executable ROM bytes at
+            // runtime. The collision is still reported, but the callback performs no
+            // damage, knockback, or actor reaction.
+            bool isLiteralNoOpTouchAi = EnemyTouchCallbackDefinitions.IsLiteralNoOp(
+                slot.Definition.Bank,
+                slot.Definition.TouchAiPointer);
             bool usesTranslatedTouchAi = slot.Definition.TouchAiPointer == CommonNormalEnemyTouchAi ||
                 isPlatform ||
                 isFireflea ||
@@ -235,7 +234,7 @@ public sealed partial class RoomEnemySystem
                 isDeadTourianCorpse ||
                 isShitroid ||
                 isLiteralNoOpTouchAi ||
-                slot.EnemyDefinitionPointer == MochtroidDefinition &&
+                slot.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid &&
                 slot.Definition.TouchAiPointer == MochtroidTouchAi ||
                 slot.EnemyDefinitionPointer == YardDefinition &&
                 slot.Definition.TouchAiPointer == YardTouchAi;
@@ -382,7 +381,7 @@ public sealed partial class RoomEnemySystem
                 }
                 if (hitboxTouchAi == PhantoonNoOpHitboxCallback)
                     return true;
-                if (hitboxTouchAi != PhantoonTouchHitboxCallback)
+                if (hitboxTouchAi != PhantoonCollisionDefinitions.TouchAi)
                 {
                     throw new InvalidDataException(
                         $"Phantoon hitbox touch AI $A7:{hitboxTouchAi:X4} is not translated.");
@@ -549,7 +548,7 @@ public sealed partial class RoomEnemySystem
                 if (contactDamageIndex != 0)
                     ReactHorizontalShutter(slot);
             }
-            else if (slot.EnemyDefinitionPointer == MochtroidDefinition)
+            else if (slot.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid)
             {
                 ResolveMochtroidTouch(
                     slot,
@@ -696,7 +695,7 @@ public sealed partial class RoomEnemySystem
             bool isOrdinarySpacePirate =
                 IsOrdinarySpacePirateDefinition(enemy.EnemyDefinitionPointer) &&
                 enemy.Definition.ShotAiPointer == SpacePirateShotAi;
-            bool isBabyTurtle = enemy.EnemyDefinitionPointer == BabyTurtleDefinition &&
+            bool isBabyTurtle = enemy.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer &&
                 enemy.Definition.ShotAiPointer == BabyTurtleShotAi;
             bool isOwtch = enemy.EnemyDefinitionPointer == OwtchDefinition &&
                 enemy.Definition.ShotAiPointer == OwtchShotAi;
@@ -739,7 +738,7 @@ public sealed partial class RoomEnemySystem
                 enemy.Definition.ShotAiPointer == BotwoonShotAi;
             bool isSporeSpawn = enemy.EnemyDefinitionPointer == SporeSpawnDefinition &&
                 enemy.Definition.ShotAiPointer == SporeSpawnShotAi;
-            bool isCeresSteam = enemy.EnemyDefinitionPointer == CeresSteamDefinition &&
+            bool isCeresSteam = enemy.EnemyDefinitionPointer == CeresSteamDefinitions.EnemyDefinition &&
                 enemy.Definition.ShotAiPointer == CeresSteamNoOpShotAi;
             bool isNorfairRidley = enemy.EnemyDefinitionPointer == NorfairRidleyDefinition &&
                 enemy.Definition.ShotAiPointer == RidleyShotAi;
@@ -775,11 +774,10 @@ public sealed partial class RoomEnemySystem
             // the engine's canonical `$804B/$804C` header pointers suppress the rectangle
             // walk, while a species-local RTL such as Kraid's `$94B5` remains a valid header
             // whose individual hitboxes may select a different callback. Recognize the
-            // executable opcode for admission, then apply that exact pointer gate below.
-            bool isLiteralNoOpShotAi = enemy.Definition.ShotAiPointer != 0 &&
-                bus.ReadByte(
-                    (enemy.Definition.Bank << 16) |
-                    enemy.Definition.ShotAiPointer) == 0x6b;
+            // compiled callback identity for admission, then apply that exact pointer gate below.
+            bool isLiteralNoOpShotAi = IsLiteralNoOpEnemyAi(
+                enemy.Definition.Bank,
+                enemy.Definition.ShotAiPointer);
             bool usesTranslatedShotAi = enemy.Definition.ShotAiPointer == CommonNormalEnemyShotAi ||
                 enemy.EnemyDefinitionPointer == SkreeDefinition &&
                 enemy.Definition.ShotAiPointer == SkreeShotAi ||
@@ -826,7 +824,7 @@ public sealed partial class RoomEnemySystem
                 isDeadTourianCorpse ||
                 isShitroid ||
                 isLiteralNoOpShotAi ||
-                enemy.EnemyDefinitionPointer == MochtroidDefinition &&
+                enemy.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid &&
                 enemy.Definition.ShotAiPointer == MochtroidShotAi ||
                 isYard;
 
@@ -870,7 +868,7 @@ public sealed partial class RoomEnemySystem
                 ushort projectileDamage = projectile.Damage;
                 ushort projectileDirection = projectile.Direction;
                 SamusProjectileFamily family = projectile.PackedType.Family;
-                if (!projectile.IsActive)
+                if (!projectile.HasEnemyCollisionPayload)
                     continue;
 
                 // Bomb, power-bomb, and pseudo-screw actors share the projectile slot array,
@@ -1204,7 +1202,6 @@ public sealed partial class RoomEnemySystem
                 if (isOrdinarySpacePirate && usesExtendedHitboxes)
                 {
                     PirateHitboxShotAction pirateAction = SelectPirateHitboxShotAction(
-                        bus,
                         enemy,
                         projectile,
                         hitboxShotAi);
@@ -1305,7 +1302,6 @@ public sealed partial class RoomEnemySystem
                         }
 
                         byte frozenVulnerability = ReadProjectileVulnerability(
-                            bus,
                             enemy,
                             projectileType);
                         int frozenDamage = (projectileDamage >> 1) *
@@ -1394,6 +1390,14 @@ public sealed partial class RoomEnemySystem
                         break;
                     }
 
+                    // A caught Super bypasses family selection, but still reaches the
+                    // native stun write before common damage. Animation lock and the
+                    // transitional hitbox callback bypass that write instead.
+                    if (hitboxShotAi == BombTorizoShotAi && isGoldenTorizo &&
+                        torizoState.ShotGuard == 0 &&
+                        (enemy.Parameter2 & TorizoBehaviorBits.CaughtSuperMissile) != 0)
+                        enemy.Parameter2 |= TorizoBehaviorBits.Counterattack;
+
                     if (hitboxShotAi == BombTorizoShotAi &&
                         isGoldenTorizo && torizoState.ShotGuard == 0 &&
                         (enemy.Parameter2 & 0x1000) == 0)
@@ -1430,11 +1434,11 @@ public sealed partial class RoomEnemySystem
                                 enemy.InstructionTimer = 1;
                                 enemy.CurrentInstruction = (enemy.Parameter1 & 0x2000) != 0
                                     ? (enemy.Parameter1 & 0x8000) != 0
-                                        ? TorizoInstructionLists.AlternateCaughtSuperFacingRight
-                                        : TorizoInstructionLists.CaughtSuperFacingRight
+                                        ? TorizoInstructionLists.CaughtSuperFacingRightLeftLegForward
+                                        : TorizoInstructionLists.CaughtSuperFacingLeftRightLegForward
                                     : (enemy.Parameter1 & 0x8000) != 0
-                                        ? TorizoInstructionLists.AlternateCaughtSuperFacingLeft
-                                        : TorizoInstructionLists.CaughtSuperFacingLeft;
+                                        ? TorizoInstructionLists.CaughtSuperFacingRightRightLegForward
+                                        : TorizoInstructionLists.CaughtSuperFacingLeftLeftLegForward;
                                 hitCount++;
                                 break;
                             }
@@ -1448,13 +1452,15 @@ public sealed partial class RoomEnemySystem
                     }
                 }
 
-                if (isZebetite || family == SamusProjectileFamily.Beam)
+                if (isZebetite || family is SamusProjectileFamily.Beam or
+                    SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile)
                 {
                     // The bank-$A0 collision walker marks the direction word, not a
-                    // terrain impact. Ordinary beam pre-instructions consume that marker
+                    // terrain impact. Projectile pre-instructions consume that marker
                     // on the next alpha pass; normal shot AI owns its separate hit graphic.
-                    // Zebetites also retain this lifecycle for missiles. Converting a beam
-                    // here invents a moving/lingering explosion and occupies its slot.
+                    // Super Missiles must retain their handler so it also clears their
+                    // collision links. Terrain conversion strands a live link that can
+                    // damage the enemy again after its flash timer expires.
                     if (projectile.PackedDirection.HasLowByteLifecycleState)
                         continue;
                     projectiles.ApplyEnemyCollisionPrelude(
@@ -1489,7 +1495,7 @@ public sealed partial class RoomEnemySystem
                 }
 
                 NormalShotVulnerability shotVulnerability =
-                    ReadNormalShotVulnerability(bus, enemy, projectileType);
+                    ReadNormalShotVulnerability(enemy, projectileType);
 
                 if (shotVulnerability.FreezeImmediately)
                 {
@@ -1972,7 +1978,7 @@ public sealed partial class RoomEnemySystem
                         selectedShotAi == RidleyShotAi;
                     bool isPhantoonBody =
                         enemy.EnemyDefinitionPointer == PhantoonBodyDefinition &&
-                        selectedShotAi == PhantoonShotHitboxCallback;
+                        selectedShotAi == PhantoonCollisionDefinitions.ShotAi;
                     bool isSporeSpawn = enemy.EnemyDefinitionPointer == SporeSpawnDefinition &&
                         selectedShotAi == SporeSpawnShotAi;
                     bool isBossDudHitbox =
@@ -2083,7 +2089,7 @@ public sealed partial class RoomEnemySystem
                                     appliedDamage);
                             }
 
-                            if (enemy.EnemyDefinitionPointer == BabyTurtleDefinition &&
+                            if (enemy.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer &&
                                 selectedShotAi == BabyTurtleShotAi)
                             {
                                 ResolveBabyTurtleShotAfterCommon(RequireBabyTurtleState(enemy));
@@ -2247,7 +2253,7 @@ public sealed partial class RoomEnemySystem
     private static bool IsTranslatedPrivateNormalBombShotAi(
         RoomEnemySlot enemy,
         ushort callback) =>
-        enemy.EnemyDefinitionPointer == BabyTurtleDefinition && callback == BabyTurtleShotAi ||
+        enemy.EnemyDefinitionPointer == MamaTurtleEnemyDefinitionCatalog.BabyPointer && callback == BabyTurtleShotAi ||
         enemy.EnemyDefinitionPointer == OwtchDefinition && callback == OwtchShotAi ||
         enemy.EnemyDefinitionPointer == RinkaDefinition && callback == RinkaShotAi ||
         enemy.EnemyDefinitionPointer == MaridiaLargeSnailDefinition &&
@@ -2263,7 +2269,7 @@ public sealed partial class RoomEnemySystem
         enemy.EnemyDefinitionPointer == MetareeDefinition && callback == MetareeShotAi ||
         enemy.EnemyDefinitionPointer == FirefleaDefinition && callback == FirefleaShotAi ||
         enemy.EnemyDefinitionPointer == TripperDefinition && callback == TripperShotAi ||
-        enemy.EnemyDefinitionPointer == MochtroidDefinition && callback == MochtroidShotAi ||
+        enemy.EnemyDefinitionPointer == EnemyDefinitionPointers.Mochtroid && callback == MochtroidShotAi ||
         enemy.EnemyDefinitionPointer == SkreeDefinition && callback == SkreeShotAi ||
         enemy.EnemyDefinitionPointer == YardDefinition && callback == YardShotAi ||
         enemy.EnemyDefinitionPointer == EvirDefinition && callback == EvirShotAi ||
@@ -2292,7 +2298,7 @@ public sealed partial class RoomEnemySystem
         enemy.EnemyDefinitionPointer == SporeSpawnDefinition &&
             callback is SporeSpawnShotAi or SporeSpawnDudHitboxShotAi ||
         enemy.EnemyDefinitionPointer == PhantoonBodyDefinition &&
-            callback == PhantoonShotHitboxCallback ||
+            callback == PhantoonCollisionDefinitions.ShotAi ||
         enemy.EnemyDefinitionPointer == MotherBrainBodyDefinition &&
             callback == MotherBrainBodyShotAi ||
         enemy.EnemyDefinitionPointer == MotherBrainHeadDefinition &&
@@ -2342,9 +2348,9 @@ public sealed partial class RoomEnemySystem
     {
         ushort vulnerabilityPointer = enemy.Definition.VulnerabilityPointer != 0
             ? enemy.Definition.VulnerabilityPointer
-            : DefaultEnemyVulnerability;
-        byte vulnerability = _bus!.ReadByte(
-            0xb40000 | unchecked((ushort)(vulnerabilityPointer + 14)));
+            : EnemyVulnerabilityDefinitions.DefaultPointer;
+        byte vulnerability = EnemyVulnerabilityDefinitions.Read(
+            vulnerabilityPointer, EnemyVulnerabilityDefinitions.BombOffset);
         int damage = (bomb.Damage >> 1) * (vulnerability & 0x7f);
 
         // A zero multiplier still consumes the collision and leaves direction bit $10 on
@@ -2408,7 +2414,6 @@ public sealed partial class RoomEnemySystem
             // family `$0500`. Using `$0500` silently indexed byte 14 and made every enemy
             // whose bomb and power-bomb vulnerabilities differ behave incorrectly.
             byte vulnerability = ReadProjectileVulnerability(
-                bus,
                 enemy,
                 (ushort)SamusProjectileFamily.PowerBomb);
             if ((vulnerability & 0x7f) == 0)
@@ -2623,35 +2628,33 @@ public sealed partial class RoomEnemySystem
     /// Missile, Super Missile, bomb, and Power Bomb families use bytes 12..15 directly.
     /// </summary>
     private static NormalShotVulnerability ReadNormalShotVulnerability(
-        ISnesAddressSpace bus,
         RoomEnemySlot enemy,
         SamusProjectileTypeWord projectileType)
     {
         ushort pointer = enemy.Definition.VulnerabilityPointer != 0
             ? enemy.Definition.VulnerabilityPointer
-            : DefaultEnemyVulnerability;
+            : EnemyVulnerabilityDefinitions.DefaultPointer;
         SamusProjectileFamily family = projectileType.Family;
         if (family != SamusProjectileFamily.Beam)
         {
             int byteOffset = family switch
             {
-                SamusProjectileFamily.Missile => 12,
-                SamusProjectileFamily.SuperMissile => 13,
-                SamusProjectileFamily.Bomb => 14,
-                SamusProjectileFamily.PowerBomb => 15,
+                SamusProjectileFamily.Missile => EnemyVulnerabilityDefinitions.MissileOffset,
+                SamusProjectileFamily.SuperMissile => EnemyVulnerabilityDefinitions.SuperMissileOffset,
+                SamusProjectileFamily.Bomb => EnemyVulnerabilityDefinitions.BombOffset,
+                SamusProjectileFamily.PowerBomb => EnemyVulnerabilityDefinitions.PowerBombOffset,
                 _ => throw new InvalidDataException(
                     $"Projectile family ${(ushort)family:X3} has no translated vulnerability field."),
             };
-            byte familyEntry = bus.ReadByte(
-                0xb40000 | unchecked((ushort)(pointer + byteOffset)));
+            byte familyEntry = EnemyVulnerabilityDefinitions.Read(pointer, byteOffset);
             return new NormalShotVulnerability(
                 Multiplier: familyEntry & 0x7f,
                 FreezeImmediately: false,
                 RawBeamEntry: 0);
         }
 
-        byte beamEntry = bus.ReadByte(
-            0xb40000 | unchecked((ushort)(pointer + projectileType.BeamCombinationIndex)));
+        byte beamEntry = EnemyVulnerabilityDefinitions.Read(
+            pointer, projectileType.BeamCombinationIndex);
         if (beamEntry == 0xff)
         {
             return new NormalShotVulnerability(
@@ -2666,8 +2669,8 @@ public sealed partial class RoomEnemySystem
             // Charged-beam vulnerability is a dedicated byte, not another beam-combination
             // row. `$FF` and low-nibble zero both take the dud-shot branch; high bits other
             // than that sentinel do not contribute to the damage multiplier.
-            byte chargedEntry = bus.ReadByte(
-                0xb40000 | unchecked((ushort)(pointer + 19)));
+            byte chargedEntry = EnemyVulnerabilityDefinitions.Read(
+                pointer, EnemyVulnerabilityDefinitions.ChargedBeamOffset);
             multiplier = chargedEntry == 0xff ? 0 : chargedEntry & 0x0f;
         }
 
@@ -2697,26 +2700,24 @@ public sealed partial class RoomEnemySystem
     }
 
     private static byte ReadProjectileVulnerability(
-        ISnesAddressSpace bus,
         RoomEnemySlot enemy,
         SamusProjectileTypeWord projectileType)
     {
         ushort pointer = enemy.Definition.VulnerabilityPointer != 0
             ? enemy.Definition.VulnerabilityPointer
-            : DefaultEnemyVulnerability;
+            : EnemyVulnerabilityDefinitions.DefaultPointer;
         SamusProjectileFamily family = projectileType.Family;
         int byteOffset = family switch
         {
             SamusProjectileFamily.Beam => projectileType.BeamCombinationIndex,
-            SamusProjectileFamily.Missile => 12,
-            SamusProjectileFamily.SuperMissile => 13,
-            SamusProjectileFamily.Bomb => 14,
-            SamusProjectileFamily.PowerBomb => 15,
+            SamusProjectileFamily.Missile => EnemyVulnerabilityDefinitions.MissileOffset,
+            SamusProjectileFamily.SuperMissile => EnemyVulnerabilityDefinitions.SuperMissileOffset,
+            SamusProjectileFamily.Bomb => EnemyVulnerabilityDefinitions.BombOffset,
+            SamusProjectileFamily.PowerBomb => EnemyVulnerabilityDefinitions.PowerBombOffset,
             _ => throw new InvalidDataException(
                 $"Projectile family ${(ushort)family:X3} has no translated vulnerability field."),
         };
-        return bus.ReadByte(
-            (int)new SnesAddress(0xb4, unchecked((ushort)(pointer + byteOffset))));
+        return EnemyVulnerabilityDefinitions.Read(pointer, byteOffset);
     }
 
     private readonly record struct NormalShotVulnerability(
@@ -2741,70 +2742,398 @@ public sealed partial class RoomEnemySystem
     {
         callback = 0;
 
-        // Native multibox collision only accepts negative 16-bit spritemap pointers. The
-        // common empty map `$804F` has a zero component count and naturally returns false.
+        // Native multibox collision only accepts negative 16-bit spritemap pointers.
+        // The common visually empty map `$804F` still owns a point hitbox, so it
+        // must enter the same collision walker as other extended frames.
         if ((enemy.SpritemapPointer & 0x8000) == 0)
             return false;
 
-        int bank = enemy.Definition.Bank << 16;
-        int extendedMap = bank | enemy.SpritemapPointer;
-        // `$A0:9A5A/$9B7F` load only the low byte. The high byte carries drawing metadata;
-        // Ceres steam, for example, stores `$1001` for one component. Treating the whole
-        // word as 4097 components walks into adjacent ROM and eventually selects garbage
-        // callbacks such as `$F880` instead of the authored `$F03F/$804C` pair.
-        int componentCount = _bus!.ReadByte(extendedMap);
         ushort targetLeft = unchecked((ushort)(targetX - targetXRadius));
         ushort targetRight = unchecked((ushort)(targetX + targetXRadius));
         ushort targetTop = unchecked((ushort)(targetY - targetYRadius));
         ushort targetBottom = unchecked((ushort)(targetY + targetYRadius));
 
-        for (int componentIndex = 0; componentIndex < componentCount; componentIndex++)
+        if (CommonEnemyEmptyExtendedFrameDefinitions.HasFrame(
+                enemy.Definition.Bank, enemy.SpritemapPointer))
         {
-            int component = AddWithinBank(extendedMap, 2 + componentIndex * 8);
-            ushort componentX = unchecked((ushort)(
-                enemy.XPosition + ReadWord(_bus!, component)));
-            ushort componentY = unchecked((ushort)(
-                enemy.YPosition + ReadWord(_bus!, AddWithinBank(component, 2))));
-            ushort hitboxListPointer = ReadWord(_bus!, AddWithinBank(component, 6));
-            int hitboxList = bank | hitboxListPointer;
-            int hitboxCount = ReadWord(_bus!, hitboxList);
-
-            for (int hitboxIndex = 0; hitboxIndex < hitboxCount; hitboxIndex++)
-            {
-                int hitbox = AddWithinBank(hitboxList, 2 + hitboxIndex * 12);
-                ushort left = unchecked((ushort)(
-                    componentX + ReadWord(_bus!, hitbox)));
-                ushort top = unchecked((ushort)(
-                    componentY + ReadWord(_bus!, AddWithinBank(hitbox, 2))));
-                ushort right = unchecked((ushort)(
-                    componentX + ReadWord(_bus!, AddWithinBank(hitbox, 4))));
-                ushort bottom = unchecked((ushort)(
-                    componentY + ReadWord(_bus!, AddWithinBank(hitbox, 6))));
-
-                // These asymmetric signed comparisons are literal translations. They
-                // retain the cartridge's inclusive left/bottom and exclusive right/top
-                // edges instead of replacing them with a friendlier host rectangle API.
-                bool overlaps = selectShotCallback
-                    ? !IsNegative16(targetRight - left) &&
-                      IsNegative16(targetLeft - right) &&
-                      !IsNegative16(targetBottom - top) &&
-                      IsNegative16(targetTop - bottom)
-                    : IsNegative16(left - targetRight) &&
-                      !IsNegative16(right - targetLeft) &&
-                      IsNegative16(top - targetBottom) &&
-                      !IsNegative16(bottom - targetTop);
-                if (!overlaps)
-                    continue;
-
-                callback = ReadWord(
-                    _bus!,
-                    AddWithinBank(hitbox, selectShotCallback ? 10 : 8));
-                return true;
-            }
+            // The shared empty frame has a single zero-radius point at the
+            // enemy origin. Run the same asymmetric native overlap test before
+            // selecting its common touch/shot callback.
+            if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                    targetTop, targetBottom,
+                    enemy.XPosition, enemy.YPosition,
+                    enemy.XPosition, enemy.YPosition,
+                    selectShotCallback))
+                return false;
+            callback = CommonEnemyEmptyExtendedFrameDefinitions.Callback(selectShotCallback);
+            return true;
         }
 
-        return false;
+        if (IsWalkingSpacePirateDefinition(enemy.EnemyDefinitionPointer) ||
+            IsWallSpacePirateDefinition(enemy.EnemyDefinitionPointer) ||
+            IsNinjaSpacePirateDefinition(enemy.EnemyDefinitionPointer))
+        {
+            // All three ordinary Pirate families have engine-owned collision.
+            // Editable component offsets in the installed visual asset cannot move
+            // these rectangles or replace their native touch/shot callbacks.
+            foreach (SpacePirateCollisionComponent component in
+                     SpacePirateCollisionDefinitions.ComponentsAt(
+                         enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (SpacePirateCollisionHitbox hitbox in
+                         SpacePirateCollisionDefinitions.HitboxesAt(
+                             component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (IsDraygonDefinition(enemy.EnemyDefinitionPointer) &&
+            enemy.Definition.Bank == DraygonBg2FrameDefinitions.Bank)
+        {
+            // Both OAM and BG2 art are replaceable presentation. Their native
+            // component offsets and hitbox pointers remain fixed gameplay data.
+            foreach (DraygonCollisionComponent component in
+                     DraygonCollisionDefinitions.ComponentsAt(
+                         enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (DraygonCollisionHitbox hitbox in
+                         DraygonCollisionDefinitions.HitboxesAt(
+                             component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == SporeSpawnDefinition &&
+            enemy.Definition.Bank == DraygonBg2FrameDefinitions.Bank &&
+            SporeSpawnCollisionDefinitions.IsFrame(enemy.SpritemapPointer))
+        {
+            // These twelve OAM frames are selected by Spore Spawn. Old visual
+            // overrides may carry Draygon-prefixed keys, but every rectangle
+            // and callback comes from the compiled gameplay catalog.
+            foreach (SporeSpawnCollisionComponent component in
+                     SporeSpawnCollisionDefinitions.ComponentsAt(
+                         enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (SporeSpawnCollisionHitbox hitbox in
+                         SporeSpawnCollisionDefinitions.HitboxesAt(
+                             component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (IsPhantoonPartDefinition(enemy.EnemyDefinitionPointer))
+        {
+            // Phantoon's extended frame roots include hitbox-list pointers,
+            // but its editable BG2 tilemap writes must never become collision
+            // data. Preserve the native component and rectangle order from
+            // the compiled bank-$A7 definitions, including point no-ops.
+            foreach (PhantoonCollisionComponent component in
+                     PhantoonCollisionDefinitions.ComponentsAt(enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (PhantoonCollisionHitbox hitbox in
+                         PhantoonCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (IsRidleyDefinition(enemy.EnemyDefinitionPointer) &&
+            enemy.Definition.Bank == RidleyCollisionDefinitions.Bank &&
+            (RidleyCollisionDefinitions.HasFrame(enemy.SpritemapPointer) ||
+             TileArtwork is not null))
+        {
+            // The OAM component offsets in an installed composition are editable.
+            // Contact and shot collision instead use the eleven fixed cartridge
+            // body frames and their engine-owned hitbox lists.
+            foreach (RidleyCollisionComponent component in
+                     RidleyCollisionDefinitions.ComponentsAt(enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (RidleyCollisionHitbox hitbox in
+                         RidleyCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == CeresSteamDefinitions.EnemyDefinition &&
+            enemy.Definition.Bank == CeresSteamCollisionDefinitions.Bank &&
+            (CeresSteamCollisionDefinitions.HasFrame(enemy.SpritemapPointer) ||
+             TileArtwork is not null))
+        {
+            // The high byte of each steam frame's $1001 header is drawing
+            // metadata, not an extra component. Both damaging rectangles and
+            // callbacks remain fixed even if its installed OAM is edited.
+            foreach (CeresSteamCollisionComponent component in
+                     CeresSteamCollisionDefinitions.ComponentsAt(enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (CeresSteamCollisionHitbox hitbox in
+                         CeresSteamCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == MaridiaLargeSnailDefinition &&
+            enemy.Definition.Bank == MaridiaLargeSnailCollisionDefinitions.Bank &&
+            (MaridiaLargeSnailCollisionDefinitions.HasFrame(enemy.SpritemapPointer) ||
+             TileArtwork is not null))
+        {
+            // Oum's 30 native frames each have one (0,0) component, but the
+            // ordered regions change with roll and attack direction. Keep
+            // those rectangles and callback identities independent of OAM.
+            ushort list = MaridiaLargeSnailCollisionDefinitions.HitboxListAt(
+                enemy.SpritemapPointer);
+            foreach (MaridiaLargeSnailCollisionHitbox hitbox in
+                     MaridiaLargeSnailCollisionDefinitions.HitboxesAt(list))
+            {
+                ushort left = unchecked((ushort)(enemy.XPosition + hitbox.Left));
+                ushort top = unchecked((ushort)(enemy.YPosition + hitbox.Top));
+                ushort right = unchecked((ushort)(enemy.XPosition + hitbox.Right));
+                ushort bottom = unchecked((ushort)(enemy.YPosition + hitbox.Bottom));
+                if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                        targetTop, targetBottom, left, top, right, bottom,
+                        selectShotCallback))
+                    continue;
+                callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                return true;
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == CrocomireDefinition &&
+            enemy.Definition.Bank == CrocomireBodyCollisionDefinitions.Bank &&
+            CrocomireBodyCollisionDefinitions.HasFrame(enemy.SpritemapPointer))
+        {
+            // Physical body components and their callback lists are compiled
+            // independently of Crocomire's replaceable OAM/BG2 presentation.
+            // Preserve native component/hitbox order: the first overlap wins.
+            foreach (CrocomireBodyCollisionComponent component in
+                     CrocomireBodyCollisionDefinitions.ComponentsAt(enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (CrocomireBodyCollisionHitbox hitbox in
+                         CrocomireBodyCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == CrocomireTongueDefinition &&
+            enemy.Definition.Bank == CrocomireTongueCollisionDefinitions.Bank &&
+            (CrocomireTongueCollisionDefinitions.HasFrame(enemy.SpritemapPointer) ||
+             TileArtwork is not null))
+        {
+            // These nine selected frames have one component each, but both
+            // referenced native hitbox lists are empty. Validate the exact
+            // engine-owned frame identity and return no touch/shot callback.
+            CrocomireTongueCollisionComponent component =
+                CrocomireTongueCollisionDefinitions.ComponentAt(enemy.SpritemapPointer);
+            _ = CrocomireTongueCollisionDefinitions.HitboxCountAt(
+                component.HitboxPointer);
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer is BombTorizoDefinition or GoldenTorizoDefinition &&
+            enemy.Definition.Bank == TorizoCollisionDefinitions.Bank)
+        {
+            foreach (GoldenTorizoCollisionComponent component in
+                     TorizoCollisionDefinitions.ComponentsAt(enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (GoldenTorizoCollisionHitbox hitbox in
+                         TorizoCollisionDefinitions.HitboxesAt(component.HitboxList))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == KraidFootDefinition &&
+            enemy.Definition.Bank == KraidFootCollisionDefinitions.Bank &&
+            KraidFootCollisionDefinitions.TryGetComponents(
+                enemy.SpritemapPointer, out var footComponents))
+        {
+            // Kraid's foot art is replaceable, but each native extended frame
+            // still places two physical components against one shared hitbox list.
+            foreach (KraidFootCollisionComponent component in footComponents.Span)
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (KraidFootCollisionHitbox hitbox in
+                         KraidFootCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (enemy.EnemyDefinitionPointer == KraidArmDefinition &&
+            enemy.Definition.Bank == KraidArmCollisionDefinitions.Bank &&
+            KraidArmCollisionDefinitions.TryGetComponents(
+                enemy.SpritemapPointer, out var kraidComponents))
+        {
+            // Kraid's arm art is editable, but the native extended spritemap
+            // also carries a separate, ordered physical component stream.
+            // Read that stream from the immutable cartridge definition catalog.
+            foreach (KraidArmCollisionComponent component in kraidComponents.Span)
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (KraidArmCollisionHitbox hitbox in
+                         KraidArmCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        throw new InvalidDataException(
+            $"Enemy ${enemy.EnemyDefinitionPointer:X4} extended collision frame " +
+            $"${enemy.Definition.Bank:X2}:{enemy.SpritemapPointer:X4} has no compiled geometry.");
     }
+
+    /// <summary>
+    /// Shared literal `$A0:9A5A/$9B7F` rectangle tests. The shot and touch
+    /// walkers have different strict/inclusive boundaries in the cartridge.
+    /// </summary>
+    private static bool OverlapsExtendedHitbox(
+        ushort targetLeft, ushort targetRight, ushort targetTop,
+        ushort targetBottom, ushort left, ushort top, ushort right,
+        ushort bottom, bool selectShotCallback) =>
+        selectShotCallback
+            ? !IsNegative16(targetRight - left) &&
+              IsNegative16(targetLeft - right) &&
+              !IsNegative16(targetBottom - top) &&
+              IsNegative16(targetTop - bottom)
+            : IsNegative16(left - targetRight) &&
+              !IsNegative16(right - targetLeft) &&
+              IsNegative16(top - targetBottom) &&
+              !IsNegative16(bottom - targetTop);
 
     /// <summary>
     /// Identifies actors whose ordinary Samus-contact collision actually enters
@@ -2822,7 +3151,7 @@ public sealed partial class RoomEnemySystem
             CrocomireDefinition or
             CrocomireTongueDefinition or
             SporeSpawnDefinition or
-            CeresSteamDefinition or
+            CeresSteamDefinitions.EnemyDefinition or
             PhantoonBodyDefinition or
             DraygonBodyDefinition);
 
@@ -2845,7 +3174,7 @@ public sealed partial class RoomEnemySystem
             CrocomireDefinition or
             CrocomireTongueDefinition or
             SporeSpawnDefinition or
-            CeresSteamDefinition or
+            CeresSteamDefinitions.EnemyDefinition or
             KraidDefinition or
             KraidArmDefinition or
             KraidFootDefinition or
@@ -2858,7 +3187,6 @@ public sealed partial class RoomEnemySystem
     /// through to normal shot AI even when it displays one of the shared Ninja maps.
     /// </summary>
     private static PirateHitboxShotAction SelectPirateHitboxShotAction(
-        ISnesAddressSpace bus,
         RoomEnemySlot enemy,
         SamusProjectileSlot projectile,
         ushort hitboxShotAi)
@@ -2891,12 +3219,18 @@ public sealed partial class RoomEnemySystem
 
         ushort vulnerabilityPointer = enemy.Definition.VulnerabilityPointer != 0
             ? enemy.Definition.VulnerabilityPointer
-            : DefaultEnemyVulnerability;
-        int vulnerabilityOffset = family == SamusProjectileFamily.Beam
-            ? projectile.Type & 0x000f
-            : 11 + ((ushort)family >> 8);
-        int multiplier = bus.ReadByte(
-            0xb40000 | unchecked((ushort)(vulnerabilityPointer + vulnerabilityOffset))) & 0x0f;
+            : EnemyVulnerabilityDefinitions.DefaultPointer;
+        int vulnerabilityOffset = family switch
+        {
+            SamusProjectileFamily.Beam => projectile.PackedType.BeamCombinationIndex,
+            SamusProjectileFamily.Missile => EnemyVulnerabilityDefinitions.MissileOffset,
+            SamusProjectileFamily.SuperMissile =>
+                EnemyVulnerabilityDefinitions.SuperMissileOffset,
+            _ => throw new InvalidDataException(
+                $"Gold Ninja projectile family ${(ushort)family:X3} has no vulnerability field."),
+        };
+        int multiplier = EnemyVulnerabilityDefinitions.Read(
+            vulnerabilityPointer, vulnerabilityOffset) & 0x0f;
         return multiplier is not (0 or 15)
             ? PirateHitboxShotAction.Normal
             : PirateHitboxShotAction.Reflect;
@@ -2972,14 +3306,18 @@ public sealed partial class RoomEnemySystem
             3 => 2000, // Screw Attack
             _ => 200,  // Pseudo-Screw and the native fallback
         };
-        int vulnerabilityOffset = contactDamageIndex <= 3
-            ? contactDamageIndex + 15
-            : contactDamageIndex + 16;
+        int vulnerabilityOffset = contactDamageIndex switch
+        {
+            1 => EnemyVulnerabilityDefinitions.SpeedBoosterOffset,
+            2 => EnemyVulnerabilityDefinitions.ShinesparkOffset,
+            3 => EnemyVulnerabilityDefinitions.ScrewAttackOffset,
+            _ => EnemyVulnerabilityDefinitions.PseudoScrewOffset,
+        };
         ushort vulnerabilityPointer = enemy.Definition.VulnerabilityPointer != 0
             ? enemy.Definition.VulnerabilityPointer
-            : DefaultEnemyVulnerability;
-        byte vulnerability = _bus!.ReadByte(
-            0xb40000 | unchecked((ushort)(vulnerabilityPointer + vulnerabilityOffset)));
+            : EnemyVulnerabilityDefinitions.DefaultPointer;
+        byte vulnerability = EnemyVulnerabilityDefinitions.Read(
+            vulnerabilityPointer, vulnerabilityOffset);
         int damage = (baseDamage >> 1) * (vulnerability & 0x7f);
         if (damage == 0)
             return;

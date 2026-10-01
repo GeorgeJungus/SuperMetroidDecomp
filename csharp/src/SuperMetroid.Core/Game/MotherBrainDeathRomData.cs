@@ -5,8 +5,14 @@ public static class MotherBrainDeathRomData
 {
     /// <summary>$AD:E9E8 pointer table, fourteen-color body fades followed by a null word.</summary>
     public const int BodyFadeTable = 0xade9e8;
+    /// <summary>$AD:EA0A, first of sixteen contiguous 28-color body/leg fade images.</summary>
+    public const int FirstBodyFadeSource = 0xadea0a;
+    public const int BodyFadeFrameCount = 16;
     /// <summary>$AD:F107 pointer table, fifteen-color decapitated-head fades followed by null.</summary>
     public const int CorpseFadeTable = 0xadf107;
+    /// <summary>$AD:F119, first of eight contiguous fifteen-color corpse-head images.</summary>
+    public const int FirstCorpseFadeSource = 0xadf119;
+    public const int CorpseFadeFrameCount = 8;
     /// <summary>Bank $AD contains both pointed-to death palette sequences.</summary>
     public const int PaletteBank = 0xad0000;
     /// <summary>$A9:AF77 copies the live brain colors beginning at CGRAM entry 145.</summary>
@@ -31,22 +37,26 @@ public static class MotherBrainDeathRomData
     public const ushort ExplosionDefinition = 0xcb13;
     /// <summary>$86:C914, reattaches a death explosion to the current body position each frame.</summary>
     public const ushort ExplosionPreInstruction = 0xc914;
-    /// <summary>$86:C929, animation pointers indexed by the explosion spawn parameter.</summary>
-    public const int ExplosionLists = 0x86c929;
     /// <summary>$A9:B203 loads music data index $24 through the delayed queue.</summary>
     public const byte EscapeMusicData = 0x24;
     /// <summary>$A9:B280 starts track seven through the eight-frame-delay music queue.</summary>
     public const byte EscapeMusicTrack = 7;
     /// <summary>$A9:9534 fourteen colors installed for the exploded escape door.</summary>
     public const int DoorPalette = 0xa99534;
+
+    public static int BodyFadeSource(int frame) =>
+        (uint)frame < BodyFadeFrameCount
+            ? FirstBodyFadeSource + frame * BodyColorCount * 2 * sizeof(ushort)
+            : throw new ArgumentOutOfRangeException(nameof(frame));
+
+    public static int CorpseFadeSource(int frame) =>
+        (uint)frame < CorpseFadeFrameCount
+            ? FirstCorpseFadeSource + frame * CorpseColorCount * sizeof(ushort)
+            : throw new ArgumentOutOfRangeException(nameof(frame));
     /// <summary>$86:CB21, eight fragments emitted when the escape door opens.</summary>
     public const ushort DoorFragmentDefinition = 0xcb21;
     /// <summary>$86:C9D2, fragment drag, gravity, and thirty-three-call lifetime.</summary>
     public const ushort DoorFragmentPreInstruction = 0xc9d2;
-    /// <summary>$86:C992 interleaved signed X/Y offsets for eight door fragments.</summary>
-    public const int DoorFragmentOffsets = 0x86c992;
-    /// <summary>$86:C9B2 interleaved 8.8 X/Y velocities for eight door fragments.</summary>
-    public const int DoorFragmentVelocities = 0x86c9b2;
     /// <summary>$86:C98B seed for the signed-underflow fragment lifetime.</summary>
     public const ushort DoorFragmentLifetime = 32;
     /// <summary>$86:C9D7 drag magnitude subtracted from the 8.8 horizontal speed.</summary>

@@ -12,7 +12,7 @@ internal static class CeresActorNativeAudit
             .ToDictionary(row => (row[0], row[1], row[2]));
         var drawRows = records.ToDictionary(row => (int.Parse(row[0]), int.Parse(row[1]), int.Parse(row[2])),
             row => (Low: Convert.FromHexString(row[9]), High: Convert.FromHexString(row[10])));
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
         var scene = new CeresDestructionCinematicState(bus);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         object Field(string name) => typeof(CeresDestructionCinematicState).GetField(name, flags)!.GetValue(scene)!;
@@ -30,8 +30,8 @@ internal static class CeresActorNativeAudit
                 if (!seen.Add(actor)) continue;
                 // The departure actor is a separate definition, not one of these three groups.
                 if (scene.Phase >= CeresDestructionPhase.FlyingAwayFromExplosion) continue;
-                int group = clock == CeresDestructionRomData.Timing.FirstExplosionFrame ? 0 :
-                    clock == CeresDestructionRomData.Timing.FinalExplosionFrame ? 2 : 1;
+                int group = clock == CeresExplosionDefinitions.InitialSpawnFrame ? 0 :
+                    clock == CeresExplosionDefinitions.SpawnerFinalFrame ? 2 : 1;
                 int param = group == 1 ? repeated++ : ordinal++;
                 tracked.Add((actor, group, param, frame, (ushort)Field("backgroundX"), (ushort)Field("backgroundY")));
             }

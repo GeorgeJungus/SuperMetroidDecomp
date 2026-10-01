@@ -23,7 +23,7 @@ internal static class DownbackComparisonAudit
             int pattern = int.Parse(seed[3]), delay = int.Parse(seed[4]);
             if (((((left ? 1 : 0) * 5 + entry) * 2 + geometry) * 4 + pattern) * 17 + delay != cases)
                 throw new InvalidDataException("Reordered downback cases.");
-            var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
             var runtime = FlatFloorMovementFixture.Create(bus, water: false, wideRunway: true);
             var level = runtime.LevelData!;
             for (int y = 0; y < level.HeightInBlocks; y++)
@@ -77,9 +77,11 @@ internal static class DownbackComparisonAudit
                 if (entry == 3 && frame == 0) expected = 0x800;
                 if (frame >= 40) expected = 0;
                 if (input != expected) throw new InvalidDataException("Changed downback input timeline.");
-                // The managed hitbox is eager after a pose change; cartridge alpha
-                // refreshes its radius latch before movement. Sample that same boundary.
-                ushort movementXRadius = samus.Kinematics.XRadius, movementYRadius = samus.Kinematics.YRadius;
+                // Native records the radius after alpha but the managed frame is atomic
+                // to this external audit. Read the same current-pose definition before
+                // stepping; a later beta pose commit deliberately retains this latch.
+                ushort movementXRadius = 5;
+                ushort movementYRadius = SamusState.ReadPoseYRadius(bus, samus.Pose);
                 runtime.StepFrame(input, afterAcceptedNmi: () =>
                 {
                     if (entry == 4 && frame == 0)

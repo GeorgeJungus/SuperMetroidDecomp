@@ -7,17 +7,33 @@ internal static partial class Program
 {
     private static void VerifyFirefleaFx()
     {
-        var bus = new TestAddressSpace();
+        var memory = new TestAddressSpace();
+        var bus = new FirefleaFxDefinitionReadGuard(memory);
         var fx = new RoomLayer3FxState();
         var vram = new SnesVram();
         const ushort record = 0x9400;
-        bus.WriteByte(0x830000 | (record + RoomFxRomData.Record.TypeOffset), (byte)RoomFxType.Fireflea);
+        memory.WriteByte(0x830000 | (record + RoomFxRomData.Record.TypeOffset), (byte)RoomFxType.Fireflea);
         // Independent transcription of $88:B058/$88:B070. These are deliberately not
         // generated from the production catalog or implementation.
         ushort[] flash = [0, 0x100, 0x200, 0x300, 0x400, 0x500, 0x600, 0x500, 0x400, 0x300, 0x200, 0x100];
         ushort[] darkness = [0, 0x600, 0xC00, 0x1200, 0x1800, 0x1900, 0xC208];
-        for (int i = 0; i < flash.Length; i++) WriteTestWord(bus, 0x88B058 + i * 2, flash[i]);
-        for (int i = 0; i < darkness.Length; i++) WriteTestWord(bus, 0x88B070 + i * 2, darkness[i]);
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        for (ushort i = 0; i < flash.Length; i++)
+        {
+            AssertEqual(ReadFirefleaWord(rom, 0x88B058 + i * 2), FirefleaFxDefinitions.FlashingShade(i),
+                $"compiled Fireflea flashing shade {i}");
+        }
+        for (ushort byteOffset = 0; byteOffset <= 12; byteOffset += 2)
+        {
+            AssertEqual(ReadFirefleaWord(rom, 0x88B070 + byteOffset), FirefleaFxDefinitions.DarknessShade(byteOffset),
+                $"compiled Fireflea darkness offset {byteOffset}");
+        }
+        AssertThrows<InvalidDataException>(() => FirefleaFxDefinitions.FlashingShade(12),
+            "Fireflea flashing index outside native cycle");
+        AssertThrows<InvalidDataException>(() => FirefleaFxDefinitions.DarknessShade(1),
+            "Fireflea odd darkness byte offset");
+        AssertThrows<InvalidDataException>(() => FirefleaFxDefinitions.DarknessShade(14),
+            "Fireflea darkness beyond retail death domain");
         fx.Load(bus, vram, new SnesCgram(), record, 0, 0);
         AssertEqual(6, bus.ReadByte(0x1778), "Fireflea load initializes native six-frame timer");
         AssertTrue(!fx.IsRenderable, "Fireflea darkness does not invent a BG3 texture");
@@ -61,12 +77,40 @@ internal static partial class Program
         fx.Step(bus, vram, 0, 0, false);
         AssertEqual(0x25, bus.ReadByte(0x74), "non-Fireflea room does not execute the old producer");
         VerifyFirefleaXrayCapture();
-        Console.WriteLine("  Fireflea FX: native initialization, flash cycles, all seven death offsets, COLDATA order and frozen-time retention agree.");
+        Console.WriteLine("  Fireflea FX: compiled native shades, ROM-read guard, initialization, flash cycles, all seven death offsets, COLDATA order and frozen-time retention agree.");
     }
+
+    private sealed class FirefleaFxDefinitionReadGuard(ISnesAddressSpace source) :
+        ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
+    {
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
+        public byte ReadByte(int address)
+        {
+            if (address is >= 0x88B058 and < 0x88B07E)
+                throw new InvalidOperationException($"Fireflea FX attempted migrated definition read ${address:X6}.");
+            return source.ReadByte(address);
+        }
+
+        public void WriteByte(int address, byte value) => source.WriteByte(address, value);
+
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Fireflea FX audit source must expose WRAM."))
+                .ReadWorkRamByte(address);
+
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Fireflea FX audit source must expose SRAM."))
+                .ReadSaveRamByte(address);
+    }
+
+    private static ushort ReadFirefleaWord(SuperMetroidAddressSpace bus, int address) =>
+        (ushort)(bus.ReadByte(address) | bus.ReadByte(address + 1) << 8);
 
     private static void VerifyFirefleaXrayCapture()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -85,9 +129,9 @@ internal static partial class Program
         byte shade = (byte)(bus.ReadByte(0x74) & 31);
         AssertEqual(18, shade, "retail darkness table seeds a shade above X-ray's minimum");
         var ordinaryDarkness = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
-        AssertTrue(ordinaryDarkness.Layers[0] is XrayGameplayRenderLayer,
+        AssertTrue(ordinaryDarkness.Layers[0] is GameplayColorMathRenderLayer,
             "normal Fireflea display retains source identity for darkness subtraction");
-        var darkLayer = (XrayGameplayRenderLayer)ordinaryDarkness.Layers[0];
+        var darkLayer = (GameplayColorMathRenderLayer)ordinaryDarkness.Layers[0];
         AssertEqual((byte)0xA2, (byte)darkLayer.ColorMath,
             "normal Fireflea darkens BG2/backdrop, not foreground or Samus");
         AssertTrue(darkLayer.Lines.ToArray().All(line => line.Left > line.Right),
@@ -99,8 +143,8 @@ internal static partial class Program
         AssertTrue(samus.Xray.TryBegin(bus, samus, samus.ReadMovementType(bus)), "Fireflea display fixture activates X-ray");
         for (int frame = 0; frame < 90; frame++) runtime.StepFrame(runtime.ControllerBindings.Dash);
         var packet = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
-        AssertTrue(packet.Layers[0] is XrayGameplayRenderLayer, "Fireflea capture uses source-aware X-ray compositor");
-        var layer = (XrayGameplayRenderLayer)packet.Layers[0];
+        AssertTrue(packet.Layers[0] is GameplayColorMathRenderLayer, "Fireflea capture uses source-aware X-ray compositor");
+        var layer = (GameplayColorMathRenderLayer)packet.Layers[0];
         AssertTrue(!layer.RevealBlocks && !layer.AddSubscreen, "Fireflea preserves room maps and uses fixed-color subtraction");
         AssertEqual((byte)0xB3, (byte)layer.ColorMath, "Fireflea native CGADSUB");
         AssertEqual(shade, layer.FixedRed, "Fireflea fixed red survives 90 frozen runtime frames");
@@ -109,7 +153,7 @@ internal static partial class Program
         for (int frame = 0; frame < 8; frame++) runtime.StepFrame(0);
         AssertTrue(!samus.Xray.IsActive && !runtime.TimeIsFrozen, "Fireflea X-ray teardown releases gameplay");
         var restored = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
-        AssertEqual((byte)0xA2, (byte)((XrayGameplayRenderLayer)restored.Layers[0]).ColorMath,
+        AssertEqual((byte)0xA2, (byte)((GameplayColorMathRenderLayer)restored.Layers[0]).ColorMath,
             "Fireflea teardown restores room subtraction rather than unblended rendering");
     }
 }

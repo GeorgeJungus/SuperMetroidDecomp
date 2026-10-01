@@ -5,7 +5,7 @@ internal static partial class Program
 {
     private static void VerifyPauseMomentumReconciliation()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         int counterAddress = SamusMovementRomData.HorizontalMotion.SpeedBoostCounterLowBytes;
         ushort initialCounter = (ushort)(bus.ReadByte(counterAddress) | bus.ReadByte(counterAddress + 1) << 8);
         foreach (bool equipped in new[] { false, true })
@@ -26,7 +26,7 @@ internal static partial class Program
             speed.CancelRunningMomentum(8);
             speed.HasRunningMomentum = momentum;
             speed.SpeedBoostCounter = counter;
-            speed.ReconcilePauseSpeedBoosterState(bus, equipped);
+            speed.ReconcilePauseSpeedBoosterState(equipped);
             AssertEqual(0x00014000u, speed.BaseFixed, "unpause preserves numeric base speed");
             AssertEqual(2, speed.ExtraRunSpeed, "unpause leaves extra whole speed for the next movement update");
             AssertEqual(0x8000, speed.ExtraRunSubspeed, "unpause leaves extra fractional speed for the next movement update");

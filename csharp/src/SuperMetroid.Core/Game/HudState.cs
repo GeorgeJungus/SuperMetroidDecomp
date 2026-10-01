@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Game;
 
@@ -15,26 +16,9 @@ public sealed class HudState
     public const int WorkRamAddress = 0x7ec608;
     public const ushort VramDestination = 0x5820;
 
-    private const int TemplateAddress = 0x8098cb;
-    private const int IconTableAddress = 0x8099a3;
-    private const int HealthDigitsAddress = 0x809dbf;
-    private const int AmmoDigitsAddress = 0x809dd3;
-    private const ushort BlankTile = 0x2c0f;
-
-    // Byte offsets from $7E:C608, preserved from $80:9BCF. Seven tanks occupy row two;
-    // the next seven wrap to row one, matching the retail HUD's two-line layout.
-    private static readonly ushort[] EnergyTankByteOffsets =
-    [
-        0x42, 0x44, 0x46, 0x48, 0x4a, 0x4c, 0x4e,
-        0x02, 0x04, 0x06, 0x08, 0x0a, 0x0c, 0x0e,
-    ];
-
-    // Byte offsets of missiles, supers, power bombs, grapple, and X-ray. The first icon is
-    // 3x2 tiles; the remaining four are 2x2, which explains the special-case extra column.
-    private static readonly ushort[] ItemByteOffsets = [0x14, 0x1c, 0x22, 0x28, 0x2e];
-
     private readonly ushort[] _tiles = new ushort[MutableTileCount];
     private ushort _previousSelectedItem;
+    [NonSerialized] private GameplayHudPresentation? presentation;
 
     /// <summary>Native SNES tilemap words for debugger inspection.</summary>
     public ReadOnlySpan<ushort> Tiles => _tiles;
@@ -62,6 +46,30 @@ public sealed class HudState
     public byte MinimapCenterY { get; private set; }
 
     /// <summary>
+    /// Binds current host-owned HUD presentation. Rebinding changed content rebuilds only
+    /// presentation-owned cells and carries the logical 5x3 minimap to its new anchor.
+    /// </summary>
+    public void BindPresentation(GameplayHudPresentation? value, SamusState? samus = null)
+    {
+        GameplayHudPresentation? previous = presentation;
+        presentation = value;
+        if (!IsInitialized || value is null || samus is null ||
+            string.Equals(previous?.ContentIdentity, value.ContentIdentity, StringComparison.Ordinal))
+            return;
+
+        var minimap = new ushort[15];
+        for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 5; x++)
+            minimap[y * 5 + x] = _tiles[previous?.MinimapCellIndex(x, y) ?? NativeMinimapCellIndex(x, y)];
+
+        value.ApplyTemplate(_tiles);
+        ApplyCurrentPresentationState(samus);
+        for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 5; x++)
+            _tiles[value.MinimapCellIndex(x, y)] = minimap[y * 5 + x];
+    }
+
+    /// <summary>
     /// Ports the visible data work of <c>$80:9A79</c> and its first
     /// <c>$80:9B44</c> update for an explicit inventory snapshot.
     /// </summary>
@@ -69,33 +77,33 @@ public sealed class HudState
     {
         ArgumentNullException.ThrowIfNull(bus);
 
-        // $80:9AA3 copies exactly $C0 bytes (three 32-word rows) from the ROM template.
-        for (int tile = 0; tile < MutableTileCount; tile++)
-            _tiles[tile] = ReadRomWord(bus, TemplateAddress + tile * 2);
+        (presentation ?? throw new InvalidOperationException(
+            "HUD initialization requires installed presentation assets.")).ApplyTemplate(_tiles);
 
         if (snapshot.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope))
-            AddTwoByTwoIcon(bus, itemIndex: 4, IconTableAddress + 36);
+            AddTwoByTwoIcon(bus, itemIndex: 4, GameplayHudDefinitions.IconTableAddress + 36);
         if (snapshot.EquippedItems.HasAny(SamusEquipmentFlags.GrappleBeam))
-            AddTwoByTwoIcon(bus, itemIndex: 3, IconTableAddress + 28);
+            AddTwoByTwoIcon(bus, itemIndex: 3, GameplayHudDefinitions.IconTableAddress + 28);
         if (snapshot.MaxMissiles != 0)
             AddMissileIcon(bus);
         if (snapshot.MaxSuperMissiles != 0)
-            AddTwoByTwoIcon(bus, itemIndex: 1, IconTableAddress + 12);
+            AddTwoByTwoIcon(bus, itemIndex: 1, GameplayHudDefinitions.IconTableAddress + 12);
         if (snapshot.MaxPowerBombs != 0)
-            AddTwoByTwoIcon(bus, itemIndex: 2, IconTableAddress + 20);
+            AddTwoByTwoIcon(bus, itemIndex: 2, GameplayHudDefinitions.IconTableAddress + 20);
 
         if (snapshot.ReserveMode == 1)
             DrawAutoReserve(bus, snapshot.ReserveHealth != 0);
 
         DrawHealth(bus, snapshot.Health, snapshot.MaxHealth);
         if (snapshot.MaxMissiles != 0)
-            DrawThreeDigits(bus, AmmoDigitsAddress, snapshot.Missiles, byteOffset: 0x94);
+            DrawAmmo(bus, itemIndex: 0, snapshot.Missiles, byteOffset: 0x94);
         if (snapshot.MaxSuperMissiles != 0)
-            DrawTwoDigits(bus, AmmoDigitsAddress, snapshot.SuperMissiles, byteOffset: 0x9c);
+            DrawAmmo(bus, itemIndex: 1, snapshot.SuperMissiles, byteOffset: 0x9c);
         if (snapshot.MaxPowerBombs != 0)
-            DrawTwoDigits(bus, AmmoDigitsAddress, snapshot.PowerBombs, byteOffset: 0xa2);
+            DrawAmmo(bus, itemIndex: 2, snapshot.PowerBombs, byteOffset: 0xa2);
 
-        ToggleItemHighlight(snapshot.SelectedItem, paletteIndex: 4);
+        ToggleItemHighlight(snapshot.SelectedItem,
+            presentation?.SelectedPalette ?? GameplayHudDefinitions.SelectedPalette);
         // `$80:9AC9` initializes samus_prev_hud_item_index to zero. HandleHudTilemap
         // performs the first live comparison on the next gameplay pass.
         _previousSelectedItem = 0;
@@ -129,23 +137,23 @@ public sealed class HudState
         // the same guarded writers here before updating their counters. Each writer is
         // idempotent and preserves an already-installed icon and live minimap state.
         if ((samus.EquippedItems & (ushort)SamusEquipmentFlags.XrayScope) != 0)
-            AddTwoByTwoIcon(bus, itemIndex: 4, IconTableAddress + 36);
+            AddTwoByTwoIcon(bus, itemIndex: 4, GameplayHudDefinitions.IconTableAddress + 36);
         if ((samus.EquippedItems & (ushort)SamusEquipmentFlags.GrappleBeam) != 0)
-            AddTwoByTwoIcon(bus, itemIndex: 3, IconTableAddress + 28);
+            AddTwoByTwoIcon(bus, itemIndex: 3, GameplayHudDefinitions.IconTableAddress + 28);
         if (samus.MaxMissiles != 0)
             AddMissileIcon(bus);
         if (samus.MaxSuperMissiles != 0)
-            AddTwoByTwoIcon(bus, itemIndex: 1, IconTableAddress + 12);
+            AddTwoByTwoIcon(bus, itemIndex: 1, GameplayHudDefinitions.IconTableAddress + 12);
         if (samus.MaxPowerBombs != 0)
-            AddTwoByTwoIcon(bus, itemIndex: 2, IconTableAddress + 20);
+            AddTwoByTwoIcon(bus, itemIndex: 2, GameplayHudDefinitions.IconTableAddress + 20);
 
         DrawHealth(bus, samus.Health, samus.MaxHealth);
         if (samus.MaxMissiles != 0)
-            DrawThreeDigits(bus, AmmoDigitsAddress, samus.Missiles, byteOffset: 0x94);
+            DrawAmmo(bus, itemIndex: 0, samus.Missiles, byteOffset: 0x94);
         if (samus.MaxSuperMissiles != 0)
-            DrawTwoDigits(bus, AmmoDigitsAddress, samus.SuperMissiles, byteOffset: 0x9c);
+            DrawAmmo(bus, itemIndex: 1, samus.SuperMissiles, byteOffset: 0x9c);
         if (samus.MaxPowerBombs != 0)
-            DrawTwoDigits(bus, AmmoDigitsAddress, samus.PowerBombs, byteOffset: 0xa2);
+            DrawAmmo(bus, itemIndex: 2, samus.PowerBombs, byteOffset: 0xa2);
         if (samus.ReserveTankMode == 1)
             DrawAutoReserve(bus, samus.ReserveEnergy != 0);
 
@@ -155,8 +163,10 @@ public sealed class HudState
         // visual change) while spinning, wall-jumping, grappling, or time is frozen.
         if (samus.SelectedHudItem != _previousSelectedItem)
         {
-            ToggleItemHighlight(samus.SelectedHudItem, paletteIndex: 4);
-            ToggleItemHighlight(_previousSelectedItem, paletteIndex: 5);
+            ToggleItemHighlight(samus.SelectedHudItem,
+                presentation?.SelectedPalette ?? GameplayHudDefinitions.SelectedPalette);
+            ToggleItemHighlight(_previousSelectedItem,
+                presentation?.DeselectedPalette ?? GameplayHudDefinitions.DeselectedPalette);
             _previousSelectedItem = samus.SelectedHudItem;
 
             SamusMovementType movementType = samus.ReadMovementType(bus);
@@ -189,8 +199,9 @@ public sealed class HudState
         ArgumentNullException.ThrowIfNull(system);
         if (!IsInitialized)
             throw new InvalidOperationException("Initialize the HUD before updating its minimap.");
-        int areaTableIndex = AreaIds.ToIndex(areaIndex);
-        if (presentationMap is not null && presentationMap.Area != areaIndex)
+        if (presentationMap is null)
+            throw new InvalidOperationException("Minimap updates require an installed area-map definition.");
+        if (presentationMap.Area != areaIndex)
             throw new ArgumentException("Map presentation belongs to a different area.", nameof(presentationMap));
         if (roomWidthInBlocks <= 0 || roomHeightInBlocks <= 0)
             throw new ArgumentOutOfRangeException(nameof(roomWidthInBlocks));
@@ -216,22 +227,13 @@ public sealed class HudState
         system.MarkExploredMapTile(areaIndex, centerX, centerY);
         bool hasAreaMap = system.HasAreaMap(areaIndex);
 
-        int areaMapPointerAddress = AreaMapRomData.TilemapPointerTable + areaTableIndex * 3;
-        int areaMapAddress = presentationMap is null ?
-            bus.ReadByte(areaMapPointerAddress) |
-            (bus.ReadByte(areaMapPointerAddress + 1) << 8) |
-            (bus.ReadByte(areaMapPointerAddress + 2) << 16) : 0;
-        ushort mapDataPointer = presentationMap is null ? ReadRomWord(
-            bus,
-            AreaMapRomData.StationRevealMaskPointerTable + areaTableIndex * 2) : (ushort)0;
-        int mapDataAddress = AreaMapRomData.StationRevealMaskBank | mapDataPointer;
-
         for (int outputY = 0; outputY < 3; outputY++)
         {
             int mapY = centerY + outputY - 1;
             for (int outputX = 0; outputX < 5; outputX++)
             {
-                int destination = 26 + outputY * WidthInTiles + outputX;
+                int destination = presentation?.MinimapCellIndex(outputX, outputY) ??
+                    NativeMinimapCellIndex(outputX, outputY);
                 int mapX = (centerX + outputX - 2) & 0x3f;
                 if ((uint)mapY >= 32)
                 {
@@ -240,19 +242,16 @@ public sealed class HudState
                 }
 
                 bool explored = system.IsMapTileExplored(areaIndex, mapX, mapY);
-                bool stationVisible = presentationMap?.IsRevealedByMapStation(mapX, mapY) ??
-                    ReadMapBit(bus, mapDataAddress, mapX, mapY);
+                bool stationVisible = presentationMap.IsRevealedByMapStation(mapX, mapY);
 
                 // A 64x32 SNES map is two adjacent 32x32 screens in VRAM order, not one
                 // linear 64-word row. Preserve that page split when reading bank-$B5 data.
-                int tilemapIndex = AreaMapLayout.GetTilemapWordIndex(mapX, mapY);
-                MapTileWord mapTile = presentationMap?.GetTile(mapX, mapY) ??
-                    (MapTileWord)ReadRomWord(bus, areaMapAddress + tilemapIndex * 2);
+                MapTileWord mapTile = presentationMap.GetTile(mapX, mapY);
                 if (!AreaMapVisibility.IsVisible(
                         explored,
                         hasAreaMap,
                         stationVisible,
-                        presentationMap?.IsDiscoverable(mapX, mapY) ?? !mapTile.IsBlank,
+                        presentationMap.IsDiscoverable(mapX, mapY),
                         mapRevealMode))
                 {
                     _tiles[destination] = (ushort)MapTileWords.HudBlank;
@@ -264,8 +263,7 @@ public sealed class HudState
                 // row has already been rendered and its explored bits latched, so that
                 // cell acquires the explored palette on the next minimap update.
                 if (outputX == 2 && outputY == 1 && explored && centerY > 0 &&
-                    (presentationMap?.RevealsCellAbove(mapX, mapY) ??
-                     ((mapTile.Raw & MapTileWords.SlopedHallwayIdentityMask) == MapTileWords.SlopedHallwayCharacter)))
+                    presentationMap.RevealsCellAbove(mapX, mapY))
                     system.MarkExploredMapTile(areaIndex, centerX, centerY - 1);
             }
         }
@@ -274,7 +272,10 @@ public sealed class HudState
         // tile. The other half-cycle leaves its explored palette intact, producing the
         // familiar blinking Samus location without a separate sprite.
         if ((nmiFrameCounter & 8) == 0)
-            _tiles[60] = (ushort)new MapTileWord(_tiles[60]).WithLocationBlink();
+        {
+            int center = presentation?.MinimapCellIndex(2, 1) ?? NativeMinimapCellIndex(2, 1);
+            _tiles[center] = (ushort)new MapTileWord(_tiles[center]).WithLocationBlink();
+        }
     }
 
     /// <summary>
@@ -300,121 +301,69 @@ public sealed class HudState
 
     private void DrawHealth(ISnesAddressSpace bus, ushort health, ushort maxHealth)
     {
-        int fullTanks = health / 100;
-        int tankCount = Math.Min(maxHealth / 100, EnergyTankByteOffsets.Length);
-        for (int tank = 0; tank < tankCount; tank++)
-        {
-            // $2831 is a filled E-tank and $3430 is empty. These complete tilemap words
-            // include their different palette selection, not merely a character number.
-            _tiles[EnergyTankByteOffsets[tank] / 2] = tank < fullTanks ? (ushort)0x2831 : (ushort)0x3430;
-        }
-
-        DrawTwoDigits(bus, HealthDigitsAddress, (ushort)(health % 100), byteOffset: 0x8c);
+        (presentation ?? throw new InvalidOperationException(
+            "HUD energy requires installed presentation assets.")).ApplyEnergy(_tiles, health, maxHealth);
     }
 
     private void DrawAutoReserve(ISnesAddressSpace bus, bool containsEnergy)
     {
-        ReadOnlySpan<int> destinations = HudReserveLayout.TileIndices;
-        int source = HudReserveLayout.AutoTable + (containsEnergy ? 0 : destinations.Length * 2);
-        for (int tile = 0; tile < destinations.Length; tile++)
-            _tiles[destinations[tile]] = ReadRomWord(bus, source + tile * 2);
+        (presentation ?? throw new InvalidOperationException(
+            "HUD reserve indicator requires installed presentation assets.")).ApplyAutoReserve(_tiles, containsEnergy);
     }
 
     /// <summary>Ports $82:AF33 without reinitializing icons, counters or the minimap.</summary>
     public void ClearAutoReserveIndicator()
     {
         if (!IsInitialized) throw new InvalidOperationException("Initialize the HUD before clearing AUTO.");
-        foreach (int index in HudReserveLayout.TileIndices)
-            _tiles[index] = HudReserveLayout.Blank;
+        (presentation ?? throw new InvalidOperationException(
+            "HUD reserve indicator requires installed presentation assets.")).ClearAutoReserve(_tiles);
     }
 
     private void AddMissileIcon(ISnesAddressSpace bus)
     {
-        // Unlike the other equipment icons, missiles are 3x2 tiles and occupy table words
-        // 0-5 at $80:99A3. Only replace a blank slot, exactly like $80:99CF's guard.
-        int destination = 0x14 / 2;
-        if (new SnesBgTilemapWord(_tiles[destination]).CharacterIndex !=
-            new SnesBgTilemapWord(BlankTile).CharacterIndex)
-            return;
-
-        _tiles[destination] = ReadRomWord(bus, IconTableAddress);
-        _tiles[destination + 1] = ReadRomWord(bus, IconTableAddress + 2);
-        _tiles[destination + 2] = ReadRomWord(bus, IconTableAddress + 4);
-        _tiles[destination + WidthInTiles] = ReadRomWord(bus, IconTableAddress + 6);
-        _tiles[destination + WidthInTiles + 1] = ReadRomWord(bus, IconTableAddress + 8);
-        _tiles[destination + WidthInTiles + 2] = ReadRomWord(bus, IconTableAddress + 10);
+        (presentation ?? throw new InvalidOperationException(
+            "HUD icons require installed presentation assets.")).TryApplyIcon(_tiles, itemIndex: 0);
     }
 
     private void AddTwoByTwoIcon(ISnesAddressSpace bus, int itemIndex, int source)
     {
-        int destination = ItemByteOffsets[itemIndex] / 2;
-        if (new SnesBgTilemapWord(_tiles[destination]).CharacterIndex !=
-            new SnesBgTilemapWord(BlankTile).CharacterIndex)
-            return;
-
-        _tiles[destination] = ReadRomWord(bus, source);
-        _tiles[destination + 1] = ReadRomWord(bus, source + 2);
-        _tiles[destination + WidthInTiles] = ReadRomWord(bus, source + 4);
-        _tiles[destination + WidthInTiles + 1] = ReadRomWord(bus, source + 6);
+        (presentation ?? throw new InvalidOperationException(
+            "HUD icons require installed presentation assets.")).TryApplyIcon(_tiles, itemIndex);
     }
 
     private void ToggleItemHighlight(ushort selectedItem, int paletteIndex)
     {
-        int itemIndex = selectedItem - 1;
-        if ((uint)itemIndex >= ItemByteOffsets.Length)
-            return;
-
-        int destination = ItemByteOffsets[itemIndex] / 2;
-        ApplyPaletteUnlessBlank(destination, paletteIndex);
-        ApplyPaletteUnlessBlank(destination + 1, paletteIndex);
-        ApplyPaletteUnlessBlank(destination + WidthInTiles, paletteIndex);
-        ApplyPaletteUnlessBlank(destination + WidthInTiles + 1, paletteIndex);
-
-        if (itemIndex == 0)
-        {
-            // The missile selector spans the icon's third column.
-            ApplyPaletteUnlessBlank(destination + 2, paletteIndex);
-            ApplyPaletteUnlessBlank(destination + WidthInTiles + 2, paletteIndex);
-        }
+        (presentation ?? throw new InvalidOperationException(
+            "HUD selection requires installed presentation assets.")).ToggleItemHighlight(_tiles, selectedItem, paletteIndex);
     }
 
-    private void ApplyPaletteUnlessBlank(int tileIndex, int paletteIndex)
+    private void DrawAmmo(ISnesAddressSpace bus, int itemIndex, ushort value, int byteOffset)
     {
-        if (_tiles[tileIndex] != BlankTile)
-        {
-            _tiles[tileIndex] = new SnesBgTilemapWord(_tiles[tileIndex])
-                .WithPaletteIndex(paletteIndex);
-        }
+        (presentation ?? throw new InvalidOperationException(
+            "HUD ammunition requires installed presentation assets.")).ApplyAmmo(_tiles, itemIndex, value);
     }
 
-    private void DrawThreeDigits(ISnesAddressSpace bus, int digitTable, ushort value, int byteOffset)
+    private void ApplyCurrentPresentationState(SamusState samus)
     {
-        _tiles[byteOffset / 2] = ReadRomWord(bus, digitTable + value / 100 * 2);
-        DrawTwoDigits(bus, digitTable, (ushort)(value % 100), byteOffset + 2);
+        if (presentation is null) return;
+        if ((samus.EquippedItems & (ushort)SamusEquipmentFlags.XrayScope) != 0)
+            presentation.TryApplyIcon(_tiles, 4);
+        if ((samus.EquippedItems & (ushort)SamusEquipmentFlags.GrappleBeam) != 0)
+            presentation.TryApplyIcon(_tiles, 3);
+        if (samus.MaxMissiles != 0) presentation.TryApplyIcon(_tiles, 0);
+        if (samus.MaxSuperMissiles != 0) presentation.TryApplyIcon(_tiles, 1);
+        if (samus.MaxPowerBombs != 0) presentation.TryApplyIcon(_tiles, 2);
+        presentation.ApplyEnergy(_tiles, samus.Health, samus.MaxHealth);
+        if (samus.MaxMissiles != 0) presentation.ApplyAmmo(_tiles, 0, samus.Missiles);
+        if (samus.MaxSuperMissiles != 0) presentation.ApplyAmmo(_tiles, 1, samus.SuperMissiles);
+        if (samus.MaxPowerBombs != 0) presentation.ApplyAmmo(_tiles, 2, samus.PowerBombs);
+        if (samus.ReserveTankMode == 1) presentation.ApplyAutoReserve(_tiles, samus.ReserveEnergy != 0);
+        presentation.ToggleItemHighlight(_tiles, samus.SelectedHudItem, presentation.SelectedPalette);
     }
 
-    private void DrawTwoDigits(ISnesAddressSpace bus, int digitTable, ushort value, int byteOffset)
-    {
-        int destination = byteOffset / 2;
-        _tiles[destination] = ReadRomWord(bus, digitTable + value / 10 * 2);
-        _tiles[destination + 1] = ReadRomWord(bus, digitTable + value % 10 * 2);
-    }
+    private static int NativeMinimapCellIndex(int outputX, int outputY) =>
+        26 + outputY * WidthInTiles + outputX;
 
-    private static ushort ReadRomWord(ISnesAddressSpace bus, int address)
-    {
-        // Every table used here remains within bank $80, but wrapping the offset documents
-        // the 65C816 absolute/long access behavior and avoids accidental linear-bank reads.
-        SnesAddress source = SnesAddress.FromBusAddress(address);
-        return (ushort)(
-            bus.ReadByte((int)source) |
-            (bus.ReadByte((int)source.AddWithinBank(1)) << 8));
-    }
-
-    private static bool ReadMapBit(ISnesAddressSpace bus, int mapDataAddress, int mapX, int mapY)
-    {
-        int byteIndex = AreaMapLayout.GetBitByteIndex(mapX, mapY);
-        return (bus.ReadByte(mapDataAddress + byteIndex) & AreaMapLayout.GetBitMask(mapX)) != 0;
-    }
 }
 
 /// <summary>Explicit inputs consumed while constructing one HUD state.</summary>

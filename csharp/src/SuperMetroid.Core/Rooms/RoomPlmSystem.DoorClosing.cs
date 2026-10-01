@@ -48,9 +48,9 @@ public sealed partial class RoomPlmSystem
                 break;
             }
 
-            ushort closingList = ReadBank84Word(
-                bus,
-                unchecked((ushort)(resident.HeaderPointer + 4)));
+            // Header+4 is definition metadata, not active memory. All resident
+            // closing actors, including the escape gate, resolve it by identity.
+            ushort closingList = ResidentDoorClosingDefinitions.Resolve(resident.HeaderPointer);
             if (closingList < 0x8000)
             {
                 throw new InvalidDataException(
@@ -72,8 +72,9 @@ public sealed partial class RoomPlmSystem
             return true;
         }
 
-        ushort fallbackHeader = DoorClosingPlmRomData.GetHeader(door.Orientation);
-        if (fallbackHeader == 0)
+        DoorClosingPlmDefinition fallback =
+            DoorClosingPlmRomData.GetDefinition(door.Orientation);
+        if (fallback.Header == 0)
             return false;
 
         for (int slotIndex = _slots.Length - 1; slotIndex >= 0; slotIndex--)
@@ -84,11 +85,9 @@ public sealed partial class RoomPlmSystem
 
             ClearSlot(slot);
             slot.Active = true;
-            slot.HeaderPointer = fallbackHeader;
+            slot.HeaderPointer = fallback.Header;
             slot.BlockIndex = blockIndex;
-            slot.InstructionPointer = ReadBank84Word(
-                bus,
-                unchecked((ushort)(fallbackHeader + 2)));
+            slot.InstructionPointer = fallback.InitialInstructionList;
             slot.InstructionTimer = 1;
             SetupDoorTransitionDeactivatedSlot(level, slot);
             return true;
@@ -121,7 +120,7 @@ public sealed partial class RoomPlmSystem
             coloredDoor.Phase = ColoredDoorPhase.Waiting;
             coloredDoor.InitialDrawCompleted = true;
             coloredDoor.HasPendingHit = false;
-            DrawRomInstruction(
+            DrawPlmInstruction(
                 bus,
                 level,
                 streamer,
@@ -142,7 +141,7 @@ public sealed partial class RoomPlmSystem
             greyDoor.Phase = GreyDoorPhase.Locked;
             greyDoor.InitialDrawCompleted = true;
             greyDoor.HasPendingHit = false;
-            DrawRomInstruction(
+            DrawPlmInstruction(
                 bus,
                 level,
                 streamer,

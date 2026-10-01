@@ -52,6 +52,14 @@ public sealed class SamusCeresRidleyEjectionState
         IsActive = true;
         InitializationPending = true;
 
+        // `$90:E119` writes `$E90E` into the one physical movement-handler word. An
+        // uncrashed ordinary spark consequently retains its boost words as Blue Suit. If
+        // the overwritten pointer was Crystal Flash's raise/drain/finish routine, its
+        // independent palette handler and RTS pose-input pointer survive instead. Neither
+        // displaced movement owner can resume after Ridley's shove ends.
+        samus.Shinespark.RelinquishMovementHandler();
+        samus.CrystalFlash.RelinquishMovementHandler();
+
         // `$90:E119` replaces only MovementHandler. The ordinary pose-input handler stays
         // installed: held controller chords are still matched, projectile/HUD input still
         // runs, and `$90:E1C8` specifically discards a prospective `$4F/$50` damage boost

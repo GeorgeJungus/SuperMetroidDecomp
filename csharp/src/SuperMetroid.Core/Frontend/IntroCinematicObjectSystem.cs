@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -24,6 +24,15 @@ internal sealed class IntroCinematicObjectSystem
     private ushort eyeInstructionTimer = 1;
     private ushort textInstructionPointer;
     private ushort textInstructionTimer;
+    [NonSerialized] private IntroNarrationPresentation? narrationPresentation;
+    [NonSerialized] private IntroEyeTilemapPresentation? eyeArtwork;
+    private ushort currentEyeFramePointer;
+    private ushort currentEyePackedPosition;
+    [NonSerialized] private IntroNarrationCharacter[]? narrationProgram;
+    private IntroNarrationPageId? narrationPage;
+    private int narrationCharacterIndex;
+    private bool narrationInitialMarkerPending;
+    private bool narrationFinalHoldStarted;
     private ushort spriteInstructionPointer =
         CinematicCodePointers.Lists.IntroTextCaret;
     private ushort spriteInstructionTimer = 1;
@@ -38,12 +47,16 @@ internal sealed class IntroCinematicObjectSystem
         ISnesAddressSpace bus,
         SnesVram vram,
         ushort[] textTilemap,
-        CartridgeAudioState? audio = null)
+        CartridgeAudioState? audio = null,
+        IntroNarrationPresentation? narrationPresentation = null,
+        IntroEyeTilemapPresentation? eyeArtwork = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.vram = vram ?? throw new ArgumentNullException(nameof(vram));
         this.textTilemap = textTilemap ?? throw new ArgumentNullException(nameof(textTilemap));
         this.audio = audio;
+        this.narrationPresentation = narrationPresentation;
+        this.eyeArtwork = eyeArtwork;
         if (textTilemap.Length != IntroCinematicRomData.Layers.TextTilemapWordCount)
             throw new ArgumentException("The cinematic tilemap staging buffer must contain $400 words.", nameof(textTilemap));
     }
@@ -75,6 +88,20 @@ internal sealed class IntroCinematicObjectSystem
     /// <summary>Current native Y coordinate; $F8 deliberately hides it below the viewport.</summary>
     public ushort CaretY => caretY;
 
+    /// <summary>Reapply the active eye rectangle after restoring a state or changing art.</summary>
+    public void BindEyeArtwork(IntroEyeTilemapPresentation? value)
+    {
+        eyeArtwork = value;
+        if (value is not null &&
+            IntroEyeAnimationDefinitions.TryFrameIndex(currentEyeFramePointer, out int index))
+            CopyRectangleToPortrait(
+                currentEyePackedPosition & IntroCinematicRomData.ObjectSystem.PackedPositionXMask,
+                currentEyePackedPosition >> 8,
+                IntroEyeAnimationDefinitions.FrameColumns,
+                IntroEyeAnimationDefinitions.FrameRows,
+                value.FrameWords(index));
+    }
+
     /// <summary>
     /// Implements <c>PlaceIntroTextCaretOffScreen</c> at $8B:ADE1. The retail game keeps
     /// the same object slot alive between narration pages and visibly moves it to Y=$F8
@@ -92,8 +119,9 @@ internal sealed class IntroCinematicObjectSystem
     /// </summary>
     public void StartEnglishPageOne()
     {
-        textInstructionPointer = CinematicCodePointers.BackgroundLists.IntroTextPage1;
-        textInstructionTimer = 1;
+        StartNarration(
+            IntroNarrationPageId.Page1,
+            CinematicCodePointers.BackgroundLists.IntroTextPage1);
     }
 
     /// <summary>
@@ -101,8 +129,9 @@ internal sealed class IntroCinematicObjectSystem
     /// </summary>
     public void StartEnglishPageTwo()
     {
-        textInstructionPointer = CinematicCodePointers.BackgroundLists.IntroTextPage2;
-        textInstructionTimer = 1;
+        StartNarration(
+            IntroNarrationPageId.Page2,
+            CinematicCodePointers.BackgroundLists.IntroTextPage2);
         PageTwoAwaitingInput = false;
         ResetCaret();
     }
@@ -112,8 +141,9 @@ internal sealed class IntroCinematicObjectSystem
     /// </summary>
     public void StartEnglishPageThree()
     {
-        textInstructionPointer = CinematicCodePointers.BackgroundLists.IntroTextPage3;
-        textInstructionTimer = 1;
+        StartNarration(
+            IntroNarrationPageId.Page3,
+            CinematicCodePointers.BackgroundLists.IntroTextPage3);
         PageThreeAwaitingInput = false;
         ResetCaret();
     }
@@ -121,8 +151,9 @@ internal sealed class IntroCinematicObjectSystem
     /// <summary>Spawns the page-four text definition at $8B:CF51 / $8C:CE33.</summary>
     public void StartEnglishPageFour()
     {
-        textInstructionPointer = CinematicCodePointers.BackgroundLists.IntroTextPage4;
-        textInstructionTimer = 1;
+        StartNarration(
+            IntroNarrationPageId.Page4,
+            CinematicCodePointers.BackgroundLists.IntroTextPage4);
         PageFourAwaitingInput = false;
         ResetCaret();
     }
@@ -130,8 +161,9 @@ internal sealed class IntroCinematicObjectSystem
     /// <summary>Spawns the page-five text definition at $8B:CF57 / $8C:D15D.</summary>
     public void StartEnglishPageFive()
     {
-        textInstructionPointer = CinematicCodePointers.BackgroundLists.IntroTextPage5;
-        textInstructionTimer = 1;
+        StartNarration(
+            IntroNarrationPageId.Page5,
+            CinematicCodePointers.BackgroundLists.IntroTextPage5);
         PageFiveAwaitingInput = false;
         ResetCaret();
     }
@@ -144,8 +176,9 @@ internal sealed class IntroCinematicObjectSystem
             IntroCinematicRomData.Text.Blank.Raw,
             startIndex: IntroCinematicRomData.Text.GameplayBlankStartIndex,
             count: IntroCinematicRomData.Text.GameplayBlankWordCount);
-        textInstructionPointer = CinematicCodePointers.BackgroundLists.IntroTextPage6;
-        textInstructionTimer = 1;
+        StartNarration(
+            IntroNarrationPageId.Page6,
+            CinematicCodePointers.BackgroundLists.IntroTextPage6);
         IntroFinishRequested = false;
         ResetCaret();
 
@@ -158,9 +191,16 @@ internal sealed class IntroCinematicObjectSystem
     /// <summary>Runs the same post-state-function object order as game state $25.</summary>
     public void Step()
     {
+        if (narrationPage is not null && narrationProgram is null)
+        {
+            throw new InvalidOperationException(
+                "Opening narration host content must be rebound after state restoration.");
+        }
         StepSpriteObject();
         StepBgObject(ref eyeInstructionPointer, ref eyeInstructionTimer);
-        if (textInstructionPointer != 0)
+        if (narrationProgram is not null)
+            StepInstalledNarration();
+        else if (textInstructionPointer != 0)
             StepBgObject(ref textInstructionPointer, ref textInstructionTimer);
         textGlow?.Step(textTilemap);
 
@@ -170,6 +210,129 @@ internal sealed class IntroCinematicObjectSystem
             textTilemap.AsSpan(0, IntroCinematicRomData.Layers.VisibleTextTransferWordCount),
             IntroCinematicRomData.Layers.NarrationTilemapWord,
             1);
+    }
+
+    /// <summary>Rebinds host-owned narration content after override reload or state restore.</summary>
+    public void BindNarration(IntroNarrationPresentation? presentation)
+    {
+        narrationPresentation = presentation;
+        narrationProgram = narrationPage is { } page && presentation is not null
+            ? presentation.Compile(page)
+            : null;
+        if (narrationProgram is not null && narrationCharacterIndex > narrationProgram.Length)
+        {
+            throw new InvalidDataException(
+                $"Saved narration cursor {narrationCharacterIndex} exceeds the rebound {narrationPage} program.");
+        }
+    }
+
+    private void StartNarration(IntroNarrationPageId page, ushort nativePointer)
+    {
+        textInstructionTimer = IntroNarrationDefinitions.InitialMarkerDelayFrames;
+        narrationCharacterIndex = 0;
+        narrationInitialMarkerPending = true;
+        narrationFinalHoldStarted = false;
+        if (narrationPresentation is null)
+            throw new InvalidOperationException(
+                "Opening narration requires installed text presentation assets.");
+
+        narrationPage = page;
+        narrationProgram = narrationPresentation.Compile(page);
+        textInstructionPointer = 0;
+    }
+
+    private void StepInstalledNarration()
+    {
+        if (textInstructionTimer-- != 1)
+            return;
+        if (narrationInitialMarkerPending)
+        {
+            narrationInitialMarkerPending = false;
+            textInstructionTimer = IntroNarrationDefinitions.InitialMarkerDelayFrames;
+            return;
+        }
+
+        IntroNarrationCharacter[] program = narrationProgram!;
+        if (narrationCharacterIndex < program.Length)
+        {
+            IntroNarrationCharacter character = program[narrationCharacterIndex];
+            IntroNarrationCharacter? next = narrationCharacterIndex + 1 < program.Length
+                ? program[narrationCharacterIndex + 1]
+                : null;
+            (textGlow ??= new()).Spawn(character.Column, character.Row, 1, 1);
+            if (next is { } following)
+            {
+                caretX = unchecked((ushort)(following.Column *
+                    IntroCinematicRomData.ObjectSystem.CharacterPixelSize));
+                caretY = unchecked((ushort)(following.Row *
+                    IntroCinematicRomData.ObjectSystem.CharacterPixelSize -
+                    IntroCinematicRomData.ObjectSystem.CharacterBaselineOffset));
+            }
+            else
+            {
+                caretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
+                caretY = unchecked((ushort)((character.Row + 1) *
+                    IntroCinematicRomData.ObjectSystem.CharacterPixelSize));
+            }
+
+            typewriterSoundToggle = !typewriterSoundToggle;
+            if (!character.IsSpace && typewriterSoundToggle)
+            {
+                audio?.QueueSound(
+                    IntroCinematicRomData.Objects.Typewriter,
+                    maximumQueued: IntroCinematicRomData.Objects.MaximumQueuedSounds);
+            }
+            textTilemap[character.Row * IntroCinematicRomData.Layers.TilemapWidth +
+                character.Column] = character.TilemapWord;
+            narrationCharacterIndex++;
+            textInstructionTimer = IntroNarrationDefinitions.CharacterDelayFrames;
+            return;
+        }
+
+        if (narrationPage == IntroNarrationPageId.Page6 && !narrationFinalHoldStarted)
+        {
+            SetCaretBlinking();
+            narrationFinalHoldStarted = true;
+            textInstructionTimer = IntroNarrationDefinitions.FinalPageHoldFrames;
+            return;
+        }
+
+        FinishInstalledNarration(narrationPage ?? throw new InvalidDataException(
+            "Installed narration completed without an active page identity."));
+        narrationProgram = null;
+        narrationPage = null;
+    }
+
+    private void FinishInstalledNarration(IntroNarrationPageId page)
+    {
+        switch (page)
+        {
+            case IntroNarrationPageId.Page1:
+                PageOneAwaitingInput = true;
+                SetCaretBlinking();
+                break;
+            case IntroNarrationPageId.Page2:
+                PageTwoAwaitingInput = true;
+                SetCaretBlinking();
+                break;
+            case IntroNarrationPageId.Page3:
+                PageThreeAwaitingInput = true;
+                SetCaretBlinking();
+                break;
+            case IntroNarrationPageId.Page4:
+                PageFourAwaitingInput = true;
+                SetCaretBlinking();
+                break;
+            case IntroNarrationPageId.Page5:
+                PageFiveAwaitingInput = true;
+                SetCaretBlinking();
+                break;
+            case IntroNarrationPageId.Page6:
+                IntroFinishRequested = true;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(page), page, null);
+        }
     }
 
     private void StepSpriteObject()
@@ -324,142 +487,39 @@ internal sealed class IntroCinematicObjectSystem
         ushort packedPosition,
         ushort dataPointer)
     {
-        ushort drawFunction = ReadBank8C(dataPointer);
-        if (drawFunction == CinematicCodePointers.IndirectInstruction_DoNothing)
-            return;
-
-        byte width = bus.ReadByte((int)new SnesAddress(
-            IntroCinematicRomData.Banks.Spritemaps,
-            Add(dataPointer, 2)));
-        byte height = bus.ReadByte((int)new SnesAddress(
-            IntroCinematicRomData.Banks.Spritemaps,
-            Add(dataPointer, 3)));
-        if (width == 0 || height == 0)
-            throw new InvalidDataException($"Cinematic tile data $8C:{dataPointer:X4} has a zero-sized rectangle.");
-
-        int destinationX =
-            packedPosition & IntroCinematicRomData.ObjectSystem.PackedPositionXMask;
-        int destinationY = packedPosition >> 8;
-        ushort source = Add(
-            dataPointer,
-            IntroCinematicRomData.ObjectSystem.RecordDurationToDataPointerByteCount);
-        switch (drawFunction)
+        if (IntroEyeAnimationDefinitions.TryFrameIndex(dataPointer, out int eyeFrame))
         {
-            case CinematicCodePointers.IndirectInstruction_DrawTextCharacter:
-                // The native character callback allocates glow before drawing. Its
-                // first palette update runs after all BG objects in this same frame.
-                (textGlow ??= new()).Spawn(destinationX, destinationY, width, height);
-                // `$8B:884D-$8B:889F` does more than copy the glyph. It looks ahead from
-                // the *current six-byte BG-object record* to the following record and moves
-                // cinematic sprite slot $1E to that next character cell. If the following
-                // word is an opcode instead of a duration, the caret wraps to column one of
-                // the next text row. This is why the object's own pre-instruction can be an
-                // RTS while the visible typewriter block still walks across every line.
-                UpdateCaretAfterCharacter(instructionRecordPointer, packedPosition);
-                // ProcessCinematicBgObject_DrawChar toggles $1991 for every glyph. The
-                // $D67D blank/marker record is silent even on an audible half-cycle.
-                typewriterSoundToggle = !typewriterSoundToggle;
-                if (dataPointer != CinematicCodePointers.IndirectData.IntroTextSpace &&
-                    typewriterSoundToggle)
-                {
-                    audio?.QueueSound(
-                        IntroCinematicRomData.Objects.Typewriter,
-                        maximumQueued: IntroCinematicRomData.Objects.MaximumQueuedSounds);
-                }
-                CopyRectangleToText(destinationX, destinationY, width, height, source);
-                return;
-            case CinematicCodePointers.IndirectInstruction_DrawToBackgroundTilemap:
-                CopyRectangleToText(destinationX, destinationY, width, height, source);
-                return;
-            case CinematicCodePointers.IndirectInstruction_DrawToPortraitTilemap:
-                CopyRectangleToPortrait(destinationX, destinationY, width, height, source);
-                return;
-            default:
-                // Every active bank-$8C rectangle names one of the three indirect drawing
-                // functions above. An arbitrary function word would make its payload shape
-                // unknowable and is malformed cartridge data for this object class.
-                throw new InvalidDataException(
-                    $"Cinematic tile-data function $8B:{drawFunction:X4} at $8C:{dataPointer:X4} is invalid.");
-        }
-    }
-
-    /// <summary>
-    /// Translates the caret side effect embedded in the native draw-character indirect
-    /// instruction at <c>$8B:884D</c>.
-    /// </summary>
-    private void UpdateCaretAfterCharacter(ushort instructionRecordPointer, ushort packedPosition)
-    {
-        // A normal record is [duration:2, packed X/Y:2, indirect-data pointer:2]. The next
-        // duration therefore begins six bytes after this record; its packed coordinates
-        // begin eight bytes after this record. ROM words with bit 15 set are interpreter
-        // opcodes, so there is no following cell to read in that branch.
-        ushort nextDurationOrOpcode = ReadBank8C(Add(
-            instructionRecordPointer,
-            IntroCinematicRomData.ObjectSystem.BackgroundRecordByteCount));
-        if ((nextDurationOrOpcode & CinematicCodePointers.InstructionCommandBit) == 0)
-        {
-            caretX = unchecked((ushort)(
-                bus.ReadByte((int)new SnesAddress(
-                    IntroCinematicRomData.Banks.Spritemaps,
-                    Add(
-                        instructionRecordPointer,
-                        IntroCinematicRomData.ObjectSystem.NextRecordPositionXByteOffset))) *
-                IntroCinematicRomData.ObjectSystem.CharacterPixelSize));
-            caretY = unchecked((ushort)(
-                bus.ReadByte((int)new SnesAddress(
-                    IntroCinematicRomData.Banks.Spritemaps,
-                    Add(
-                        instructionRecordPointer,
-                        IntroCinematicRomData.ObjectSystem.NextRecordPositionYByteOffset))) *
-                IntroCinematicRomData.ObjectSystem.CharacterPixelSize -
-                IntroCinematicRomData.ObjectSystem.CharacterBaselineOffset));
+            currentEyeFramePointer = dataPointer;
+            currentEyePackedPosition = packedPosition;
+            IntroEyeTilemapPresentation content = eyeArtwork ?? throw new InvalidOperationException(
+                "Intro eye animation requires installed eye artwork.");
+            int x = packedPosition & IntroCinematicRomData.ObjectSystem.PackedPositionXMask;
+            int y = packedPosition >> 8;
+            CopyRectangleToPortrait(x, y,
+                IntroEyeAnimationDefinitions.FrameColumns,
+                IntroEyeAnimationDefinitions.FrameRows,
+                content.FrameWords(eyeFrame));
             return;
         }
-
-        // At an instruction boundary `$8B:888A-$889F` retains the native left margin and
-        // derives the following line from the just-drawn record's Y byte: (Y + 2)*8 - 8.
-        // packedPosition is already the little-endian form of that exact X/Y operand.
-        caretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
-        int currentTileY = packedPosition >> 8;
-        caretY = unchecked((ushort)(
-            (currentTileY + 1) * IntroCinematicRomData.ObjectSystem.CharacterPixelSize));
+        // Installed narration executes as semantic glyph records. The only BG-object
+        // bytecode still interpreted here is the bounded, compiled eye-animation list.
+        throw new InvalidDataException(
+            $"Cinematic tile data $8C:{dataPointer:X4} has no installed definition.");
     }
 
-    private void CopyRectangleToText(int destinationX, int destinationY, int width, int height, ushort source)
+    private void CopyRectangleToPortrait(int destinationX, int destinationY, int width, int height,
+        ReadOnlySpan<ushort> source)
     {
         ValidateRectangle(destinationX, destinationY, width, height);
+        if (source.Length != width * height)
+            throw new InvalidDataException("Opening eye frame does not match its native rectangle size.");
         for (int row = 0; row < height; row++)
         {
-            for (int column = 0; column < width; column++)
-            {
-                textTilemap[
-                    (destinationY + row) * IntroCinematicRomData.Layers.TilemapWidth +
-                    destinationX + column] = ReadBank8C(source);
-                source = Add(source, 2);
-            }
-        }
-    }
-
-    private void CopyRectangleToPortrait(int destinationX, int destinationY, int width, int height, ushort source)
-    {
-        ValidateRectangle(destinationX, destinationY, width, height);
-        for (int row = 0; row < height; row++)
-        {
-            var words = new ushort[width];
-            for (int column = 0; column < width; column++)
-            {
-                words[column] = ReadBank8C(source);
-                source = Add(source, 2);
-            }
-
-            // BG2SC=$48 selects word $4800. Updating only the script-authored rectangle is
-            // equivalent for visible pixels and avoids inventing values for unrelated
-            // $7E:3800 staging words that this focused state does not yet own.
             ushort destinationWord = (ushort)(
                 IntroCinematicRomData.Layers.PortraitTilemapWord +
                 (destinationY + row) * IntroCinematicRomData.Layers.TilemapWidth +
                 destinationX);
-            vram.ExecuteWordTransfer(words, destinationWord, 1);
+            vram.ExecuteWordTransfer(source.Slice(row * width, width), destinationWord, 1);
         }
     }
 
@@ -488,14 +548,17 @@ internal sealed class IntroCinematicObjectSystem
             throw new InvalidDataException($"Cinematic rectangle ({x},{y}) {width}x{height} leaves its 32x32 tilemap.");
     }
 
-    private ushort ReadBank8B(ushort pointer) => RomDataReader.ReadWordFixedBank(
-        bus,
-        IntroCinematicRomData.Banks.CinematicCode | pointer);
+    private static ushort ReadBank8B(ushort pointer) =>
+        IntroCaretInstructionDefinitions.TryReadWord(pointer, out ushort word)
+            ? word
+            : throw new InvalidDataException(
+                $"Cinematic caret instruction $8B:{pointer:X4} is not compiled.");
 
-    private ushort ReadBank8C(ushort pointer) =>
-        RomDataReader.ReadWordFixedBank(
-            bus,
-            new SnesAddress(IntroCinematicRomData.Banks.Spritemaps, pointer));
+    private static ushort ReadBank8C(ushort pointer) =>
+        IntroEyeAnimationDefinitions.TryReadWord(pointer, out ushort word)
+            ? word
+            : throw new InvalidDataException(
+                $"Cinematic eye instruction $8C:{pointer:X4} is not compiled.");
 
     private static ushort Add(ushort pointer, int byteCount) => unchecked((ushort)(pointer + byteCount));
 

@@ -4,13 +4,6 @@ namespace SuperMetroid.Core.Game;
 
 public sealed partial class RoomEnemySystem
 {
-    private static readonly short[] BombTorizoSwipeXOffsets =
-        [-30, -40, -47, -31, -21, -1, -28, -43, -48, -31, -21];
-    private static readonly short[] BombTorizoSwipeYOffsets =
-        [-52, -28, -11, 9, 21, 20, -52, -27, -10, 9, 20];
-    private static readonly short[] BombTorizoExplosionXOffsets = [0, 12, -12, 0, 16, -16];
-    private static readonly short[] BombTorizoExplosionYOffsets = [-8, -8, -8, -20, -20, -20];
-
     private void SpawnBombTorizoLowHealthDrool(RoomEnemySlot torizo) =>
         SpawnBombTorizoDrool(torizo, RoomEnemyProjectileKind.BombTorizoLowHealthDrool);
 
@@ -30,7 +23,18 @@ public sealed partial class RoomEnemySystem
             kind,
             unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
 
-        ushort random = _nextRandom!();
+        ushort random;
+        if (kind == RoomEnemyProjectileKind.BombTorizoLowHealthDrool)
+        {
+            projectile.InstructionPointer =
+                BombTorizoDroolInstructionProgramDefinitions.SelectLowHealthInitialProgram(
+                    _nextRandom!());
+            random = _nextRandom!();
+        }
+        else
+        {
+            random = _nextRandom!();
+        }
         projectile.YPosition = kind == RoomEnemyProjectileKind.BombTorizoInitialDrool
             ? unchecked((ushort)(torizo.YPosition + (random & 3) - 5))
             : unchecked((ushort)(torizo.YPosition - 5));
@@ -47,8 +51,8 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        // The recurring low-health drool chooses a random direction from the cartridge sine
-        // table. Preserve the exact signed samples and 8.8 velocity representation.
+        // The recurring low-health drool chooses a random direction from the shared native
+        // sine definition. Preserve the exact signed samples and 8.8 velocity representation.
         int angle;
         if ((torizo.Parameter1 & 0x4000) != 0)
         {
@@ -59,12 +63,10 @@ public sealed partial class RoomEnemySystem
             int baseAngle = (torizo.Parameter1 & 0x8000) != 0 ? 32 : 224;
             angle = unchecked((byte)(baseAngle + (random & 0x000f) - 8));
         }
-        projectile.XVelocity = unchecked((ushort)(short)ReadWord(
-            _bus!,
-            0xa0b443 + (((angle + 64) & 0xff) * 2)));
-        projectile.YVelocity = unchecked((ushort)(short)ReadWord(
-            _bus!,
-            0xa0b443 + ((angle & 0xff) * 2)));
+        projectile.XVelocity = unchecked((ushort)
+            EnemyTrigonometryTables.SignedSine(unchecked((byte)(angle + 64))));
+        projectile.YVelocity = unchecked((ushort)
+            EnemyTrigonometryTables.SignedSine(unchecked((byte)angle)));
         projectile.XPosition = (torizo.Parameter1 & 0x8000) != 0
             ? unchecked((ushort)(torizo.XPosition + 8))
             : unchecked((ushort)(torizo.XPosition - 8));
@@ -72,12 +74,8 @@ public sealed partial class RoomEnemySystem
 
     private void SpawnBombTorizoExplosiveSwipe(RoomEnemySlot torizo, ushort parameter)
     {
-        int index = parameter >> 1;
-        if ((uint)index >= (uint)BombTorizoSwipeXOffsets.Length)
-        {
-            throw new InvalidDataException(
-                $"Bomb Torizo swipe parameter ${parameter:X4} exceeds its eleven-entry tables.");
-        }
+        BombTorizoSwipeDefinition definition =
+            BombTorizoAttackDefinitions.Swipe(parameter);
 
         RoomEnemyProjectileSlot? projectile = AllocateEnemyProjectile();
         if (projectile is null)
@@ -87,25 +85,19 @@ public sealed partial class RoomEnemySystem
             RoomEnemyProjectileKind.BombTorizoExplosiveSwipe,
             graphicsIndex: 0);
 
-        short xOffset = BombTorizoSwipeXOffsets[index];
         projectile.XPosition = (torizo.Parameter1 & 0x8000) != 0
-            ? unchecked((ushort)(torizo.XPosition - xOffset))
-            : unchecked((ushort)(torizo.XPosition + xOffset));
+            ? unchecked((ushort)(torizo.XPosition - definition.XOffset))
+            : unchecked((ushort)(torizo.XPosition + definition.XOffset));
         projectile.YPosition = unchecked((ushort)(
-            torizo.YPosition + BombTorizoSwipeYOffsets[index]));
+            torizo.YPosition + definition.YOffset));
     }
 
     private void SpawnBombTorizoLowHealthExplosion(RoomEnemySlot torizo, ushort parameter)
     {
-        // The initializer adds two to the operand and adds another two while facing left,
-        // then treats the result as a word-table byte offset.
-        int adjusted = parameter + 2 + ((torizo.Parameter1 & 0x8000) == 0 ? 2 : 0);
-        int index = adjusted >> 1;
-        if ((uint)index >= (uint)BombTorizoExplosionXOffsets.Length)
-        {
-            throw new InvalidDataException(
-                $"Bomb Torizo explosion parameter ${parameter:X4} selects table index {index}.");
-        }
+        BombTorizoExplosionDefinition definition =
+            BombTorizoAttackDefinitions.LowHealthExplosion(
+                parameter,
+                facingRight: (torizo.Parameter1 & 0x8000) != 0);
 
         RoomEnemyProjectileSlot? projectile = AllocateEnemyProjectile();
         if (projectile is null)
@@ -115,9 +107,9 @@ public sealed partial class RoomEnemySystem
             RoomEnemyProjectileKind.BombTorizoLowHealthExplosion,
             graphicsIndex: 0);
         projectile.XPosition = unchecked((ushort)(
-            torizo.XPosition + BombTorizoExplosionXOffsets[index]));
+            torizo.XPosition + definition.XOffset));
         projectile.YPosition = unchecked((ushort)(
-            torizo.YPosition + BombTorizoExplosionYOffsets[index]));
+            torizo.YPosition + definition.YOffset));
         projectile.Variable0 = projectile.XPosition;
         projectile.Variable1 = projectile.YPosition;
     }
@@ -147,20 +139,11 @@ public sealed partial class RoomEnemySystem
             RoomEnemyProjectileKind.BombTorizoChozoOrb,
             unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
 
-        // $86:AC08/$AC12 are five-word {list,x,xVelocity,y,yVelocity} records. The
-        // initializer adds a signed random byte minus $80 to each velocity.
-        int tuple = (torizo.Parameter1 & 0x8000) != 0 ? 0x86ac08 : 0x86ac12;
-        projectile.InstructionPointer = ReadWord(_bus!, tuple);
-        projectile.XPosition = unchecked((ushort)(torizo.XPosition +
-            unchecked((short)ReadWord(_bus!, tuple + 2))));
-        projectile.XVelocity = unchecked((ushort)(
-            unchecked((short)ReadWord(_bus!, tuple + 4)) +
-            (unchecked((byte)_nextRandom!()) - 0x80)));
-        projectile.YPosition = unchecked((ushort)(torizo.YPosition +
-            unchecked((short)ReadWord(_bus!, tuple + 6))));
-        projectile.YVelocity = unchecked((ushort)(
-            unchecked((short)ReadWord(_bus!, tuple + 8)) +
-            (unchecked((byte)_nextRandom!()) - 0x80)));
+        InitializeTorizoRandomizedProjectile(
+            projectile,
+            torizo,
+            TorizoRandomizedProjectileDefinitions.BombChozoOrb(
+                facingRight: (torizo.Parameter1 & 0x8000) != 0));
     }
 
     private void SpawnBombTorizoSonicBoom(RoomEnemySlot torizo, ushort parameter)
@@ -196,14 +179,14 @@ public sealed partial class RoomEnemySystem
             projectile.XPosition = unchecked((ushort)(torizo.XPosition + 32));
             projectile.XVelocity = 624;
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.BombTorizoSonicBoomRight;
+                TorizoSonicBoomInstructionProgramDefinitions.FiredRight;
         }
         else
         {
             projectile.XPosition = unchecked((ushort)(torizo.XPosition - 32));
             projectile.XVelocity = unchecked((ushort)-624);
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.BombTorizoSonicBoomLeft;
+                TorizoSonicBoomInstructionProgramDefinitions.FiredLeft;
         }
     }
 
@@ -217,10 +200,11 @@ public sealed partial class RoomEnemySystem
             projectile,
             RoomEnemyProjectileKind.GoldenTorizoChozoOrb,
             unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
-        InitializeTorizoRandomizedProjectileTuple(
+        InitializeTorizoRandomizedProjectile(
             projectile,
             torizo,
-            (torizo.Parameter1 & 0x8000) != 0 ? 0x86ac99 : 0x86aca3);
+            TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(
+                facingRight: (torizo.Parameter1 & 0x8000) != 0));
     }
 
     private void SpawnGoldenTorizoEgg(RoomEnemySlot torizo)
@@ -238,10 +222,11 @@ public sealed partial class RoomEnemySystem
         // not a random value, producing a fixed 66-frame timer. Preserve that behavior.
         projectile.Variable1 = (0x00e2 & 0x001f) + 64;
         projectile.Variable0 = torizo.Parameter1;
-        InitializeTorizoRandomizedProjectileTuple(
+        InitializeTorizoRandomizedProjectile(
             projectile,
             torizo,
-            unchecked((short)torizo.Parameter1) < 0 ? 0x86b02f : 0x86b039);
+            TorizoRandomizedProjectileDefinitions.GoldenEgg(
+                movingRight: unchecked((short)torizo.Parameter1) < 0));
     }
 
     private void SpawnGoldenTorizoSuperMissile(RoomEnemySlot torizo)
@@ -258,10 +243,8 @@ public sealed partial class RoomEnemySystem
         projectile.Variable0 = unchecked((ushort)(torizo.SlotIndex * 2));
         projectile.XPosition = unchecked((ushort)(torizo.XPosition + (facingRight ? 30 : -30)));
         projectile.YPosition = unchecked((ushort)(torizo.YPosition - 52));
-        projectile.InstructionPointer = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Torizo.SuperMissileInstructionPointers +
-                (facingRight ? 2 : 0));
+        projectile.InstructionPointer =
+            GoldenTorizoProjectileDefinitions.GetReflectedSuperMissileInstruction(facingRight);
     }
 
     private void SpawnGoldenTorizoEyeBeam(RoomEnemySlot torizo, ushort parameter)
@@ -276,38 +259,36 @@ public sealed partial class RoomEnemySystem
             unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
         projectile.DirectionParameter = parameter;
         bool facingRight = (torizo.Parameter1 & 0x8000) != 0;
-        InitializeTorizoRandomizedProjectileTuple(
+        InitializeTorizoRandomizedProjectile(
             projectile,
             torizo,
-            facingRight ? 0x86b376 : 0x86b380);
+            TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(facingRight));
 
         int angle = ((_nextRandom!() & 0x001e) - 16 + 192 + (facingRight ? 0 : 128)) & 0x01ff;
         int sineIndex = angle >> 1;
-        projectile.XVelocity = unchecked((ushort)(short)(8 * unchecked((short)ReadWord(
-            _bus!,
-            0xa0b443 + (((sineIndex + 64) & 0xff) * 2)))));
-        projectile.YVelocity = unchecked((ushort)(short)(8 * unchecked((short)ReadWord(
-            _bus!,
-            0xa0b443 + ((sineIndex & 0xff) * 2)))));
+        // The native combined table starts at negative cosine, not sine. Its
+        // quarter-turn offset selects sine for X; the unshifted sample gives Y.
+        projectile.XVelocity = unchecked((ushort)(8 *
+            EnemyTrigonometryTables.SignedNegativeCosineWord(sineIndex + 64)));
+        projectile.YVelocity = unchecked((ushort)(8 *
+            EnemyTrigonometryTables.SignedNegativeCosineWord(sineIndex)));
     }
 
-    private void InitializeTorizoRandomizedProjectileTuple(
+    private void InitializeTorizoRandomizedProjectile(
         RoomEnemyProjectileSlot projectile,
         RoomEnemySlot torizo,
-        int tupleAddress)
+        TorizoRandomizedProjectileDefinition definition)
     {
-        // Bank $86 stores {list, x offset, x velocity, y offset, y velocity}. Each
-        // velocity receives its own signed random-byte displacement in [-128, 127].
-        projectile.InstructionPointer = ReadWord(_bus!, tupleAddress);
+        projectile.InstructionPointer = definition.InstructionList;
         projectile.XPosition = unchecked((ushort)(torizo.XPosition +
-            unchecked((short)ReadWord(_bus!, tupleAddress + 2))));
+            definition.XOffset));
         projectile.XVelocity = unchecked((ushort)(
-            unchecked((short)ReadWord(_bus!, tupleAddress + 4)) +
+            definition.BaseXVelocity +
             unchecked((byte)_nextRandom!()) - 128));
         projectile.YPosition = unchecked((ushort)(torizo.YPosition +
-            unchecked((short)ReadWord(_bus!, tupleAddress + 6))));
+            definition.YOffset));
         projectile.YVelocity = unchecked((ushort)(
-            unchecked((short)ReadWord(_bus!, tupleAddress + 8)) +
+            definition.BaseYVelocity +
             unchecked((byte)_nextRandom!()) - 128));
     }
 
@@ -331,7 +312,7 @@ public sealed partial class RoomEnemySystem
         if (MoveProjectileAxis(projectile, level, horizontal: true))
         {
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.BombTorizoOrbWallImpact;
+                TorizoChozoOrbInstructionProgramDefinitions.WallImpact;
             projectile.InstructionTimer = 1;
             projectile.CanDamageSamus = false;
             return;
@@ -342,7 +323,8 @@ public sealed partial class RoomEnemySystem
         {
             projectile.YPosition = unchecked((ushort)(
                 (projectile.YPosition & 0xfff0) + 6));
-            projectile.InstructionPointer = EnemyProjectileInstructionLists.TorizoOrbFloorImpact;
+            projectile.InstructionPointer =
+                TorizoChozoOrbInstructionProgramDefinitions.FloorImpact;
             projectile.InstructionTimer = 1;
             projectile.CanDamageSamus = false;
             return;
@@ -360,7 +342,7 @@ public sealed partial class RoomEnemySystem
         if (MoveProjectileAxis(projectile, level, horizontal: true))
         {
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.BombTorizoSonicBoomImpact;
+                TorizoSonicBoomInstructionProgramDefinitions.WallImpact;
             projectile.InstructionTimer = 1;
             projectile.Variable0 = projectile.XPosition;
             projectile.Variable1 = projectile.YPosition;
@@ -386,7 +368,7 @@ public sealed partial class RoomEnemySystem
         if (MoveProjectileAxis(projectile, level, horizontal: true))
         {
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.BombTorizoDroolWallImpact;
+                BombTorizoDroolInstructionProgramDefinitions.WallImpact;
             projectile.InstructionTimer = 1;
             return;
         }
@@ -408,7 +390,7 @@ public sealed partial class RoomEnemySystem
         {
             projectile.YPosition = unchecked((ushort)(projectile.YPosition - 3));
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.BombTorizoDroolFloorImpact;
+                BombTorizoDroolInstructionProgramDefinitions.FloorImpact;
             projectile.InstructionTimer = 1;
             return;
         }
@@ -438,7 +420,7 @@ public sealed partial class RoomEnemySystem
                 projectile.YPosition = unchecked((ushort)(
                     (projectile.YPosition & 0xfff0) + 6));
                 projectile.InstructionPointer =
-                    EnemyProjectileInstructionLists.TorizoOrbFloorImpact;
+                    TorizoChozoOrbInstructionProgramDefinitions.FloorImpact;
                 projectile.InstructionTimer = 1;
                 projectile.CanDamageSamus = false;
                 return;
@@ -505,8 +487,8 @@ public sealed partial class RoomEnemySystem
         if (MoveProjectileAxis(projectile, level, horizontal: false))
         {
             projectile.InstructionPointer = (projectile.Variable0 & 0x8000) != 0
-                ? EnemyProjectileInstructionLists.GoldenTorizoEggHatchedRight
-                : EnemyProjectileInstructionLists.GoldenTorizoEggHatchedLeft;
+                ? GoldenTorizoEggInstructionProgramDefinitions.BreakRight
+                : GoldenTorizoEggInstructionProgramDefinitions.BreakLeft;
             projectile.InstructionTimer = 1;
             return;
         }
@@ -543,7 +525,7 @@ public sealed partial class RoomEnemySystem
         if (impact)
         {
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.GoldenTorizoSuperMissileImpact;
+                GoldenTorizoSuperMissileInstructionProgramDefinitions.Impact;
             projectile.InstructionTimer = 1;
             return;
         }
@@ -553,7 +535,7 @@ public sealed partial class RoomEnemySystem
             projectile.Clear();
     }
 
-    private void SetGoldenTorizoSuperMissileVelocity(
+    private static void SetGoldenTorizoSuperMissileVelocity(
         RoomEnemyProjectileSlot projectile,
         SamusState samus,
         bool awayFromSamus)
@@ -565,13 +547,12 @@ public sealed partial class RoomEnemySystem
             ? unchecked((byte)(angle | 0x80))
             : unchecked((byte)(angle & 0x7f));
 
-        // $86:B279 uses the signed 16-bit sine table with a fixed magnitude of four.
-        projectile.XVelocity = unchecked((ushort)(short)(4 * unchecked((short)ReadWord(
-            _bus!,
-            0xa0b443 + (((angle + 64) & 0xff) * 2)))));
-        projectile.YVelocity = unchecked((ushort)(short)(4 * unchecked((short)ReadWord(
-            _bus!,
-            0xa0b443 + ((angle & 0xff) * 2)))));
+        // Preserve the native up-zero angle convention: X is sine, Y is
+        // negative cosine. Starting both reads at sine rotates the shot.
+        projectile.XVelocity = unchecked((ushort)(4 *
+            EnemyTrigonometryTables.SignedNegativeCosineWord(angle + 64)));
+        projectile.YVelocity = unchecked((ushort)(4 *
+            EnemyTrigonometryTables.SignedNegativeCosineWord(angle)));
     }
 
     private void RunGoldenTorizoEyeBeamPreInstruction(
@@ -581,7 +562,7 @@ public sealed partial class RoomEnemySystem
         if (MoveProjectileAxis(projectile, level, horizontal: true))
         {
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.GoldenTorizoEyeBeamWallImpact;
+                GoldenTorizoEyeBeamInstructionProgramDefinitions.WallImpact;
             projectile.InstructionTimer = 1;
             return;
         }
@@ -591,7 +572,7 @@ public sealed partial class RoomEnemySystem
             projectile.YPosition = unchecked((ushort)(
                 (projectile.YPosition & 0xfff0) + 6));
             projectile.InstructionPointer =
-                EnemyProjectileInstructionLists.GoldenTorizoEyeBeamFloorImpact;
+                GoldenTorizoEyeBeamInstructionProgramDefinitions.FloorImpact;
             projectile.InstructionTimer = 1;
         }
     }
@@ -615,10 +596,12 @@ public sealed partial class RoomEnemySystem
         }
 
         bool golden = GoldenTorizo is not null;
-        ushort header = ReadWord(
-            _bus!,
-            0x860000 | unchecked((ushort)(instructionCursor + (golden ? 4 : 2))));
-        ushort expectedHeader = golden ? (ushort)0xefbf : (ushort)0xef3f;
+        ushort header = ReadEnemyProjectileInstructionMechanicsWord(
+            projectile,
+            unchecked((ushort)(instructionCursor + (golden ? 4 : 2))));
+        ushort expectedHeader = golden
+            ? TorizoChozoOrbInstructionProgramDefinitions.GoldenOrbEnemyHeader
+            : TorizoChozoOrbInstructionProgramDefinitions.BombOrbEnemyHeader;
         if (header != expectedHeader)
         {
             throw new InvalidDataException(
@@ -626,7 +609,7 @@ public sealed partial class RoomEnemySystem
                 $"${expectedHeader:X4} for golden={golden}.");
         }
 
-        RoomEnemyDefinition definition = ReadDefinition(_bus!, header);
+        RoomEnemyDefinition definition = ResolveRoomEnemyDefinition(_bus!, header);
         _torizoOrbDropRequests.Add(new TorizoOrbDropRequest(
             projectile.XPosition,
             projectile.YPosition,

@@ -69,7 +69,6 @@ public enum RidleyAiFunction : ushort
     CeresWaitBeforeRetrievingBaby = 0xbdf2,
     CeresRetrieveBaby = 0xbe03,
 
-    NorfairGrabbedSamus = 0xc04e,
     NorfairReleaseSamus = 0xc538,
     NorfairDeathStart = 0xc53e,
     NorfairDeathExplosions = 0xc551,
@@ -218,5 +217,6 @@ public sealed class RidleyEnemyState
     public ushort CeresEscapeTextDelayTimer { get; internal set; }
     public ushort CeresEscapeTextDelay { get; internal set; }
     public ushort CeresEscapeTextSoundCounter { get; internal set; }
+    public EscapeTypewriterState? CeresEscapeTypewriter { get; internal set; }
     public ushort CeresEscapePaletteFrame { get; internal set; }
 }

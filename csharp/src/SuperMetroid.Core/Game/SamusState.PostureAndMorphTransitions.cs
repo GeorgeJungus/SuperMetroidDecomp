@@ -49,7 +49,9 @@ public sealed partial class SamusState
         }
 
         Pose = targetPose;
-        RefreshCollisionRadii(bus);
+        // `$91:FDAE` explicitly publishes the previous pose's radius while probing the
+        // enlargement, and this direct transition does not call Samus_SetRadius afterward.
+        // Ordinary alpha publishes the standing radius at the start of the next frame.
         Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + centerAdjustment));
         InitializeAnimation(bus, initialFrame: 0);
         return true;
@@ -185,7 +187,15 @@ public sealed partial class SamusState
             // posture movement can cancel running momentum. A stage-four crouch therefore
             // banks 180 palette-handler ticks even though the following stable crouch has
             // no horizontal Speed Booster state of its own.
-            Shinespark.TryStoreFromSpeedBooster(HorizontalSpeed.SpeedBoostCounter);
+            if (Shinespark.TryStoreFromSpeedBooster(HorizontalSpeed.SpeedBoostCounter))
+            {
+                // The successful native store replaces the shared palette handler
+                // and timer even if an interrupted Flash was keeping them alive.
+                CrystalFlash.RelinquishPaletteHandler();
+                // Reserve Mode keeps only X-Ray's HDMA object. Crouch storage replaces
+                // shared palette handler eight with the stored-shine handler one.
+                Xray.RelinquishPaletteHandler();
+            }
 
             Pose = targetPose;
             RefreshCollisionRadii(bus);
@@ -217,7 +227,11 @@ public sealed partial class SamusState
         }
 
         Pose = targetPose;
-        RefreshCollisionRadii(bus);
+        // `$91:FDAE` restores the source radius before returning. The prospective
+        // standing-transition geometry was used only by the collision probes above;
+        // ordinary alpha publishes the target radius at the start of the next frame.
+        // Keeping that one-frame handoff is observable when the crouched body is resting
+        // on a frozen enemy inside a ceiling, as in the Botwoon-pipe Mochtroid clip.
         Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + centerAdjustment));
         InitializeAnimation(bus, initialFrame: 0);
         return true;
@@ -444,7 +458,7 @@ public sealed partial class SamusState
         // All ordinary ball poses point at `$91:B378`. Native writes $8000 to the new-frame
         // selector, causing `$91:FB5C` to return without changing frame OR timer. Assert the
         // table identity instead of depending on that retail-data fact silently.
-        int targetDelayList = ResolveAnimationDelayList(bus);
+        int targetDelayList = ResolveAnimationDelayList();
         if (previousDelayList != targetDelayList)
         {
             throw new InvalidDataException(
@@ -548,10 +562,9 @@ public sealed partial class SamusState
         {
             MorphBallBounceState = 0;
             SamusAerialMovement.InitializeJump(bus, this);
-            byte jumpPose = IsFacingLeft(bus)
-                ? SamusPoseIds.SpringBallJumpLeftPose
-                : SamusPoseIds.SpringBallJumpRightPose;
-            ApplyMorphBallPoseChange(bus, jumpPose);
+            // Native landing relaunch only initializes velocity. It retains the
+            // current airborne pose/animation, unlike a fresh grounded Jump input.
+            // Changing pose here also selects a different next-frame movement path.
             return false;
         }
 
@@ -583,6 +596,11 @@ public sealed partial class SamusState
             ? SamusPoseIds.SpringBallGroundLeftPose
             : SamusPoseIds.SpringBallGroundRightPose;
         ApplyMorphBallPoseChange(bus, groundPose);
+        // The common landing caller clears base speed when the bounce routine
+        // returns carry clear. Spring Ball shares this with ordinary ball landing.
+        HorizontalSpeed.AccelerationMode = 0;
+        HorizontalSpeed.BaseSpeed = 0;
+        HorizontalSpeed.BaseSubspeed = 0;
         return true;
     }
 
@@ -668,9 +686,16 @@ public sealed partial class SamusState
             return;
         }
         Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + centerAdjustment));
-        Kinematics.YSpeed = 0;
-        Kinematics.YSubspeed = 0;
-        Kinematics.YDirection = 2;
+        // Command five's no-floor branch ($91:EFEF) preserves an ascending
+        // velocity, even if a special handler left it on a standing pose. Crystal
+        // Flash can do exactly that; unconditional reset shortens its return arc.
+        if (Kinematics.YDirection != 1)
+        {
+            MorphBallBounceState = 0;
+            Kinematics.YSpeed = 0;
+            Kinematics.YSubspeed = 0;
+            Kinematics.YDirection = 2;
+        }
         SamusAerialMovement.ConfigureEnvironmentGravity(bus, this);
         Pose = targetPose;
         // Alpha publishes the falling radius next frame; pose commit retains the

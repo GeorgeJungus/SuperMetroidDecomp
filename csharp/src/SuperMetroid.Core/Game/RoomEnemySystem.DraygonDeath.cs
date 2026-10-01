@@ -11,9 +11,6 @@ public sealed partial class RoomEnemySystem
     private const ushort DraygonDeathTargetY = 0x01e0;
     private const ushort DraygonBurialFinishedY = 0x0240;
     private const ushort DraygonDeathWaitFramesUs = 0x01a0;
-    private const int DraygonDeathEvirSubspeedTable = 0xa5a1af;
-    private const int DraygonDeathEvirSpawnPositionTable = 0xa5a1c7;
-    private const int DraygonDeathEvirAngleTable = 0xa5a1df;
 
     private void DriftDyingDraygonToBurialPoint(DraygonEnemyState state)
     {
@@ -49,7 +46,7 @@ public sealed partial class RoomEnemySystem
         state.Function = DraygonAiFunction.DyingSink;
         state.MusicRequest = MusicCommand.SelectTrack(3);
         state.FunctionTimer = DraygonDeathWaitFramesUs;
-        InstallDraygonInstruction(body, DraygonInstructionLists.Ilist_97B9);
+        InstallDraygonInstruction(body, DraygonInstructionProgramDefinitions.Sleep);
 
         ushort deletedPartProperties = body.Properties.With(EnemyProperties.Deleted);
         state.Tail!.Properties = deletedPartProperties;
@@ -58,8 +55,8 @@ public sealed partial class RoomEnemySystem
         InstallDraygonInstruction(
             eye,
             state.FacingRight
-                ? DraygonInstructionLists.Ilist_9D3E
-                : DraygonInstructionLists.Ilist_999C);
+                ? DraygonInstructionProgramDefinitions.EyeFacingRightDead
+                : DraygonInstructionProgramDefinitions.EyeFacingLeftDead);
         eye.VariableA = 0x804b;
     }
 
@@ -89,7 +86,7 @@ public sealed partial class RoomEnemySystem
         if (unchecked((short)(body.YPosition - DraygonBurialFinishedY)) < 0)
             return;
 
-        InstallDraygonInstruction(body, DraygonInstructionLists.Ilist_98ED);
+        InstallDraygonInstruction(body, DraygonInstructionProgramDefinitions.Delete);
 
         // $A0:B917 uses Draygon's body header for sixteen independent drops over the
         // lower half of the arena. Do this before deleting the body so the native event is
@@ -159,10 +156,11 @@ public sealed partial class RoomEnemySystem
 
     private void SpawnDraygonDeathEvir(int entry, RoomSpriteObjectKind kind)
     {
-        int source = DraygonDeathEvirSpawnPositionTable + entry * 4;
+        DraygonBurialEvirDefinition definition =
+            DraygonBurialEvirDefinitions.ForEntry(entry);
         RoomSpriteObjectSlot? sprite = SpawnRoomSpriteObject(
-            ReadWord(_bus!, source),
-            ReadWord(_bus!, source + 2),
+            definition.InitialX,
+            definition.InitialY,
             kind,
             graphicsIndex: EnemyPaletteBits.Palette7);
         if (sprite is null)
@@ -187,19 +185,18 @@ public sealed partial class RoomEnemySystem
                     $"Draygon burial movement expected Evir in sprite slot {slotIndex}.");
             }
 
-            ushort angle = ReadWord(_bus!, DraygonDeathEvirAngleTable + entry * 4);
-            ushort xSubspeed = ReadWord(_bus!, DraygonDeathEvirSubspeedTable + entry * 4);
-            ushort ySubspeed = ReadWord(_bus!, DraygonDeathEvirSubspeedTable + entry * 4 + 2);
+            DraygonBurialEvirDefinition definition =
+                DraygonBurialEvirDefinitions.ForEntry(entry);
             (sprite.XPosition, sprite.XSubposition) = AddSpriteObjectSubspeed(
                 sprite.XPosition,
                 sprite.XSubposition,
-                xSubspeed,
-                add: ((angle + 0x0040) & 0x0080) != 0);
+                definition.XSubspeed,
+                add: ((definition.Angle + 0x0040) & 0x0080) != 0);
             (sprite.YPosition, sprite.YSubposition) = AddSpriteObjectSubspeed(
                 sprite.YPosition,
                 sprite.YSubposition,
-                ySubspeed,
-                add: ((angle + 0x0080) & 0x0080) != 0);
+                definition.YSubspeed,
+                add: ((definition.Angle + 0x0080) & 0x0080) != 0);
         }
     }
 

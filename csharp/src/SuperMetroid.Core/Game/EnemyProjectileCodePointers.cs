@@ -3,6 +3,9 @@ namespace SuperMetroid.Core.Game;
 /// <summary>Named bank-$86 instruction and pre-instruction entry points for enemy projectiles.</summary>
 internal static class EnemyProjectileCodePointers
 {
+    /// <summary>Canonical CPU-address base for enemy-projectile code in bank $86.</summary>
+    public const int BankBase = 0x860000;
+
     /// <summary>$86:9270, Instruction_SpawnEnemyDropsWithCrocomiresDropChances: spawn at projectile position using enemy header $DDBF; no operands.</summary>
     public const ushort Instruction_SpawnEnemyDropsWithCrocomireChances = 0x9270;
 
@@ -272,6 +275,12 @@ internal static class EnemyProjectileCodePointers
     /// <summary><c>Instruction_EnemyProjectile_Delete</c> at $86:8154. Delete.</summary>
     public const ushort Instruction_EnemyProjectile_Delete = 0x8154;
 
+    /// <summary>
+    /// <c>Instruction_EnemyProjectile_MagdolliteFlame_SpawnDrops</c> at $86:DFEA.
+    /// Spawns an enemy drop using Magdollite's enemy header.
+    /// </summary>
+    public const ushort Instruction_EnemyProjectile_MagdolliteFlame_SpawnDrops = 0xdfea;
+
     /// <summary><c>Instruction_EnemyProjectile_Properties_OrY</c> at $86:8230. OR packed projectile properties with one literal word.</summary>
     public const ushort Instruction_EnemyProjectile_Properties_OrY = 0x8230;
 
@@ -426,6 +435,9 @@ internal static class EnemyProjectileCodePointers
 
     /// <summary><c>Instruction_EnemyProjectile_UsePalette0</c> at $86:C1B4. First instruction of the shared touch/shot smoke sequence.</summary>
     public const ushort Instruction_EnemyProjectile_UsePalette0 = 0xc1b4;
+
+    /// <summary><c>Instruction_EnemyProjectile_UsePalette0_duplicate</c> at $86:C42E. Mother Brain onion-ring impact switches to palette zero.</summary>
+    public const ushort Instruction_EnemyProjectile_UsePalette0_Duplicate = 0xc42e;
 
     /// <summary><c>Instruction_EnemyProj_MotherBrainsDrool_MoveDownCPixels</c> at $86:C8D0. After changing to the falling pre-instruction, the list lowers the</summary>
     public const ushort Instruction_EnemyProj_MotherBrainsDrool_MoveDownCPixels = 0xc8d0;

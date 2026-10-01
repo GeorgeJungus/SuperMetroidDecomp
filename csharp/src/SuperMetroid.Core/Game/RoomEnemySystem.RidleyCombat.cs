@@ -170,7 +170,7 @@ public sealed partial class RoomEnemySystem
         foreach (SamusProjectileSlot projectile in projectiles.Slots)
         {
             int typeNibble = (projectile.Type >> 8) & 0x0f;
-            if (!projectile.IsActive ||
+            if (!projectile.HasEnemyCollisionPayload ||
                 unchecked((short)projectile.Type) >= 0 ||
                 typeNibble >= 3)
             {
@@ -214,9 +214,8 @@ public sealed partial class RoomEnemySystem
             graphicsIndex: 0);
         dust.XPosition = x;
         dust.YPosition = y;
-        dust.InstructionPointer = ReadWord(
-            _bus!,
-            0x86e42c + Math.Min(variant, (ushort)0x001d) * 2);
+        dust.InstructionPointer = MiscDustProjectileDefinitions.InstructionList(
+            Math.Min(variant, (ushort)0x001d));
         dust.InstructionTimer = 1;
     }
 }

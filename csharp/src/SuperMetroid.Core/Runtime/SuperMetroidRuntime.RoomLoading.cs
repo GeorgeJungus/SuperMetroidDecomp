@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Rooms;
 
@@ -39,13 +40,12 @@ public sealed partial class SuperMetroidRuntime
     public InitialViewportResult InitializeStartingCeresRoom()
     {
         // `InitAndLoadGameData_Async` writes these exact indexes before calling
-        // LoadFromLoadStation. Reading them through the general table proves which room the
-        // retail cartridge selected; no Ceres room pointer is duplicated in host code.
-        LoadStationEntry station = LoadStationEntry.Load(
-            _addressSpace,
+        // LoadFromLoadStation. The compiled catalog preserves that general lookup rather
+        // than duplicating the Ceres room/door/placement at this call site.
+        LoadStationEntry station = LoadStationDefinitions.Get(
             areaIndex: AreaId.Ceres,
             stationIndex: 0);
-        CartridgeDoorHeader door = CartridgeDoorHeader.Load(_addressSpace, station.DoorPointer);
+        CartridgeDoorHeader door = DoorDefinitions.Get(station.DoorPointer);
         if (door.DestinationRoomPointer != station.RoomPointer)
         {
             throw new InvalidDataException(
@@ -95,11 +95,10 @@ public sealed partial class SuperMetroidRuntime
             $"Save slot {slot.Slot}");
         byte stationIndex = unchecked((byte)slot.SaveStation);
 
-        LoadStationEntry station = LoadStationEntry.Load(
-            _addressSpace,
+        LoadStationEntry station = LoadStationDefinitions.Get(
             requestedArea,
             stationIndex);
-        CartridgeDoorHeader door = CartridgeDoorHeader.Load(_addressSpace, station.DoorPointer);
+        CartridgeDoorHeader door = DoorDefinitions.Get(station.DoorPointer);
         if (door.DestinationRoomPointer != station.RoomPointer)
         {
             throw new InvalidDataException(
@@ -112,31 +111,9 @@ public sealed partial class SuperMetroidRuntime
         // boss/event/item bytes synchronously, while room-state selection and beam graphics
         // depend on those same words. In particular, loading a post-Morph-Ball save must not
         // accidentally construct the untouched new-game version of Blue Brinstar.
-        Samus = new SamusState
-        {
-            Pose = SamusPoseIds.FacingRightNormalPose,
-            AnimationFrame = 0,
-            XPosition = station.SamusX,
-            YPosition = station.SamusY,
-        };
-        slot.ApplyTo(Samus, System);
-        // `Samus_Initialize` at `$91:E00D` runs after the SRAM mirror has been restored
-        // and explicitly clears both `$09D2` and `$0A04`. The cartridge therefore stores
-        // the last HUD selection as part of its contiguous WRAM save block, but never
-        // carries that selection into a newly loaded game. Leaving missiles selected here
-        // opened the independent arm-cannon cover during pose `$00`; its direction-zero
-        // tile then appeared above Samus as a false "lightning" fragment throughout the
-        // load appearance.
-        Samus.SelectedHudItem = 0;
-        Samus.AutoCancelHudItemIndex = 0;
-        ControllerBindings = slot.ControllerBindings;
-        MoonwalkEnabled = slot.MoonwalkEnabled;
-        IconCancelEnabled = slot.IconCancelEnabled;
-        GameTime.Load(
-            slot.GameTimeFrames,
-            slot.GameTimeSeconds,
-            slot.GameTimeMinutes,
-            slot.GameTimeHours);
+        RestoreSavedPlayerState(slot);
+        Samus!.XPosition = station.SamusX;
+        Samus.YPosition = station.SamusY;
         CartridgeRoomHeader room = LoadCartridgeRoomHeader(door.DestinationRoomPointer);
         if (room.AreaIndex != requestedArea)
         {
@@ -184,6 +161,32 @@ public sealed partial class SuperMetroidRuntime
     }
 
     /// <summary>
+    /// Restores the player and persistent mirror before selecting rooms or a saved
+    /// cinematic. A Ceres-destruction checkpoint has no playable Ceres room to load;
+    /// its inventory must nevertheless survive into the Zebes landing sequence.
+    /// </summary>
+    internal void RestoreSavedPlayerState(SuperMetroidSaveSlot slot)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        Samus = new SamusState
+        {
+            Pose = SamusPoseIds.FacingRightNormalPose,
+            AnimationFrame = 0,
+        };
+        BindSamusPalettePresentation();
+        slot.ApplyTo(Samus, System);
+        // $91:E00D clears both persisted HUD selection words after mirror restore.
+        // Otherwise the arm-cannon cover can leak into the front-facing load pose.
+        Samus.SelectedHudItem = 0;
+        Samus.AutoCancelHudItemIndex = 0;
+        ControllerBindings = slot.ControllerBindings;
+        MoonwalkEnabled = slot.MoonwalkEnabled;
+        IconCancelEnabled = slot.IconCancelEnabled;
+        GameTime.Load(slot.GameTimeFrames, slot.GameTimeSeconds,
+            slot.GameTimeMinutes, slot.GameTimeHours);
+    }
+
+    /// <summary>
     /// Executes loading state <c>$06</c>'s special <c>loading_game_state=$22</c> branch:
     /// Crateria area zero, load-station eighteen, with the airborne Landing Site gunship.
     /// </summary>
@@ -196,11 +199,10 @@ public sealed partial class SuperMetroidRuntime
         // `$82:8038-$8048` assigns these indexes immediately before LoadFromLoadStation.
         // Station eighteen is a cutscene-only entry high above Landing Site; station zero
         // is not selected until GunshipTop_7 finishes the landing and performs the save.
-        LoadStationEntry station = LoadStationEntry.Load(
-            _addressSpace,
+        LoadStationEntry station = LoadStationDefinitions.Get(
             areaIndex: AreaId.Crateria,
             stationIndex: 18);
-        CartridgeDoorHeader door = CartridgeDoorHeader.Load(_addressSpace, station.DoorPointer);
+        CartridgeDoorHeader door = DoorDefinitions.Get(station.DoorPointer);
         if (door.DestinationRoomPointer != station.RoomPointer)
         {
             throw new InvalidDataException(
@@ -272,18 +274,14 @@ public sealed partial class SuperMetroidRuntime
         if (Camera is null)
             throw new InvalidOperationException("Door alignment requires an active camera.");
 
-        bool alignsX = DoorTransitionAlignsX(door.Orientation);
-        ushort coordinate = alignsX ? Camera.XPosition : Camera.YPosition;
-        byte low = unchecked((byte)coordinate);
-        if (low == 0)
+        DoorCameraAlignmentState alignment = DoorCameraAlignmentState.Step(
+            door.Orientation,
+            Camera.XPosition,
+            Camera.YPosition);
+        if (alignment.Completed)
             return true;
 
-        coordinate = (low & 0x80) != 0
-            ? unchecked((ushort)(coordinate + 1))
-            : unchecked((ushort)(coordinate - 1));
-        Camera.SetPosition(
-            alignsX ? coordinate : Camera.XPosition,
-            alignsX ? Camera.YPosition : coordinate);
+        Camera.SetPosition(alignment.CameraX, alignment.CameraY);
 
         // CalculateLayer2PosAndScrollsWhenScrolling updates the PPU mirrors on every
         // convergence step. The gameplay scroll owner performs the same parallax math;
@@ -541,12 +539,18 @@ public sealed partial class SuperMetroidRuntime
         DoorTransitionPlacement placement = CalculateDoorTransitionPlacement(door, Samus);
         CartridgeRoomHeader room = LoadCartridgeRoomHeader(door.DestinationRoomPointer);
 
+        // Native transition teardown deletes direct G-Mode's stranded X-Ray HDMA object,
+        // but it does not restore the four subsystem enable words. Destination room setup
+        // therefore begins in indirect G-Mode and cannot create a visible gate actor.
+        Samus.Xray.TransitionDirectGModeToIndirect();
+
         // The desktop's opt-in error reporter resumes at the next emulated-frame boundary.
         // Cartridge code cannot throw, but translated room construction can still reject an
         // unsupported definition. Build the read-only asset graph before consuming the
         // source room's pending door so such a failure remains retryable instead of leaving
         // state $0B with no destination on the following frame.
-        CartridgeRoomAssets assets = CartridgeRoomAssets.Load(_addressSpace, room);
+        CartridgeRoomAssets assets = CartridgeRoomAssets.Load(_addressSpace, room,
+            RoomCharacterArt, RoomPaletteArt, RoomMetatileArt, RoomVisualLayouts);
         CartridgeDoorHeader consumedDoor = sourceLevel.ConsumePendingDoorTransition()
             ?? throw new InvalidOperationException(
                 "Pending door disappeared while its destination assets were prepared.");
@@ -698,7 +702,8 @@ public sealed partial class SuperMetroidRuntime
             _ => throw new ArgumentOutOfRangeException(
                 nameof(viewportLoadMode), viewportLoadMode, "Unknown room viewport load mode."),
         };
-        CartridgeRoomAssets assets = preloadedAssets ?? CartridgeRoomAssets.Load(_addressSpace, room);
+        CartridgeRoomAssets assets = preloadedAssets ?? CartridgeRoomAssets.Load(_addressSpace,
+            room, RoomCharacterArt, RoomPaletteArt, RoomMetatileArt, RoomVisualLayouts);
 
         ActiveDoor = door;
         ActiveRoom = room;
@@ -709,9 +714,9 @@ public sealed partial class SuperMetroidRuntime
         _ceresFallingDebrisTimer = 0;
         WreckedShipTreadmill.Reset();
         MaridiaElevatube.Reset(
-            active: room.State.MainCodePointer == RoomMainCodePointers.MaridiaElevatube);
+            active: room.State.MainCallback == RoomMainCallback.MaridiaElevatube);
         CeresElevatorShaft.Reset(
-            active: room.State.MainCodePointer == RoomMainCodePointers.CeresElevatorShaft &&
+            active: room.State.MainCallback == RoomMainCallback.CeresElevatorShaft &&
                 door.UsesCeresElevatorMode7);
         // Door setup `$8F:E4E0` writes these exact five registers before the fresh Ceres
         // elevator room becomes visible. Publishing the immutable transform here gives
@@ -765,11 +770,11 @@ public sealed partial class SuperMetroidRuntime
         // the right half of a 64x32 map. Depending on BG2HOFS, that stale neighboring page
         // appeared as a broad vertical band of repeating purple tiles.
         bool usesScrollingSky =
-            ScrollingSkyState.IsScrollingSkyRoomMain(room.State.MainCodePointer);
+            ScrollingSkyState.IsScrollingSkyRoomMain(room.State.MainCallback);
         BackgroundStreamer = LevelData.CreateBackgroundStreamer(
             sizeOfBg2: usesScrollingSky ? (ushort)0 : (ushort)0x0800);
         ScrollingSky = usesScrollingSky
-            ? new ScrollingSkyState(_addressSpace)
+            ? new ScrollingSkyState()
             : null;
         LandingSiteEntry = null;
         assets.LoadGraphics(Vram, Cgram);
@@ -794,11 +799,13 @@ public sealed partial class SuperMetroidRuntime
             System.RandomNumber,
             room.Pointer);
         RoomLayer3Fx.PrimeViewport(Camera.XPosition, Camera.YPosition);
-        CeresHaze.Load(RoomSetupCodePointers.SpawnsCeresHaze(room.State.SetupCodePointer),
+        CeresHaze.Load(RoomCallbackDefinitions.SpawnsCeresHaze(room.State.SetupCallback),
             System.HasAnyBossBits(room.AreaIndex, BossBits.AreaBoss),
             viewportLoadMode == RoomViewportLoadMode.DisplayInitialViewport);
-        SandAnimatedTiles.LoadRoom(_addressSpace, room.State.FxPointer, door.Pointer, room.AreaIndex);
-        RoomTreadmills.LoadRoom(_addressSpace, room.State.FxPointer, door.Pointer, room.AreaIndex);
+        SandAnimatedTiles.LoadRoom(_addressSpace, room.State.FxPointer, door.Pointer,
+            room.AreaIndex);
+        RoomTreadmills.LoadRoom(_addressSpace, room.State.FxPointer, door.Pointer,
+            room.AreaIndex);
         if (Samus is not null)
             RoomLayer3Fx.ApplyToSamusLiquidPhysics(Samus.LiquidPhysics);
 
@@ -825,7 +832,11 @@ public sealed partial class SuperMetroidRuntime
                 _addressSpace,
                 Vram,
                 room.State.BackgroundDataPointer,
-                door.Pointer);
+                door.Pointer,
+                RoomBackgroundTilemapArt,
+                RoomSkyTilemapArt,
+                mapPresentation?.HudTiles,
+                roomCharacterArt);
             if (backgroundResult.Bg3CharacterBaseWord is ushort bg3CharacterBaseWord)
                 GameplayHudCharacterBaseWord = bg3CharacterBaseWord;
         }
@@ -848,7 +859,7 @@ public sealed partial class SuperMetroidRuntime
             LevelData,
             BackgroundStreamer,
             Vram,
-            room.State.PlmPointer,
+            RoomPlmPopulationDefinition.FromCompiled(room.State.PlmPointer),
             System,
             room.AreaIndex,
             getSamus: () => Samus,
@@ -876,9 +887,9 @@ public sealed partial class SuperMetroidRuntime
         // first gameplay frame would already have streamed a viewport with wrong camera
         // limits.
         RunDoorSetupCode(door);
-        if (room.State.SetupCodePointer == RoomSetupCodePointers.SetupShaktoolRoomPlm)
+        if (room.State.SetupCallback == RoomSetupCallback.SetupShaktoolRoomPlm)
             Plms.TrySpawnShaktoolRoomController(Camera.Scrolls);
-        if (room.State.SetupCodePointer == RoomSetupCodePointers.TurnWallIntoShotBlocksDuringEscape)
+        if (room.State.SetupCallback == RoomSetupCallback.TurnWallIntoShotBlocksDuringEscape)
             Plms.SetupCrittersEscapeBlock(LevelData,
                 LevelData.GetBlockIndex(EscapeAnimalPlmRomData.WallX, EscapeAnimalPlmRomData.WallY));
 
@@ -932,7 +943,7 @@ public sealed partial class SuperMetroidRuntime
                     BackgroundScroll.SetBg2ScrollRegisters(horizontal, vertical),
             isRoomPlmPresent: Plms.HasActiveHeader,
             gunshipLoadScenario: gunshipLoadScenario);
-        SetupEscapeRoomEffects(room.State.SetupCodePointer);
+        SetupEscapeRoomEffects(room.State.SetupCallback);
         // Gate setup runs while the room PLM population is constructed, but Enemies.Load
         // subsequently clears the shared bank-$86 projectile pool. Consume those setup
         // requests here—the first point matching the cartridge's completed room teardown—
@@ -959,7 +970,7 @@ public sealed partial class SuperMetroidRuntime
             _addressSpace,
             VramWrites,
             Cgram,
-            Samus?.EquippedBeams ?? 0);
+            Samus?.EquippedBeams ?? 0, BeamArtwork);
 
         if (viewportLoadMode == RoomViewportLoadMode.StreamThroughDoor)
         {
@@ -1005,31 +1016,26 @@ public sealed partial class SuperMetroidRuntime
     /// </remarks>
     private void LoadGameplaySpritePalettes()
     {
-        Cgram.LoadFromBus(
-            _addressSpace,
-            RoomLoadingRomData.CommonGameplaySpritePalette,
-            colorCount: 16,
-            destinationIndex: RoomLoadingRomData.CommonGameplaySpritePaletteCgramIndex);
-        Cgram.LoadFromBus(
-            _addressSpace,
-            RoomLoadingRomData.InitialEnemyProjectilePalette,
-            colorCount: 16,
-            destinationIndex: RoomLoadingRomData.InitialEnemyProjectilePaletteCgramIndex);
+        GameplayBasePaletteCatalog artwork = InitialPaletteArt ?? throw new InvalidOperationException(
+            "Room loading requires the installed gameplay palette catalog.");
+        artwork.LoadCommonSprites(Cgram,
+            RoomLoadingRomData.CommonGameplaySpritePaletteCgramIndex);
+        artwork.LoadEnemyProjectileSprites(Cgram,
+            RoomLoadingRomData.InitialEnemyProjectilePaletteCgramIndex);
     }
 
     /// <summary>
-    /// Resolves a bank-$8F room selector against the live SRAM-mirror and Samus inventory.
+    /// Resolves a compiled room selector against the live SRAM-mirror and Samus inventory.
     /// </summary>
     /// <remarks>
-    /// The fixed eleven-byte header contains the area index needed to choose that area's
-    /// boss byte, but it precedes the selector program in ROM. A first lossless read obtains
-    /// only that fixed metadata; the second read executes the selector with the exact facts
-    /// consumed by $8F:E5FF-$E675. Keeping this at the shared loader boundary prevents a
-    /// door, save station, or debug audit from quietly choosing a different room state.
+    /// The fixed eleven-byte header still supplies the area index needed to choose that
+    /// area's boss byte. The ordered selector program is application-owned definition data;
+    /// no production path executes bank-$8F selector bytes. Keeping this at the shared loader
+    /// boundary prevents doors, save stations, and attract scenes from choosing differently.
     /// </remarks>
     private CartridgeRoomHeader LoadCartridgeRoomHeader(ushort roomPointer)
     {
-        CartridgeRoomHeader fixedHeader = CartridgeRoomHeader.Load(_addressSpace, roomPointer);
+        AreaId areaIndex = CartridgeRoomHeader.ReadAreaIndex(roomPointer);
 
         // RoomStateSelectionContext owns an immutable snapshot. Copying eight bytes is both
         // cheaper and safer than exposing Bank80SystemState's writable SRAM-mirror arrays.
@@ -1040,13 +1046,13 @@ public sealed partial class SuperMetroidRuntime
         SamusState? samus = Samus;
         var selection = new RoomStateSelectionContext(
             events,
-            BossBits: System.GetBossBits(fixedHeader.AreaIndex),
+            BossBits: System.GetBossBits(areaIndex),
             HasMorphBallAndMissiles:
                 samus is not null &&
                 samus.CollectedItems.HasAny(SamusEquipmentFlags.MorphBall) &&
                 samus.MaxMissiles != 0,
             HasPowerBombs: samus?.MaxPowerBombs != 0);
-        return CartridgeRoomHeader.Load(_addressSpace, roomPointer, selection);
+        return CartridgeRoomHeader.LoadUsingCompiledSelection(roomPointer, selection);
     }
 
     /// <summary>
@@ -1113,7 +1119,7 @@ public sealed partial class SuperMetroidRuntime
     {
         Plms.BindChozoStatueContext(Enemies, RoomLayer3Fx);
         if (LevelData is not null)
-            Enemies.ApplyPendingChozoStatuePlms(_addressSpace, LevelData, Plms);
+            Enemies.ApplyPendingChozoStatuePlms(LevelData, Plms);
     }
 
     /// <summary>
@@ -1189,7 +1195,8 @@ public sealed partial class SuperMetroidRuntime
             // each frame would reset its delay and prevent the acid from moving.
             ushort record = unchecked((ushort)(ActiveRoom!.State.FxPointer +
                 state.FxEntry * RoomFxRomData.Record.ByteCount));
-            LayerBlendingDefaultConfig = RoomLayer3Fx.ApplyEntry(_addressSpace, Cgram, record);
+            LayerBlendingDefaultConfig = RoomLayer3Fx.ApplyEntry(_addressSpace, Cgram,
+                record);
             state.FxEntry = 0;
         }
         if (state is null || state.PlmRequests.Count == 0)
@@ -1241,7 +1248,11 @@ public sealed partial class SuperMetroidRuntime
             throw new InvalidOperationException("Gate projectile work requires active room level data.");
 
         foreach (DownwardGateProjectileRequest request in Plms.TakeDownwardGateProjectileRequests())
+        {
+            if (Samus?.Xray.AreEnemyProjectilesSuspended == true)
+                continue;
             Enemies.ApplyDownwardGateProjectileRequest(request, LevelData.WidthInBlocks);
+        }
     }
 
     /// <summary>
@@ -1362,7 +1373,8 @@ public sealed partial class SuperMetroidRuntime
             XPosition = ActiveLoadStation.SamusX,
             YPosition = 0,
         };
-        SamusState.LoadPowerSuitPalette(_addressSpace, Cgram);
+        BindSamusPalettePresentation();
+        SamusState.LoadPowerSuitPalette(_addressSpace, Cgram, mapPresentation?.SamusSuitColors);
 
         // Fresh-game loading has one deliberately non-general palette write after copying
         // every target color into the live palette: `$82:8190` clears color $DF (CGRAM
@@ -1387,7 +1399,8 @@ public sealed partial class SuperMetroidRuntime
         // enemy word here previously recolored the level-data concealer teal.
         CeresElevatorArrival = new CeresElevatorArrivalState(
             _addressSpace,
-            Samus);
+            Samus,
+            Enemies.TileArtwork?.ProjectileSpritemaps);
 
         // The locked Ceres-start frame handler still publishes the initial minimap. The
         // ordinary update below used to be gated on GroundedSamusMovementEnabled, leaving

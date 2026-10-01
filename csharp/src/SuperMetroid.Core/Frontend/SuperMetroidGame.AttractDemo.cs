@@ -32,6 +32,15 @@ public sealed partial class SuperMetroidGame
                     runtime = new SuperMetroidRuntime(bus);
                     runtime.System.SetRandomNumber(incomingRandom);
                     runtime.MapPresentation = mapPresentation;
+                    runtime.SamusBodyArt = samusBodyArt;
+                    runtime.ProjectileCompositions = projectileCompositions;
+                    runtime.ProjectileFrameBindings = projectileFrameBindings;
+                    runtime.TrailArtwork = trailArtwork;
+                    runtime.ChargeFlarePlacement = chargeFlarePlacement;
+                    runtime.ChargeFlareCompositions = chargeFlareCompositions;
+                    runtime.GrappleArtwork = grappleArtwork;
+                    runtime.BeamArtwork = beamArtwork;
+                    runtime.Enemies.TileArtwork = enemyTileArtwork;
                     runtime.InitializeAttractDemo(scene);
                     demoFramesRemaining = scene.Duration;
                     demoScene++;
@@ -108,11 +117,21 @@ public sealed partial class SuperMetroidGame
                 else
                 {
                     if (demoCancelled)
-                        title = TitleSequenceState.ReturnFromDemo(bus, audio);
+                        title = TitleSequenceState.ReturnFromDemo(
+                            bus,
+                            audio,
+                            mapPresentation?.TitleGradient,
+                            mapPresentation?.TitlePalette,
+                            mapPresentation?.TitleGraphics);
                     else
                     {
                         audio.QueueMusicDelayed8(MusicCommand.Stop);
-                        title = new TitleSequenceState(bus, audio);
+                        title = new TitleSequenceState(
+                            bus,
+                            audio,
+                            mapPresentation?.TitleGradient,
+                            mapPresentation?.TitlePalette,
+                            mapPresentation?.TitleGraphics);
                     }
                     GameState = SuperMetroidGameState.OpeningCinematic;
                     PublishMenu(title);
@@ -134,10 +153,8 @@ public sealed partial class SuperMetroidGame
         // Do not mutate an invalid save's marker merely to evaluate demo eligibility.
         if (saveRam.ReadSlot(0) is null && saveRam.ReadSlot(1) is null && saveRam.ReadSlot(2) is null)
             return AttractDemoRomData.DefaultSetCount;
-        ReadOnlySpan<byte> marker = AttractDemoRomData.CompletionMarker;
-        for (int index = 0; index < marker.Length; index++)
-            if (bus.ReadByte(AttractDemoRomData.CompletionMarkerAddress + index) != marker[index])
-                return AttractDemoRomData.DefaultSetCount;
+        // The completion marker is a fixed cartridge literal, not mutable save state.
+        // The extracted demo catalog already validates that source at import time.
         return AttractDemoRomData.SetCount;
     }
 }

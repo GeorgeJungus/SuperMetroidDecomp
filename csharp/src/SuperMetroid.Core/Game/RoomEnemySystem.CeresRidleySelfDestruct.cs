@@ -1,17 +1,12 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
 
 public sealed partial class RoomEnemySystem
 {
-    private const ushort CeresEscapeTimerTransferList = 0xc4cb;
-    private const ushort CeresEscapeSecondTransferList = 0xc4fe;
     private const ushort CeresJapaneseText = 0xc450;
-    private const ushort CeresJapaneseTextTransferList = 0xc3b8;
     private const ushort CeresTypewriterTileBase = 0x3582;
-    private const int CeresEmergencyTextTilemapAddress = 0xa6c164;
-    private const ushort CeresEmergencyTextTilemapBytes = 0x0012;
-    private const ushort CeresEmergencyTextVramDestination = 0x50cb;
 
     /// <summary>
     /// Ports the shared Ridley function at $A6:C04E for the Ceres branch. The phase word
@@ -33,14 +28,14 @@ public sealed partial class RoomEnemySystem
                 _cgram.SetColor(99, _cgram.Colors[3]);
                 _cgram.SetColor(81, _cgram.Colors[17]);
                 _cgram.SetColor(83, _cgram.Colors[19]);
-                state.CeresEscapeTransferListPointer = CeresEscapeTimerTransferList;
+                state.CeresEscapeTransferListPointer = CeresEscapeVramTransferDefinitions.TimerSprites;
                 state.FunctionTimer = 2;
                 goto case 2;
 
             case 2:
                 if (QueueNextCeresEscapeTransfer(state, vramWriteQueue))
                 {
-                    state.CeresEscapeTransferListPointer = CeresEscapeSecondTransferList;
+                    state.CeresEscapeTransferListPointer = CeresEscapeVramTransferDefinitions.TimerBackgrounds;
                     state.FunctionTimer = 4;
                     goto case 4;
                 }
@@ -75,6 +70,9 @@ public sealed partial class RoomEnemySystem
                 state.CeresEscapeTextDelayTimer = 0;
                 state.CeresEscapeTextDelay = 0;
                 state.CeresEscapeTextSoundCounter = 0;
+                state.CeresEscapeTypewriter = EscapeTypewriterPresentation is { } presentation
+                    ? new(presentation.Get(EscapeTypewriterProgramId.Ceres), CeresTypewriterTileBase)
+                    : null;
 
                 // `$A6:C0E3-$A6:C0F1` advances the even-byte dispatch index twice for
                 // English before executing the common final increment: 6 -> 8 -> 10.
@@ -92,7 +90,8 @@ public sealed partial class RoomEnemySystem
                 if (oldJapaneseDelay == 1)
                 {
                     state.FunctionTimer = 10;
-                    QueueCeresTransferList(CeresJapaneseTextTransferList, vramWriteQueue);
+                    QueueCeresTransferList(CeresEscapeVramTransferDefinitions.JapaneseOverlay,
+                        vramWriteQueue);
                 }
                 if (StepCeresEscapeTypewriter(state))
                     state.FunctionTimer = unchecked((ushort)(state.FunctionTimer + 2));
@@ -121,14 +120,22 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>Ports DrawEmergencyText at $A6:C136 exactly.</summary>
-    private static void QueueCeresEmergencyText(VramWriteQueue? vramWriteQueue)
+    private void QueueCeresEmergencyText(VramWriteQueue? vramWriteQueue)
     {
         if (vramWriteQueue is null)
             throw new InvalidOperationException("Ceres emergency text requires a VRAM write queue.");
+        CeresEscapeOverlayTilemapDefinition page =
+            CeresEscapeOverlayTilemapDefinitions.Emergency;
+        ushort byteCount = checked((ushort)(page.WordCount * sizeof(ushort)));
+        if (TileArtwork is { } installed &&
+            installed.CeresEscapeOverlayTilemaps?.TryResolve(
+                page.SourceAddress, byteCount, out _) != true)
+            throw new InvalidDataException(
+                "Installed Ceres escape has no editable EMERGENCY tilemap.");
         vramWriteQueue.Enqueue(
-            CeresEmergencyTextTilemapBytes,
-            CeresEmergencyTextTilemapAddress,
-            CeresEmergencyTextVramDestination);
+            byteCount,
+            page.SourceAddress,
+            CeresEscapeOverlayTilemapDefinitions.EmergencyDestination);
     }
 
     /// <summary>Ports ProcessSpriteTilesTransfers at $A6:C26E one record per actor call.</summary>
@@ -137,23 +144,40 @@ public sealed partial class RoomEnemySystem
         VramWriteQueue? vramWriteQueue)
     {
         ushort pointer = state.CeresEscapeTransferListPointer;
-        ushort byteCount = ReadWord(_bus!, 0xa60000 | pointer);
-        if (byteCount == 0)
+        ushort byteCount;
+        int sourceAddress;
+        ushort destination;
+        if (CeresEscapeVramTransferDefinitions.IsTerminator(pointer))
             return true;
+        if (!CeresEscapeVramTransferDefinitions.TryGet(pointer, out var transfer))
+            throw new InvalidDataException(
+                $"Ceres escape transfer ${pointer:X4} has no compiled record.");
+        byteCount = transfer.ByteCount;
+        sourceAddress = transfer.SourceAddress;
+        destination = transfer.DestinationWord;
         if (vramWriteQueue is null)
         {
             throw new InvalidOperationException(
                 "Ceres escape graphics require the runtime's native VRAM write queue.");
         }
+        if (TileArtwork is not null && EscapeTimerArtwork is null &&
+            sourceAddress is EscapeTimerTileRomData.FirstSourceAddress or
+                EscapeTimerTileRomData.SecondSourceAddress)
+            throw new InvalidDataException(
+                "Installed Ceres escape timer has no editable sprite tile artwork.");
+        if (TileArtwork is { } installed &&
+            CeresEscapeTileArtworkDefinitions.Contains(sourceAddress, byteCount) &&
+            installed.CeresEscapeTiles?.TryResolve(sourceAddress, byteCount, out _) != true)
+            throw new InvalidDataException(
+                $"Installed Ceres escape has no editable character page for ${sourceAddress:X6}.");
 
-        ushort sourceOffset = ReadWord(_bus!, 0xa60000 | unchecked((ushort)(pointer + 2)));
-        byte sourceBank = _bus!.ReadByte(
-            (int)new SnesAddress(0xa6, unchecked((ushort)(pointer + 4))));
-        ushort destination = ReadWord(_bus!, 0xa60000 | unchecked((ushort)(pointer + 5)));
-        vramWriteQueue.Enqueue(byteCount, (sourceBank << 16) | sourceOffset, destination);
+        if (EscapeTimerArtwork?.TryQueueNativeTransfer(
+            vramWriteQueue, sourceAddress, byteCount, destination) != true)
+            vramWriteQueue.Enqueue(byteCount, sourceAddress, destination);
 
         state.CeresEscapeTransferListPointer = unchecked((ushort)(pointer + 7));
-        return ReadWord(_bus!, 0xa60000 | state.CeresEscapeTransferListPointer) == 0;
+        return CeresEscapeVramTransferDefinitions.IsTerminator(
+            state.CeresEscapeTransferListPointer);
     }
 
     /// <summary>Queues every record in the one-shot Japanese overlay list at $A6:C3B8.</summary>
@@ -164,14 +188,17 @@ public sealed partial class RoomEnemySystem
 
         for (int record = 0; record < 32; record++, pointer = unchecked((ushort)(pointer + 7)))
         {
-            ushort byteCount = ReadWord(_bus!, 0xa60000 | pointer);
-            if (byteCount == 0)
+            if (CeresEscapeVramTransferDefinitions.IsTerminator(pointer))
                 return;
-            ushort sourceOffset = ReadWord(_bus!, 0xa60000 | unchecked((ushort)(pointer + 2)));
-            byte sourceBank = _bus!.ReadByte(
-                (int)new SnesAddress(0xa6, unchecked((ushort)(pointer + 4))));
-            ushort destination = ReadWord(_bus, 0xa60000 | unchecked((ushort)(pointer + 5)));
-            vramWriteQueue.Enqueue(byteCount, (sourceBank << 16) | sourceOffset, destination);
+            if (!CeresEscapeVramTransferDefinitions.TryGet(pointer, out var transfer))
+                throw new InvalidDataException(
+                    $"Ceres Japanese transfer ${pointer:X4} has no compiled record.");
+            if (TileArtwork?.CeresEscapeOverlayTilemaps?.TryResolve(
+                    transfer.SourceAddress, transfer.ByteCount, out _) != true)
+                throw new InvalidDataException(
+                    $"Installed Ceres Japanese overlay ${pointer:X4} has no editable tilemap.");
+            vramWriteQueue.Enqueue(transfer.ByteCount, transfer.SourceAddress,
+                transfer.DestinationWord);
         }
 
         throw new InvalidDataException("Ceres Japanese transfer list exceeded 32 records.");
@@ -180,56 +207,17 @@ public sealed partial class RoomEnemySystem
     /// <summary>Ports the byte-oriented command stream consumed by $A6:C2A7.</summary>
     private bool StepCeresEscapeTypewriter(RidleyEnemyState state)
     {
-        if (state.CeresEscapeTextDelayTimer != 0)
-        {
-            state.CeresEscapeTextDelayTimer--;
-            return false;
-        }
-        state.CeresEscapeTextDelayTimer = state.CeresEscapeTextDelay;
-
-        ushort pointer = state.CeresEscapeTextPointer;
-        while (true)
-        {
-            ushort command = ReadWord(_bus!, 0xa60000 | pointer);
-            if (command == 0)
-                return true;
-            if (command == 1)
-            {
-                state.CeresEscapeTextDelay = ReadWord(
-                    _bus!, 0xa60000 | unchecked((ushort)(pointer + 2)));
-                pointer = unchecked((ushort)(pointer + 4));
-                continue;
-            }
-            if (command == 13)
-            {
-                state.CeresEscapeTextDestination = ReadWord(
-                    _bus!, 0xa60000 | unchecked((ushort)(pointer + 2)));
-                pointer = unchecked((ushort)(pointer + 4));
-                continue;
-            }
-
-            byte character = unchecked((byte)command);
-            state.CeresEscapeTextPointer = unchecked((ushort)(pointer + 1));
-            if (character == 32)
-            {
-                state.CeresEscapeTextDestination++;
-                return false;
-            }
-            if (character == 33)
-                character = 91;
-
-            ushort tile = unchecked((ushort)(CeresTypewriterTileBase + character - 65));
-            _vram!.ExecuteWordTransfer([tile], state.CeresEscapeTextDestination, 1);
-            state.CeresEscapeTextDestination++;
-            state.CeresEscapeTextSoundCounter = unchecked((ushort)(
-                (state.CeresEscapeTextSoundCounter + 1) % 2));
-            // Ridley_Func_61 emits one key click for every second visible character.
-            // Ceres is area six, selecting QueueSfx2_Max3($45); the alternate library-three
-            // call belongs to the non-Ceres reuse of this shared native routine.
-            if (state.CeresEscapeTextSoundCounter == 0)
-                QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x0045), maximumQueued: 3);
-            return false;
-        }
+        var installed = state.CeresEscapeTypewriter ?? throw new InvalidDataException(
+            "Ceres warning text requires installed typewriter artwork.");
+        bool completed = installed.Step(_bus!, _vram!);
+        state.CeresEscapeTextPointer = unchecked((ushort)installed.Pointer);
+        state.CeresEscapeTextDestination = installed.Destination;
+        state.CeresEscapeTextDelayTimer = installed.DelayTimer;
+        state.CeresEscapeTextDelay = installed.Delay;
+        state.CeresEscapeTextSoundCounter = unchecked((ushort)(installed.GlyphsWritten & 1));
+        if (installed.ClickRequested)
+            QueueEnemySound(EscapeTypewriterRomData.CeresClick, maximumQueued: 3);
+        return completed;
     }
 
     /// <summary>Ports the three-color alarm palette cycle at $A6:C19C.</summary>
@@ -240,7 +228,9 @@ public sealed partial class RoomEnemySystem
 
         state.CeresEscapePaletteFrame = unchecked((ushort)(
             (state.CeresEscapePaletteFrame + 1) & 0x000f));
-        int source = 0xa6c1df + state.CeresEscapePaletteFrame * 6;
-        _cgram!.LoadFromBus(_bus!, source, colorCount: 3, destinationIndex: 97);
+        if (CeresRidleyColors is { } colors)
+            colors.ApplyAlarm(_cgram!, state.CeresEscapePaletteFrame);
+        else throw new InvalidOperationException(
+            "Ceres alarm requires installed Ridley color rows.");
     }
 }

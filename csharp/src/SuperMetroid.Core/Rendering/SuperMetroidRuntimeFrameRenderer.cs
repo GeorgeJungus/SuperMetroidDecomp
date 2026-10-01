@@ -24,7 +24,7 @@ public static class SuperMetroidRuntimeFrameRenderer
         // X-ray needs layer/palette identity until the final color-math operation.
         // Both retained GPU packets and immediate software rendering consume that
         // capture; a post-composition tint cannot implement its native windows.
-        if (runtime.Enemies.Phantoon is not null || runtime.Enemies.MotherBrain is not null || runtime.RoomLayer3Fx.Type == RoomFxType.Fireflea || runtime.Samus?.Xray.IsActive == true || runtime.LastXrayBeamStep is { Completed: true, PhaseAtStart: XrayBeamPhase.Finish })
+        if (runtime.Enemies.Phantoon is not null || runtime.Enemies.MotherBrain is not null || runtime.RoomLayer3Fx.Type is RoomFxType.Fireflea or RoomFxType.Spores || runtime.Samus?.Xray.IsActive == true || runtime.LastXrayBeamStep is { Completed: true, PhaseAtStart: XrayBeamPhase.Finish })
             return SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.TryCaptureFrame(runtime)!);
 
         GameplayPpuRenderSnapshot displayedPpu = runtime.DisplayedGameplayPpu;
@@ -105,8 +105,8 @@ public static class SuperMetroidRuntimeFrameRenderer
             // the compositor: it is the literal PPU register value selected by the room.
             // Other translated ordinary-room setup routines retain power-on base zero.
             bool usesCeresRidleyCharacterBase =
-                runtime.ActiveRoom?.State.SetupCodePointer ==
-                    RoomSetupCodePointers.SetCeresRidleyBgCharacterBaseAndSpawnHaze;
+                runtime.ActiveRoom?.State.SetupCallback ==
+                    RoomSetupCallback.SetCeresRidleyBgCharacterBaseAndSpawnHaze;
             ushort bgCharacterBaseWord = usesCeresRidleyCharacterBase
                 ? (ushort)0x6000
                 : (ushort)0;
@@ -200,7 +200,8 @@ public static class SuperMetroidRuntimeFrameRenderer
         if (!doorIrqOwnsDisplay && runtime.CeresHaze.Enabled)
         {
             // The HDMA object retains its spawn-time channel while the boss bit changes.
-            SnesGameplayFrameRenderer.ApplyCeresHaze(frame, runtime.CeresHaze.IsRed, runtime.CeresHaze.Intensity);
+            SnesGameplayFrameRenderer.ApplyCeresHaze(frame, runtime.CeresHaze.IsRed,
+                runtime.CeresHaze.Intensity, runtime.MapPresentation?.RoomFxPaletteBlends);
         }
 
         if (!doorIrqOwnsDisplay && runtime.DisplayedMorphBallEyeBeam is { } eyeBeam)

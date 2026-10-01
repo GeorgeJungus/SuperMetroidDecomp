@@ -6,9 +6,9 @@ using SuperMetroid.Core.Rooms;
 /// <summary>
 /// ROM-backed audit for the four persistent Zebetite generations in Mother Brain's room.
 /// The population prefix retains the untouched $E27F record while excluding the two boss
-/// actors that precede it and the Rinkas that follow it. Generation tables, embedded spawn
-/// records, event bits, health animation, palette data, and projectile vulnerability remain
-/// cartridge sourced.
+/// actors that precede it and the Rinkas that follow it. The audit compares the compiled
+/// generation, embedded-spawn, and health-animation definitions with the cartridge while
+/// event bits, palette data, and projectile vulnerability remain runtime cartridge inputs.
 /// </summary>
 internal static class ZebetiteAudit
 {
@@ -28,8 +28,8 @@ internal static class ZebetiteAudit
         if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(tracePath))) !=
             "E6EC8D2C87120784ACAF6EF2AF5C7F1B30663D26507E833D31C8E0CD731ED99F")
             throw new InvalidDataException("Use the accepted original-CPU double-kill trace.");
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        var room = CartridgeRoomHeader.Load(bus, MotherBrainRoom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        var room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, MotherBrainRoom);
         var assets = CartridgeRoomAssets.Load(bus, room);
         var rows = File.ReadLines(tracePath).Skip(1).Select(line => line.Split(',').Select(int.Parse).ToArray()).ToArray();
         if (rows.Length != 108 || rows.Any(row => row.Length != 9))
@@ -73,8 +73,8 @@ internal static class ZebetiteAudit
         if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(tracePath))) !=
             "35963B1F6E0D69B2CC2FC647AE969BEE27D2551A00D3B278E41AEAEF00E44C0E")
             throw new InvalidDataException("Use the accepted original-CPU ten-missile trace.");
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        var room = CartridgeRoomHeader.Load(bus, MotherBrainRoom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        var room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, MotherBrainRoom);
         var assets = CartridgeRoomAssets.Load(bus, room);
         var rows = File.ReadLines(tracePath).Skip(1).Select(line => line.Split(',').Select(int.Parse).ToArray()).ToArray();
         if (rows.Length != 2968 || rows.Any(row => row.Length != 7))
@@ -118,8 +118,8 @@ internal static class ZebetiteAudit
 
     public static int Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, MotherBrainRoom);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, MotherBrainRoom);
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
 
         VerifyDefinitionAndPopulation(bus, room);
@@ -245,9 +245,9 @@ internal static class ZebetiteAudit
                 loaded.Enemies.Slots[i].Clear();
                 if (i != hole) loaded.Enemies.Slots[i].EnemyDefinitionPointer = 0xd47f;
             }
-            var spawn = typeof(RoomEnemySystem).GetMethod("SpawnZebetiteFromRecord",
+            var spawn = typeof(RoomEnemySystem).GetMethod("SpawnZebetite",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            var actor = (RoomEnemySlot)spawn.Invoke(loaded.Enemies, [(ushort)0xfce1])!;
+            var actor = (RoomEnemySlot)spawn.Invoke(loaded.Enemies, [false])!;
             if (actor.SlotIndex != hole || actor.Health != 1000 || actor.XPosition != 824 || actor.YPosition != 111)
                 throw new InvalidDataException($"Native Zebetite spawn chose hole {hole}; C# chose {actor.SlotIndex}.");
             for (int i = 0; i < 4; i++)
@@ -260,7 +260,7 @@ internal static class ZebetiteAudit
         SuperMetroidAddressSpace bus,
         CartridgeRoomHeader room)
     {
-        RoomEnemyDefinition definition = RoomEnemySystem.ReadDefinition(bus, ZebetiteDefinition);
+        RoomEnemyDefinition definition = SuperMetroid.AssetExtraction.RoomEnemyDefinitionImporter.Load(bus, ZebetiteDefinition);
         if (room.State.EnemyPopulationPointer != 0xe321 ||
             ReadWord(bus, 0xa10000 | ZebetitePopulationRecord) != ZebetiteDefinition ||
             definition.Bank != 0xa6 || definition.InitializationAiPointer != 0xfb72 ||

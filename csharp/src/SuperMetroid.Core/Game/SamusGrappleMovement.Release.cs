@@ -37,8 +37,9 @@ public static partial class SamusGrappleMovement
         // Native shares a selector between physical body placement and displayed art.
         // Keep the authored physical mapping compiled so a visual-frame override cannot
         // move the collision body. Stock art still selects the same native frame.
-        byte artFrame = bus.ReadByte(
-            SamusGrappleRomData.Rendering.SwingFrameByAngle + grapple.MirroredAngle.TableIndex);
+        byte artFrame = (grapple.SwingFrames ?? throw new InvalidOperationException(
+            "Grapple swing requires installed frame definitions."))
+            .Resolve(grapple.MirroredAngle.TableIndex);
         var offset = GrappleBodyPlacementDefinitions.Offset(grapple.MirroredAngle.TableIndex,
             SamusState.IsFacingLeft(bus, samus.Pose));
 
@@ -145,6 +146,4 @@ public static partial class SamusGrappleMovement
         return EnemyTrigonometryTables.SignedNegativeCosineWord(index);
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 }

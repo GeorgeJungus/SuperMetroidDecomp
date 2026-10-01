@@ -342,8 +342,8 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 // `$A9:C5BE` processes exactly one seven-byte table entry per call. The
                 // fourth entry sees the following zero terminator, clears its saved pointer,
                 // and returns carry set on that same call.
-                spriteTileTransfer = CreateNextBabyMetroidTileTransfer(bus);
-                if (BabyMetroidTileTransferIndex == MotherBrainTileTransferRomData.BabyTileCount)
+                spriteTileTransfer = CreateNextBabyMetroidTileTransfer();
+                if (BabyMetroidTileTransferIndex == MotherBrainTileTransferDefinitions.BabyTileCount)
                 {
                     RetractHead();
                     BabyMetroidSpawned = true;
@@ -925,10 +925,12 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 // start at a late phase. Nothing touches this private table/buffer in between,
                 // so the delayed call is state-equivalent while preventing a fake host setup.
                 if (!_corpseRotting.IsInitialized)
-                    _corpseRotting.Initialize(bus);
+                    InitializeCorpseRotting(bus);
 
                 MotherBrainCorpseRottingStepResult corpseRotting = _corpseRotting.Step(
                     bus,
+                    bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+                        "Mother Brain corpse rotting requires live WRAM."),
                     BrainXPosition,
                     BrainYPosition,
                     randomNumberSeed,

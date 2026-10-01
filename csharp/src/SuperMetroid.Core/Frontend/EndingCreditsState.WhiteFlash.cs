@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Assets;
+
 namespace SuperMetroid.Core.Frontend;
 
 internal sealed partial class EndingCreditsState
@@ -12,9 +14,10 @@ internal sealed partial class EndingCreditsState
         postShot = null;
         // E48A restores the shooting palette and selects BG1SC=$4E: the final
         // text map is two screens tall, not the credits' single-screen map.
-        cgram.LoadFromBus(bus, EndingCreditsRomData.Assets.PostCreditsPalette
-            + EndingPostShotDefinitions.ShootingPaletteStart * sizeof(ushort),
-            EndingPostShotDefinitions.PaletteColors, EndingPostShotDefinitions.ShootingPaletteStart);
+        LoadStaticPalette(EndingPaletteId.PostCredits,
+            EndingPostShotDefinitions.ShootingPaletteStart,
+            EndingPostShotDefinitions.PaletteColors,
+            EndingPostShotDefinitions.ShootingPaletteStart);
         postCreditsUploadWord = EndingPostShotDefinitions.FinalTextTilemapWord;
         postCreditsMapHeight = EndingPostShotDefinitions.FinalTextMapHeight;
         postCreditsVerticalScroll = 0;
@@ -34,17 +37,21 @@ internal sealed partial class EndingCreditsState
         rewardJump = null;
         sprites.Clear();
         endingLogo = new EndingLogo(bus, cgram,
-            () => paletteFx.SpawnDefinition(bus, EndingLogoDefinitions.LandingPaletteFx, 0));
+            () => paletteFx.SpawnDefinition(bus, EndingLogoDefinitions.LandingPaletteFx, 0),
+            paletteArtwork);
         Phase = EndingCreditsPhase.PostCreditsLogo;
     }
 
     private void StepPostCreditsLogo()
     {
-        endingLogo!.Step(cgram);
+        endingLogo!.Step(cgram, objectArtwork is null
+            ? null : EndingLogoInstructionDefinitions.ReadWord);
         if (!endingLogo.Completed) return;
         postCreditsText = new EndingBackgroundTextState(bus, postCreditsTilemap,
             EndingCreditsRomData.Instructions.ItemPercentageText, inventory, japaneseText,
-            EndingPostShotDefinitions.FinalTextTilemapWord);
+            EndingPostShotDefinitions.FinalTextTilemapWord,
+            endingText,
+            endingText is null ? null : SuperMetroid.Core.Assets.EndingTextSequence.ItemPercentage);
         Phase = EndingCreditsPhase.ItemPercentage;
     }
 }

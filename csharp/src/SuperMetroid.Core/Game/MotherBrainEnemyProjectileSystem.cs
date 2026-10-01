@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Game;
 
@@ -37,15 +38,6 @@ public sealed partial class MotherBrainEnemyProjectileSystem
     /// <summary>Alternate-language “time bomb set” subtitle definition at <c>$86:CBBB</c>.</summary>
     public const ushort TimeBombSetSubtitleDefinition = 0xcbbb;
 
-    /// <summary>Initial animation-list pointer stored by definition <c>$86:CB4B</c>.</summary>
-    public const ushort InitialInstructionList = 0xc432;
-
-    private const ushort SetXAndYRadiusInstruction = 0x8298;
-    private const ushort DeleteInstruction = 0x8154;
-    private const ushort SleepInstruction = 0x8159;
-    private const ushort ClearPreInstruction = 0x816a;
-    private const ushort GotoInstruction = 0x81ab;
-    private const int MiscDustInstructionPointerTable = 0x86e42c;
     private static ReadOnlySpan<ushort> BombYAccelerations =>
         [0x0007, 0x0010, 0x0020, 0x0040, 0x0070, 0x00b0, 0x00f0, 0x0130, 0x0170, 0x0000];
     private static readonly short[] EscapeDoorParticleYOffsets =
@@ -105,9 +97,9 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         slot.Angle = request.Angle;
         slot.XRadius = 6;
         slot.YRadius = 6;
-        slot.InstructionPointer = InitialInstructionList;
+        slot.InstructionPointer =
+            EnemyProjectileInstructionMechanicsDefinitions.MotherBrainBlueRingInitial;
         slot.InstructionTimer = 1;
-        slot.SpritemapPointer = 0x8000;
 
         // `$86:C27A` multiplies `$0450` by a sign-extended ROM sine entry, shifts the
         // unsigned magnitude right eight, then restores the sign. Cosine is sine+`$40`.
@@ -155,9 +147,9 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         slot.YRadius = 6;
         slot.BounceHorizontalSpeed = 0x0070;
         slot.BounceTableOffset = 0;
-        slot.InstructionPointer = 0xc76e;
+        slot.InstructionPointer =
+            EnemyProjectileInstructionMechanicsDefinitions.MotherBrainBombInitial;
         slot.InstructionTimer = 1;
-        slot.SpritemapPointer = 0x8000;
         motherBrain.RegisterBombSpawn();
         return slotIndex;
     }
@@ -182,16 +174,17 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         slot.GraphicsIndex = 0;
         slot.XPosition = unchecked((ushort)(motherBrain.BrainXPosition + 6));
         slot.YPosition = unchecked((ushort)(motherBrain.BrainYPosition + 0x0010));
-        slot.InstructionPointer = 0xcaa4;
+        slot.InstructionPointer =
+            EnemyProjectileInstructionMechanicsDefinitions.MotherBrainPurpleBreathInitial;
         slot.InstructionTimer = 1;
-        slot.SpritemapPointer = 0x8000;
         return slotIndex;
     }
 
     /// <summary>
     /// Allocates `$86:E509` at an explicit room coordinate and selects one of its thirty
-    /// ROM animation lists through `$86:E42C`. This is the ordinary producer used by the
-    /// dying Baby, Mother Brain corpse rows, bombs, and the exploding escape door.
+    /// compiled animation programs corresponding to `$86:E42C`. This is the ordinary
+    /// producer used by the dying Baby, Mother Brain corpse rows, bombs, and the exploding
+    /// escape door.
     /// </summary>
     public int? SpawnMiscDust(
         ISnesAddressSpace bus,
@@ -200,14 +193,7 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         ushort animationIndex)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        if (animationIndex > 0x001d)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(animationIndex),
-                animationIndex,
-                "Bank-$86 misc-dust animation index must be in the native $00..$1D range.");
-        }
-
+        ushort instructionList = MiscDustProjectileDefinitions.InstructionList(animationIndex);
         int slotIndex = SlotCount - 1;
         while (slotIndex >= 0 && _slots[slotIndex].IsActive)
             slotIndex--;
@@ -226,11 +212,8 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         // `$E468` doubles the parameter and follows the literal bank-$86 word table. Native
         // SpawnEnemyProjectile cleared the slot and installed instruction timer one before
         // calling that initializer; reproduce those shared effects around its three stores.
-        slot.InstructionPointer = ReadWord(
-            bus,
-            MiscDustInstructionPointerTable + animationIndex * 2);
+        slot.InstructionPointer = instructionList;
         slot.InstructionTimer = 1;
-        slot.SpritemapPointer = 0x8000;
         return slotIndex;
     }
 
@@ -272,9 +255,9 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         slot.XVelocity = 0x0500;
         slot.YVelocity = unchecked((ushort)EscapeDoorParticleYVelocities[request.Parameter]);
         slot.Lifetime = 0x0020;
-        slot.InstructionPointer = 0xca22;
+        slot.InstructionPointer =
+            EnemyProjectileInstructionMechanicsDefinitions.MotherBrainEscapeDoorFragmentInitial;
         slot.InstructionTimer = 1;
-        slot.SpritemapPointer = 0x8000;
         return slotIndex;
     }
 
@@ -298,9 +281,9 @@ public sealed partial class MotherBrainEnemyProjectileSystem
         slot.YVelocity = 0;
         slot.XPosition = 0x0080;
         slot.YPosition = 0x00c0;
-        slot.InstructionPointer = 0xcb0d;
+        slot.InstructionPointer =
+            EnemyProjectileInstructionMechanicsDefinitions.MotherBrainSubtitleInitial;
         slot.InstructionTimer = 1;
-        slot.SpritemapPointer = 0x8000;
         return slotIndex;
     }
 
@@ -423,8 +406,8 @@ public sealed partial class MotherBrainEnemyProjectileSystem
             if (slot.ProjectileId == PurpleBreathBigDefinition)
             {
                 // `$86:CAA3` is an RTS pre-instruction: the breath remains fixed at the
-                // coordinates captured at spawn while its finite ROM animation runs.
-                RunFiniteTimedInstructionHandler(bus, slot, "Mother Brain purple breath");
+                // coordinates captured at spawn while its finite authored animation runs.
+                RunTimedInstructionHandler(bus, slot, "Mother Brain purple breath");
                 continue;
             }
 
@@ -478,23 +461,23 @@ public sealed partial class MotherBrainEnemyProjectileSystem
 
     /// <summary>Draws definitions with property bit <c>$1000</c>, matching <c>$86:8390</c>.</summary>
     public void DrawHighPriority(
-        ISnesAddressSpace bus,
         OamBuffer oam,
+        EnemyProjectileSpritemapCatalog artwork,
         ushort layer1X,
         ushort layer1Y,
         short shakeX = 0,
         short shakeY = 0) =>
-        DrawPriority(bus, oam, layer1X, layer1Y, true, shakeX, shakeY);
+        DrawPriority(oam, artwork, layer1X, layer1Y, true, shakeX, shakeY);
 
     /// <summary>Draws definitions without property bit <c>$1000</c>, matching <c>$86:83B2</c>.</summary>
     public void DrawLowPriority(
-        ISnesAddressSpace bus,
         OamBuffer oam,
+        EnemyProjectileSpritemapCatalog artwork,
         ushort layer1X,
         ushort layer1Y,
         short shakeX = 0,
         short shakeY = 0) =>
-        DrawPriority(bus, oam, layer1X, layer1Y, false, shakeX, shakeY);
+        DrawPriority(oam, artwork, layer1X, layer1Y, false, shakeX, shakeY);
 
     /// <summary>Clears all eighteen physical slots and shared observable timers/requests.</summary>
     public void Reset()

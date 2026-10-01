@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Game;
@@ -118,11 +119,6 @@ public sealed partial class RoomEnemySystem
 
     private const int ShitroidWorkBufferAddress = 0x7e2000;
     private const int ShitroidWorkBufferSize = 0x1000;
-    private const ushort ShitroidInitialInstruction = 0xf90e;
-    private const ushort ShitroidCalmInstruction = 0xf906;
-    private const ushort ShitroidAggressiveInstruction = 0xf924;
-    private const ushort ShitroidExitInstruction = 0xf93a;
-    private const int ShitroidNormalPaletteSource = 0xa9f6d1;
 
     private static ReadOnlySpan<short> ShitroidShakeX => [0, -1, 0, 1];
     private static ReadOnlySpan<short> ShitroidShakeY => [0, 1, -1, 1];
@@ -188,7 +184,7 @@ public sealed partial class RoomEnemySystem
         slot.Properties = slot.Properties.With(
             EnemyProperties.BlocksPlasmaBeam | EnemyProperties.ProcessInstructions);
         slot.PaletteIndex = EnemyPaletteBits.Palette2;
-        SetShitroidInstruction(slot, ShitroidInitialInstruction);
+        SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.Normal);
 
         var state = new ShitroidEnemyState(slot)
         {
@@ -209,19 +205,24 @@ public sealed partial class RoomEnemySystem
         slot.Parameter2 = 0;
         _shitroid = state;
 
-        CopyShitroidTargetPalette(state, 0xa9f8c6, destinationColor: 0x90);
-        CopyShitroidTargetPalette(state, 0xa9f8e6, destinationColor: 0xa0);
-        CopyShitroidTargetPalette(state, 0xa9f8a6, destinationColor: 0xf0);
+        CopyShitroidTargetPalette(state, ShitroidColorTarget.Sidehopper,
+            ShitroidColorRomData.SidehopperTarget, destinationColor: 0x90);
+        CopyShitroidTargetPalette(state, ShitroidColorTarget.Shitroid,
+            ShitroidColorRomData.ShitroidTarget, destinationColor: 0xa0);
+        CopyShitroidTargetPalette(state, ShitroidColorTarget.DeadSidehopper,
+            ShitroidColorRomData.DeadSidehopperTarget, destinationColor: 0xf0);
     }
 
     private void CopyShitroidTargetPalette(
         ShitroidEnemyState state,
+        ShitroidColorTarget target,
         int sourceAddress,
         int destinationColor)
     {
-        for (int color = 0; color < 16; color++)
+        for (int color = 0; color < ShitroidColorRomData.TargetColorCount; color++)
         {
-            ushort value = ReadWord(_bus!, sourceAddress + color * 2);
+            ushort value = (TileArtwork?.ShitroidColors ?? throw new InvalidDataException(
+                "Shitroid target palette requires installed artwork.")).TargetColor(target, color);
             state.MutableTargetPalette[destinationColor + color] = value;
 
             // This runtime currently presents completed room fades directly in CGRAM.
@@ -384,7 +385,7 @@ public sealed partial class RoomEnemySystem
                     LastShitroidSoundEffectLibrary2 = 0x007d;
                     state.Function = ShitroidAiFunction.FlyLeft;
                     state.StateTimer = 88;
-                    SetShitroidInstruction(slot, ShitroidAggressiveInstruction);
+                    SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.LatchedOn);
                     goto case ShitroidAiFunction.FlyLeft;
                 }
                 return;
@@ -423,7 +424,7 @@ public sealed partial class RoomEnemySystem
                 {
                     state.Function = ShitroidAiFunction.HoldSamusBeforeRelease;
                     state.StateTimer = 256;
-                    SetShitroidInstruction(slot, ShitroidExitInstruction);
+                    SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.Remorse);
                 }
                 return;
             }
@@ -522,7 +523,7 @@ public sealed partial class RoomEnemySystem
         state.YVelocity = 0;
         slot.XPosition = victim.XPosition;
         slot.YPosition = unchecked((ushort)(victim.YPosition - 32));
-        SetShitroidInstruction(slot, ShitroidAggressiveInstruction);
+        SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.LatchedOn);
         state.Function = ShitroidAiFunction.DrainSidehopper;
         state.PaletteDelay = 1;
         slot.Parameter2 = 0;
@@ -541,7 +542,7 @@ public sealed partial class RoomEnemySystem
         if (oldTimer == 1)
         {
             state.Function = ShitroidAiFunction.ActivateSidehopperCorpse;
-            SetShitroidInstruction(slot, ShitroidCalmInstruction);
+            SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.FinishDraining);
             state.PaletteDelay = 10;
         }
     }
@@ -594,7 +595,7 @@ public sealed partial class RoomEnemySystem
             state.Function = ShitroidAiFunction.BeginPostDrainPause;
             state.XVelocity = 0;
             state.YVelocity = 0;
-            SetShitroidInstruction(slot, ShitroidCalmInstruction);
+            SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.FinishDraining);
             state.PaletteDelay = 10;
             samus.SpecialSuperPaletteFlags = 0;
             samus.Drained.LetFall(_bus!, samus);
@@ -615,7 +616,11 @@ public sealed partial class RoomEnemySystem
         slot.XPosition = unchecked((ushort)(samus.XPosition + ShitroidShakeX[shakeIndex]));
         slot.YPosition = unchecked((ushort)(samus.YPosition + ShitroidShakeY[shakeIndex] - 20));
 
-        int damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? 2 : 3;
+        // `$A9:C560-$C57C` subtracts four without Varia and two with it. The native
+        // expression is written as `health + (equipped & 1) + (-4 or -3)`, so reducing
+        // those branches to three/two loses one point on both paths and materially shifts
+        // the frame on which the Super Metroid forces Samus into drained crouching art.
+        int damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? 2 : 4;
         samus.Health = damage >= samus.Health
             ? (ushort)1
             : unchecked((ushort)(samus.Health - damage));
@@ -827,7 +832,7 @@ public sealed partial class RoomEnemySystem
                 samus.XPosition,
                 unchecked((ushort)(samus.YPosition - 32))))
             {
-                SetShitroidInstruction(slot, ShitroidAggressiveInstruction);
+                SetShitroidInstruction(slot, ShitroidInstructionProgramDefinitions.LatchedOn);
                 state.PaletteDelay = 1;
                 slot.Parameter2 = 0;
                 state.XVelocity = 0;
@@ -910,9 +915,12 @@ public sealed partial class RoomEnemySystem
             }
         }
 
-        int source = ShitroidNormalPaletteSource + phase * 8;
-        for (int color = 0; color < 4; color++)
-            _cgram!.SetColor(165 + color, ReadWord(_bus!, source + color * 2));
+        for (int color = 0; color < ShitroidColorRomData.NormalColorsPerFrame; color++)
+        {
+            ushort value = (TileArtwork?.ShitroidColors ?? throw new InvalidDataException(
+                "Shitroid normal palette requires installed artwork.")).NormalColor(phase, color);
+            _cgram!.SetColor(165 + color, value);
+        }
     }
 
     private static void SetShitroidInstruction(RoomEnemySlot slot, ushort pointer)

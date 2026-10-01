@@ -22,8 +22,6 @@ public sealed partial class RoomEnemySystem
         EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_Pickup;
     private const ushort EnemyPickupLifetime = 400;
     private const ushort EnemyPickupGrappleDelay = 16;
-    private const int EnemyPickupInstructionPointerTable = 0x86ef04;
-    private const int EnemyDropChancesBank = 0xb40000;
 
     // Indexes zero through five are the accumulator order used by $86:F106. Notice that
     // power bombs are last even though their returned pickup identity is three.
@@ -89,10 +87,8 @@ public sealed partial class RoomEnemySystem
             explosion.KilledEnemyNativeIndex = respawns
                 ? unchecked((ushort)(enemy.NativeIndex | 0x8000))
                 : enemy.NativeIndex;
-            explosion.InstructionPointer = ReadWord(
-                _bus!,
-                0x860000 | unchecked((ushort)(
-                    EnemyDeathInstructionPointerTable + deathAnimation * 2)));
+            explosion.InstructionPointer =
+                EnemyDeathExplosionDefinitions.InstructionPointer(deathAnimation);
             explosion.InstructionTimer = 1;
         }
 
@@ -112,7 +108,7 @@ public sealed partial class RoomEnemySystem
         // The cartridge reads the header through the new pointer on every dispatch.
         // Our cached definition must follow that pointer even during the death frame.
         enemy.EnemyDefinitionPointer = EnemyLifecycleDefinitions.RespawnPlaceholder;
-        enemy.Definition = ReadDefinition(_bus!, enemy.EnemyDefinitionPointer);
+        enemy.Definition = ResolveRoomEnemyDefinition(_bus!, enemy.EnemyDefinitionPointer);
         enemy.AiBank = enemy.Definition.Bank;
     }
 
@@ -259,15 +255,13 @@ public sealed partial class RoomEnemySystem
         BeginEnemyPickup(projectile, kind);
     }
 
-    private void BeginEnemyPickup(
+    private static void BeginEnemyPickup(
         RoomEnemyProjectileSlot projectile,
         EnemyPickupKind kind)
     {
-        ushort tableOffset = checked((ushort)((ushort)kind * 2));
-        projectile.Variable0 = tableOffset;
-        projectile.InstructionPointer = ReadWord(
-            _bus!,
-            EnemyPickupInstructionPointerTable + tableOffset);
+        EnemyPickupAnimationDefinition animation = EnemyPickupDefinitions.Animation(kind);
+        projectile.Variable0 = animation.TableOffset;
+        projectile.InstructionPointer = animation.InstructionList;
         projectile.InstructionTimer = 1;
         projectile.Variable1 = EnemyPickupLifetime;
         projectile.PreInstruction = EnemyPickupPreInstruction;
@@ -281,7 +275,8 @@ public sealed partial class RoomEnemySystem
     {
         // The blank map lasts 64 frames before $EF10 handles a retained respawning enemy
         // and $8154 deletes the actor. Collection and natural expiry use this same tail.
-        projectile.InstructionPointer = EnemyDeathNoDropTail;
+        projectile.InstructionPointer =
+            EnemyDeathExplosionDefinitions.NoDropTailInstruction;
         projectile.InstructionTimer = 1;
         projectile.PreInstruction = EnemyProjectileCodePointers.RTS_86EFDF;
         projectile.CanDamageSamus = false;
@@ -304,11 +299,7 @@ public sealed partial class RoomEnemySystem
             return EnemyPickupKind.NoDrop;
 
         Span<byte> chances = stackalloc byte[6];
-        for (int index = 0; index < chances.Length; index++)
-        {
-            chances[index] = _bus!.ReadByte(
-                EnemyDropChancesBank | unchecked((ushort)(chancesPointer + index)));
-        }
+        EnemyDropChanceDefinitions.Copy(chancesPointer, chances);
 
         byte random;
         do
@@ -412,7 +403,7 @@ public sealed partial class RoomEnemySystem
             return projectile.ItemDropChancesPointerOverride;
         if (projectile.EnemyHeaderPointer == 0)
             return 0;
-        return ReadDefinition(_bus!, projectile.EnemyHeaderPointer).ItemDropChancesPointer;
+        return ResolveRoomEnemyDefinition(_bus!, projectile.EnemyHeaderPointer).ItemDropChancesPointer;
     }
 
     private void RunEnemyPickupPreInstruction(

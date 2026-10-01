@@ -4,7 +4,7 @@ namespace SuperMetroid.Core.Game;
 
 public sealed partial class RoomEnemySystem
 {
-    private const ushort CeresRidleyDefinition = 0xe13f;
+    private const ushort CeresRidleyDefinition = EnemyDefinitionPointers.CeresRidley;
 
     /// <summary>
     /// Runs Ceres Ridley's bank-$A6 shot-overlap seam against the five ordinary Samus
@@ -35,7 +35,7 @@ public sealed partial class RoomEnemySystem
 
         foreach (SamusProjectileSlot projectile in projectiles.Slots)
         {
-            if (!projectile.IsActive ||
+            if (!projectile.HasEnemyCollisionPayload ||
                 !ExtendedSpritemapOverlapsRectangle(
                     slot,
                     projectile.XPosition,
@@ -108,7 +108,7 @@ public sealed partial class RoomEnemySystem
         // every actor-owned write that follows is retained below.
         slot.Parameter1 = 0;
         slot.Parameter2 = 0;
-        SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E538);
+        SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.Initial);
         slot.PaletteIndex = EnemyPaletteBits.Palette7;
         slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.UsesExtendedSpritemap);
 
@@ -138,7 +138,7 @@ public sealed partial class RoomEnemySystem
             MaximumY = 0x00b0,
             MinimumX = 0x0028,
             MaximumX = 0x00e0,
-            BabyInstruction = 0xbf31,
+            BabyInstruction = CeresBabyInstructionProgramDefinitions.Initial,
             BabyInstructionTimer = 1,
             BabyFunction = 0xbe9c,
             BabyCurrentSpritemap = 0,
@@ -162,13 +162,14 @@ public sealed partial class RoomEnemySystem
         // WriteColorsToTargetPalette($140, $A6:E16F, $20) installs the Ceres door and Baby
         // Metroid container palettes. This runtime exposes the final target directly in
         // CGRAM, matching the established Ceres-door palette seam.
-        _cgram!.LoadFromBus(_bus!, 0xa6e16f, colorCount: 32, destinationIndex: 0x140 / 2);
+        (CeresRidleyColors ?? throw new InvalidOperationException(
+            "Ceres Ridley requires installed start colors.")).ApplyStart(_cgram!);
 
         // The native loop clears target-palette byte offsets $1E2..$1FE: OBJ palette seven,
         // colors one through fifteen. Color zero belongs to the shared transparent backdrop
         // and is intentionally left untouched.
         for (int color = 0x1e2 / 2; color <= 0x1fe / 2; color++)
-            _cgram.SetColor(color, 0);
+            _cgram!.SetColor(color, 0);
     }
 
     /// <summary>
@@ -218,7 +219,7 @@ public sealed partial class RoomEnemySystem
                 state.FunctionTimer = unchecked((ushort)(state.FunctionTimer - 1));
                 if ((short)state.FunctionTimer < 0)
                 {
-                    SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E690);
+                    SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.OpeningRoar);
                     state.FunctionTimer = 252;
                     state.Function = RidleyAiFunction.WaitBeforeLiftoff;
                 }
@@ -229,7 +230,7 @@ public sealed partial class RoomEnemySystem
                 if ((short)state.FunctionTimer < 0)
                 {
                     state.FadePaletteOffset = 0;
-                    SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E91D);
+                    SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.TransitionToFlying);
                     // Function_Ridley_RoarBeforeFly at $A6:A4B4-A4CB primes the wing
                     // timer, enables every tail segment, and selects neutral tail AI in
                     // the same transition that installs instruction list $E91D.
@@ -274,7 +275,7 @@ public sealed partial class RoomEnemySystem
                 break;
 
             case RidleyAiFunction.CeresLungeSetup:
-                SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E548);
+                SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.CeresLunge);
                 state.Function = RidleyAiFunction.CeresLungeMain;
                 state.FunctionTimer = 64;
                 TickCeresRidleyLunge(slot, state, samus);
@@ -358,7 +359,7 @@ public sealed partial class RoomEnemySystem
                 state.FunctionTimer = unchecked((ushort)(state.FunctionTimer - 1));
                 if ((short)state.FunctionTimer < 0)
                 {
-                    SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E658);
+                    SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.RetrieveBabyMetroid);
                     state.Function = RidleyAiFunction.CeresRetrieveBaby;
                     TickCeresRidleyRetrieveBaby(slot, state);
                 }
@@ -387,9 +388,8 @@ public sealed partial class RoomEnemySystem
 
                     // $A6:A9E3 replaces colors 1..15 of BG palette five. $A6:AA01 is
                     // copied to colors 1..8 of BG palette two and OBJ palette seven.
-                    _cgram!.LoadFromBus(_bus!, 0xa6a9e3, 15, 0x00a2 / 2);
-                    _cgram.LoadFromBus(_bus!, 0xa6aa01, 8, 0x0042 / 2);
-                    _cgram.LoadFromBus(_bus!, 0xa6aa01, 8, 0x01e2 / 2);
+                    (CeresRidleyColors ?? throw new InvalidOperationException(
+                        "Ceres Ridley retreat requires installed colors.")).ApplyRetreat(_cgram!);
                 }
                 break;
 
@@ -468,13 +468,12 @@ public sealed partial class RoomEnemySystem
         if (state.FightMode == 0 || state.HitCounter < 50)
             return;
 
-        int paletteIndex = state.HitCounter < 70 ? 0 : 2;
-        const int colorsPerHealthPalette = 14;
-        _cgram!.LoadFromBus(
-            _bus!,
-            0xa6e46a + paletteIndex * colorsPerHealthPalette * 2,
-            colorCount: colorsPerHealthPalette,
-            destinationIndex: 0x01e2 / 2);
+        int paletteIndex = state.HitCounter < 70
+            ? CeresRidleyPaletteRomData.HealthMidRow
+            : CeresRidleyPaletteRomData.HealthLateRow;
+        (CeresRidleyColors ?? throw new InvalidOperationException(
+            "Ceres Ridley damage requires installed health colors."))
+            .ApplyHealth(_cgram!, paletteIndex);
     }
 
     private static void TickCeresRidleyLiftoffDecelerating(
@@ -565,7 +564,7 @@ public sealed partial class RoomEnemySystem
         // Function $A782 installs the complete retail mouth/fireball instruction stream.
         // Its $E84D/$E904/$E909 commands calculate and spawn bank-$86 actors; leaving this
         // assignment out produces correct boss motion with a conspicuously silent attack.
-        SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E73A);
+        SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.Fireballing);
         state.Function = RidleyAiFunction.CeresFireballShooting;
         state.FunctionTimer = 224;
         TickCeresRidleyFireballShooting(slot, state);
@@ -950,9 +949,9 @@ public sealed partial class RoomEnemySystem
             return;
         state.FunctionTimer = 0;
 
-        byte colorStep = _bus!.ReadByte(
-            EnemyRomTablePointers.Ceres.RidleyFadeComponentBytes + state.FadePaletteOffset);
-        if (colorStep == 0xff)
+        CeresRidleyEyeFadeStep fadeStep =
+            CeresRidleyEyeFadeDefinitions.Get(state.FadePaletteOffset);
+        if (fadeStep.IsComplete)
         {
             state.FadePaletteOffset = 0;
             state.Function = RidleyAiFunction.FadeInBody;
@@ -960,8 +959,9 @@ public sealed partial class RoomEnemySystem
             return;
         }
 
-        int source = 0xa6e2aa + colorStep * 6;
-        _cgram!.LoadFromBus(_bus, source, colorCount: 3, destinationIndex: 252);
+        (CeresRidleyColors ?? throw new InvalidOperationException(
+            "Ceres Ridley eye fade requires installed colors."))
+            .ApplyEyeFade(_cgram!, fadeStep.PaletteRow);
         state.FadePaletteOffset = unchecked((ushort)(state.FadePaletteOffset + 1));
     }
 
@@ -972,11 +972,19 @@ public sealed partial class RoomEnemySystem
             return;
         state.FunctionTimer = 0;
 
-        int source = 0xa6e30a + state.FadePaletteOffset;
-        _cgram!.LoadFromBus(_bus!, source, colorCount: 11, destinationIndex: 0x122 / 2);
-        _cgram.LoadFromBus(_bus!, source, colorCount: 11, destinationIndex: 0x1e2 / 2);
-        state.FadePaletteOffset = unchecked((ushort)(state.FadePaletteOffset + 22));
-        if (state.FadePaletteOffset < 0x0160)
+        int row = state.FadePaletteOffset /
+            (CeresRidleyPaletteRomData.BodyFadeColorCount * sizeof(ushort));
+        if (CeresRidleyColors is { } bodyColors &&
+            state.FadePaletteOffset %
+                (CeresRidleyPaletteRomData.BodyFadeColorCount * sizeof(ushort)) == 0 &&
+            row < CeresRidleyPaletteRomData.BodyFadeRowCount)
+            bodyColors.ApplyBodyFade(_cgram!, row);
+        else throw new InvalidOperationException(
+            $"Ceres Ridley body-fade offset {state.FadePaletteOffset} is outside the installed color rows.");
+        state.FadePaletteOffset = unchecked((ushort)(state.FadePaletteOffset +
+            CeresRidleyPaletteRomData.BodyFadeColorCount * sizeof(ushort)));
+        if (state.FadePaletteOffset < CeresRidleyPaletteRomData.BodyFadeRowCount *
+            CeresRidleyPaletteRomData.BodyFadeColorCount * sizeof(ushort))
             return;
 
         // CeresRidley_Func_5 clears tangible bit $0400 after the final palette row, waits

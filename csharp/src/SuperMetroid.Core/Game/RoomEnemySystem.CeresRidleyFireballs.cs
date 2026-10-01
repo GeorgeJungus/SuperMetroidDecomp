@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
@@ -109,11 +110,17 @@ public enum RoomEnemyProjectileKind : ushort
     GoldenTorizoEgg = 0xb1c0,
     GoldenTorizoSuperMissile = 0xb31a,
     GoldenTorizoEyeBeam = 0xb428,
+    TourianStatueSplash = 0xba5c,
+    TourianStatueEyeGlow = 0xba6a,
+    TourianStatueParticle = 0xba78,
+    TourianStatueTail = 0xba86,
+    TourianStatueSoul = 0xba94,
     TourianStatueRidley = 0xbaa2,
     TourianStatuePhantoon = 0xbab0,
     TourianStatueBaseDecoration = 0xbabe,
     WreckedShipChozoSpikeFootstep = 0xaf68,
     WreckedShipChozoSpikeFootstepAlternate = 0xaf76,
+    TourianStatueDescentDust = 0xaf84,
     ShaktoolAttackFrontCircle = 0xbe25,
     ShaktoolAttackMiddleCircle = 0xbe33,
     ShaktoolAttackBackCircle = 0xbe41,
@@ -162,6 +169,11 @@ public sealed class RoomEnemyProjectileSlot
     public ushort InstructionPointer { get; internal set; }
     public ushort InstructionTimer { get; internal set; }
     public ushort SpritemapPointer { get; internal set; }
+    /// <summary>
+    /// Host-only visual identity for an installed enemy-projectile program frame.
+    /// Zero selects a named direct composition, including the native empty frame.
+    /// </summary>
+    public ushort PresentationOperandAddress { get; internal set; }
     public ushort PreInstruction { get; internal set; }
     public ushort GraphicsIndex { get; internal set; }
     public ushort XRadius { get; internal set; }
@@ -228,6 +240,7 @@ public sealed class RoomEnemyProjectileSlot
         XPosition = XSubposition = YPosition = YSubposition = 0;
         XVelocity = YVelocity = 0;
         InstructionPointer = InstructionTimer = SpritemapPointer = PreInstruction = 0;
+        PresentationOperandAddress = 0;
         GraphicsIndex = XRadius = YRadius = Damage = InvincibilityFrames = GeneralTimer = 0;
         DrawPriority = EnemyProjectileDrawPriority.Low;
         RemainingAfterburns = NextAfterburnKind = 0;
@@ -372,7 +385,7 @@ public sealed partial class RoomEnemySystem
 
             foreach (SamusProjectileSlot shot in projectiles.Slots.Take(5))
             {
-                if (!shot.IsActive)
+                if (!shot.HasEnemyCollisionPayload)
                     continue;
 
                 SamusProjectileTypeWord shotType = shot.PackedType;
@@ -405,9 +418,9 @@ public sealed partial class RoomEnemySystem
                 else
                 {
                     enemyProjectile.CollidedProjectileType = collidedProjectileType;
-                    enemyProjectile.InstructionPointer = ReadWord(
-                        bus,
-                        0x860000 | unchecked((ushort)((ushort)enemyProjectile.Kind + 12)));
+                    enemyProjectile.InstructionPointer =
+                        EnemyProjectileDefinitionCatalog.Get(enemyProjectile.Kind)
+                            .ShotInstructionList;
                     enemyProjectile.InstructionTimer = 1;
                     enemyProjectile.PreInstruction = EnemyProjectileCodePointers.RTS_8684FB;
 
@@ -624,13 +637,15 @@ public sealed partial class RoomEnemySystem
             if (((screenX + 128) & 0xfe00) != 0 || ((screenY + 128) & 0xfe00) != 0)
                 continue;
 
-            oam.AddEnemyProjectileSpritemap(
-                _bus!,
-                projectile.SpritemapPointer,
-                screenX,
-                screenY,
-                projectile.GraphicsIndex,
-                originYIsOnScreen: (screenY >> 8) == 0);
+            var artwork = TileArtwork?.ProjectileSpritemaps ?? throw new InvalidOperationException(
+                "Room enemy projectiles require installed sprite artwork.");
+            ReadOnlyMemory<EnemySpritemapPart> parts = projectile.PresentationOperandAddress != 0
+                ? artwork.GetProgramFrame(projectile.PresentationOperandAddress)
+                : artwork.Get(projectile.SpritemapPointer);
+            oam.AddEnemySpritemap(parts.Span, screenX, screenY,
+                new SnesObjAttributeWord(projectile.GraphicsIndex).PaletteBits,
+                unchecked((byte)projectile.GraphicsIndex),
+                clipVerticalWrap: true, originYIsOnScreen: (screenY >> 8) == 0);
         }
     }
 
@@ -718,32 +733,28 @@ public sealed partial class RoomEnemySystem
     /// cartridge routine does; centralizing the copy prevents each projectile translation
     /// from inventing subtly different radius/property semantics.
     /// </summary>
-    private void InitializeEnemyProjectileFromDefinition(
+    private static void InitializeEnemyProjectileFromDefinition(
         RoomEnemyProjectileSlot projectile,
         RoomEnemyProjectileKind kind,
         ushort graphicsIndex)
     {
-        int definition = 0x860000 | (ushort)kind;
+        EnemyProjectileDefinition definition = EnemyProjectileDefinitionCatalog.Get(kind);
         projectile.Kind = kind;
-        projectile.PreInstruction = ReadWord(_bus!, definition + 2);
-        projectile.InstructionPointer = ReadWord(_bus!, definition + 4);
+        projectile.PreInstruction = definition.PreInstruction;
+        projectile.InstructionPointer = definition.InitialInstructionList;
         projectile.InstructionTimer = 1;
 
         // SpawnEprojInner initializes the drawable map to $8000 before the first list tick.
         // It is intentionally not the first list map; bank-$86 advances it on its own pass.
-        projectile.SpritemapPointer = 0x8000;
-        ushort radii = ReadWord(_bus!, definition + 6);
-        projectile.XRadius = unchecked((byte)radii);
-        projectile.YRadius = unchecked((byte)(radii >> 8));
-        ushort properties = ReadWord(_bus!, definition + 8);
-        projectile.Damage = unchecked((ushort)(properties & 0x0fff));
+        projectile.SpritemapPointer = EnemyProjectileSpritemapDefinitions.BlankSpritemap;
+        projectile.XRadius = definition.XRadius;
+        projectile.YRadius = definition.YRadius;
+        projectile.Damage = definition.Damage;
         projectile.InvincibilityFrames = 96;
-        projectile.DrawPriority = (properties & 0x1000) != 0
-            ? EnemyProjectileDrawPriority.High
-            : EnemyProjectileDrawPriority.Low;
-        projectile.CanDamageSamus = (properties & 0x2000) == 0;
-        projectile.PersistsOnSamusContact = (properties & 0x4000) != 0;
-        projectile.BlocksSamusProjectiles = (properties & 0x8000) != 0;
+        projectile.DrawPriority = definition.DrawPriority;
+        projectile.CanDamageSamus = definition.CanDamageSamus;
+        projectile.PersistsOnSamusContact = definition.PersistsOnSamusContact;
+        projectile.BlocksSamusProjectiles = definition.BlocksSamusProjectiles;
         projectile.CollisionOption = 0;
         projectile.CollidedProjectileType = 0;
         projectile.GraphicsIndex = graphicsIndex;
@@ -1377,7 +1388,7 @@ public sealed partial class RoomEnemySystem
             RoomCollisionType.BombableBlock;
     }
 
-    private ushort? ResolveEnemyProjectileSamusCollision(
+    private static ushort? ResolveEnemyProjectileSamusCollision(
         RoomEnemyProjectileSlot projectile,
         SamusState samus)
     {
@@ -1412,9 +1423,8 @@ public sealed partial class RoomEnemySystem
         // $4000. Mother Brain's turret bullet depends on that ordering: it survives contact
         // but immediately changes to its smoke list. Keeping this in the common path also
         // prevents later persistent projectile families from needing bespoke hit effects.
-        ushort touchInstruction = ReadWord(
-            _bus!,
-            0x860000 | unchecked((ushort)((ushort)projectile.Kind + 10)));
+        ushort touchInstruction =
+            EnemyProjectileDefinitionCatalog.Get(projectile.Kind).TouchInstructionList;
         if (touchInstruction != 0)
         {
             projectile.InstructionPointer = touchInstruction;
@@ -1443,15 +1453,14 @@ public sealed partial class RoomEnemySystem
         ushort cursor = projectile.InstructionPointer;
         for (int operationCount = 0; operationCount < 24; operationCount++)
         {
-            ushort word = ReadWord(_bus!, 0x860000 | cursor);
+            ushort word = ReadEnemyProjectileInstructionMechanicsWord(projectile, cursor);
             if ((word & 0x8000) == 0)
             {
                 if (word == 0)
                     throw new InvalidDataException($"Enemy projectile frame $86:{cursor:X4} has zero duration.");
                 projectile.InstructionTimer = word;
-                projectile.SpritemapPointer = ReadWord(
-                    _bus!,
-                    0x860000 | unchecked((ushort)(cursor + 2)));
+                ushort visualOperand = unchecked((ushort)(cursor + 2));
+                SetEnemyProjectileVisualOperand(projectile, visualOperand);
                 projectile.InstructionPointer = unchecked((ushort)(cursor + 4));
                 return;
             }
@@ -1464,7 +1473,8 @@ public sealed partial class RoomEnemySystem
                     return;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_Properties_OrY:
                 {
-                    ushort mask = ReadWord(_bus!, 0x860000 |
+                    ushort mask = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
                         unchecked((ushort)(cursor + 2)));
                     projectile.Damage = unchecked((ushort)(projectile.Damage | (mask & 0x0fff)));
                     if ((mask & 0x1000) != 0)
@@ -1480,7 +1490,8 @@ public sealed partial class RoomEnemySystem
                 }
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_Properties_AndY:
                 {
-                    ushort mask = ReadWord(_bus!, 0x860000 |
+                    ushort mask = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
                         unchecked((ushort)(cursor + 2)));
                     projectile.Damage = unchecked((ushort)(projectile.Damage & (mask & 0x0fff)));
                     if ((mask & 0x1000) == 0)
@@ -1528,7 +1539,8 @@ public sealed partial class RoomEnemySystem
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_XYRadiusInY:
                 {
-                    ushort radii = ReadWord(_bus!, 0x860000 |
+                    ushort radii = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
                         unchecked((ushort)(cursor + 2)));
                     projectile.XRadius = unchecked((byte)radii);
                     projectile.YRadius = unchecked((byte)(radii >> 8));
@@ -1569,9 +1581,9 @@ public sealed partial class RoomEnemySystem
                     projectile.InstructionTimer = 0;
                     return;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_PreInstructionInY:
-                    projectile.PreInstruction = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor + 2)));
+                    projectile.PreInstruction = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
+                        unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_CalculateDirectionTowardsSamus:
@@ -1593,30 +1605,33 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case DownwardGateEnemyProjectileRomData.SetYVelocityInstruction:
-                    projectile.YVelocity = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor + 2)));
+                    projectile.YVelocity = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
+                        unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_CallExternalFunctionInY:
                 {
-                    int externalFunction =
-                        _bus!.ReadByte((int)new SnesAddress(
-                            0x86, unchecked((ushort)(cursor + 2)))) |
-                        (_bus.ReadByte((int)new SnesAddress(
-                            0x86, unchecked((ushort)(cursor + 3)))) << 8) |
-                        (_bus.ReadByte((int)new SnesAddress(
-                            0x86, unchecked((ushort)(cursor + 4)))) << 16);
-                    if (externalFunction != 0x86c7fb || projectile.Kind is not (
-                            RoomEnemyProjectileKind.MotherBrainHandBeamCharging or
-                            RoomEnemyProjectileKind.MotherBrainHandBeamFired))
+                    if (!MotherBrainHandBeamInstructionProgramDefinitions.Owns(projectile.Kind))
                     {
                         throw new InvalidDataException(
-                            $"Enemy projectile external function ${externalFunction:X6} " +
-                            $"from $86:{cursor:X4} is not translated.");
+                            $"Enemy projectile external function at $86:{cursor:X4} " +
+                            $"is not translated for {projectile.Kind}.");
                     }
 
-                    SpawnMotherBrainHandBeamFired(projectile.Variable0);
+                    int externalFunction =
+                        MotherBrainHandBeamInstructionProgramDefinitions.ReadExternalFunction(
+                            cursor);
+                    switch (externalFunction)
+                    {
+                        case MotherBrainHandBeamInstructionProgramDefinitions.SpawnNextCallback:
+                            SpawnMotherBrainHandBeamFired(projectile.Variable0);
+                            break;
+                        default:
+                            throw new InvalidDataException(
+                                $"Mother Brain hand-beam callback ${externalFunction:X6} " +
+                                $"at $86:{cursor:X4} is not translated.");
+                    }
                     cursor = unchecked((ushort)(cursor + 5));
                     break;
                 }
@@ -1630,35 +1645,31 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_GotoY:
-                    cursor = ReadWord(_bus!, 0x860000 | unchecked((ushort)(cursor + 2)));
+                    cursor = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
+                        unchecked((ushort)(cursor + 2)));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_GotoY_Y:
-                    cursor = unchecked((ushort)(cursor + 2 + unchecked((sbyte)_bus!.ReadByte(
-                        0x860000 | unchecked((ushort)(cursor + 2))))));
-                    break;
+                    throw new InvalidDataException(
+                        $"Projectile relative branch at $86:{cursor:X4} is outside the compiled program domain.");
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_DecrementTimer_GotoYIfNonZero:
                 {
                     ushort before = projectile.GeneralTimer;
                     projectile.GeneralTimer = unchecked((ushort)(before - 1));
                     cursor = before == 1
                         ? unchecked((ushort)(cursor + 4))
-                        : ReadWord(_bus!, 0x860000 | unchecked((ushort)(cursor + 2)));
+                        : ReadEnemyProjectileInstructionMechanicsWord(
+                            projectile,
+                            unchecked((ushort)(cursor + 2)));
                     break;
                 }
                 case EnemyProjectileCodePointers.UNUSED_Inst_EnemyProj_DecrementTimer_GotoY_YIfNonZero_8681CE:
-                {
-                    ushort before = projectile.GeneralTimer;
-                    projectile.GeneralTimer = unchecked((ushort)(before - 1));
-                    cursor = before == 1
-                        ? unchecked((ushort)(cursor + 3))
-                        : unchecked((ushort)(cursor + 2 + unchecked((sbyte)_bus!.ReadByte(
-                            0x860000 | unchecked((ushort)(cursor + 2))))));
-                    break;
-                }
+                    throw new InvalidDataException(
+                        $"Unused projectile relative branch at $86:{cursor:X4} is outside the compiled program domain.");
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_TimerInY:
-                    projectile.GeneralTimer = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor + 2)));
+                    projectile.GeneralTimer = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
+                        unchecked((ushort)(cursor + 2)));
                     cursor = unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyProjectileCodePointers.Instruction_NoobTubeShardAssignFallingAngle:
@@ -1674,9 +1685,8 @@ public sealed partial class RoomEnemySystem
                     projectile.XPosition = (_currentEnemyProjectileFrame8 & 1) != 0
                         ? projectile.Variable1
                         : unchecked((ushort)(0x0100 - projectile.Variable1));
-                    projectile.SpritemapPointer = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor +
+                    SetEnemyProjectileVisualOperand(projectile,
+                        unchecked((ushort)(cursor +
                             ((_currentEnemyProjectileFrame8 & 1) != 0 ? 2 : 4))));
                     projectile.InstructionPointer = unchecked((ushort)(cursor + 6));
                     projectile.InstructionTimer = 1;
@@ -1685,9 +1695,8 @@ public sealed partial class RoomEnemySystem
                     projectile.XPosition = (_currentEnemyProjectileFrame8 & 1) != 0
                         ? projectile.Variable1
                         : NoobTubeProjectileRomData.HiddenXPosition;
-                    projectile.SpritemapPointer = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor + 2)));
+                    SetEnemyProjectileVisualOperand(projectile,
+                        unchecked((ushort)(cursor + 2)));
                     projectile.InstructionPointer = unchecked((ushort)(cursor + 4));
                     projectile.InstructionTimer = 1;
                     return;
@@ -1702,9 +1711,9 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 6));
                     break;
                 case EnemyProjectileCodePointers.Instruction_PreInstructionInY_ExecuteY:
-                    projectile.PreInstruction = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor + 2)));
+                    projectile.PreInstruction = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
+                        unchecked((ushort)(cursor + 2)));
 
                     // A050 returns the argument cursor unchanged. The common interpreter
                     // consequently sees A05C/A07A as the next instruction, dispatches that
@@ -1729,15 +1738,14 @@ public sealed partial class RoomEnemySystem
                         projectile.XPosition,
                         projectile.XSubposition,
                         projectile.XVelocity);
-                    cursor = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor +
+                    cursor = ReadEnemyProjectileInstructionMechanicsWord(projectile,
+                        unchecked((ushort)(cursor +
                             (unchecked((short)projectile.XVelocity) < 0 ? 2 : 4))));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_GoldenTorizoEgg_GoToHatched:
                     cursor = (projectile.Variable0 & 0x8000) != 0
-                        ? EnemyProjectileInstructionLists.GoldenTorizoEggHatchTargetRight
-                        : EnemyProjectileInstructionLists.GoldenTorizoEggHatchTargetLeft;
+                        ? GoldenTorizoEggInstructionProgramDefinitions.HatchedRight
+                        : GoldenTorizoEggInstructionProgramDefinitions.HatchedLeft;
                     break;
                 case EnemyProjectileCodePointers.Instruction_AimSuperMissile_Rightwards:
                 case EnemyProjectileCodePointers.Instruction_AimSuperMissile_Leftwards:
@@ -1759,7 +1767,9 @@ public sealed partial class RoomEnemySystem
                         throw new InvalidOperationException(
                             "Golden Torizo eye-beam bytecode has no owning Torizo state.");
                     cursor = (state.AttackFlags & 0x8000) == 0
-                        ? ReadWord(_bus!, 0x860000 | unchecked((ushort)(cursor + 2)))
+                        ? ReadEnemyProjectileInstructionMechanicsWord(
+                            projectile,
+                            unchecked((ushort)(cursor + 2)))
                         : unchecked((ushort)(cursor + 4));
                     break;
                 }
@@ -1772,12 +1782,16 @@ public sealed partial class RoomEnemySystem
                     // The bullet initializer stores direction * 2 in variable E. The ROM
                     // opcode adds that byte offset to the eight-pointer table immediately
                     // following the opcode, then jumps to the selected one-frame map.
-                    cursor = ReadWord(
-                        _bus!,
-                        0x860000 | unchecked((ushort)(cursor + 2 + projectile.Variable0)));
+                    cursor = ReadEnemyProjectileInstructionMechanicsWord(
+                        projectile,
+                        unchecked((ushort)(cursor + 2 + projectile.Variable0)));
                     break;
-                case EnemyProjectileCodePointers.Instruction_EnemyProjectile_UsePalette0 when projectile.Kind == RoomEnemyProjectileKind.MotherBrainRoomTurretBullet:
-                    // First instruction of the shared touch/shot smoke sequence.
+                case EnemyProjectileCodePointers.Instruction_EnemyProjectile_UsePalette0
+                    when projectile.Kind == RoomEnemyProjectileKind.MotherBrainRoomTurretBullet:
+                case EnemyProjectileCodePointers.Instruction_EnemyProjectile_UsePalette0_Duplicate
+                    when projectile.Kind == RoomEnemyProjectileKind.MotherBrainOnionRing:
+                    // Both native aliases clear the projectile's palette selection before
+                    // their respective turret-smoke or onion-ring impact frames.
                     projectile.GraphicsIndex = 0;
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
@@ -1792,7 +1806,9 @@ public sealed partial class RoomEnemySystem
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_GotoY_Probability_1_4:
                     cursor = (_nextRandom!() & 0xc000) == 0xc000
-                        ? ReadWord(_bus!, 0x860000 | unchecked((ushort)(cursor + 2)))
+                        ? ReadEnemyProjectileInstructionMechanicsWord(
+                            projectile,
+                            unchecked((ushort)(cursor + 2)))
                         : unchecked((ushort)(cursor + 4));
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_SpawnEnemyDropsWIthYDropChances:
@@ -1827,23 +1843,23 @@ public sealed partial class RoomEnemySystem
                     SpawnEnemyDropFromEnemyHeader(projectile.XPosition, projectile.YPosition, CrocomireDefinition);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case KagoBugStartJumpInstruction:
+                case KagoBugProjectileInstructionProgramDefinitions.StartJumpInstruction:
                     StartKagoBugJump(projectile);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case KagoBugStartIdleInstruction:
+                case KagoBugProjectileInstructionProgramDefinitions.StartIdleInstruction:
                     StartKagoBugIdle(projectile);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case KagoBugUsePaletteZeroInstruction:
+                case KagoBugProjectileInstructionProgramDefinitions.UsePaletteZeroInstruction:
                     projectile.GraphicsIndex = 0;
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case KagoBugSpawnDropInstruction:
+                case KagoBugProjectileInstructionProgramDefinitions.SpawnDropInstruction:
                     RequestKagoBugDrop(projectile);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
-                case MagdolliteLavaDropInstruction:
+                case EnemyProjectileCodePointers.Instruction_EnemyProjectile_MagdolliteFlame_SpawnDrops:
                     RequestMagdolliteLavaDrop(projectile);
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
@@ -1916,6 +1932,322 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>
+    /// Applies a visual-only bank-$86 operand without promoting its bank-$8D pointer to
+    /// gameplay data. The placeholder map preserves a drawable native slot; OAM resolves
+    /// the exact installed operand on the corresponding draw pass.
+    /// </summary>
+    private static void SetEnemyProjectileVisualOperand(RoomEnemyProjectileSlot projectile,
+        ushort operandAddress)
+    {
+        if (EnemyProjectilePresentationFrameDefinitions.Contains(operandAddress))
+        {
+            projectile.PresentationOperandAddress = operandAddress;
+            projectile.SpritemapPointer = EnemyProjectileSpritemapDefinitions.BlankSpritemap;
+            return;
+        }
+
+        projectile.PresentationOperandAddress = 0;
+        projectile.SpritemapPointer =
+            SkreeMetareeParticleInstructionProgramDefinitions.Owns(projectile.Kind)
+                ? SkreeMetareeParticleVisualDefinitions.Resolve(operandAddress)
+                : CompiledEnemyVisualSelectors.TryGet((byte)(EnemyProjectileCodePointers.BankBase >> 16),
+                    operandAddress, out ushort selector)
+                    ? selector
+                    : throw new InvalidDataException(
+                        $"Enemy projectile visual operand $86:{operandAddress:X4} has no compiled selector.");
+    }
+
+    private static ushort ReadEnemyProjectileInstructionMechanicsWord(
+        RoomEnemyProjectileSlot projectile,
+        ushort address)
+    {
+        if (CommonEnemyProjectileInstructionProgramDefinitions.TryReadMechanicsWord(
+                address,
+                out ushort sharedWord))
+        {
+            return sharedWord;
+        }
+
+        if (EnemyProjectileInstructionMechanicsDefinitions.TryReadMechanicsWord(
+                address,
+                out ushort sharedImpactWord))
+        {
+            return sharedImpactWord;
+        }
+
+        if (KraidRockProjectileInstructionProgramDefinitions.Owns(projectile.Kind, address))
+        {
+            return KraidRockProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.KagoBug)
+        {
+            return KagoBugProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.YappingMawBody)
+        {
+            return YappingMawBodyProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (CrocomireProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return CrocomireProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (PhantoonProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return PhantoonProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (DraygonProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return DraygonProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (CeresRidleyProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return CeresRidleyProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (SpacePirateProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return SpacePirateProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (CeresFallingDebrisInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return CeresFallingDebrisInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.SaveStationElectricity)
+        {
+            return SaveStationElectricityInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (DownwardGateProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return DownwardGateProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (NoobTubeProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return NoobTubeProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (MotherBrainTopTubeInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return MotherBrainTopTubeInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (MotherBrainGlassInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return MotherBrainGlassInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (MotherBrainTurretInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return MotherBrainTurretInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (MotherBrainHandBeamInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return MotherBrainHandBeamInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.GunshipLiftoffDustCloud)
+        {
+            return GunshipDustInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (FakeKraidProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return FakeKraidProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.AlcoonFireball)
+        {
+            return AlcoonFireballInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (WorkRobotLaserInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return WorkRobotLaserInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.PowampSpike)
+        {
+            return PowampSpikeInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.PolypRock)
+        {
+            return PolypRockInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (KiHunterAcidSpitInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return KiHunterAcidSpitInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.StokeProjectile)
+        {
+            return StokeProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.NuclearWaffleBody)
+        {
+            return NuclearWaffleProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.CacatacSpike)
+        {
+            return CacatacProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.FallingSpark)
+        {
+            return FallingSparkInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind is
+            RoomEnemyProjectileKind.FuneFireball or
+            RoomEnemyProjectileKind.NamiheFireball)
+        {
+            return FuneNamiheFireballInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.LavaThrownByMagdollite)
+        {
+            return MagdolliteLavaInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.DragonFireball)
+        {
+            return DragonFireballInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.EyeDoorProjectile)
+        {
+            return EyeDoorProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.EyeDoorSweat)
+        {
+            return EyeDoorSweatInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (EnemyProjectileInstructionMechanicsDefinitions.Owns(projectile.Kind))
+        {
+            return EnemyProjectileInstructionMechanicsDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (SkreeMetareeParticleInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return SkreeMetareeParticleInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (EnemyPickupInstructionProgramDefinitions.Owns(projectile.Kind, address))
+        {
+            return EnemyPickupInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (EnemyDeathInstructionProgramDefinitions.Owns(projectile.Kind, address))
+        {
+            return EnemyDeathInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (ShaktoolProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return ShaktoolProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (ChozoTourianDustInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return ChozoTourianDustInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (TourianStatueProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return TourianStatueProjectileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (SporeSpawnProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return SporeSpawnProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (BotwoonProjectileInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return BotwoonProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (TorizoLandingDustInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return TorizoLandingDustInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.BombTorizoExplosiveSwipe)
+        {
+            return TorizoExplosiveSwipeInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (BombTorizoDroolInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return BombTorizoDroolInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (TorizoExplosionInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return TorizoExplosionInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (TorizoChozoOrbInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return TorizoChozoOrbInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (TorizoSonicBoomInstructionProgramDefinitions.Owns(projectile.Kind))
+        {
+            return TorizoSonicBoomInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.BombTorizoStatueBreaking)
+        {
+            return BombTorizoStatueInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.GoldenTorizoEgg)
+        {
+            return GoldenTorizoEggInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.GoldenTorizoSuperMissile)
+        {
+            return GoldenTorizoSuperMissileInstructionProgramDefinitions.ReadMechanicsWord(
+                address);
+        }
+
+        if (projectile.Kind == RoomEnemyProjectileKind.GoldenTorizoEyeBeam)
+        {
+            return GoldenTorizoEyeBeamInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        throw new InvalidDataException(
+            $"Enemy projectile {projectile.Kind} reached uncompiled bank-$86 mechanics " +
+            $"pointer ${address:X4}.");
+    }
+
+    /// <summary>
     /// Ports $86:ECE3/$ED17. Both instructions consume one object-number operand and one
     /// RNG word; its low and high bytes offset X and Y around the death actor respectively.
     /// CreateSpriteAtPos owns a separate finite bank-$B4 pool, so these decorations never
@@ -1932,9 +2264,10 @@ public sealed partial class RoomEnemySystem
             projectile.XPosition + (random & mask) - center));
         ushort y = unchecked((ushort)(
             projectile.YPosition + ((random & (mask << 8)) >> 8) - center));
-        RoomSpriteObjectKind kind = (RoomSpriteObjectKind)ReadWord(
-            _bus!,
-            0x860000 | unchecked((ushort)(instructionPointer + 2)));
+        RoomSpriteObjectKind kind = (RoomSpriteObjectKind)
+            ReadEnemyProjectileInstructionMechanicsWord(
+                projectile,
+                unchecked((ushort)(instructionPointer + 2)));
         _ = SpawnRoomSpriteObject(x, y, kind, graphicsIndex: 0);
     }
 
@@ -1947,11 +2280,16 @@ public sealed partial class RoomEnemySystem
         // first random sample choose the eventual signs. This peculiar rejection loop is
         // observable in Bomb Torizo's sonic-boom wall impact, so a host RNG approximation
         // would produce a visibly different debris cloud and desynchronize later randomness.
-        int operands = 0x860000 | unchecked((ushort)(instructionPointer + 2));
-        byte xMask = _bus!.ReadByte(operands);
-        byte xCenter = _bus.ReadByte(operands + 1);
-        byte yMask = _bus.ReadByte(operands + 2);
-        byte yCenter = _bus.ReadByte(operands + 3);
+        ushort xParameters = ReadEnemyProjectileInstructionMechanicsWord(
+            projectile,
+            unchecked((ushort)(instructionPointer + 2)));
+        ushort yParameters = ReadEnemyProjectileInstructionMechanicsWord(
+            projectile,
+            unchecked((ushort)(instructionPointer + 4)));
+        byte xMask = unchecked((byte)xParameters);
+        byte xCenter = unchecked((byte)(xParameters >> 8));
+        byte yMask = unchecked((byte)yParameters);
+        byte yCenter = unchecked((byte)(yParameters >> 8));
         ushort signSample = _nextRandom!();
 
         int xOffset;
@@ -2037,7 +2375,8 @@ public sealed partial class RoomEnemySystem
 
     private static void BeginAfterburnFinalAnimation(RoomEnemyProjectileSlot projectile)
     {
-        projectile.InstructionPointer = EnemyProjectileInstructionLists.RidleyCenterAfterburn;
+        projectile.InstructionPointer =
+            CeresRidleyProjectileInstructionProgramDefinitions.AfterburnFinal;
         projectile.InstructionTimer = 1;
         projectile.XVelocity = 0;
         projectile.YVelocity = 0;
@@ -2053,28 +2392,28 @@ public sealed partial class RoomEnemySystem
             6,
             0x0140,
             0xfcff,
-            instructionPointer: EnemyProjectileInstructionLists.SkreeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
         SpawnSkreeOrMetareeParticle(
             skree,
             RoomEnemyProjectileKind.SkreeParticleUpRight,
             6,
             0x0060,
             0xfbff,
-            instructionPointer: EnemyProjectileInstructionLists.SkreeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
         SpawnSkreeOrMetareeParticle(
             skree,
             RoomEnemyProjectileKind.SkreeParticleDownLeft,
             -6,
             0xfec0,
             0xfcff,
-            instructionPointer: EnemyProjectileInstructionLists.SkreeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
         SpawnSkreeOrMetareeParticle(
             skree,
             RoomEnemyProjectileKind.SkreeParticleUpLeft,
             -6,
             0xffa0,
             0xfbff,
-            instructionPointer: EnemyProjectileInstructionLists.SkreeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
     }
 
     /// <summary>
@@ -2090,28 +2429,28 @@ public sealed partial class RoomEnemySystem
             6,
             0x0140,
             0xfcff,
-            instructionPointer: EnemyProjectileInstructionLists.MetareeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
         SpawnSkreeOrMetareeParticle(
             metaree,
             RoomEnemyProjectileKind.MetareeParticleUpRight,
             6,
             0x0060,
             0xfbff,
-            instructionPointer: EnemyProjectileInstructionLists.MetareeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
         SpawnSkreeOrMetareeParticle(
             metaree,
             RoomEnemyProjectileKind.MetareeParticleDownLeft,
             -6,
             0xfec0,
             0xfcff,
-            instructionPointer: EnemyProjectileInstructionLists.MetareeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
         SpawnSkreeOrMetareeParticle(
             metaree,
             RoomEnemyProjectileKind.MetareeParticleUpLeft,
             -6,
             0xffa0,
             0xfbff,
-            instructionPointer: EnemyProjectileInstructionLists.MetareeParticle);
+            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
     }
 
     private void SpawnSkreeOrMetareeParticle(

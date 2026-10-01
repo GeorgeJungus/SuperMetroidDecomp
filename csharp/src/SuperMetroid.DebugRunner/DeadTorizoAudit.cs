@@ -10,10 +10,10 @@ internal static class DeadTorizoAudit
 
     public static int Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, RoomPointer) with
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, RoomPointer) with
         {
-            State = CartridgeRoomState.Load(bus, StatePointer),
+            State = SuperMetroid.AssetExtraction.CartridgeRoomStateImporter.Load(bus, StatePointer),
         };
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
         LoadedDeadTorizo loaded = Load(bus, room, assets);
@@ -233,7 +233,7 @@ internal static class DeadTorizoAudit
     {
         // NMI drains the records authored by the preceding main-loop frame before EnemyMain
         // appends this frame's alternating list.
-        loaded.VramWrites.DrainTo(loaded.Vram, bus);
+        loaded.VramWrites.DrainTo(loaded.Vram, ReferenceMutableMemory.From(bus));
         loaded.Enemies.StepFrame(
             cameraX: 0x0100,
             cameraY: 0,

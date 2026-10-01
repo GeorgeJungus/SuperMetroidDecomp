@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Frontend;
@@ -9,21 +10,26 @@ internal sealed class IntroScientistCutsceneState
     private readonly IntroDiscoverySprite baby;
     private readonly CartridgeAudioState? audio;
     private readonly ScientistSceneKind kind;
+    private readonly Func<ushort, ushort> instructionWord;
 
-    private IntroScientistCutsceneState(ScientistSceneKind kind, CartridgeAudioState? audio)
+    private IntroScientistCutsceneState(ScientistSceneKind kind, CartridgeAudioState? audio,
+        Func<ushort, ushort>? instructionWord)
     {
         this.kind = kind;
         this.audio = audio;
+        this.instructionWord = instructionWord ?? IntroScientistInstructionDefinitions.ReadWord;
         bool delivery = kind == ScientistSceneKind.Delivery;
+        IntroBabyActorDefinition definition = delivery
+            ? IntroBabyActorDefinitions.DeliveredBaby
+            : IntroBabyActorDefinitions.ExaminedBaby;
 
         // Definitions $CE61/$CE67 use separate laboratory pages and mirrored pan axes.
         baby = new IntroDiscoverySprite(
-            xPosition: delivery ? (ushort)0x0054 : (ushort)0x0070,
-            yPosition: delivery ? (ushort)0x008b : (ushort)0x006f,
-            paletteBits: IntroCinematicRomData.Objects.ScientistPalette.Raw,
-            instructionPointer: delivery
-                ? CinematicCodePointers.Lists.BabyMetroidBeingDelivered
-                : CinematicCodePointers.Lists.BabyMetroidBeingExamined);
+            definition.X,
+            definition.Y,
+            definition.PaletteBits,
+            definition.InstructionList);
+        baby.PreInstructionPointerForDiscovery(definition.PreInstruction);
         TilemapBaseWord = delivery ? (ushort)0x5800 : (ushort)0x5c00;
         BackgroundX = delivery ? (ushort)0x0020 : (ushort)0;
         BackgroundY = delivery ? (ushort)0x0008 : unchecked((ushort)0xffe8);
@@ -39,11 +45,13 @@ internal sealed class IntroScientistCutsceneState
 
     public bool PageFiveRequested { get; private set; }
 
-    public static IntroScientistCutsceneState CreateDelivery(CartridgeAudioState? audio = null) =>
-        new(ScientistSceneKind.Delivery, audio);
+    public static IntroScientistCutsceneState CreateDelivery(CartridgeAudioState? audio = null,
+        Func<ushort, ushort>? instructionWord = null) =>
+        new(ScientistSceneKind.Delivery, audio, instructionWord);
 
-    public static IntroScientistCutsceneState CreateExamination(CartridgeAudioState? audio = null) =>
-        new(ScientistSceneKind.Examination, audio);
+    public static IntroScientistCutsceneState CreateExamination(CartridgeAudioState? audio = null,
+        Func<ushort, ushort>? instructionWord = null) =>
+        new(ScientistSceneKind.Examination, audio, instructionWord);
 
     public void Step(
         ISnesAddressSpace bus,
@@ -79,10 +87,12 @@ internal sealed class IntroScientistCutsceneState
             }
         }
 
-        baby.Step(bus, HandleInstruction);
+        baby.Step(bus, HandleInstruction, instructionWord);
     }
 
-    public void Draw(ISnesAddressSpace bus, OamBuffer oam) => baby.Draw(bus, oam);
+    public void Draw(ISnesAddressSpace bus, OamBuffer oam,
+        IntroScientistSpritePresentation? installedArt = null) =>
+        baby.Draw(bus, oam, installedArt: installedArt);
 
     private ushort? HandleInstruction(ushort opcode, ushort argumentPointer)
     {

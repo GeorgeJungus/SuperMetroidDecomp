@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
@@ -19,8 +20,8 @@ internal static partial class MetroidAudit
 
     public static int Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, MetroidRoomHeader);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, MetroidRoomHeader);
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
         VerifyDefinition(bus);
 
@@ -44,7 +45,7 @@ internal static partial class MetroidAudit
 
     private static void VerifyDefinition(ISnesAddressSpace bus)
     {
-        RoomEnemyDefinition definition = RoomEnemySystem.ReadDefinition(bus, MetroidDefinition);
+        RoomEnemyDefinition definition = SuperMetroid.AssetExtraction.RoomEnemyDefinitionImporter.Load(bus, MetroidDefinition);
         if (definition.Bank != 0xa3 ||
             definition.InitializationAiPointer != 0xea4f ||
             definition.MainAiPointer != 0xeb98 ||
@@ -184,9 +185,13 @@ internal static partial class MetroidAudit
         }
 
         var cgram = new SnesCgram();
-        if (!SamusSpecialSuperPalette.Update(bus, cgram, loaded.Samus) ||
+        loaded.Samus.FullBodyCycleColors = SamusFullBodyCycleColorCatalog.Load(new MemoryStream(
+            SuperMetroid.AssetExtraction.SamusFullBodyCycleColorExtractor.Extract(bus)));
+        loaded.Samus.SuitColors = SamusSuitColorCatalog.Load(new MemoryStream(
+            SuperMetroid.AssetExtraction.SamusSuitColorExtractor.Extract(bus)));
+        if (!SamusSpecialSuperPalette.Update(cgram, loaded.Samus) ||
             loaded.Samus.SpecialSuperPaletteFlags != 2 ||
-            !SamusSpecialSuperPalette.Update(bus, cgram, loaded.Samus) ||
+            !SamusSpecialSuperPalette.Update(cgram, loaded.Samus) ||
             loaded.Samus.SpecialSuperPaletteFlags != 3)
         {
             throw new InvalidDataException(

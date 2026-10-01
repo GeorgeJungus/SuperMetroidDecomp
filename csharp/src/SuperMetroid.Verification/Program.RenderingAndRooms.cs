@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using SuperMetroid.Core.Rom;
 using System.Runtime.InteropServices;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Game;
@@ -11,6 +12,19 @@ using SuperMetroid.Core.Runtime;
 internal static partial class Program
 {
 
+/// <summary>
+/// Copies a synthetic 50-byte source into the compiled scroll-buffer entry point.
+/// This fixture preserves native padding behavior without giving Core a cartridge reader.
+/// </summary>
+private static RoomScrollGrid LoadExplicitScrollFixture(
+    TestAddressSpace bus, int source, int widthInScreens, int heightInScreens)
+{
+    byte[] storage = new byte[RoomScrollGrid.StorageByteCount];
+    for (int index = 0; index < storage.Length; index++)
+        storage[index] = bus.ReadByte(source + index);
+    return RoomScrollGrid.LoadCompiled(bus, storage, widthInScreens, heightInScreens);
+}
+
 /// <summary>OBJ, HUD, cameras, scrolling, tilemaps, room data, and sky verification.</summary>
 static void VerifyObjRendering()
 {
@@ -22,14 +36,14 @@ static void VerifyObjRendering()
     // A single palette-index-1 pixel at the tile's upper-left corner. SNES 4-bpp plane 0
     // uses bit 7 of byte 0 for (0,0); every omitted byte reads as zero in this fixture.
     bus.WriteByte(0x828000, 0x80);
-    vram.ExecuteQueuedWrite(bus, 0x828000, sizeInBytes: 32, encodedDestination: 0x0000);
+    ImportedVramOracle.ExecuteQueued(vram, bus, 0x828000, sizeInBytes: 32, encodedDestination: 0x0000);
 
     // One small tile-zero OBJ at (10,20), with caller-selected palette 2. Palette index
     // 128 + 2*16 + 1 is loaded with maximum red in native BGR555.
     bus.WriteBytes(0x818000, [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
     cgram.SetColor(128 + 2 * 16 + 1, 0x001f);
     oam.BeginFrame();
-    oam.AddOnScreenSpritemap(bus, 0x818000, originX: 10, originY: 20, paletteBits: 0x0400);
+    DrawImportedSpritemap(bus, oam, 0x818000, originX: 10, originY: 20, paletteBits: 0x0400);
     oam.FinalizeFrame();
 
     var pixels = SnesObjRenderer.Render(oam, vram, cgram, obsel: 0);
@@ -192,8 +206,8 @@ static void VerifyHudStateAndBg3Rendering()
         var slopeSystem = new Bank80SystemState();
         int currentAddress = 0xb58000 + AreaMapLayout.GetTilemapWordIndex(x, 5) * 2;
         int aboveAddress = 0xb58000 + AreaMapLayout.GetTilemapWordIndex(x, 4) * 2;
-        ushort savedCurrent = SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(bus, currentAddress);
-        ushort savedAbove = SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(bus, aboveAddress);
+        ushort savedCurrent = SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), currentAddress);
+        ushort savedAbove = SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), aboveAddress);
         WriteTestWord(bus, currentAddress, slope);
         WriteTestWord(bus, aboveAddress, 0x0029);
         hud.UpdateMinimap(bus, slopeSystem, AreaId.Crateria, (byte)x, 4, 16, 16, 128, 128, 8);
@@ -208,7 +222,7 @@ static void VerifyHudStateAndBg3Rendering()
     // Character $029 is adjacent in the graphics catalog but must not get the $028
     // exploration side effect; this also rejects indiscriminate upper-cell revealing.
     int ordinaryAddress = 0xb58000 + AreaMapLayout.GetTilemapWordIndex(30, 5) * 2;
-    ushort ordinarySaved = SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(bus, ordinaryAddress);
+    ushort ordinarySaved = SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), ordinaryAddress);
     WriteTestWord(bus, ordinaryAddress, 0x0029);
     hud.UpdateMinimap(bus, ordinaryCornerSystem, AreaId.Crateria, 30, 4, 16, 16, 128, 128, 8);
     AssertTrue(!ordinaryCornerSystem.IsMapTileExplored(0, 30, 4), "ordinary map character does not explore upper corner");
@@ -331,16 +345,16 @@ static void VerifyHudStateAndBg3Rendering()
     AssertEqual(HudState.MutableByteCount, (int)queue.Entries[0].SizeInBytes, "HUD queue transfer size");
     AssertEqual(HudState.WorkRamAddress, queue.Entries[0].SourceAddress, "HUD queue WRAM source");
     AssertEqual(HudState.VramDestination, queue.Entries[0].EncodedVramDestination, "HUD queue VRAM destination");
-    queue.DrainTo(vram, bus);
+    queue.DrainTo(vram, ReferenceMutableMemory.From(bus));
     AssertEqual(0x0f, vram.ReadByte(HudState.VramDestination * 2), "HUD first tilemap low byte reaches VRAM");
     AssertEqual(0x2c, vram.ReadByte(HudState.VramDestination * 2 + 1), "HUD first tilemap high byte reaches VRAM");
 
     // Isolate the BG3 renderer at a harmless tilemap base. Entry tile 2 / palette 1 points
     // at a tile whose upper-left plane-0 bit is set; CGRAM 5 is maximum green.
     bus.WriteBytes(0x818000, [0x02, 0x04]);
-    vram.ExecuteQueuedWrite(bus, 0x818000, 2, encodedDestination: 0x0100);
+    ImportedVramOracle.ExecuteQueued(vram, bus, 0x818000, 2, encodedDestination: 0x0100);
     bus.WriteByte(0x828000, 0x80);
-    vram.ExecuteQueuedWrite(bus, 0x828000, 16, encodedDestination: 0x0010);
+    ImportedVramOracle.ExecuteQueued(vram, bus, 0x828000, 16, encodedDestination: 0x0010);
     var cgram = new SnesCgram();
     cgram.SetColor(5, 0x03e0);
     var pixels = SnesBgTilemapRenderer.Render2Bpp(vram, cgram, tilemapBaseWord: 0x0100, characterBaseWord: 0, rowCount: 1);
@@ -388,26 +402,6 @@ static void SeedMotherBrainCrouchFastProgram(TestAddressSpace bus)
     WriteTestWords(bus, 0xa99a26, words);
 }
 
-static void SeedBabyCeilingToSamusRoute(TestAddressSpace bus)
-{
-    // Exact `$A9:CA24-$CA65` words. Records are eight bytes even though the AI reads a
-    // fifth word at +8: for records zero through six that read aliases the following X
-    // target, while final record `$CA5C` aliases `$CA64`'s negative `$CA66` function.
-    ushort[] words =
-    [
-        0x00a0, 0x0078, 0x0000, 0xf466,
-        0x0130, 0x007a, 0x0000, 0xf466,
-        0x00c0, 0x0040, 0x0000, 0xf466,
-        0x00c0, 0x0070, 0x0000, 0xf466,
-        0x00e0, 0x0080, 0x0000, 0xf466,
-        0x00cd, 0x0090, 0x0000, 0xf45f,
-        0x00cc, 0x00a0, 0x0000, 0xf45f,
-        0x00cb, 0x00b0, 0x0000, 0xf45f,
-        0xca66,
-    ];
-    WriteTestWords(bus, 0xa9ca24, words);
-}
-
 /// <summary>Checks both edges and relative tile-step movement of the temporary host camera.</summary>
 static void VerifyDebugRoomCamera()
 {
@@ -442,7 +436,7 @@ static void VerifyRoomScrollGridAndBoundaryCamera()
     for (int index = 6; index < RoomScrollGrid.StorageByteCount; index++)
         bus.WriteByte(source + index, (byte)(0x80 + index));
 
-    RoomScrollGrid grid = RoomScrollGrid.LoadExplicit(bus, source, widthInScreens: 3, heightInScreens: 2);
+    RoomScrollGrid grid = LoadExplicitScrollFixture(bus, source, widthInScreens: 3, heightInScreens: 2);
     AssertEqual(0x86, grid.Storage[6], "scroll loader retains first nonlogical byte");
     AssertEqual(0xb1, grid.Storage[49], "scroll loader retains fiftieth byte");
     AssertEqual(0x86, bus.ReadByte(RoomScrollGrid.WorkRamAddress + 6), "scroll loader mirrors WRAM padding");
@@ -456,7 +450,7 @@ static void VerifyRoomScrollGridAndBoundaryCamera()
     byte[] shortTableAndFollowingHeader = [2, 2, 2, 2, 0x1f, 0x02, 0x1d, 0x04];
     for (int index = 0; index < shortTableAndFollowingHeader.Length; index++)
         shortTableBus.WriteByte(source + index, shortTableAndFollowingHeader[index]);
-    RoomScrollGrid shortTableGrid = RoomScrollGrid.LoadExplicit(
+    RoomScrollGrid shortTableGrid = LoadExplicitScrollFixture(
         shortTableBus,
         source,
         widthInScreens: 4,
@@ -546,7 +540,7 @@ static void VerifyMovedSamusCameraTracking()
     const int source = 0x818000;
     for (int index = 0; index < RoomScrollGrid.StorageByteCount; index++)
         bus.WriteByte(source + index, 1);
-    RoomScrollGrid grid = RoomScrollGrid.LoadExplicit(bus, source, widthInScreens: 3, heightInScreens: 2);
+    RoomScrollGrid grid = LoadExplicitScrollFixture(bus, source, widthInScreens: 3, heightInScreens: 2);
     var camera = new ScrollBoundaryCamera(grid);
 
     // Facing right, normal forward movement, distance slot zero targets Samus X-$60.
@@ -629,7 +623,7 @@ static void VerifyMovedSamusCameraTracking()
     var bottomEdgeBus = new TestAddressSpace();
     for (int index = 0; index < RoomScrollGrid.StorageByteCount; index++)
         bottomEdgeBus.WriteByte(source + index, 1);
-    RoomScrollGrid bottomEdgeGrid = RoomScrollGrid.LoadExplicit(
+    RoomScrollGrid bottomEdgeGrid = LoadExplicitScrollFixture(
         bottomEdgeBus,
         source,
         widthInScreens: 9,
@@ -647,7 +641,7 @@ static void VerifyMovedSamusCameraTracking()
     var verticalBus = new TestAddressSpace();
     for (int index = 0; index < RoomScrollGrid.StorageByteCount; index++)
         verticalBus.WriteByte(source + index, 1);
-    RoomScrollGrid verticalGrid = RoomScrollGrid.LoadExplicit(
+    RoomScrollGrid verticalGrid = LoadExplicitScrollFixture(
         verticalBus,
         source,
         widthInScreens: 3,
@@ -962,32 +956,32 @@ static void VerifyCartridgeRoomStateSelection()
     // All five state headers may remain zero-filled: State.Pointer alone proves which
     // branch won, and TestAddressSpace returns zero for every unwritten payload byte.
     AssertEqual(defaultStatePointer,
-        CartridgeRoomHeader.Load(bus, roomPointer).State.Pointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer).State.Pointer,
         "room selector default inline state");
 
     var eventBytes = new byte[Bank80SystemState.EventByteCount];
     eventBytes[0] = 1;
     AssertEqual((ushort)0x9100,
-        CartridgeRoomHeader.Load(bus, roomPointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer,
             new RoomStateSelectionContext(eventBytes, BossBits.None, false, false)).State.Pointer,
         "room selector event branch");
     AssertEqual((ushort)0x9120,
-        CartridgeRoomHeader.Load(bus, roomPointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer,
             new RoomStateSelectionContext(Array.Empty<byte>(), BossBits.AreaTorizo, false, false)).State.Pointer,
         "room selector boss branch");
     AssertEqual((ushort)0x9140,
-        CartridgeRoomHeader.Load(bus, roomPointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer,
             new RoomStateSelectionContext(Array.Empty<byte>(), BossBits.None, true, false)).State.Pointer,
         "room selector Morph Ball and missiles branch");
     AssertEqual((ushort)0x9160,
-        CartridgeRoomHeader.Load(bus, roomPointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer,
             new RoomStateSelectionContext(Array.Empty<byte>(), BossBits.None, false, true)).State.Pointer,
         "room selector power-bomb branch");
 
     // The interpreter must return at the first successful command; later facts do not
     // override the event-selected pointer merely because they are also true.
     AssertEqual((ushort)0x9100,
-        CartridgeRoomHeader.Load(bus, roomPointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer,
             new RoomStateSelectionContext(eventBytes, BossBits.AreaTorizo, true, true)).State.Pointer,
         "room selector preserves cartridge priority");
 
@@ -998,7 +992,7 @@ static void VerifyCartridgeRoomStateSelection()
     WriteTestWord(bus, selector + 2, 0x9180);
     WriteTestWord(bus, selector + 4, RoomStateSelectorCodes.Finish);
     AssertEqual((ushort)0x9180,
-        CartridgeRoomHeader.Load(bus, roomPointer,
+        SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer,
             new RoomStateSelectionContext(
                 Array.Empty<byte>(),
                 RoomStateSelectorOperands.MainAreaBoss,
@@ -1011,11 +1005,11 @@ static void VerifyCartridgeRoomStateSelection()
     // through to a fabricated default state.
     WriteTestWord(bus, selector, RoomStateSelectorCodes.UnusedDoor);
     AssertThrows<NotSupportedException>(
-        () => CartridgeRoomHeader.Load(bus, roomPointer),
+        () => SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer),
         "known unused room selector fails loudly");
     WriteTestWord(bus, selector, 0xdead);
     AssertThrows<InvalidDataException>(
-        () => CartridgeRoomHeader.Load(bus, roomPointer),
+        () => SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer),
         "unknown room selector fails loudly");
 
     Console.WriteLine(
@@ -1377,13 +1371,13 @@ static Rgba32[] CreateOpaqueBlackGameplayFrame()
 static void VerifyScrollingSkyState()
 {
     AssertTrue(
-        ScrollingSkyState.IsLandRoomMain(RoomMainCodePointers.ScrollingSkyLand),
+        ScrollingSkyState.IsLandRoomMain(RoomMainCallback.ScrollingSkyLand),
         "$8F:C116 selects land scrolling sky");
     AssertTrue(
-        ScrollingSkyState.IsLandRoomMain(RoomMainCodePointers.ScrollingSkyLandZebesTimebombSet),
+        ScrollingSkyState.IsLandRoomMain(RoomMainCallback.ScrollingSkyLandZebesTimebombSet),
         "$8F:C120 selects land scrolling sky before quake work");
     AssertTrue(
-        !ScrollingSkyState.IsLandRoomMain(0xc11b),
+        !ScrollingSkyState.IsLandRoomMain(RoomMainCallback.ScrollingSkyOcean),
         "$8F:C11B ocean wrapper is not silently treated as land sky");
 
     var sky = new ScrollingSkyState();
@@ -1399,22 +1393,13 @@ static void VerifyScrollingSkyState()
     AssertEqual(new VramWriteEntry(0x0040, 0x8ab1c0, 0x4c20), writes.Entries[2], "sky wrapped lower first row");
     AssertEqual(new VramWriteEntry(0x0040, 0x8ab200, 0x4c40), writes.Entries[3], "sky wrapped lower second row");
 
-    // At the cutscene's camera Y=0, the unsigned subtraction produces $FFF0 and Y=$01FE.
-    // The 65C816 consequently reads a word at $88:AF9A, 510 bytes beyond $88:AD9C.
-    // Populate only the two ROM words this fixture needs: declared chunk zero ($B180) and
-    // the actual adjacent instruction bytes interpreted as pointer $ADA6.
-    var bank88Rom = new byte[0x048000];
-    int chunkZeroOffset = SuperMetroidAddressSpace.ToRomOffset(0x88ad9c);
-    bank88Rom[chunkZeroOffset] = 0x80;
-    bank88Rom[chunkZeroOffset + 1] = 0xb1;
-    int wrappedPointerOffset = SuperMetroidAddressSpace.ToRomOffset(0x88af9a);
-    bank88Rom[wrappedPointerOffset] = 0xa6;
-    bank88Rom[wrappedPointerOffset + 1] = 0xad;
-    var topSky = new ScrollingSkyState(new SuperMetroidAddressSpace(bank88Rom));
+    // At camera Y=0, the native indexed read reaches the fixed word at $88:AF9A.
+    // The compiled catalog preserves that top-of-room overread without a ROM bus.
+    var topSky = new ScrollingSkyState();
     var topWrites = new VramWriteQueue();
     topSky.ProcessFrame(layer1YPosition: 0, timeIsFrozen: false, topWrites);
     AssertEqual(new VramWriteEntry(0x0040, 0x8ab526, 0x4fc0), topWrites.Entries[0],
-        "sky Y=0 wrapped ROM pointer read");
+        "sky Y=0 wrapped compiled pointer");
     AssertEqual(new VramWriteEntry(0x0040, 0x8ab900, 0x4bc0), topWrites.Entries[2],
         "sky Y=0 lower row remains in chunk zero");
 
@@ -1429,7 +1414,7 @@ static void VerifyScrollingSkyState()
     AssertEqual(false, sky.HdmaEnabled, "frozen sky terminates HDMA table");
     AssertEqual(tailBeforeFreeze, writes.TailInBytes, "frozen sky queues no rows");
 
-    Console.WriteLine("  Sky: HDMA bands, circular uploads, and the Y=0 ROM overread agree.");
+    Console.WriteLine("  Sky: HDMA bands, circular uploads, and the Y=0 compiled overread agree.");
 }
 
 /// <summary>

@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
@@ -10,7 +11,7 @@ internal static class WrapShotRoomAudit
     {
         foreach (ushort pointer in new[] { RoomHeaderPointers.LandingSite, RoomHeaderPointers.Crocomire, RoomHeaderPointers.GreenBrinstarMainShaft })
         {
-            var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
             var runtime = new SuperMetroidRuntime(bus);
             runtime.InitializeHud(HudSnapshot.CeresDebug);
             runtime.InitializeStartingCeresRoom();
@@ -43,7 +44,7 @@ internal static class WrapShotRoomAudit
                     var bombs = new SamusBombProjectileSystem();
                     var plms = new RoomPlmSystem();
                     plms.LoadRoomPopulation(bus, trial, trial.CreateBackgroundStreamer(0), new SnesVram(),
-                        runtime.ActiveRoom!.State.PlmPointer, new Bank80SystemState(), runtime.ActiveRoom.AreaIndex,
+                        RoomPlmPopulationImporter.Read(bus, runtime.ActiveRoom!.State.PlmPointer), new Bank80SystemState(), runtime.ActiveRoom.AreaIndex,
                         () => samus, () => false);
                     for (int frame = 0; frame < 40; frame++)
                     {

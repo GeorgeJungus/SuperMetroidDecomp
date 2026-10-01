@@ -315,22 +315,9 @@ static void VerifySamusXray()
     foreach ((byte pose, byte[] definition) in poses)
         WritePoseDefinition(bus, pose, definition);
 
-    // The four X-ray poses share retail `$0F,$0F,$0F,$0F,$0F,$FF`. Synthetic one-tick
-    // turn/ordinary lists make the frame-two/timer-one completion seam deterministic while
-    // preserving the byte-indexed command shape expected by the production interpreter.
-    ushort nextStream = 0xc600;
-    foreach ((byte pose, _) in poses)
-    {
-        ushort stream = nextStream;
-        nextStream = unchecked((ushort)(nextStream + 0x10));
-        WriteTestWord(bus, 0x91b010 + pose * 2, stream);
-        bool xrayPose = pose is
-            SamusPoseIds.XrayingStandingRightPose or SamusPoseIds.XrayingStandingLeftPose or
-            SamusPoseIds.XrayingCrouchingRightPose or SamusPoseIds.XrayingCrouchingLeftPose;
-        bus.WriteBytes(
-            0x910000 | stream,
-            xrayPose ? [0x0f, 0x0f, 0x0f, 0x0f, 0x0f, 0xff] : [0x01, 0x01, 0x01, 0xff]);
-    }
+    // Animation pointers and delays are compiled cartridge mechanics. In particular,
+    // pose $25 uses three two-tick frames; fake-bus writes to $91:B010 no longer
+    // override its native frame-two/timer-one X-ray completion gate.
 
     // `$9B:A3C0` contains widening colors 3BE0/5FF0/7FFF and full-beam colors
     // 43FF/2F5A/1AB5. The normal-palette pointer is deliberately synthetic so teardown's
@@ -465,7 +452,7 @@ static void VerifySamusXray()
         "upper-clamped angle selects looking-up art");
 
     // Start a turn while the dedicated handler owns input. `$0100-angle` mirrors ten to
-    // F6, pose `$25` supplies type `$0E`, and two one-tick animation advances reach the
+    // F6, pose `$25` supplies type `$0E`, and five native animation ticks reach the
     // exact frame-two/timer-one completion gate before `$D6` is installed.
     standing.PoseHistory.PreviousPose = standing.Pose;
     standing.PoseHistory.PreviousDirectionAndMovement = 0x0008;
@@ -485,8 +472,8 @@ static void VerifySamusXray()
     AssertEqual(0xf6, standing.Xray.Angle.TableIndex, "X-ray turn mirrors angle");
     AssertTrue(standing.Xray.StepMovement(bus, standing) is null,
         "X-ray movement is RTS during type-E turn");
-    standing.AnimateNoFx(bus);
-    standing.AnimateNoFx(bus);
+    for (int tick = 0; tick < 5; tick++)
+        standing.AnimateNoFx(bus);
     AssertEqual(2, standing.AnimationFrame, "X-ray turn reaches frame two");
     AssertEqual(1, standing.AnimationFrameTimer, "X-ray turn reaches timer one");
     XrayPoseInputResult completedTurn = standing.Xray.HandlePoseInput(bus, standing, 0);
@@ -558,6 +545,51 @@ static void VerifySamusXray()
     AssertEqual(2, crouched.PoseHistory.PreviousPose, "X-ray release publishes standing pose");
     AssertEqual(4, crouched.PoseHistory.PreviousDirectionAndMovement, "X-ray release publishes standing metadata");
 
+    // Native movie `x-mode max upward jump speed store.smv`, frame 522, executes
+    // `$91:E16D` while hit-expiry command one wins UpdateSamusPose over X-Ray's special
+    // command five. WRAM retains ordinary pose `$0A` and normal handlers, but `$0A78`
+    // becomes one and `$198D/$1C23/$1E79/$1EF1` all lose their enable high bit. Preserve
+    // that ownership split rather than cancelling the complete X-Ray setup with its pose.
+    var interrupted = new SamusState
+    {
+        Pose = SamusPoseIds.FacingLeftNormalPose,
+        XPosition = 0x0174,
+        YPosition = 0x028b,
+    };
+    interrupted.RefreshCollisionRadii(bus);
+    interrupted.InitializeAnimation(bus);
+    AssertTrue(interrupted.Xray.TryBegin(
+        bus,
+        interrupted,
+        previousMovementType: SamusMovementType.Standing,
+        deferActivation: true),
+        "X-Mode fixture admits deferred left-facing X-Ray setup");
+    AssertTrue(interrupted.Xray.IsActive && !interrupted.Xray.OwnsSamusControl,
+        "deferred setup starts beam ownership before pose-command arbitration");
+    AssertEqual(XraySuspendedSubsystems.All, interrupted.Xray.SuspendedSubsystems,
+        "deferred setup immediately disables all four native subsystems");
+    AssertEqual(SnesAngle.ThreeQuarterTurn.TableIndex, interrupted.Xray.Angle.TableIndex,
+        "deferred left-facing setup publishes native angle C0");
+    AssertEqual(SamusSpecialPaletteType.None, interrupted.Xray.SpecialPaletteKind,
+        "deferred setup does not install command-five palette ownership early");
+    AssertTrue(!interrupted.Xray.ActivationSoundRequested,
+        "deferred setup does not queue command-five activation sound early");
+
+    interrupted.Pose = SamusPoseIds.MovingLeftNormalPose;
+    AssertTrue(!interrupted.Xray.CommitPendingActivation(bus, interrupted, superseded: true),
+        "higher-priority hit expiry suppresses only X-Ray's Samus command");
+    AssertEqual(SamusPoseIds.MovingLeftNormalPose, interrupted.Pose,
+        "interrupted X-Mode retains native winning ordinary pose");
+    AssertTrue(interrupted.Xray.IsActive && interrupted.Xray.TimeIsFrozen,
+        "interrupted X-Mode retains beam lifecycle and frozen time");
+    AssertTrue(!interrupted.Xray.OwnsSamusControl,
+        "interrupted X-Mode retains normal Samus handler ownership");
+    AssertEqual(1, interrupted.Xray.SetupStage,
+        "interrupted X-Mode retains first HDMA setup stage");
+    interrupted.Xray.StepBeam(bus, interrupted, (ushort)SnesButton.B);
+    AssertEqual(2, interrupted.Xray.SetupStage,
+        "interrupted X-Mode continues the independent beam setup program");
+
     // Admission failures are kept independent so no broad host-side `grounded` boolean can
     // accidentally replace the native previous/current type, landing, velocity, and rare
     // five-bomb conjunction checks.
@@ -603,7 +635,7 @@ static void VerifySamusXray()
         "X-ray preserves five-bomb cooldown/divisor rejection");
 
     Console.WriteLine(
-        "  X-ray: admission, poses, turns, ROM-tangent window, half color math, visor palette, teardown, and stand-up glitch agree.");
+        "  X-ray: admission, interrupted X-Mode ownership, poses, turns, ROM-tangent window, half color math, visor palette, teardown, and stand-up glitch agree.");
 }
 
 /// <summary>
@@ -658,7 +690,7 @@ static void VerifySamusDeathSequence()
 
     // Interleaved timer/palette bytes at `$9B:B823`: index zero uses 21/palette zero,
     // indices one through eight use 6/2,3/3,4/4,5/5,5/6,6/7,6/8,80/9.
-    bus.WriteBytes(0x9bb823,
+    bus.WriteBytes(SamusDeathExplosionTimingDefinitions.NativeFirstTimerAddress,
         [0x15, 0x00, 0x06, 0x02, 0x03, 0x03, 0x04, 0x04, 0x05, 0x05,
          0x05, 0x06, 0x06, 0x07, 0x06, 0x08, 0x50, 0x09]);
     ushort[] shades =
@@ -669,20 +701,21 @@ static void VerifySamusDeathSequence()
     ];
     WriteTestWords(bus, 0x9bb835, shades);
 
+    var guardedBus = new SamusDeathExplosionTimingReadGuard(bus);
     var samus = new SamusState
     {
         Pose = SamusPoseIds.FacingRightNormalPose,
         XPosition = 0x0480,
         YPosition = 0x04c0,
     };
-    samus.RefreshCollisionRadii(bus);
-    samus.InitializeAnimation(bus);
+    samus.RefreshCollisionRadii(guardedBus);
+    samus.InitializeAnimation(guardedBus);
     samus.PoseHistory.PreviousPose = samus.Pose;
     samus.PoseHistory.PreviousDirectionAndMovement = 8;
     samus.PoseHistory.LastDifferentPose = SamusPoseIds.SpinJumpLeftPose;
     samus.PoseHistory.LastDifferentDirectionAndMovement = 0x0304;
     SamusDeathSequenceStartResult start = samus.DeathSequence.Begin(
-        bus,
+        guardedBus,
         samus,
         layer1X: 0x03e0,
         layer1Y: 0x0400);
@@ -703,7 +736,7 @@ static void VerifySamusDeathSequence()
     var writes = new VramWriteQueue();
     SamusDeathSequenceStepResult step = default;
     for (int call = 1; call <= 16; call++)
-        step = samus.DeathSequence.Step(bus, samus, cgram, writes);
+        step = samus.DeathSequence.Step(guardedBus, samus, cgram, writes);
     AssertEqual(SamusDeathSequencePhase.Flashing, samus.DeathSequence.Phase,
         "sixteen preflash calls enter flashing");
     AssertEqual(5, samus.AnimationFrame, "unmorphed death frame loops at five");
@@ -713,7 +746,7 @@ static void VerifySamusDeathSequence()
     // queues segment four at `$6000`, resets the explosion state, immediately decrements
     // 21 to 20, and draws right-facing spritemap `$81C`.
     for (int call = 1; call <= 60; call++)
-        step = samus.DeathSequence.Step(bus, samus, cgram, writes);
+        step = samus.DeathSequence.Step(guardedBus, samus, cgram, writes);
     AssertEqual(SamusDeathSequencePhase.SuitExplosion, samus.DeathSequence.Phase,
         "60 flashing calls enter suit explosion");
     AssertEqual(5, writes.Entries.Count, "death queues exactly five tile segments");
@@ -749,7 +782,7 @@ static void VerifySamusDeathSequence()
     int explosionCalls = 0;
     while (samus.DeathSequence.Phase != SamusDeathSequencePhase.Complete)
     {
-        step = samus.DeathSequence.Step(bus, samus, cgram, writes);
+        step = samus.DeathSequence.Step(guardedBus, samus, cgram, writes);
         explosionCalls++;
         AssertTrue(explosionCalls <= 135, "death explosion terminates on native timer sum");
     }
@@ -766,6 +799,8 @@ static void VerifySamusDeathSequence()
         "whiteout preserves final Samus suit palette nine");
     AssertEqual(0x0520, cgram.Colors[240],
         "whiteout preserves final suitless palette nine");
+    AssertEqual(0, guardedBus.ForbiddenReadAttempts,
+        "production death sequence performs no explosion-timer ROM reads");
 
     // Morph Ball begins frame one and uses left pose `$D8`; spin jumping still starts frame
     // five but uniquely requests library-one sound `$32` before pose replacement.
@@ -775,12 +810,12 @@ static void VerifySamusDeathSequence()
         XPosition = 64,
         YPosition = 80,
     };
-    morphedLeft.RefreshCollisionRadii(bus);
-    morphedLeft.InitializeAnimation(bus);
+    morphedLeft.RefreshCollisionRadii(guardedBus);
+    morphedLeft.InitializeAnimation(guardedBus);
     morphedLeft.PoseHistory.PreviousPose = morphedLeft.Pose;
     morphedLeft.PoseHistory.PreviousDirectionAndMovement = 0x0404;
     SamusDeathSequenceStartResult morphStart = morphedLeft.DeathSequence.Begin(
-        bus, morphedLeft, layer1X: 0, layer1Y: 0);
+        guardedBus, morphedLeft, layer1X: 0, layer1Y: 0);
     AssertEqual(0xd8, morphStart.DeathPose, "left Morph death selects D8");
     AssertEqual(SamusPoseIds.MorphBallGroundLeftPose, morphedLeft.PoseHistory.LastDifferentPose, "left death shifts prior pose");
     AssertEqual(0x0404, morphedLeft.PoseHistory.LastDifferentDirectionAndMovement, "left death shifts prior metadata");
@@ -790,10 +825,10 @@ static void VerifySamusDeathSequence()
     AssertEqual(1, morphStart.InitialFrame, "Morph death begins unmorph frame one");
 
     var spinning = new SamusState { Pose = SamusPoseIds.SpinJumpRightPose };
-    spinning.RefreshCollisionRadii(bus);
-    spinning.InitializeAnimation(bus);
+    spinning.RefreshCollisionRadii(guardedBus);
+    spinning.InitializeAnimation(guardedBus);
     SamusDeathSequenceStartResult spinStart = spinning.DeathSequence.Begin(
-        bus, spinning, layer1X: 0, layer1Y: 0);
+        guardedBus, spinning, layer1X: 0, layer1Y: 0);
     AssertTrue(spinStart.SpinJumpSoundRequested, "spin death requests sound $32");
     AssertTrue(spinning.DeathSequence.ConsumeSpinJumpSoundRequest(),
         "spin-death sound is consumable exactly once");
@@ -802,7 +837,8 @@ static void VerifySamusDeathSequence()
     AssertEqual(5, spinStart.InitialFrame, "spin death begins unmorphed frame five");
 
     Console.WriteLine(
-        "  Samus death: D7/D8 selection, unmorph art, five VRAM segments, flash palettes, whiteout, and nine explosion frames agree.");
+        "  Samus death: D7/D8 selection, unmorph art, five VRAM segments, flash palettes, " +
+        "whiteout, and nine explosion frames agree without timer-ROM reads.");
 }
 
 /// <summary>

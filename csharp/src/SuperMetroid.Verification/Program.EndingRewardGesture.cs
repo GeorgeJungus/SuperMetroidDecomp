@@ -6,11 +6,13 @@ internal static partial class Program
 {
     private static void VerifyEndingRewardGesture()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        VerifyEndingRewardActorDefinitions(bus);
         VerifyEndingPostShot(bus);
         VerifyEndingLogo(bus);
         VerifyEndingCloudMotion();
-        var graphicsUpload = new EndingRewardGraphicsUpload(bus);
+        var uploadBus = new EndingRewardUploadDefinitionReadGuard(bus);
+        var graphicsUpload = new EndingRewardGraphicsUpload(uploadBus);
         var graphicsVram = new SnesVram();
         byte[] expectedGraphics = RomDataReader.Decompress(bus,
             EndingCreditsRomData.Assets.PostCreditsMode7Characters,
@@ -18,6 +20,14 @@ internal static partial class Program
         graphicsVram.LoadBytes(0, Enumerable.Repeat((byte)0xa5, SnesVram.ByteCount).ToArray());
         for (int chunk = 0; chunk < 16; chunk++)
         {
+            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+                    EndingRewardGraphicsUploadDefinitions.SourceTable + chunk * sizeof(ushort)),
+                EndingRewardGraphicsUploadDefinitions.SourceWord(chunk),
+                $"reward graphics source address {chunk} matches pinned cartridge");
+            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+                    EndingRewardGraphicsUploadDefinitions.DestinationTable + chunk * sizeof(ushort)),
+                EndingRewardGraphicsUploadDefinitions.DestinationWord(chunk),
+                $"reward graphics destination address {chunk} matches pinned cartridge");
             graphicsUpload.Upload(graphicsVram, chunk);
             int uploadedBytes = (chunk + 1) * 2048;
             AssertTrue(graphicsVram.Bytes[..uploadedBytes].SequenceEqual(expectedGraphics.AsSpan(0, uploadedBytes)),
@@ -25,9 +35,18 @@ internal static partial class Program
             AssertTrue(graphicsVram.Bytes[uploadedBytes..].ToArray().All(value => value == 0xa5),
                 "reward graphics upload preserves pending chunks and the shooting OBJ sheet");
         }
+        AssertEqual(0, uploadBus.ForbiddenReadAttempts,
+            "reward icon upload no longer rereads either native address table");
+        AssertThrows<ArgumentOutOfRangeException>(
+            () => EndingRewardGraphicsUploadDefinitions.SourceWord(16),
+            "reward icon source rejects the seventeenth transfer");
+        AssertThrows<ArgumentOutOfRangeException>(
+            () => EndingRewardGraphicsUploadDefinitions.DestinationWord(-1),
+            "reward icon destination rejects a negative transfer");
+        var rewardBus = new EndingRewardDefinitionReadGuard(bus);
         foreach (EndingReward reward in Enum.GetValues<EndingReward>())
         {
-            var gesture = new EndingRewardGesture(bus, reward);
+            var gesture = new EndingRewardGesture(rewardBus, reward);
             var maps = new HashSet<string>();
             int calls = 0;
             while (!gesture.JumpRequested && calls < 1000)
@@ -43,7 +62,7 @@ internal static partial class Program
                 "native ED2D/EDD3 gesture durations before jump spawn");
             Console.WriteLine($"  {reward}: {calls} gesture frames, {maps.Count} OAM poses, native jump handoff.");
             var uploads = new List<int>();
-            var jump = new EndingRewardJump(bus, reward, uploads.Add);
+            var jump = new EndingRewardJump(rewardBus, reward, uploads.Add);
             bool switched = false, firstMotion = false;
             int minimumY = jump.BodyY;
             int jumpCalls = 0;
@@ -68,6 +87,90 @@ internal static partial class Program
             AssertEqual((short)136, jump.BodyY, "native reward landing center");
             AssertTrue(uploads.SequenceEqual(Enumerable.Range(0, 16)), "landing publishes all sixteen native graphics queue entries exactly once");
             Console.WriteLine($"  {reward}: jump/landing {jumpCalls} frames, apex {minimumY}, 16 uploads, shot request.");
+        }
+        AssertEqual(0, rewardBus.ForbiddenReadAttempts,
+            "ending reward actors never reread compiled definition records");
+    }
+
+    private sealed class EndingRewardUploadDefinitionReadGuard(ISnesAddressSpace source) :
+        ISnesAddressSpace, IImportCartridgeSource
+    {
+        public int ForbiddenReadAttempts { get; private set; }
+
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
+        public byte ReadByte(int address)
+        {
+            if (address >= EndingRewardGraphicsUploadDefinitions.SourceTable &&
+                address < EndingRewardGraphicsUploadDefinitions.DestinationTable +
+                EndingRewardJumpDefinitions.UploadCount * sizeof(ushort))
+            {
+                ForbiddenReadAttempts++;
+                throw new InvalidOperationException(
+                    $"Reward icon upload reread address-table byte ${address:X6}.");
+            }
+            return source.ReadByte(address);
+        }
+
+        public void WriteByte(int address, byte value) => source.WriteByte(address, value);
+    }
+
+    private static void VerifyEndingRewardActorDefinitions(ISnesAddressSpace bus)
+    {
+        static ushort ReadWord(ISnesAddressSpace source, int address) => unchecked((ushort)(
+            source.ReadByte(address) | source.ReadByte(address + 1) << 8));
+
+        foreach (ushort pointer in EndingRewardActorDefinitions.KnownDefinitions)
+        {
+            EndingRewardActorDefinition actual = EndingRewardActorDefinitions.Get(pointer);
+            int address = EndingRewardActorDefinitions.NativeDefinitionBank | pointer;
+            AssertEqual(ReadWord(bus, address), actual.Initialization,
+                $"reward actor $8B:{pointer:X4} initialization callback");
+            AssertEqual(ReadWord(bus, address + 2), actual.PreInstruction,
+                $"reward actor $8B:{pointer:X4} pre-instruction callback");
+            AssertEqual(ReadWord(bus, address + 4), actual.InstructionList,
+                $"reward actor $8B:{pointer:X4} initial instruction list");
+        }
+
+        AssertThrows<InvalidDataException>(
+            () => EndingRewardActorDefinitions.Get(0),
+            "unknown reward actor definition");
+        Console.WriteLine(
+            "  Reward definitions: thirty native callback/list words match the compiled catalog.");
+    }
+
+    private sealed class EndingRewardDefinitionReadGuard(ISnesAddressSpace source) :
+        ISnesAddressSpace, IImportCartridgeSource
+    {
+        private static readonly HashSet<int> Forbidden = CreateForbidden();
+
+        public int ForbiddenReadAttempts { get; private set; }
+
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
+        public byte ReadByte(int address)
+        {
+            if (Forbidden.Contains(address))
+            {
+                ForbiddenReadAttempts++;
+                throw new InvalidOperationException(
+                    $"Ending reward actor reread definition byte ${address:X6}.");
+            }
+            return source.ReadByte(address);
+        }
+
+        public void WriteByte(int address, byte value) => source.WriteByte(address, value);
+
+        private static HashSet<int> CreateForbidden()
+        {
+            var result = new HashSet<int>();
+            foreach (ushort pointer in EndingRewardActorDefinitions.KnownDefinitions)
+            {
+                int address = EndingRewardActorDefinitions.NativeDefinitionBank | pointer;
+                for (int offset = 0; offset < 3 * sizeof(ushort); offset++)
+                    result.Add(address + offset);
+            }
+            return result;
         }
     }
 }

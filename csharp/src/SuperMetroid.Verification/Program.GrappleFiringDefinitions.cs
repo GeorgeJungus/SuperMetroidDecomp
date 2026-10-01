@@ -10,27 +10,35 @@ internal static partial class Program
         short Word(int address) => unchecked((short)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8));
         var refresh = typeof(SamusGrappleMovement).GetMethod("RefreshFiringDrawOrigins", BindingFlags.NonPublic | BindingFlags.Static)!
             .CreateDelegate<Action<ISnesAddressSpace, SamusState, SamusGrappleState>>();
-        var readOrigin = typeof(SamusGrappleMovement).GetMethod("ReadFiringOrigin", BindingFlags.NonPublic | BindingFlags.Static)!
-            .CreateDelegate<Func<ISnesAddressSpace, byte, bool, (short X, short Y)>>();
         var connect = typeof(SamusGrappleMovement).GetMethod("ConnectAcceptedFiring", BindingFlags.NonPublic | BindingFlags.Static)!
             .CreateDelegate<Func<ISnesAddressSpace, SamusState, SamusGrappleState, ushort, ushort, bool, bool, GrappleMovementResult>>();
         var bus = new GrappleFiringReadGuard(rom);
         var samus = new SamusState { Pose = SamusPoseIds.FacingRightNormalPose };
         var grapple = samus.Grapple;
+        // Exercise each compiled movement family with a real pose instead of rewriting
+        // the immutable movement byte of standing pose $01.
+        byte[] movementPoses = Enumerable.Range(0, 253).GroupBy(pose =>
+            rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 1))
+            .OrderBy(group => group.Key).Select(group => (byte)group.First()).ToArray();
         for (byte direction = 0; direction < 10; direction++)
         {
+            byte[] aimingPoses = Enumerable.Range(0, 253).Where(pose =>
+                rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction &&
+                pose is not (SamusPoseIds.DraygonGrabbedMovingLeftPose or SamusPoseIds.DraygonGrabbedMovingRightPose))
+                .Select(pose => (byte)pose).ToArray();
             int offset = direction * 2;
             short vx = Word(0x9bc0db + offset), vy = Word(0x9bc0ef + offset);
             ushort angle = unchecked((ushort)Word(0x9bc104 + offset));
             AssertEqual((vx, vy, angle), GrappleFiringDefinitions.Launch(direction), "Native Grapple launch words");
             for (int raw = 0; raw <= ushort.MaxValue; raw++)
             {
-                // Covers every valid movement type and signed graphics-Y byte, and every X/Y
-                // position word. Only native type one selects running hand offsets.
-                bus.Movement = (byte)((raw >> 8) % 28);
+                // Use actual authored aim/movement combinations while sweeping every
+                // signed graphics-Y byte and X/Y position word.
+                samus.Pose = bus.SourcePose = aimingPoses[(raw >> 8) % aimingPoses.Length];
+                byte movement = rom.ReadByte(SamusMovementRomData.Poses.Definitions + samus.Pose * 8 + 1);
                 bus.GraphicsY = (byte)raw;
                 bus.Direction = direction;
-                bool running = bus.Movement == 1;
+                bool running = movement == 1;
                 short x = Word((running ? 0x9bc172 : 0x9bc122) + offset);
                 short y = Word((running ? 0x9bc186 : 0x9bc136) + offset);
                 int correctedY = y - rom.ReadByte(0x91b629 + samus.Pose * 8 + 4);
@@ -71,7 +79,10 @@ internal static partial class Program
         for (byte direction = 0; direction < 10; direction++)
         {
             bus.ReplaceFlare = replaceFlare;
-            bus.Movement = 0; bus.GraphicsY = 0; bus.Direction = direction;
+            samus.Pose = bus.SourcePose = (byte)Enumerable.Range(0, 253).First(pose =>
+                rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction &&
+                rom.ReadByte(SamusMovementRomData.Poses.Definitions + pose * 8 + 1) != 1);
+            bus.GraphicsY = 0; bus.Direction = direction;
             samus.XPosition = samus.YPosition = 512;
             grapple.Phase = GrapplePhase.Inactive;
             samus.LiquidPhysics.BeginFrameSoundRequests();
@@ -86,7 +97,7 @@ internal static partial class Program
                 AssertEqual(dx, grapple.EndpointXOffsetFixed, "Native extension X trajectory");
                 AssertEqual(dy, grapple.EndpointYOffsetFixed, "Native extension Y trajectory");
                 AssertEqual(unchecked((ushort)(512 + Word(0x9bc122 + direction * 2) + (dx >> 16))), grapple.AnchorX, "Native endpoint X");
-                AssertEqual(unchecked((ushort)(512 + Word(0x9bc136 + direction * 2) - 6 + (dy >> 16))), grapple.AnchorY, "Native endpoint Y with standing physical correction");
+                AssertEqual(unchecked((ushort)(512 + Word(0x9bc136 + direction * 2) - rom.ReadByte(SamusMovementRomData.Poses.Definitions + samus.Pose * 8 + 4) + (dy >> 16))), grapple.AnchorY, "Native endpoint Y with authored physical correction");
             }
         }
         bus.ReplaceFlare = false;
@@ -117,8 +128,8 @@ internal static partial class Program
         for (byte direction = 0; direction < 10; direction++)
         foreach (ushort coordinate in new ushort[] { 0, 512, ushort.MaxValue })
         {
-            samus.Pose = SamusPoseIds.FacingRightNormalPose;
-            bus.Movement = movement; bus.Direction = direction; bus.GraphicsY = 127;
+            samus.Pose = bus.SourcePose = movementPoses[movement];
+            bus.Direction = direction; bus.GraphicsY = 127;
             samus.XPosition = coordinate; samus.YPosition = coordinate;
             samus.Kinematics.YSpeed = samus.Kinematics.YSubspeed = 0;
             grapple.FireDirection = direction;
@@ -134,32 +145,43 @@ internal static partial class Program
         }
         AssertEqual(54, locked, "All six locked directions in three source movement families at three boundaries");
         foreach (bool running in new[] { false, true })
-        for (int direction = 0; direction <= byte.MaxValue; direction++)
+        for (byte direction = 0; direction < 10; direction++)
         {
-            bus.ForbidMechanics = direction < 10;
-            AssertEqual(direction < 10, GrappleFiringDefinitions.TryGetOrigin((byte)direction, running, out _), "Authored origin boundary");
             AssertEqual((Word((running ? 0x9bc172 : 0x9bc122) + direction * 2), Word((running ? 0x9bc186 : 0x9bc136) + direction * 2)),
-                readOrigin(bus, (byte)direction, running), "Restored direction preserves non-catalog read");
+                GrappleFiringDefinitions.Origin(direction, running), "Authored physical origin words");
         }
-        Console.WriteLine("Grapple firing definitions: 70 native words, 655360 launch/late-origin cases, 131072 held launches, 200 trajectory frames with flare overrides, 54 locked snaps and all 512 origin selections pass; authored mechanics reads forbidden.");
+        foreach (bool running in new[] { false, true })
+        foreach (byte direction in new byte[] { 10, byte.MaxValue })
+            AssertThrows<InvalidDataException>(
+                () => GrappleFiringDefinitions.Origin(direction, running),
+                "Unknown Grapple origin direction fails instead of reading adjacent ROM");
+        Console.WriteLine("Grapple firing definitions: 70 native words, loud non-catalog origin rejection, 655360 launch/late-origin cases, 131072 held launches, 200 trajectory frames with flare overrides and 54 locked snaps pass; authored mechanics reads forbidden.");
     }
 
-    private sealed class GrappleFiringReadGuard(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class GrappleFiringReadGuard(ISnesAddressSpace source) : ISnesAddressSpace,
+        IImportCartridgeSource, ISnesMutableMemory
     {
-        public byte Movement, GraphicsY, Direction;
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
+        public byte ReadWorkRamByte(int address) =>
+            ((ISnesMutableMemory)source).ReadWorkRamByte(address);
+
+        public byte ReadSaveRamByte(int address) =>
+            ((ISnesMutableMemory)source).ReadSaveRamByte(address);
+
+        public byte GraphicsY, Direction;
         public byte SourcePose = SamusPoseIds.FacingRightNormalPose;
-        public bool ForbidMechanics = true;
         public bool ReplaceFlare;
         public byte ReadByte(int address)
         {
             int pose = SamusMovementRomData.Poses.Definitions + SourcePose * 8;
-            if (address == pose + 1) return Movement;
+            if (address == pose + 1) throw new InvalidOperationException("Compiled pose movement read ROM.");
             if (address == pose + 3) return Direction;
             if (address == pose + 4) return GraphicsY;
             if (ReplaceFlare && (address is >= 0x9bc14a and < 0x9bc172 or >= 0x9bc19a and < 0x9bc1c2))
                 return (address & 1) == 0 ? (byte)0xaa : (byte)0x55;
-            if (ForbidMechanics && (address is >= 0x9bc0db and < 0x9bc103 or >= 0x9bc104 and < 0x9bc118 or
-                >= 0x9bc122 and < 0x9bc14a or >= 0x9bc172 and < 0x9bc19a))
+            if (address is >= 0x9bc0db and < 0x9bc103 or >= 0x9bc104 and < 0x9bc118 or
+                >= 0x9bc122 and < 0x9bc14a or >= 0x9bc172 and < 0x9bc19a)
                 throw new InvalidOperationException($"Compiled Grapple mechanics read ROM ${address:X6}.");
             return source.ReadByte(address);
         }

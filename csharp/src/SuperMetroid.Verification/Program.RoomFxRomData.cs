@@ -37,6 +37,11 @@ internal static partial class Program
 
         VerifyRoomFxRecordSelection();
         VerifyRoomLayer3FxTypes();
+        VerifyAreaAnimatedTileObjectDefinitions();
+        VerifyRoomFxAnimatedTileMechanicsDefinitions();
+        VerifyRoomFxAnimatedTileArtwork();
+        VerifyRoomFxLayer3Tilemaps();
+        VerifyRoomFxPaletteBlends();
         VerifyRetailRoomFxInventory();
         NotSupportedException unknown = AssertThrows<NotSupportedException>(
             () => RoomFxTypes.FromCartridge(0x0e, "constructed FX record $9000"),
@@ -59,30 +64,22 @@ internal static partial class Program
 
     private static void VerifyRoomFxRecordSelection()
     {
-        var bus = new TestAddressSpace();
-        const ushort list = 0x9000;
-        const ushort matchingDoor = 0x8123;
-        WriteTestWord(
-            bus,
-            RoomFxRomData.Banks.RoomDefinitions | list,
-            matchingDoor);
-        WriteTestWord(
-            bus,
-            RoomFxRomData.Banks.RoomDefinitions | (list + RoomFxRomData.Record.ByteCount),
-            0);
-
-        AssertEqual(list, RoomFxRomData.SelectRecord(bus, list, matchingDoor),
+        RoomFxRecordDefinition[] records = RoomFxRecordDefinitions.All.ToArray();
+        var pair = records.Zip(records.Skip(1))
+            .First(pair => pair.First.DoorPointer is not (0 or RoomFxRomData.Record.TerminatorDoorPointer) &&
+                pair.Second.Pointer == pair.First.Pointer + RoomFxRomData.Record.ByteCount &&
+                pair.Second.DoorPointer == 0);
+        ushort list = pair.First.Pointer;
+        ushort matchingDoor = pair.First.DoorPointer;
+        AssertEqual(list, RoomFxRecordDefinitions.Select(list, matchingDoor),
             "door-specific FX record wins");
-        AssertEqual(list + RoomFxRomData.Record.ByteCount,
-            RoomFxRomData.SelectRecord(bus, list, 0x8456),
+        AssertEqual(pair.Second.Pointer,
+            RoomFxRecordDefinitions.Select(list, 0),
             "default FX record follows nonmatching door record");
 
-        const ushort terminatedList = 0x9200;
-        WriteTestWord(
-            bus,
-            RoomFxRomData.Banks.RoomDefinitions | terminatedList,
-            RoomFxRomData.Record.TerminatorDoorPointer);
-        AssertEqual(0, RoomFxRomData.SelectRecord(bus, terminatedList, matchingDoor),
+        ushort terminatedList = records.First(record =>
+            record.DoorPointer == RoomFxRomData.Record.TerminatorDoorPointer).Pointer;
+        AssertEqual(0, RoomFxRecordDefinitions.Select(terminatedList, matchingDoor),
             "FX terminator declines selection");
     }
 
@@ -160,6 +157,7 @@ internal static partial class Program
             (byte)layerBlend);
 
         state.Load(bus, vram, cgram, record, doorPointer: 0, randomNumber: 0);
+        VerifyRoomFxSharedRandomState(bus, vram, cgram, state, record, type);
         AssertEqual(RoomFxRomData.Layer3.ClearTilemapWord,
             vram.ReadWord(RoomFxRomData.Layer3.ClearDestinationWord),
             $"{type} room load clears the first gameplay BG3 FX word");
@@ -364,19 +362,24 @@ internal static partial class Program
         if (objectPointer == 0)
             return;
 
-        ushort listPointer = unchecked((ushort)(0x9a00 + (ushort)type * 0x10));
-        ushort sourcePointer = unchecked((ushort)(0x9c00 + (ushort)type * 0x20));
-        int objectAddress = RoomFxRomData.Banks.AnimatedTiles | objectPointer;
-        WriteTestWord(bus, objectAddress, listPointer);
-        WriteTestWord(bus, objectAddress + 2, 16);
-        WriteTestWord(bus, objectAddress + 4, 0x4008);
-
-        int listAddress = RoomFxRomData.Banks.AnimatedTiles | listPointer;
-        WriteTestWord(bus, listAddress, 4);
-        WriteTestWord(bus, listAddress + 2, sourcePointer);
-        WriteTestWord(bus, listAddress + 4, AnimatedTileInstructionCodes.Goto);
-        WriteTestWord(bus, listAddress + 6, listPointer);
-        for (int row = 0; row < 8; row++)
-            bus.WriteByte(RoomFxRomData.Banks.AnimatedTiles | sourcePointer + row * 2, 0xff);
+        AssertTrue(RoomFxAnimatedTileMechanicsDefinitions.TryResolve(
+                objectPointer, out RoomFxAnimatedTileObjectDefinition definition),
+            $"{type} resolves compiled animated-tile mechanics");
+        for (int frameIndex = 0; frameIndex < definition.Frames.Count; frameIndex++)
+        {
+            RoomFxAnimatedTileFrameDefinition frame = definition.Frames[frameIndex];
+            ushort sourcePointer = unchecked((ushort)(0x9c00 + (ushort)type * 0x100 +
+                frameIndex * definition.TransferByteCount));
+            WriteTestWord(
+                bus,
+                RoomFxRomData.Banks.AnimatedTiles | frame.SourceOperandPointer,
+                sourcePointer);
+            for (int byteIndex = 0; byteIndex < definition.TransferByteCount; byteIndex++)
+            {
+                bus.WriteByte(
+                    RoomFxRomData.Banks.AnimatedTiles | sourcePointer + byteIndex,
+                    0xff);
+            }
+        }
     }
 }

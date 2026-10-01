@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -29,19 +29,20 @@ internal sealed class EndingRewardGesture
         }
     }
 
-    public void Step()
+    public void Step(Func<ushort, ushort>? instructionWord = null)
     {
         if (JumpRequested) throw new InvalidOperationException("Reward gesture handoff must be consumed before advancing again.");
         foreach (IntroDiscoverySprite actor in actors)
-            actor.Step(bus, HandleInstruction);
+            actor.Step(bus, HandleInstruction, instructionWord);
         actors.RemoveAll(actor => !actor.IsActive);
     }
 
-    public OamBuffer Draw()
+    public OamBuffer Draw(EndingRewardSpritePresentation? installedArt = null)
     {
         var oam = new OamBuffer();
         oam.BeginFrame();
-        foreach (IntroDiscoverySprite actor in actors) actor.Draw(bus, oam);
+        foreach (IntroDiscoverySprite actor in actors)
+            actor.Draw(bus, oam, installedArt: installedArt);
         oam.FinalizeFrame();
         return oam;
     }
@@ -64,9 +65,15 @@ internal sealed class EndingRewardGesture
 
     private void Spawn(ushort definition)
     {
-        ushort initialization = RomDataReader.ReadWordFixedBank(bus, IntroCinematicRomData.Banks.CinematicCode | definition);
-        ushort list = RomDataReader.ReadWordFixedBank(bus, IntroCinematicRomData.Banks.CinematicCode | (definition + 4));
-        var (x, y, palette) = EndingRewardActorDefinitions.GetInitialization(initialization);
-        actors.Add(new IntroDiscoverySprite((ushort)x, (ushort)y, (ushort)palette, list));
+        EndingRewardActorDefinition record = EndingRewardActorDefinitions.Get(definition);
+        var (x, y, palette) =
+            EndingRewardActorDefinitions.GetInitialization(record.Initialization);
+        var actor = new IntroDiscoverySprite(
+            (ushort)x,
+            (ushort)y,
+            (ushort)palette,
+            record.InstructionList);
+        actor.PreInstructionPointerForDiscovery(record.PreInstruction);
+        actors.Add(actor);
     }
 }

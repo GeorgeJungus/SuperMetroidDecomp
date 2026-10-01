@@ -20,6 +20,9 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed partial class SamusProjectileSystem
 {
+    /// <summary>Installed timed-frame sprite choices; null retains the cartridge diagnostic path.</summary>
+    [field: NonSerialized]
+    public Assets.ProjectileFrameBindingCatalog? FrameBindings { get; set; }
     /// <summary>Native ordinary-projectile capacity; bombs occupy the other five slots.</summary>
     public const int SlotCount = 5;
 
@@ -30,7 +33,6 @@ public sealed partial class SamusProjectileSystem
     public const int TrailSlotCount = 18;
 
     private const int PoseDirectionOffset = 3;
-    private const int PoseYOffsetOffset = 4;
     // `$93:83FF` is only the pointer-table entry that names the beam-explosion DATA
     // record (`$8679`). KillProjectileInner does not install that address. Its assembly
     // reads the instruction-list pointer stored two bytes into the data record, at
@@ -125,25 +127,32 @@ public sealed partial class SamusProjectileSystem
         ISnesAddressSpace bus,
         SnesVram vram,
         SnesCgram cgram,
-        ushort equippedBeams)
+        ushort equippedBeams,
+        Assets.BeamTileCatalog? artwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(vram);
         ArgumentNullException.ThrowIfNull(cgram);
 
         int beamType = equippedBeams & 0x0fff;
+        LoadBeamTiles(bus, vram, equippedBeams, artwork);
 
-        ushort tilePointer = ReadWord(bus, SamusProjectileRomData.Beams.TilePointers + beamType * 2);
-        vram.ExecuteQueuedWrite(
-            bus,
-            SamusProjectileRomData.Banks.CharacterData | tilePointer,
-            sizeInBytes: 0x0100,
-            encodedDestination: 0x6300);
+        (artwork?.Palettes ?? throw new InvalidOperationException(
+            "Beam palette requires installed artwork."))
+            .LoadTo(cgram, beamType);
+    }
 
-        ushort palettePointer = ReadWord(
-            bus,
-            SamusProjectileRomData.Beams.PalettePointers + beamType * 2);
-        SamusBeamPaletteLoader.Load(bus, cgram, palettePointer);
+    /// <summary>Replays the tile-only half of $90:AC8D after external OBJ artwork is rebound.</summary>
+    public static void LoadBeamTiles(ISnesAddressSpace bus, SnesVram vram,
+        ushort equippedBeams, Assets.BeamTileCatalog? artwork = null)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(vram);
+        int beamType = equippedBeams & 0x0fff;
+        Assets.BeamTileCatalog installed = artwork ?? throw new InvalidOperationException(
+            "Beam tiles require installed artwork.");
+        vram.LoadBytes(Assets.BeamTileAtlasDefinitions.DestinationWord * 2,
+            installed.Resolve(Assets.BeamTileCatalog.AssetFor(beamType)).Span);
     }
 
     /// <summary>
@@ -154,7 +163,9 @@ public sealed partial class SamusProjectileSystem
         ISnesAddressSpace bus,
         VramWriteQueue writes,
         SnesCgram cgram,
-        ushort equippedBeams)
+        ushort equippedBeams,
+        Assets.BeamTileCatalog? artwork = null,
+        Assets.BeamPaletteCatalog? palettes = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(writes);
@@ -162,16 +173,15 @@ public sealed partial class SamusProjectileSystem
 
         int beamType = equippedBeams & 0x0fff;
 
-        ushort tilePointer = ReadWord(bus, SamusProjectileRomData.Beams.TilePointers + beamType * 2);
-        writes.Enqueue(
-            sizeInBytes: 0x0100,
-            sourceAddress: SamusProjectileRomData.Banks.CharacterData | tilePointer,
-            encodedVramDestination: 0x6300);
+        // Preserve the native queue position and seven-byte tail increment. Unsupported
+        // beam combinations retain physical adjacent-table reads used by glitch paths.
+        _ = artwork ?? throw new InvalidOperationException("Beam tiles require installed artwork.");
+        writes.EnqueueAsset(Assets.BeamTileCatalog.AssetFor(beamType),
+            Assets.BeamTileAtlasDefinitions.ByteCount, Assets.BeamTileAtlasDefinitions.DestinationWord);
 
-        ushort palettePointer = ReadWord(
-            bus,
-            SamusProjectileRomData.Beams.PalettePointers + beamType * 2);
-        SamusBeamPaletteLoader.Load(bus, cgram, palettePointer);
+        palettes ??= artwork?.Palettes;
+        (palettes ?? throw new InvalidOperationException("Beam palette requires installed artwork."))
+            .LoadTo(cgram, beamType);
     }
 
     /// <summary>
@@ -212,25 +222,25 @@ public sealed partial class SamusProjectileSystem
             if (chargePaletteActive)
             {
                 bool pseudoScrew = samus.HorizontalSpeed.ContactDamageIndex == 4;
-                int pointerTable = pseudoScrew
-                    ? SamusProjectileRomData.Palettes.PseudoScrewPointers
-                    : SamusProjectileRomData.Palettes.BeamChargePointers;
                 ushort suitOffset = GetSuitPaletteOffset(samus.EquippedItems);
 
-                // The first lookup selects one of the three suit-specific six-word lists
-                // in bank $91. The second produces a bank-$9B, sixteen-color palette.
-                // `$0B62` is kept as a byte offset because that is what the native ADC uses.
-                ushort listPointer = ReadWord(bus, pointerTable + suitOffset);
-                int listEntryAddress = SamusProjectileRomData.Banks.Pose |
-                    unchecked((ushort)(listPointer + SamusChargePaletteIndex));
-                ushort palettePointer = ReadWord(bus, listEntryAddress);
-                cgram.LoadFromBus(
-                    bus,
-                    SamusProjectileRomData.Banks.PaletteAndTrailData | palettePointer,
-                    colorCount: SamusProjectileRomData.Palettes.ColorCount,
-                    destinationIndex: SamusProjectileRomData.Palettes.SamusCgramIndex);
-
+                // The installed path compiles the two pointer levels for bounded native
+                // offsets. Restored non-catalog offsets still execute both indirect reads.
+                ushort palettePointer = 0;
+                bool catalogued = samus.ChargeColors is not null &&
+                    (pseudoScrew
+                        ? SamusChargePalettePointerDefinitions.TryPseudoScrew(
+                            suitOffset, SamusChargePaletteIndex, out palettePointer)
+                        : SamusChargePalettePointerDefinitions.TryChargedBeam(
+                            suitOffset, SamusChargePaletteIndex, out palettePointer));
+                if (!catalogued)
+                    throw new InvalidDataException(
+                        $"Charge palette offset {SamusChargePaletteIndex} is not compiled.");
                 int paletteIndex = SamusChargePaletteIndex / 2;
+                (samus.ChargeColors ?? throw new InvalidOperationException(
+                    "Charge palette requires installed colors."))
+                    .ApplyCharge(cgram, pseudoScrew, suitOffset / 2, paletteIndex);
+
                 SamusChargePaletteIndex = SamusChargePaletteIndex >= 10
                     ? (ushort)0
                     : unchecked((ushort)(SamusChargePaletteIndex + 2));
@@ -273,7 +283,7 @@ public sealed partial class SamusProjectileSystem
             ChargedShotGlowTimer = unchecked((ushort)(ChargedShotGlowTimer - 1));
             if (ChargedShotGlowTimer == 0)
             {
-                ushort normalPointer = LoadNormalSuitPalette(bus, cgram, samus.EquippedItems);
+                ushort normalPointer = LoadNormalSuitPalette(bus, cgram, samus);
                 LastBeamChargePaletteStep = new(
                     SamusBeamChargePaletteAction.RestoredNormalSuit,
                     timerBefore,
@@ -319,7 +329,7 @@ public sealed partial class SamusProjectileSystem
             // `$91:D7C1` branches before DEC at `$D7CB`. Native explicitly zeroes the
             // already-`$8000` timer and returns carry so `$D717` performs the suit copy.
             ChargedShotGlowTimer = 0;
-            ushort normalPointer = LoadNormalSuitPalette(bus, cgram, samus.EquippedItems);
+            ushort normalPointer = LoadNormalSuitPalette(bus, cgram, samus);
             LastBeamChargePaletteStep = new(
                 SamusBeamChargePaletteAction.RestoredNormalSuit,
                 timerBefore,
@@ -329,15 +339,15 @@ public sealed partial class SamusProjectileSystem
             return LastBeamChargePaletteStep;
         }
 
-        ushort hyperPointer = ReadWord(
-            bus,
-            SamusProjectileRomData.Palettes.HyperBeamShotPointers + tableOffset);
-        cgram.LoadFromBus(
-            bus,
-            SamusProjectileRomData.Banks.PaletteAndTrailData | hyperPointer,
-            colorCount: SamusProjectileRomData.Palettes.ColorCount,
-            destinationIndex: SamusProjectileRomData.Palettes.SamusCgramIndex);
+        ushort hyperPointer = 0;
+        bool cataloguedHyper = samus.ChargeColors is not null &&
+            SamusChargePalettePointerDefinitions.TryHyperShot(tableOffset, out hyperPointer);
+        if (!cataloguedHyper)
+            throw new InvalidDataException($"Hyper Beam palette offset {tableOffset} is not compiled.");
         int hyperPaletteIndex = (0x14 - tableOffset) / 2;
+        (samus.ChargeColors ?? throw new InvalidOperationException(
+            "Hyper Beam palette requires installed colors."))
+            .ApplyHyper(cgram, hyperPaletteIndex);
         ChargedShotGlowTimer = unchecked((ushort)(ChargedShotGlowTimer - 1));
         LastBeamChargePaletteStep = new(
             SamusBeamChargePaletteAction.HyperPalette,
@@ -402,7 +412,7 @@ public sealed partial class SamusProjectileSystem
         // Posture-transition dispatch preserves the carried charge during morph art;
         // ordinary crouch/stand transitions still run their native beam producer.
         bool preservesPostureCharge = hudHandler == SamusHudRomData.TransitionHandler &&
-            !SamusHudInput.PostureTransitionAdmitsWeapons(bus, samus.Pose,
+            !SamusHudInput.PostureTransitionAdmitsWeapons(samus.Pose,
                 grappleActive: samus.Grapple.Phase != GrapplePhase.Inactive);
         if (projectileProducerEnabled && !preservesJumpHandlerCharge && !preservesTurnCharge && !preservesPostureCharge && !SamusState.IsForwardFacingPose(samus.Pose) &&
             !SamusState.IsStableBallPose(samus.Pose))
@@ -444,6 +454,7 @@ public sealed partial class SamusProjectileSystem
             _slots[initialCollisionSlot].PackedType.IsFamily(
                 SamusProjectileFamily.BeamExplosion);
         bool projectileDeleted = false;
+        bool persistentMemoryCorrupted = false;
         List<SamusSoundRequest>? comboSounds = null;
 
         LastFiredProjectileSnapshot = firedSlot is { } newSlot
@@ -538,6 +549,44 @@ public sealed partial class SamusProjectileSystem
             {
                 RunSuperMissileLinkPreInstruction(slot);
             }
+            else if (slot.PreInstruction == SamusProjectilePreInstruction.SpacetimePaletteCopyTail)
+            {
+                persistentMemoryCorrupted |= RunSpacetimePaletteCopyTail(bus, slot);
+            }
+            else if (slot.PreInstruction == SamusProjectilePreInstruction.ChainsawWindowStoreThenPowerBomb)
+            {
+                RunChainsawWindowStoreThenPowerBombPreInstruction(
+                    level,
+                    samus,
+                    slot,
+                    sharedProjectiles,
+                    roomPlms);
+                projectileDeleted |= !slot.IsActive;
+            }
+            else if (slot.PreInstruction ==
+                SamusProjectilePreInstruction.ChargedChainsawLowWramExecution)
+            {
+                // Charged combination thirteen does not point at ROM code. Its table
+                // overrun stores $0A0A, so native JSR enters the low-WRAM mirror and begins
+                // decoding the cached previous-Super-Missile word as opcodes. This semantic
+                // port cannot execute arbitrary mutable data as 65C816 code; fail at the
+                // same callback-dispatch seam instead of silently substituting Wave motion.
+                throw new NotSupportedException(
+                    "Charged Chainsaw callback $90:0A0A enters mutable low WRAM at " +
+                    "$7E:0A0A; arbitrary data-as-65C816 execution is not translated.");
+            }
+            else if (slot.PreInstruction ==
+                SamusProjectilePreInstruction.MurderBeamMisalignedExecution)
+            {
+                // Safe left-facing Murder Beam has instruction pointer zero and never
+                // enters HandleProjectile. Other directions retain an instruction list;
+                // the overread callback then jumps into unrelated bank-$90 code and the
+                // cartridge stops making forward progress. Keep that unsafe execution
+                // explicit instead of silently substituting ordinary beam motion.
+                throw new NotSupportedException(
+                    "Unsafe Murder Beam callback $90:A4AA enters unrelated bank-$90 " +
+                    "execution; only the cartridge-safe left-facing zero-list shot is translated.");
+            }
 
             // Kill_Projectile replaces rather than clears a live beam. Consequently the
             // explosion's first bank-$93 record is selected in this same handler pass.
@@ -554,7 +603,8 @@ public sealed partial class SamusProjectileSystem
             collisionStartedExplosion,
             projectileDeleted,
             comboSounds?.ToArray(),
-            soundSuppressedAtProduction);
+            soundSuppressedAtProduction,
+            persistentMemoryCorrupted);
         return LastFrameResult;
     }
 
@@ -567,7 +617,9 @@ public sealed partial class SamusProjectileSystem
         SamusState samus,
         ushort layer1X,
         ushort layer1Y,
-        SamusMode7Transform? mode7Transform = null)
+        SamusMode7Transform? mode7Transform = null,
+        Assets.ChargeFlarePlacementCatalog? placement = null,
+        Assets.ChargeFlareSpriteCatalog? compositions = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
@@ -602,7 +654,7 @@ public sealed partial class SamusProjectileSystem
                 }
 
                 DrawFlareComponent(
-                    bus, oam, samus, layer1X, layer1Y, component, mode7Transform);
+                    bus, oam, samus, layer1X, layer1Y, component, mode7Transform, placement, compositions);
             }
             return;
         }
@@ -622,9 +674,9 @@ public sealed partial class SamusProjectileSystem
         int componentCount = FlareCounter < 30 ? 1 : 3;
         for (int component = 0; component < componentCount; component++)
         {
-            AdvanceFlareComponent(bus, component);
+            AdvanceFlareComponent(component);
             DrawFlareComponent(
-                bus, oam, samus, layer1X, layer1Y, component, mode7Transform);
+                bus, oam, samus, layer1X, layer1Y, component, mode7Transform, placement, compositions);
         }
     }
 
@@ -634,7 +686,8 @@ public sealed partial class SamusProjectileSystem
         OamBuffer oam,
         ushort layer1X,
         ushort layer1Y,
-        ushort nmiFrameCounter)
+        ushort nmiFrameCounter,
+        Assets.ProjectileSpriteCatalog? compositions = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
@@ -668,7 +721,7 @@ public sealed partial class SamusProjectileSystem
             // cull by world X. OAM retains the nine-bit X and lets the PPU clip it.
             // This also preserves sprite ordering/capacity when a combo orbits offscreen.
             if ((slot.SpritemapPointer & 0x8000) != 0)
-                DrawSlot(bus, oam, slot, layer1X, layer1Y, horizontalMargin: null);
+                DrawSlot(bus, oam, slot, layer1X, layer1Y, horizontalMargin: null, compositions);
         }
     }
 
@@ -685,7 +738,8 @@ public sealed partial class SamusProjectileSystem
         OamBuffer oam,
         ushort layer1X,
         ushort layer1Y,
-        bool timeIsFrozen)
+        bool timeIsFrozen,
+        Assets.ProjectileTrailCatalog? artwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
@@ -695,8 +749,8 @@ public sealed partial class SamusProjectileSystem
         for (int slotIndex = TrailSlotCount - 1; slotIndex >= 0; slotIndex--)
         {
             SamusProjectileTrailSlot slot = _trailSlots[slotIndex];
-            HandleTrailSideAndDraw(bus, oam, slot, layer1X, layer1Y, timeIsFrozen, isLeft: true);
-            HandleTrailSideAndDraw(bus, oam, slot, layer1X, layer1Y, timeIsFrozen, isLeft: false);
+            HandleTrailSideAndDraw(bus, oam, slot, layer1X, layer1Y, timeIsFrozen, isLeft: true, artwork);
+            HandleTrailSideAndDraw(bus, oam, slot, layer1X, layer1Y, timeIsFrozen, isLeft: false, artwork);
         }
     }
 
@@ -707,7 +761,8 @@ public sealed partial class SamusProjectileSystem
         ISnesAddressSpace bus,
         OamBuffer oam,
         ushort layer1X,
-        ushort layer1Y)
+        ushort layer1Y,
+        Assets.ProjectileSpriteCatalog? compositions = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
@@ -721,7 +776,7 @@ public sealed partial class SamusProjectileSystem
                     SamusProjectileFamily.MissileExplosion))
                 continue;
 
-            DrawSlot(bus, oam, slot, layer1X, layer1Y, horizontalMargin: 48);
+            DrawSlot(bus, oam, slot, layer1X, layer1Y, horizontalMargin: 48, compositions);
         }
     }
 
@@ -753,7 +808,7 @@ public sealed partial class SamusProjectileSystem
     {
         if (samus is not null)
         {
-            samus.HorizontalSpeed.ResetSpeedEchoPositionsForShinespark();
+            samus.HorizontalSpeed.ResetSpeedEchoPositionsForRoomTransition();
             samus.Shinespark.ResetProjectileEchoStorage();
         }
         ComboState = 0;

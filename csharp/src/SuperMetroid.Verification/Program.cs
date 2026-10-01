@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Frontend;
@@ -25,16 +26,1019 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--gunship-landing-compositions", var gunshipAssetRoot, var gunshipRom, var gunshipOutput])
+{
+    VerifyExtractedGunshipCompositions(gunshipAssetRoot, gunshipRom, gunshipOutput);
+    return 0;
+}
+if (args is ["--gunship-landing-compositions", var gunshipInstallation])
+{
+    VerifyGunshipLandingCompositions(gunshipInstallation);
+    return 0;
+}
+if (args is ["--ceres-save-repair", var repairedAssetRoot, var originalCopy, var repairedCopy, var installedEnemies])
+{
+    VerifyCeresSaveRepair(repairedAssetRoot, originalCopy, repairedCopy,
+        EnemyTileArtworkFiles.Load(installedEnemies, overrideDirectory: null));
+    return 0;
+}
+if (args is ["--ceres-save-repair", var repairedInstallation, var originalSave, var repairedSave])
+{
+    VerifyCeresSaveRepair(repairedInstallation, originalSave, repairedSave);
+    return 0;
+}
+if (args is ["--ceres-save-startup", var ceresSaveAssets, var savedEnemyAssets])
+{
+    VerifyCeresSaveStartup(ceresSaveAssets,
+        EnemyTileArtworkFiles.Load(savedEnemyAssets, overrideDirectory: null));
+    return 0;
+}
+if (args is ["--ceres-save-startup", var ceresSaveInstallation])
+{
+    VerifyCeresSaveStartup(ceresSaveInstallation);
+    return 0;
+}
+if (args is ["--ceres-engine-palette-binding", var ceresPaletteInstallation])
+{
+    VerifyCeresEnginePaletteBinding(ceresPaletteInstallation);
+    return 0;
+}
+VerifyRuntimeAddressSpaceHasNoCartridgeApi();
 VerifyDebuggerVersionCompatibility();
 VerifyCpuOperandOpenBus();
+if (args is ["--title-artwork-references"])
+{
+    VerifyTitleArtworkReferences();
+    return 0;
+}
+if (args is ["--room-content-identity"])
+{
+    VerifyRoomContentIdentity();
+    return 0;
+}
+if (args is ["--projectile-file-contracts", var projectileInstallation])
+{
+    VerifyProjectileFileContracts(projectileInstallation);
+    return 0;
+}
+if (args is ["--gameplay-content-identity"])
+{
+    VerifyGameplayContentIdentity();
+    return 0;
+}
+if (args is ["--ending-content-identity"])
+{
+    VerifyEndingContentIdentity();
+    return 0;
+}
+if (args is ["--intro-content-identity"])
+{
+    VerifyIntroContentIdentity();
+    return 0;
+}
+if (args is ["--enemy-content-identity"])
+{
+    VerifyEnemyContentIdentity();
+    return 0;
+}
+if (args is ["--enemy-legacy-overrides"])
+{
+    VerifyEnemyLegacyOverrides();
+    VerifyEnemyExtendedLegacyOverrides();
+    VerifyEnemyProjectileLegacyOverrides();
+    return 0;
+}
+if (args is ["--enemy-animation-isolation"])
+{
+    VerifyEnemyAnimationIsolation();
+    return 0;
+}
+if (args is ["--enemy-effect-resources"])
+{
+    VerifyEnemyEffectResources();
+    return 0;
+}
+if (args is ["--enemy-effect-isolation"])
+{
+    VerifyCrocomireEffectIsolation();
+    VerifyMotherBrainRotIsolation();
+    return 0;
+}
+if (args is ["--mother-brain-corpse-stock-artwork"])
+{
+    VerifyMotherBrainCorpseStockArtwork();
+    return 0;
+}
+if (args is ["--crocomire-melt-json"])
+{
+    VerifyCrocomireMeltJson();
+    return 0;
+}
+if (args is ["--mother-brain-body-presentation"])
+{
+    VerifyMotherBrainBodyPresentation();
+    return 0;
+}
+if (args is ["--boss-display-bindings"])
+{
+    VerifyBossDisplayBindings();
+    return 0;
+}
+if (args is ["--boss-display-stock"])
+{
+    VerifyBossDisplayStock();
+    return 0;
+}
+if (args is ["--tilemap-json-contracts"])
+{
+    VerifyTilemapJsonContracts();
+    return 0;
+}
+if (args is ["--room-asset-json-contracts", var roomAssetRoot])
+{
+    VerifyRoomAssetJsonContracts(roomAssetRoot);
+    return 0;
+}
+if (args is ["--palette-json-contracts"])
+{
+    VerifyPaletteJsonContracts();
+    return 0;
+}
+if (args is ["--kraid-installed-presentation"])
+{
+    VerifyKraidInstalledPresentation();
+    return 0;
+}
+if (args is ["--mother-brain-body-stock-presentation"])
+{
+    VerifyMotherBrainBodyStockPresentation();
+    return 0;
+}
+if (args is ["--enemy-animation-stock-parity"])
+{
+    VerifyEnemyAnimationStockParity();
+    return 0;
+}
+if (args is ["--catalog-identity-state-compatibility"])
+{
+    VerifyCatalogIdentityStateCompatibility();
+    return 0;
+}
+if (args is ["--plm-content-identity"])
+{
+    VerifyPlmContentIdentity();
+    return 0;
+}
+if (args is ["--samus-content-identity"])
+{
+    VerifySamusContentIdentity();
+    return 0;
+}
+if (args is ["--wram-helper-boundary"])
+{
+    VerifyWramHelperBoundary();
+    return 0;
+}
+if (args is ["--plm-population-input-boundary"])
+{
+    VerifyPlmPopulationInputBoundary();
+    return 0;
+}
+if (args is ["--mechanics-workram-boundary"])
+{
+    VerifyMechanicsWorkRamBoundary();
+    return 0;
+}
+if (args is ["--plm-draw-clone"])
+{
+    VerifyPlmDrawClone();
+    return 0;
+}
+if (args is ["--enemy-definition-boundary", string enemyDefinitionRom])
+{
+    VerifyEnemyDefinitionBoundary(enemyDefinitionRom);
+    return 0;
+}
+if (args is ["--enemy-gameplay-acceptance"])
+{
+    VerifyEnemyGameplayAcceptance();
+    return 0;
+}
+if (args is ["--normal-suit-catalog-boundary"])
+{
+    VerifyNormalSuitCatalogBoundary();
+    return 0;
+}
+if (args is ["--hyper-beam-fx-colors"])
+{
+    VerifyHyperBeamFxColorArtwork(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--beam-palette-artwork"])
+{
+    var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    VerifyBeamPaletteArtwork(rom, BeamTileCatalog.Load(BeamTileExtractor.Extract(rom)));
+    return 0;
+}
+if (args is ["--samus-rendering-slice"])
+{
+    VerifySamusRenderingSlice();
+    return 0;
+}
+if (args is ["--samus-horizontal-speed"])
+{
+    VerifySamusHorizontalSpeed();
+    return 0;
+}
+if (args is ["--samus-xray"])
+{
+    VerifySamusXray();
+    return 0;
+}
+if (args is ["--samus-aerial-movement"])
+{
+    VerifySamusAerialMovement();
+    return 0;
+}
+if (args is ["--samus-atmospheric-effects"])
+{
+    VerifySamusAtmosphericEffects();
+    return 0;
+}
+if (args is ["--samus-atmosphere-artwork-boundary", var atmosphereRom])
+{
+    VerifySamusAtmosphereArtworkBoundary(atmosphereRom);
+    return 0;
+}
+if (args is ["--samus-atmospheric-cadence", var atmosphereCadenceRom])
+{
+    VerifySamusAtmosphericAnimationDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(atmosphereCadenceRom));
+    return 0;
+}
+if (args is ["--samus-aerial-turns-walljump"])
+{
+    VerifySamusAerialTurnsAndWallJump();
+    return 0;
+}
+if (args is ["--samus-posture-movement"])
+{
+    VerifySamusPostureMovement();
+    return 0;
+}
+if (args is ["--samus-morph-ball"])
+{
+    VerifySamusMorphBallMovement();
+    return 0;
+}
+if (args is ["--samus-aimed-aerial"])
+{
+    VerifySamusAimedAerialMovement();
+    return 0;
+}
+if (args is ["--samus-gun-extended"])
+{
+    VerifySamusGunExtendedMovement();
+    return 0;
+}
+if (args is ["--samus-grounded-reversal"])
+{
+    VerifySamusGroundedReversal();
+    return 0;
+}
 if (args is ["--enemy-angle-division"])
 {
     VerifyEnemyAngleDivision();
     return 0;
 }
+if (args is ["--area-animated-tile-definitions"])
+{
+    VerifyAreaAnimatedTileObjectDefinitions();
+    return 0;
+}
+if (args is ["--collectible-visuals"])
+{
+    VerifyCollectibleVisuals();
+    return 0;
+}
+if (args is ["--sand-animated-tiles"])
+{
+    VerifySandAnimatedTiles();
+    return 0;
+}
+if (args is ["--room-fx-animated-tiles"])
+{
+    VerifyRoomFxAnimatedTileMechanicsDefinitions();
+    VerifyRoomFxAnimatedTileArtwork();
+    return 0;
+}
+if (args is ["--tourian-statue-animated-tiles"])
+{
+    VerifyTourianStatueUnlockDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--treadmill-animated-tiles"])
+{
+    VerifyAnimatedTileInstructionCodeCatalog();
+    return 0;
+}
+if (args is ["--room-fx-layer3-tilemaps"])
+{
+    VerifyRoomFxLayer3Tilemaps();
+    return 0;
+}
+if (args is ["--room-fx-palette-blends"])
+{
+    VerifyRoomFxPaletteBlends();
+    return 0;
+}
+if (args is ["--power-bomb-fixed-colors"])
+{
+    VerifyPowerBombFixedColors();
+    return 0;
+}
+if (args is ["--samus-visor-colors"])
+{
+    VerifySamusVisorColors();
+    return 0;
+}
+if (args is ["--samus-hurt-colors"])
+{
+    VerifySamusHurtColors();
+    return 0;
+}
+if (args is ["--samus-hyper-beam-colors"])
+{
+    VerifySamusHyperBeamColors();
+    return 0;
+}
+if (args is ["--game-options-language-palettes"])
+{
+    VerifyGameOptionsLanguagePalettes();
+    return 0;
+}
+if (args is ["--game-options-cursor-phases"])
+{
+    VerifyGameOptionsCursorPhases();
+    return 0;
+}
+if (args is ["--normal-suit-palette-pointers"])
+{
+    VerifyNormalSuitPalettePointers();
+    return 0;
+}
+if (args is ["--speed-boost-palette-pointers"])
+{
+    VerifySpeedBoostPalettePointers();
+    return 0;
+}
+if (args is ["--full-body-palette-pointer-lists"])
+{
+    VerifyFullBodyPalettePointerLists();
+    return 0;
+}
+if (args is ["--spc-sound-library-2-pointers"])
+{
+    VerifySpcSoundLibrary2Pointers();
+    return 0;
+}
+if (args is ["--room-fx-retail-inventory"])
+{
+    VerifyRetailRoomFxInventory();
+    return 0;
+}
+if (args is ["--generate-room-fx-records", var roomFxGeneratorRom])
+{
+    GenerateRoomFxRecordDefinitions(roomFxGeneratorRom);
+    return 0;
+}
+if (args is ["--room-fx-record-definitions", var roomFxDefinitionsRom])
+{
+    VerifyRoomFxRecordDefinitions(roomFxDefinitionsRom);
+    return 0;
+}
+if (args is ["--enemy-projectile-instruction-mechanics"])
+{
+    VerifyEnemyProjectileInstructionMechanicsDefinitions();
+    return 0;
+}
+if (args is ["--enemy-pickup-instruction-mechanics"])
+{
+    VerifyEnemyPickupInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--enemy-death-instruction-mechanics"])
+{
+    VerifyEnemyDeathInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--shaktool-projectile-instruction-mechanics"])
+{
+    VerifyShaktoolProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--chozo-tourian-dust-instruction-mechanics"])
+{
+    VerifyChozoTourianDustInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--tourian-statue-projectile-instruction-mechanics"])
+{
+    VerifyTourianStatueProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--spore-spawn-projectile-instruction-mechanics"])
+{
+    VerifySporeSpawnProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--botwoon-projectile-instruction-mechanics"])
+{
+    VerifyBotwoonProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--torizo-landing-dust-instruction-mechanics"])
+{
+    VerifyTorizoLandingDustInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--torizo-explosive-swipe-instruction-mechanics"])
+{
+    VerifyTorizoExplosiveSwipeInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--bomb-torizo-drool-instruction-mechanics"])
+{
+    VerifyBombTorizoDroolInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--torizo-explosion-instruction-mechanics"])
+{
+    VerifyTorizoExplosionInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--torizo-chozo-orb-instruction-mechanics"])
+{
+    VerifyTorizoChozoOrbInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--torizo-sonic-boom-instruction-mechanics"])
+{
+    VerifyTorizoSonicBoomInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--bomb-torizo-statue-instruction-mechanics"])
+{
+    VerifyBombTorizoStatueInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--golden-torizo-egg-instruction-mechanics"])
+{
+    VerifyGoldenTorizoEggInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--golden-torizo-super-missile-instruction-mechanics"])
+{
+    VerifyGoldenTorizoSuperMissileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--golden-torizo-eye-beam-instruction-mechanics"])
+{
+    VerifyGoldenTorizoEyeBeamInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--enemy-projectile-instruction-owner-coverage"])
+{
+    VerifyEnemyProjectileInstructionOwnerCoverage();
+    return 0;
+}
+if (args is ["--enemy-instruction-owner-coverage"])
+{
+    VerifyEnemyInstructionOwnerCoverage();
+    return 0;
+}
+if (args is ["--mother-brain-body-instruction-mechanics"])
+{
+    VerifyMotherBrainBodyInstructionPrograms();
+    return 0;
+}
+if (args is ["--mother-brain-room-palette-mechanics"])
+{
+    VerifyMotherBrainRoomPaletteProgramDefinitions();
+    return 0;
+}
+if (args is ["--gunship-instruction-mechanics"])
+{
+    VerifyGunshipInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ridley-instruction-mechanics"])
+{
+    VerifyRidleyInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--draygon-instruction-mechanics"])
+{
+    VerifyDraygonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--walking-space-pirate-instruction-mechanics"])
+{
+    VerifyWalkingSpacePirateInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--wall-space-pirate-instruction-mechanics"])
+{
+    VerifyWallSpacePirateInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ninja-space-pirate-instruction-mechanics"])
+{
+    VerifyNinjaSpacePirateInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--cacatac-projectile-instruction-mechanics"])
+{
+    VerifyCacatacProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--falling-spark-instruction-mechanics"])
+{
+    VerifyFallingSparkInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--fune-namihe-fireball-instruction-mechanics"])
+{
+    VerifyFuneNamiheFireballInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--magdollite-lava-instruction-mechanics"])
+{
+    VerifyMagdolliteLavaInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--dragon-fireball-instruction-mechanics"])
+{
+    VerifyDragonFireballInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--eye-door-projectile-instruction-mechanics"])
+{
+    VerifyEyeDoorProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--eye-door-sweat-instruction-mechanics"])
+{
+    VerifyEyeDoorSweatInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--skree-metaree-particle-instruction-mechanics"])
+{
+    VerifySkreeMetareeParticleInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kraid-rock-projectile-instruction-mechanics"])
+{
+    VerifyKraidRockProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--fake-kraid-projectile-instruction-mechanics"])
+{
+    VerifyFakeKraidProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--alcoon-fireball-instruction-mechanics"])
+{
+    VerifyAlcoonFireballInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--work-robot-laser-instruction-mechanics"])
+{
+    VerifyWorkRobotLaserInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--powamp-spike-instruction-mechanics"])
+{
+    VerifyPowampSpikeInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--polyp-rock-instruction-mechanics"])
+{
+    VerifyPolypRockInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kihunter-acid-spit-instruction-mechanics"])
+{
+    VerifyKiHunterAcidSpitInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--stoke-projectile-instruction-mechanics"])
+{
+    VerifyStokeProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--nuclear-waffle-projectile-instruction-mechanics"])
+{
+    VerifyNuclearWaffleProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kago-bug-projectile-instruction-mechanics"])
+{
+    VerifyKagoBugProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--yapping-maw-body-projectile-instruction-mechanics"])
+{
+    VerifyYappingMawBodyProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--crocomire-projectile-instruction-mechanics"])
+{
+    VerifyCrocomireProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--phantoon-projectile-instruction-mechanics"])
+{
+    VerifyPhantoonProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--draygon-projectile-instruction-mechanics"])
+{
+    VerifyDraygonProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-debris-instruction-mechanics"])
+{
+    VerifyCeresFallingDebrisInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--save-station-electricity-instruction-mechanics"])
+{
+    VerifySaveStationElectricityInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--downward-gate-projectile-instruction-mechanics"])
+{
+    VerifyDownwardGateProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--noob-tube-projectile-instruction-mechanics"])
+{
+    VerifyNoobTubeProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mother-brain-top-tube-instruction-mechanics"])
+{
+    VerifyMotherBrainTopTubeInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mother-brain-glass-instruction-mechanics"])
+{
+    VerifyMotherBrainGlassInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mother-brain-turret-instruction-mechanics"])
+{
+    VerifyMotherBrainTurretInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--gunship-dust-instruction-mechanics"])
+{
+    VerifyGunshipDustInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-ridley-projectile-instruction-mechanics"])
+{
+    VerifyCeresRidleyProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--space-pirate-projectile-instruction-mechanics"])
+{
+    VerifySpacePirateProjectileInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--eye-door-plms"])
+{
+    VerifyEyeDoorPlms();
+    return 0;
+}
+if (args is ["--cacatac-instruction-mechanics"])
+{
+    VerifyCacatacInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--magdollite-instruction-mechanics"])
+{
+    VerifyMagdolliteInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kihunter-instruction-mechanics"])
+{
+    VerifyKiHunterInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--owtch-instruction-mechanics"])
+{
+    VerifyOwtchInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--stoke-instruction-mechanics"])
+{
+    VerifyStokeInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ripper-instruction-mechanics"])
+{
+    VerifyRipperInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kzan-instruction-mechanics"])
+{
+    VerifyKzanInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--fly-instruction-mechanics"])
+{
+    VerifyFlyInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--bull-instruction-mechanics"])
+{
+    VerifyBullInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kago-instruction-mechanics"])
+{
+    VerifyKagoInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--horizontal-shutter-instruction-mechanics"])
+{
+    VerifyHorizontalShutterInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--growing-shutter-instruction-mechanics"])
+{
+    VerifyGrowingShutterInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--vertical-shutter-instruction-mechanics"])
+{
+    VerifyVerticalShutterInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--choot-instruction-mechanics"])
+{
+    VerifyChootInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--norfair-lava-jumper-instruction-mechanics"])
+{
+    VerifyNorfairLavaJumperInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--beetom-instruction-mechanics"])
+{
+    VerifyBeetomInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--alcoon-instruction-mechanics"])
+{
+    VerifyAlcoonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--multiviola-instruction-mechanics"])
+{
+    VerifyMultiviolaInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--polyp-instruction-mechanics"])
+{
+    VerifyPolypInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--powamp-instruction-mechanics"])
+{
+    VerifyPowampInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--wrecked-ship-ghost-instruction-mechanics"])
+{
+    VerifyWreckedShipGhostInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--puyo-instruction-mechanics"])
+{
+    VerifyPuyoInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--dead-torizo-instruction-mechanics"])
+{
+    VerifyDeadTorizoInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--dead-sidehopper-instruction-mechanics"])
+{
+    VerifyDeadSidehopperInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--dead-tourian-corpse-instruction-mechanics"])
+{
+    VerifyDeadTourianCorpseInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--shitroid-instruction-mechanics"])
+{
+    VerifyShitroidInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--rio-instruction-mechanics"])
+{
+    VerifyRioInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--spore-spawn-instruction-mechanics"])
+{
+    VerifySporeSpawnInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-baby-instruction-mechanics"])
+{
+    VerifyCeresBabyInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--rinka-instruction-mechanics"])
+{
+    VerifyRinkaInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--fune-namihe-instruction-mechanics"])
+{
+    VerifyFuneNamiheInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--atomic-instruction-mechanics"])
+{
+    VerifyAtomicMovementDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--sbug-instruction-mechanics"])
+{
+    VerifySbugMovementDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--spark-instruction-mechanics"])
+{
+    VerifySparkMovementDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--nuclear-waffle-instruction-mechanics"])
+{
+    VerifyNuclearWaffleDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--hibashi-instruction-mechanics"])
+{
+    VerifyHibashiDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--blue-brinstar-face-block-instruction-mechanics"])
+{
+    VerifyBlueBrinstarFaceBlockInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--boulder-instruction-mechanics"])
+{
+    VerifyBoulderInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--boyon-instruction-mechanics"])
+{
+    VerifyBoyonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--skultera-instruction-mechanics"])
+{
+    VerifySkulteraInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--waver-instruction-mechanics"])
+{
+    VerifyWaverInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--skree-metaree-instruction-mechanics"])
+{
+    VerifySkreeMetareeInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--zoa-instruction-mechanics"])
+{
+    VerifyZoaInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--dragon-instruction-mechanics"])
+{
+    VerifyDragonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--brinstar-pipe-bug-instruction-mechanics"])
+{
+    VerifyBrinstarPipeBugInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--norfair-pipe-bug-instruction-mechanics"])
+{
+    VerifyNorfairPipeBugInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--yellow-pipe-bug-instruction-mechanics"])
+{
+    VerifyYellowPipeBugInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-steam-instruction-mechanics"])
+{
+    VerifyCeresSteamInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-door-instruction-mechanics"])
+{
+    VerifyCeresDoorInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-door-artwork"])
+{
+    VerifyCeresDoorQuakeDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--ceres-escape-transfers"])
+{
+    VerifyCeresEscapeVramTransferDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--fake-kraid-instruction-mechanics"])
+{
+    VerifyFakeKraidInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--chozo-statue-instruction-mechanics"])
+{
+    VerifyChozoStatueInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--crocomire-tongue-instruction-mechanics"])
+{
+    VerifyCrocomireTongueInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mother-brain-baby-instruction-mechanics"])
+{
+    VerifyMotherBrainBabyInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--botwoon-instruction-mechanics"])
+{
+    VerifyBotwoonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kraid-lint-instruction-mechanics"])
+{
+    VerifyKraidLintInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--ceres-elevator-arrival-definitions"])
+{
+    VerifyCeresElevatorArrivalGraphicsIndex();
+    return 0;
+}
 if (args is ["--draygon-eye-effects"])
 {
     VerifyDraygonEyeEffects();
+    return 0;
+}
+if (args is ["--acid-statue-first-entry"])
+{
+    VerifyAcidStatueFirstEntry();
+    return 0;
+}
+if (args is ["--demo-input-object"])
+{
+    VerifyDemoInputObject();
+    return 0;
+}
+if (args is ["--door-alignment"])
+{
+    VerifyDoorAlignmentParity();
     return 0;
 }
 if (args is ["--spark-crash-alignment"])
@@ -50,6 +1054,31 @@ if (args is ["--gate-jump-traces"])
 if (args is ["--gate-beam-collision"])
 {
     VerifyKronicGateBeamCollision();
+    return 0;
+}
+if (args is ["--right-facing-gate-glitch"])
+{
+    VerifyRightFacingGateGlitches();
+    return 0;
+}
+if (args is ["--green-hill-gate-glitch"])
+{
+    VerifyGreenHillGrappleSpeedGateGlitch();
+    return 0;
+}
+if (args is ["--gmode-gate-glitch"])
+{
+    VerifyGModeGateGlitch();
+    return 0;
+}
+if (args is ["--frozen-gate-glitch"])
+{
+    VerifyFrozenEnemyGateGlitch();
+    return 0;
+}
+if (args is ["--mochtroid-botwoon-clip"])
+{
+    VerifyMochtroidBotwoonPipeClip();
     return 0;
 }
 if (args is ["--red-tower-hero"])
@@ -143,6 +1172,16 @@ if (args is ["--samus-projectiles"])
     VerifyControlledRedTowerHeroShot();
     return 0;
 }
+if (args is ["--projectile-cooldowns"])
+{
+    VerifyProjectileCooldowns();
+    return 0;
+}
+if (args is ["--projectile-motion"])
+{
+    VerifyBeamSpeedRows();
+    return 0;
+}
 if (args is ["--botwoon-plm-identity"])
 {
     VerifyBotwoonPlmIdentity();
@@ -151,6 +1190,735 @@ if (args is ["--botwoon-plm-identity"])
 if (args is ["--compiled-enemy-sine"])
 {
     VerifyCompiledEnemyTrigonometry();
+    return 0;
+}
+if (args is ["--charge-flare-compositions", var flareRom])
+{
+    VerifyChargeFlareCompositions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath(flareRom)),
+        flareOnly: true, sourceRom: flareRom);
+    return 0;
+}
+if (args is ["--projectile-sprite-compositions", var projectileRom])
+{
+    var source = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        Path.GetFullPath(projectileRom));
+    VerifyProjectileVisualParts();
+    VerifyProjectileCompositions(source, compositionOnly: true,
+        sourceRom: projectileRom);
+    return 0;
+}
+if (args is ["--trail-mutable-alias"])
+{
+    VerifyTrailMutableAlias();
+    return 0;
+}
+if (args is ["--projectile-trail-coordinates"])
+{
+    VerifyProjectileTrailCoordinates(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--kraid-mouth-hitboxes"])
+{
+    VerifyKraidMouthHitboxes(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--shaktool-instruction-mechanics"])
+{
+    VerifyShaktoolInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--downward-gate-definitions"])
+{
+    VerifyDownwardGateShotBlockDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--speed-booster-escape-definitions"])
+{
+    VerifySpeedBoosterEscapeStageDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--speed-booster-block-plms"])
+{
+    VerifySpeedBoosterCollisionBlocks();
+    return 0;
+}
+if (args is ["--maridia-elevatube-plm"])
+{
+    VerifyMaridiaElevatubePlm();
+    return 0;
+}
+if (args is ["--tourian-access-plms"])
+{
+    VerifyCompiledTourianAccessPlmPrograms();
+    return 0;
+}
+if (args is ["--tourian-access-visuals"])
+{
+    VerifyTourianAccessVisuals();
+    return 0;
+}
+if (args is ["--speed-booster-visuals"])
+{
+    VerifySpeedBoosterVisuals();
+    return 0;
+}
+if (args is ["--maridia-elevatube-visuals"])
+{
+    VerifyMaridiaElevatubeVisuals();
+    return 0;
+}
+if (args is ["--spore-spawn-ceiling-plms"])
+{
+    VerifyCompiledSporeSpawnCeilingPlms();
+    return 0;
+}
+if (args is ["--spore-spawn-ceiling-visuals"])
+{
+    VerifySporeSpawnCeilingVisuals();
+    return 0;
+}
+if (args is ["--samus-eater-visuals"])
+{
+    VerifySamusEaterVisuals();
+    return 0;
+}
+if (args is ["--botwoon-wall-plms"])
+{
+    VerifyCompiledBotwoonWallPlms();
+    return 0;
+}
+if (args is ["--botwoon-wall-visuals"])
+{
+    VerifyBotwoonWallVisuals();
+    return 0;
+}
+if (args is ["--kraid-room-plms"])
+{
+    VerifyCompiledKraidRoomPlms();
+    return 0;
+}
+if (args is ["--crocomire-arena-plms"])
+{
+    VerifyCompiledCrocomireArenaPlms();
+    return 0;
+}
+if (args is ["--mother-brain-fake-death-plms"])
+{
+    VerifyCompiledMotherBrainFakeDeathPlms();
+    return 0;
+}
+if (args is ["--mother-brain-fake-death-visuals"])
+{
+    VerifyMotherBrainFakeDeathVisuals();
+    return 0;
+}
+if (args is ["--crocomire-arena-visuals"])
+{
+    VerifyCrocomireArenaVisuals();
+    return 0;
+}
+if (args is ["--kraid-room-visuals"])
+{
+    VerifyKraidRoomVisuals();
+    return 0;
+}
+if (args is ["--door-closing-definitions"])
+{
+    VerifyDoorClosingPlmDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--blue-door-plm-draws"])
+{
+    VerifyBlueDoorPlmDrawDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--colored-door-plm-draws"])
+{
+    VerifyColoredDoorPlmDrawDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--grey-door-plm-draws"])
+{
+    VerifyGreyDoorPlmDrawDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--eye-door-plm-draws"])
+{
+    VerifyEyeDoorPlmDrawDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--mother-brain-glass-plm-draws"])
+{
+    VerifyMotherBrainGlassPlmDrawDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--draygon-cannon-plm-program"])
+{
+    VerifyDraygonCannonPlmProgram();
+    return 0;
+}
+if (args is ["--bomb-torizo-hand-plm-program"])
+{
+    VerifyBombTorizoHandPlm();
+    return 0;
+}
+if (args is ["--bomb-torizo-hand-artwork"])
+{
+    VerifyBombTorizoHandArtwork();
+    return 0;
+}
+if (args is ["--noob-tube-plm-draws"])
+{
+    VerifyNoobTubePlmDrawDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--noob-tube-plm-program"])
+{
+    VerifyNoobTubePlm();
+    return 0;
+}
+if (args is ["--reported-shaft-momentum"])
+{
+    VerifyReportedShaftMomentum();
+    return 0;
+}
+if (args is ["--shot-block-program-operands"])
+{
+    VerifyShotBlockProgramOperands();
+    return 0;
+}
+if (args is ["--shot-block-plm-programs"])
+{
+    VerifyShotBlockPlmPrograms();
+    return 0;
+}
+if (args is ["--grapple-block-programs"])
+{
+    VerifyGrappleBlockPrograms();
+    return 0;
+}
+if (args is ["--bomb-block-programs"])
+{
+    VerifyBombBlockPrograms();
+    return 0;
+}
+if (args is ["--contact-crumble-programs"])
+{
+    VerifyContactCrumblePrograms();
+    return 0;
+}
+if (args is ["--station-animation-programs"])
+{
+    VerifyStationAnimationProgramDefinitions();
+    return 0;
+}
+if (args is ["--arm-cannon-definitions"])
+{
+    VerifySamusArmCannonDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--tourian-access-definitions"])
+{
+    VerifyTourianAccessPlmDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--chozo-plm-definitions"])
+{
+    VerifyChozoStatuePlmDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--samus-eater-plm-definitions"])
+{
+    VerifySamusEaterPlmDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--station-access-plm-definitions"])
+{
+    VerifyStationAccessPlmDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--quicksand-definitions"])
+{
+    VerifyQuicksandDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    VerifyQuicksand();
+    return 0;
+}
+if (args is ["--save-station-animation-definitions"])
+{
+    VerifySaveStationAnimationDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--enemy-drop-chance-definitions"])
+{
+    VerifyEnemyDropChanceDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--enemy-vulnerability-definitions"])
+{
+    VerifyEnemyVulnerabilityDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--escape-etecoon-definitions"])
+{
+    VerifyEscapeEtecoonDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--escape-etecoon-instruction-mechanics"])
+{
+    VerifyEscapeEtecoonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--escape-dachora-instruction-mechanics"])
+{
+    VerifyEscapeDachoraInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--crocomire-instruction-mechanics"])
+{
+    VerifyCrocomireInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--yard-turn-definitions"])
+{
+    VerifyYardTurnDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--ridley-explosion-definitions"])
+{
+    VerifyRidleyExplosionDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--choot-pattern-definitions"])
+{
+    VerifyChootPatternDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--enemy-instruction-selectors"])
+{
+    VerifyEnemyRomTablePointerCatalog();
+    return 0;
+}
+if (args is ["--kraid-head-instruction-definitions"])
+{
+    VerifyKraidHeadInstructionDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--magic-number-audit"])
+{
+    VerifyProductionMagicNumberAudit();
+    return 0;
+}
+if (args is ["--room-plm-populations"])
+{
+    SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        Path.GetFullPath("Super Metroid.smc"));
+    VerifyCompiledRoomPlmPopulationDefinitions(rom);
+    VerifyElevatorPlatformPlmDefinitions(rom);
+    return 0;
+}
+if (args is ["--elevator-platform-visuals"])
+{
+    VerifyElevatorPlatformVisuals();
+    return 0;
+}
+if (args is ["--explored-map-packing-definitions"])
+{
+    VerifyExploredMapPackingDefinitions();
+    return 0;
+}
+if (args is ["--mutable-animation-aliases"])
+{
+    string sourceRom = Path.GetFullPath("Super Metroid.smc");
+    SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+    VerifySamusAnimationDelayDefinitions(bus, sourceRom);
+    VerifyRunningCadence(bus);
+    return 0;
+}
+if (args is ["--enemy-death-explosion-definitions"])
+{
+    VerifyEnemyDeathExplosionDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--ceres-door-initialization-definitions"])
+{
+    VerifyCeresDoorInitializationDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--botwoon-instruction-definitions"])
+{
+    VerifyBotwoonInstructionDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--botwoon-navigation-definitions"])
+{
+    VerifyBotwoonNavigationDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--enemy-projectile-definitions"])
+{
+    VerifyEnemyProjectileDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--room-palette-fx-definitions"])
+{
+    VerifyRoomPaletteFxDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--ceres-ridley-eye-fade-definitions"])
+{
+    VerifyCeresRidleyEyeFadeDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--crystal-flash-palette-timing-definitions"])
+{
+    VerifyCrystalFlashPaletteTimingDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--work-robot-palette-timing-definitions"])
+{
+    VerifyWorkRobotPaletteTimingDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--samus-death-explosion-timing-definitions"])
+{
+    VerifySamusDeathExplosionTimingDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    VerifySamusDeathSequence();
+    return 0;
+}
+if (args is ["--hyper-beam-palette-fx-program-definitions"])
+{
+    VerifyHyperBeamPaletteFxProgramDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    VerifySamusDrainedController();
+    return 0;
+}
+if (args is ["--suit-pickup-beam-curve-definitions"])
+{
+    VerifySuitPickupBeamCurveDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    VerifyPermanentCollectibles();
+    return 0;
+}
+if (args is ["--palette-fx-instruction-codes"])
+{
+    VerifyPaletteFxInstructionCodeCatalogs();
+    return 0;
+}
+if (args is ["--enemy-drops"])
+{
+    VerifyEnemyDrops();
+    return 0;
+}
+if (args is ["--room-sprite-object-definitions"])
+{
+    VerifyRoomSpriteObjectDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--dead-sidehopper-corpse-definitions"])
+{
+    VerifyDeadSidehopperCorpseDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--dead-tourian-corpse-definitions"])
+{
+    VerifyDeadTourianCorpseDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--dead-torizo-corpse-definitions"])
+{
+    VerifyDeadTorizoCorpseDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--gunship-motion-definitions"])
+{
+    VerifyGunshipMotionDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    VerifyPostCeresGunshipLanding();
+    return 0;
+}
+if (args is ["--remaining-signed-sine-consumers"])
+{
+    SuperMetroidAddressSpace rom =
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    VerifyBombTorizoDroolSine(rom);
+    VerifyMotherBrainNeckSine(rom);
+    return 0;
+}
+if (args is ["--crocomire-bridge-fragment-definitions"])
+{
+    VerifyCrocomireBridgeFragmentDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--crocomire-melting-definitions"])
+{
+    VerifyCrocomireMeltingDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--draygon-intro-dance-definitions"])
+{
+    VerifyDraygonIntroDanceDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--phantoon-sound-definitions"])
+{
+    VerifyPhantoonSoundDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--baby-metroid-route-definitions"])
+{
+    VerifyBabyMetroidCutsceneEntrance();
+    return 0;
+}
+if (args is ["--mother-brain-contact-hitboxes"])
+{
+    VerifyMotherBrainContactHitboxes();
+    return 0;
+}
+if (args is ["--mother-brain-turret-definitions"])
+{
+    VerifyMotherBrainTurretDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--mother-brain-glass-shard-definitions"])
+{
+    VerifyMotherBrainGlassShardDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--mama-turtle-shell-contour"])
+{
+    VerifyMamaTurtleShellContourDefinitions();
+    return 0;
+}
+if (args is ["--maridia-large-snail-instruction-definitions"])
+{
+    VerifyMaridiaLargeSnailInstructionDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--etecoon-instruction-program-definitions"])
+{
+    VerifyEtecoonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--elevator-instruction-program-definitions"])
+{
+    VerifyElevatorInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mochtroid-instruction-program-definitions"])
+{
+    VerifyMochtroidInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--platform-instruction-program-definitions"])
+{
+    VerifyPlatformInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--hopper-instruction-program-definitions"])
+{
+    VerifyHopperAnimationDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--hzoomer-instruction-program-definitions"])
+{
+    VerifyHZoomerInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--sciser-instruction-program-definitions"])
+{
+    VerifySciserInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--zero-instruction-program-definitions"])
+{
+    VerifyZeroInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--viola-instruction-program-definitions"])
+{
+    VerifyViolaInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--shared-crawler-instruction-program-definitions"])
+{
+    VerifySharedCrawlerInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--dachora-instruction-program-definitions"])
+{
+    VerifyDachoraInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--fireflea-instruction-program-definitions"])
+{
+    VerifyFirefleaInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--zebetite-instruction-program-definitions"])
+{
+    VerifyZebetiteInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--evir-instruction-program-definitions"])
+{
+    VerifyEvirInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--morph-ball-eye-instruction-program-definitions"])
+{
+    VerifyMorphBallEyeInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--yapping-maw-instruction-program-definitions"])
+{
+    VerifyYappingMawInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--metroid-instruction-program-definitions"])
+{
+    VerifyMetroidInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--norfair-rio-instruction-program-definitions"])
+{
+    VerifyNorfairRioInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--lower-norfair-rio-instruction-program-definitions"])
+{
+    VerifyLowerNorfairRioInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mama-turtle-instruction-program-definitions"])
+{
+    VerifyMamaTurtleInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--tourian-entrance-statue-instruction-program-definitions"])
+{
+    VerifyTourianEntranceStatueInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kraid-nail-instruction-program-definitions"])
+{
+    VerifyKraidNailInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kraid-arm-instruction-program-definitions"])
+{
+    VerifyKraidArmInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--kraid-foot-instruction-program-definitions"])
+{
+    VerifyKraidFootInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--phantoon-instruction-program-definitions"])
+{
+    VerifyPhantoonInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--work-robot-instruction-program-definitions"])
+{
+    VerifyWorkRobotInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--yard-instruction-program-definitions"])
+{
+    VerifyYardInstructionProgramDefinitions();
+    return 0;
+}
+if (args is ["--mama-turtle-enemy-definitions"])
+{
+    VerifyMamaTurtleEnemyDefinitions();
+    return 0;
+}
+if (args is ["--pose-dispatch-definitions"])
+{
+    var poseRom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    VerifyPoseDispatchDefinitions(poseRom);
+    VerifyPoseCollisionDefinitions(poseRom);
+    VerifyPoseProjectileOrigin(poseRom);
+    VerifySamusHudDefinitions(poseRom);
+    return 0;
+}
+if (args is ["--pose-input-definitions"])
+{
+    VerifyPoseInputDefinitions(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--grapple-rope-geometry"])
+{
+    VerifyGrappleRopeGeometry(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--grapple-sprite-artwork"])
+{
+    VerifyGrappleSpriteArtwork(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--grapple-tile-artwork"])
+{
+    VerifyGrappleTileArtwork(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--grapple-flare-placement"])
+{
+    VerifyGrappleFlarePlacement(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--grapple-swing-frames"])
+{
+    VerifyGrappleBodyPlacement(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
     return 0;
 }
 if (args is ["--stock-attract-scenes"])
@@ -278,6 +2046,331 @@ if (args is ["--map-presentation"])
     VerifyMapPresentation();
     return 0;
 }
+if (args is ["--escape-timer-pointer-definitions", var timerRom])
+{
+    VerifyEscapeTimerPointerDefinitions(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath(timerRom)));
+    return 0;
+}
+if (args is ["--load-station-definitions"])
+{
+    VerifyCompiledLoadStationDefinitions();
+    return 0;
+}
+if (args is ["--room-header-definitions"])
+{
+    VerifyCompiledRoomHeaderDefinitions();
+    return 0;
+}
+if (args is ["--cartridge-room-state-selection"])
+{
+    VerifyCartridgeRoomStateSelection();
+    return 0;
+}
+if (args is ["--room-tileset-definitions"])
+{
+    VerifyRoomAssetRomData();
+    return 0;
+}
+if (args is ["--room-character-atlases"])
+{
+    VerifyRoomCharacterAtlases();
+    return 0;
+}
+if (args is ["--library-background-loader"])
+{
+    VerifyLibraryBackgroundLoader();
+    return 0;
+}
+if (args is ["--library-background-artwork-boundary", var libraryArtworkRom])
+{
+    using var directory = new MapCatalogTestDirectory();
+    var installation = GameAssetInstaller.Install(libraryArtworkRom, directory.Root);
+    VerifyLibraryBackgroundLoader();
+    VerifyLibraryBackgroundInstalledParity(libraryArtworkRom, installation);
+    return 0;
+}
+if (args is ["--oam-source-routing"])
+{
+    VerifyOamSpritemapPacking();
+    return 0;
+}
+if (args is ["--enemy-tile-artwork"])
+{
+    VerifyEnemyTileArtwork();
+    VerifyEnemyMappedSourceRouting();
+    VerifyRoomEnemyLoading();
+    return 0;
+}
+if (args is ["--enemy-source-routing"])
+{
+    VerifyEnemyMappedSourceRouting();
+    return 0;
+}
+if (args is ["--enemy-visual-selector-inventory"])
+{
+    InspectEnemyVisualSelectors();
+    return 0;
+}
+if (args is ["--generate-enemy-visual-selectors"])
+{
+    InspectEnemyVisualSelectors(generateCatalog: true);
+    return 0;
+}
+if (args is ["--verify-enemy-visual-selectors"])
+{
+    VerifyCompiledEnemyVisualSelectors();
+    return 0;
+}
+if (args is ["--generate-space-pirate-collision"])
+{
+    GenerateSpacePirateCollisionDefinitions();
+    return 0;
+}
+if (args is ["--generate-room-level-stream-corpus"])
+{
+    GenerateRoomLevelStreamCorpus();
+    return 0;
+}
+if (args is ["--verify-space-pirate-collision"])
+{
+    VerifySpacePirateCollisionDefinitions();
+    return 0;
+}
+if (args is ["--verify-ridley-collision"])
+{
+    VerifyRidleyCollisionDefinitions();
+    return 0;
+}
+if (args is ["--verify-ceres-steam-collision"])
+{
+    VerifyCeresSteamCollisionDefinitions();
+    return 0;
+}
+if (args is ["--verify-oum-collision"])
+{
+    VerifyMaridiaLargeSnailCollisionDefinitions();
+    return 0;
+}
+if (args is ["--verify-crocomire-tongue-collision"])
+{
+    VerifyCrocomireTongueCollisionDefinitions();
+    return 0;
+}
+if (args is ["--verify-crocomire-body-collision"])
+{
+    VerifyCrocomireBodyCollisionDefinitions();
+    return 0;
+}
+if (args is ["--kraid-foot-collision"])
+{
+    VerifyKraidFootCollisionDefinitions();
+    return 0;
+}
+if (args is ["--projectile-frame-bindings"])
+{
+    VerifyProjectileFrameBindings(
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+    return 0;
+}
+if (args is ["--intro-cinematic-artwork", var introBackgroundRom])
+{
+    VerifyIntroCinematicArtwork(introBackgroundRom);
+    return 0;
+}
+if (args is ["--samus-body-artwork", var samusBodyRom])
+{
+    VerifyIntroCinematicArtwork(samusBodyRom, samusBodyOnly: true);
+    return 0;
+}
+if (args is ["--generic-sprite-artwork", var genericSpriteRom])
+{
+    VerifyGenericSpriteArtwork(genericSpriteRom);
+    return 0;
+}
+if (args is ["--enemy-sprite-artwork-boundary", var enemySpriteRom])
+{
+    VerifyEnemySpriteArtworkBoundary(enemySpriteRom);
+    return 0;
+}
+if (args is ["--golden-torizo-rom-free", var goldenTorizoRom])
+{
+    VerifyFrontendRomFreeGoldenTorizo(goldenTorizoRom, frameCount: 500);
+    return 0;
+}
+if (args is ["--golden-torizo-rom-free", var goldenTorizoExtendedRom,
+        var goldenTorizoFrameText])
+{
+    if (!int.TryParse(goldenTorizoFrameText, out int goldenTorizoFrames) ||
+        goldenTorizoFrames is < 1 or > 5000)
+        throw new ArgumentOutOfRangeException(nameof(goldenTorizoFrameText),
+            "Golden Torizo room comparison requires 1 through 5000 frames.");
+    VerifyFrontendRomFreeGoldenTorizo(goldenTorizoExtendedRom,
+        goldenTorizoFrames);
+    return 0;
+}
+if (args is ["--golden-torizo-rom-free", var goldenTorizoInputRom,
+        var goldenTorizoInputFrameText, var goldenTorizoHeldInputText])
+{
+    if (!int.TryParse(goldenTorizoInputFrameText, out int goldenTorizoInputFrames) ||
+        goldenTorizoInputFrames is < 1 or > 5000)
+        throw new ArgumentOutOfRangeException(nameof(goldenTorizoInputFrameText),
+            "Golden Torizo room comparison requires 1 through 5000 frames.");
+    if (!ushort.TryParse(goldenTorizoHeldInputText.TrimStart('$'),
+            System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out ushort goldenTorizoHeldInput))
+        throw new ArgumentOutOfRangeException(nameof(goldenTorizoHeldInputText),
+            "Held SNES input must be a hexadecimal 16-bit word.");
+    VerifyFrontendRomFreeGoldenTorizo(goldenTorizoInputRom,
+        goldenTorizoInputFrames, goldenTorizoHeldInput);
+    return 0;
+}
+if (args is ["--rom-free-room-census", var censusRom, var censusSnapshotDirectory])
+{
+    VerifyFrontendRomFreeRoomCensusFromSnapshots(censusRom, censusSnapshotDirectory);
+    return 0;
+}
+if (args is ["--rom-free-direct-room", var directRoomRom,
+        var directRoomPointerText, var directRoomFrameText])
+{
+    VerifyFrontendRomFreeDirectRoom(directRoomRom, directRoomPointerText,
+        directRoomFrameText);
+    return 0;
+}
+if (args is ["--rom-free-direct-room", var inputRoomRom,
+        var inputRoomPointerText, var inputRoomFrameText, var heldInputText])
+{
+    VerifyFrontendRomFreeDirectRoom(inputRoomRom, inputRoomPointerText,
+        inputRoomFrameText, heldInputText);
+    return 0;
+}
+if (args is ["--gameplay-base-palettes", var gameplayPaletteRom])
+{
+    VerifyGameplayBasePalettes(gameplayPaletteRom);
+    return 0;
+}
+if (args is ["--standard-object-artwork", var standardObjectRom])
+{
+    VerifyStandardObjectArtwork(standardObjectRom);
+    return 0;
+}
+if (args is ["--room-character-installation", var roomCharacterRom])
+{
+    VerifyRoomArtworkInstallation(roomCharacterRom);
+    return 0;
+}
+if (args is ["--room-artwork-installation", var roomArtworkRom])
+{
+    VerifyRoomArtworkInstallation(roomArtworkRom);
+    return 0;
+}
+if (args is ["--room-static-palettes"])
+{
+    VerifyRoomStaticPaletteExtraction();
+    return 0;
+}
+if (args is ["--room-metatiles"])
+{
+    VerifyRoomMetatileExtraction();
+    return 0;
+}
+if (args is ["--library-background-inventory"])
+{
+    VerifyLibraryBackgroundSourceInventory();
+    return 0;
+}
+if (args is ["--room-background-tilemaps"])
+{
+    VerifyRoomBackgroundTilemapExtraction();
+    return 0;
+}
+if (args is ["--room-sky-tilemaps"])
+{
+    VerifyScrollingSkyState();
+    VerifyRoomSkyTilemaps();
+    return 0;
+}
+if (args is ["--room-state-payloads"])
+{
+    VerifyCompiledRoomStateDefinitions();
+    return 0;
+}
+if (args is ["--door-definitions"])
+{
+    VerifyCompiledDoorDefinitions();
+    return 0;
+}
+if (args is ["--enemy-definitions"])
+{
+    VerifyCompiledEnemyDefinitions();
+    return 0;
+}
+if (args is ["--enemy-room-lists"])
+{
+    VerifyCompiledEnemyRoomLists();
+    return 0;
+}
+if (args is ["--room-scroll-definitions"])
+{
+    VerifyCompiledRoomScrollDefinitions();
+    return 0;
+}
+if (args is ["--room-callback-definitions"])
+{
+    VerifyCompiledRoomCallbackDefinitions();
+    return 0;
+}
+if (args is ["--room-definition-integration"])
+{
+    VerifyCompiledRoomDefinitionIntegration();
+    return 0;
+}
+if (args is ["--room-state-definitions"])
+{
+    VerifyCompiledRoomStateSelectionDefinitions();
+    return 0;
+}
+if (args is ["--gameplay-message-titles", var messageTitleRom])
+{
+    VerifyGameplayMessageTitles(messageTitleRom);
+    return 0;
+}
+if (args is ["--gameplay-message-panels", var messagePanelRom])
+{
+    VerifyGameplayMessagePanels(messagePanelRom);
+    return 0;
+}
+if (args is ["--gameplay-message-notices", var messageNoticeRom])
+{
+    VerifyGameplayMessageNotices(messageNoticeRom);
+    return 0;
+}
+if (args is ["--gameplay-message-definitions"])
+{
+    VerifyGameplayMessageDefinitions();
+    return 0;
+}
+if (args is ["--escape-typewriter-presentation", var escapeTextRom])
+{
+    VerifyEscapeTypewriterPresentation(escapeTextRom);
+    return 0;
+}
+if (args is ["--intro-narration-presentation", var narrationRom])
+{
+    VerifyIntroNarrationPresentation(narrationRom);
+    return 0;
+}
+if (args is ["--ending-text-presentation", var endingTextRom])
+{
+    VerifyEndingTextPresentation(endingTextRom);
+    return 0;
+}
+if (args is ["--credits-presentation", var creditsRom])
+{
+    VerifyCreditsPresentation(creditsRom);
+    return 0;
+}
 if (args is ["--pause-reserve-hud"])
 {
     VerifyPauseReserveHud();
@@ -301,6 +2394,16 @@ if (args is ["--health-warning-native", var healthWarningTrace])
 if (args is ["--reserve-native-trace", var reserveTrace])
 {
     VerifyReserveNativeTrace(reserveTrace);
+    return 0;
+}
+if (args is ["--reserve-mode", var reserveModeTrace])
+{
+    VerifyReserveMode(reserveModeTrace);
+    return 0;
+}
+if (args is ["--cinematic-flash", var cinematicFlashTrace])
+{
+    VerifyCinematicCrystalFlash(cinematicFlashTrace);
     return 0;
 }
 if (args is ["--pause-reserve-manual"])
@@ -343,6 +2446,16 @@ if (args is ["--enemy-contact-phase"])
     VerifyRipperEnemy(verifyDeferredContact: true);
     return 0;
 }
+if (args is ["--ripper-enemy"])
+{
+    VerifyRipperEnemy();
+    return 0;
+}
+if (args is ["--ceres-door-boss"])
+{
+    VerifyCeresDoorBossBranch();
+    return 0;
+}
 if (args is ["--x-plasma-timers"])
 {
     VerifyRipperEnemy(verifyXrayTimers: true);
@@ -364,6 +2477,28 @@ if (args is ["--hardware-windows"])
 {
     VerifyHardwareWindows();
     VerifyProductionMagicNumberAudit();
+    return 0;
+}
+if (args is ["--dma-source-routing"])
+{
+    VerifyVramWriteQueue();
+    VerifyDmaSourceRouting();
+    VerifyQueuedVramAssets();
+    return 0;
+}
+if (args is ["--dma-artwork-boundary", var dmaArtworkRom])
+{
+    VerifyDmaArtworkBoundary(dmaArtworkRom);
+    return 0;
+}
+if (args is ["--file-select-map-entry"])
+{
+    VerifyFileSelectMapEntry();
+    return 0;
+}
+if (args is ["--intro-artwork-post-slices", var postSliceRom])
+{
+    VerifyIntroArtworkPostSlices(postSliceRom);
     return 0;
 }
 if (args is ["--power-bomb-fuse"])
@@ -389,6 +2524,18 @@ if (args is ["--beam-speed-rows"])
 if (args is ["--chainsaw-firing"])
 {
     VerifyChainsawFiring();
+    return 0;
+}
+if (args is ["--spacetime-beam"])
+{
+    VerifySpacetimeBeam();
+    VerifyProductionMagicNumberAudit();
+    return 0;
+}
+if (args is ["--murder-beam"])
+{
+    VerifyMurderBeam();
+    VerifyProductionMagicNumberAudit();
     return 0;
 }
 if (args is ["--invalid-beam-graphics"])
@@ -432,6 +2579,11 @@ if (args is ["--maridia-puyo-pile"])
 if (args is ["--moat-first-entry"])
 {
     VerifyMoatFirstEntry();
+    return 0;
+}
+if (args is ["--pillar-first-entry"])
+{
+    VerifyPillarFirstEntry();
     return 0;
 }
 if (args is ["--ridley-acid"])
@@ -504,6 +2656,46 @@ if (args is ["--ending-native-burst"])
     for (int frame = 400; frame <= 464; frame += 16) VerifyEndingNativePpu(frame: frame);
     return 0;
 }
+if (args is ["--ending-reward-definitions"])
+{
+    VerifyEndingRewardGesture();
+    return 0;
+}
+if (args is ["--intro-mother-brain-definitions"])
+{
+    VerifyIntroMotherBrainDefinitions();
+    return 0;
+}
+if (args is ["--intro-rinka-definitions"])
+{
+    VerifyIntroRinkaDefinitions();
+    return 0;
+}
+if (args is ["--intro-baby-actor-definitions"])
+{
+    VerifyIntroBabyActorDefinitions();
+    return 0;
+}
+if (args is ["--intro-egg-effect-definitions"])
+{
+    VerifyIntroEggEffectDefinitions();
+    return 0;
+}
+if (args is ["--ceres-explosion-definitions"])
+{
+    VerifyCeresExplosionDefinitions();
+    return 0;
+}
+if (args is ["--ceres-flight-actor-definitions"])
+{
+    VerifyCeresFlightActorDefinitions();
+    return 0;
+}
+if (args is ["--ceres-destruction-actor-definitions"])
+{
+    VerifyCeresDestructionActorDefinitions();
+    return 0;
+}
 if (args.Contains("--ending-dma"))
 {
     VerifyEndingDma();
@@ -537,22 +2729,39 @@ VerifyCinematicTextGlow();
 VerifyProjectileContactPhase(verifyPhase: true);
 VerifyProjectileRuntimePhase();
 VerifyMorphedSpikeRelease();
+VerifySpikeShinesparkSuit();
+VerifyReserveMode("csharp/test-fixtures/movement-release/reserve-mode-433.csv");
+VerifyCinematicCrystalFlash("csharp/test-fixtures/movement-release/cinematic-flash-432.csv");
 VerifyElevatubeScrolling();
 VerifyIniEditing();
 VerifyBackgroundSampler();
 if (args is ["--ini-edit"]) return 0;
+if (args is ["--ceres-ridley-room-entry"])
+{
+    VerifyCeresRidleyRoomEntry();
+    return 0;
+}
 if (args is ["--mother-brain"])
 {
+    VerifyMotherBrainHandBeamBodyInstructionDefinitions();
+    VerifyMotherBrainFallingTubeInstructionDefinitions();
+    VerifyMotherBrainHeadInstructionProgramDefinitions();
     VerifyMotherBrainBeamWindow();
     VerifyMotherBrainDeathHandoff();
     VerifySamusDrainedController();
     VerifyMotherBrainRainbowBeamSamusMovement();
     VerifyMotherBrainRainbowBeamAttackSequence();
+    VerifyEnemyProjectileInstructionMechanicsDefinitions();
     VerifyMotherBrainBombProjectiles();
     VerifyMotherBrainProjectileRendering();
     VerifyMiscDustProjectiles();
     VerifyMotherBrainEscapeDoorParticles();
     VerifyBabyMetroidCutsceneEntrance();
+    return 0;
+}
+if (args is ["--mother-brain-transfer-sources"])
+{
+    VerifyMotherBrainSpriteTransferSources();
     return 0;
 }
 if (args is ["--grapple-movement"])
@@ -582,6 +2791,26 @@ if (args is ["--android-host"])
 if (args is ["--audio-queues"])
 {
     VerifyCartridgeAudioQueues();
+    return 0;
+}
+if (args is ["--audio-instruments"])
+{
+    VerifyEditableAudioInstruments();
+    return 0;
+}
+if (args is ["--audio-overrides"])
+{
+    VerifyPersistentAudioOverrides();
+    return 0;
+}
+if (args is ["--audio-sfx-programs"])
+{
+    VerifyEditableSoundEffectPrograms();
+    return 0;
+}
+if (args is ["--audio-music-programs"])
+{
+    VerifyEditableMusicPrograms();
     return 0;
 }
 if (args is ["--shutter-native-arc"])
@@ -634,6 +2863,11 @@ if (args is ["--xray-input"])
     VerifyXrayInput();
     return 0;
 }
+if (args is ["--mutable-memory-boundary"])
+{
+    VerifySuperMetroidAddressSpace();
+    return 0;
+}
 if (args is ["--xray-setup"])
 {
     VerifyXraySetupBuffers();
@@ -663,9 +2897,14 @@ if (args is ["--grapple-enemy-death"])
     VerifyGrappleEnemyDeath();
     return 0;
 }
-if (args is ["--plm-draw-clone"])
+if (args is ["--samus-grapple"])
 {
-    VerifyPlmDrawClone();
+    VerifySamusGrappleSwingAndRelease();
+    return 0;
+}
+if (args is ["--samus-xray"])
+{
+    VerifySamusXray();
     return 0;
 }
 if (args is ["--grapple-resident-trigger"])
@@ -710,8 +2949,15 @@ if (args is ["--phantoon-position"])
     VerifyPhantoonPosition();
     return 0;
 }
+if (args is ["--title-instruction-definitions"])
+{
+    VerifyTitleGradientTables(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        Path.GetFullPath("Super Metroid.smc")));
+    VerifyTitleSequenceRomData();
+    return 0;
+}
 if (args.Length > 1 || (args.Length == 1 && args[0] != "--render-contract"))
-    throw new ArgumentException("Usage: SuperMetroid.Verification [--render-contract | --phantoon-position | --grapple-doors | --grapple-sounds | --grapple-spin | --grapple-gates | --grapple-enemy-death | --shutter-riding | --shutter-embedding]");
+    throw new ArgumentException("Usage: SuperMetroid.Verification [--render-contract | --title-instruction-definitions | --phantoon-position | --samus-grapple | --samus-xray | --grapple-doors | --grapple-sounds | --grapple-spin | --grapple-gates | --grapple-enemy-death | --shutter-riding | --shutter-embedding]");
 Console.WriteLine("Verifying translated Super Metroid routines...");
 VerifyPlmDrawClone();
 VerifyGameConfigurationIni();
@@ -730,6 +2976,7 @@ VerifyGameplaySnapshots();
 VerifyWindowPixels();
 VerifyColorWindowSnapshots();
 VerifyMessageSnapshots();
+VerifyGameplayMessageDefinitions();
 VerifyEyeWindowSnapshots();
 VerifyRoomFxSnapshots();
 VerifyGameplayCaptureIntegration();
@@ -777,6 +3024,7 @@ VerifyPauseReserveManual();
 VerifyPauseReserveArrow();
 VerifyPauseReserveTanks();
 VerifyPauseReserveHud();
+VerifyDoorAlignmentParity();
 VerifyDoorOpeningTrajectories();
 VerifyCreditsObjectInterpreter();
 VerifyEndingCreditsState();
@@ -821,7 +3069,11 @@ VerifyMotherBrainDeathHandoff();
 VerifySamusDrainedController();
 VerifySamusGrabbedByDraygon();
 VerifyMotherBrainRainbowBeamSamusMovement();
+VerifyMotherBrainHandBeamBodyInstructionDefinitions();
+VerifyMotherBrainFallingTubeInstructionDefinitions();
+VerifyMotherBrainHeadInstructionProgramDefinitions();
 VerifyMotherBrainRainbowBeamAttackSequence();
+VerifyEnemyProjectileInstructionMechanicsDefinitions();
 VerifyMotherBrainBombProjectiles();
 VerifyMotherBrainProjectileRendering();
 VerifyMiscDustProjectiles();
@@ -862,7 +3114,11 @@ VerifyXrayExtensions();
 VerifyXrayTilemap();
 VerifyXrayOverlays();
 VerifyBreakableGrapplePlms();
+VerifyBombBlockPrograms();
+VerifyContactCrumblePrograms();
+VerifyStationAnimationProgramDefinitions();
 VerifyPermanentCollectibles();
+VerifyCollectibleVisuals();
 VerifyEnemyDrops();
 VerifySamusPostureMovement();
 VerifySamusPowerBeamProjectiles();
@@ -875,6 +3131,11 @@ VerifyWrapShotWidths("csharp/test-fixtures/movement-release/wrap-width-409.csv")
 VerifyCeilingWrapPlmTrace("csharp/test-fixtures/movement-release/ceiling-plm-410.csv");
 VerifyKronicGateBeamCollision();
 VerifyGateJumpTraces();
+VerifyRightFacingGateGlitches();
+VerifyGreenHillGrappleSpeedGateGlitch();
+VerifyGModeGateGlitch();
+VerifyFrozenEnemyGateGlitch();
+VerifyMochtroidBotwoonPipeClip();
 VerifySparkCrashAlignment();
 VerifyEnemyAngleDivision();
 VerifyDraygonEyeEffects();
@@ -891,6 +3152,7 @@ VerifyControlledRedTowerHeroShot();
 VerifyBeamSpeedRows();
 VerifyBeamCallbackTables();
 VerifySamusMorphBallMovement();
+VerifyShotBlockPlmPrograms();
 VerifyCompactWalkOffCollision();
 VerifyPauseMomentumReconciliation();
 VerifyBombChargeRejection();
@@ -904,6 +3166,22 @@ VerifySamusGunExtendedMovement();
 VerifySamusSlopePhysics();
 VerifySamusBlockCollision();
 VerifySpeedBoosterCollisionBlocks();
+VerifyMaridiaElevatubePlm();
+VerifyCompiledTourianAccessPlmPrograms();
+VerifyTourianAccessVisuals();
+VerifySpeedBoosterVisuals();
+VerifyMaridiaElevatubeVisuals();
+VerifyCompiledSporeSpawnCeilingPlms();
+VerifyCompiledBotwoonWallPlms();
+VerifyBotwoonWallVisuals();
+VerifyCompiledKraidRoomPlms();
+VerifyCompiledCrocomireArenaPlms();
+VerifyCompiledMotherBrainFakeDeathPlms();
+VerifyMotherBrainFakeDeathVisuals();
+VerifyCrocomireArenaVisuals();
+VerifyKraidRoomVisuals();
+VerifySporeSpawnCeilingVisuals();
+VerifySamusEaterVisuals();
 VerifySamusGroundedMovement();
 VerifySamusGroundedReversal();
 VerifySamusMoonwalking();
@@ -916,6 +3194,12 @@ VerifyRoomScrollPlms();
 VerifyRoomPlmHeaderCatalog();
 VerifyRoomPlmInstructionListCatalog();
 VerifySequentialRoomPlmPopulationLoader();
+VerifyMotherBrainEscapeGateCompiledDefinitions(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+VerifyEscapeGateVisuals(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+VerifyCompiledRoomPlmPopulationDefinitions(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
 VerifyNoobTubePlm();
 VerifyDownwardGatePlms();
 VerifyEyeDoorPlms();
@@ -929,6 +3213,16 @@ VerifyBackgroundScrollState();
 VerifyLevelBlockTilemapExpansion();
 VerifyRoomLevelData();
 VerifyCartridgeRoomStateSelection();
+VerifyCompiledRoomHeaderDefinitions();
+VerifyCompiledRoomStateDefinitions();
+VerifyCompiledRoomStateSelectionDefinitions();
+VerifyCompiledLoadStationDefinitions();
+VerifyCompiledDoorDefinitions();
+VerifyCompiledEnemyDefinitions();
+VerifyCompiledEnemyRoomLists();
+VerifyCompiledRoomScrollDefinitions();
+VerifyCompiledRoomCallbackDefinitions();
+VerifyCompiledRoomDefinitionIntegration();
 VerifyRoomMainCodeCatalog();
 VerifyRoomSetupCodeCatalog();
 VerifyRoomAssetRomData();
@@ -943,32 +3237,67 @@ VerifyBgPriorityPlaneRendering();
 VerifyLibraryBackgroundLoader();
 VerifyControllerInputRecording();
 VerifySaveRamLayout();
+VerifyExploredMapPackingDefinitions();
 VerifyGameSaveJsonPersistence();
 VerifyFileSelectFreshSaveTilemap();
 VerifyFileSelectMapWindow();
 VerifySavedGameLoadAppearance();
 VerifyIntroCinematicRomData();
+VerifyIntroCinematicArtwork(Path.GetFullPath("Super Metroid.smc"));
 VerifyIntroGameplayFlashbackVerticalScroll();
+VerifyIntroMotherBrainDefinitions();
+VerifyIntroRinkaDefinitions();
+VerifyIntroBabyActorDefinitions();
+VerifyIntroEggEffectDefinitions();
+VerifyCeresExplosionDefinitions();
+VerifyCeresFlightActorDefinitions();
+VerifyCeresDestructionActorDefinitions();
 VerifyCinematicPaletteFader();
 VerifyHostRoomViewportAlignment();
 VerifyPowerBombColorMathWindow();
 VerifyHardwareWindows();
+VerifyChainsawFiring();
+VerifySpacetimeBeam();
+VerifyMurderBeam();
 VerifyPowerBombRuntimeRendererIntegration();
 VerifyPowerBombFuse();
 VerifyPowerBombBoundary();
 VerifyRoomFxRomData();
+VerifyPowerBombFixedColors();
+VerifySamusVisorColors();
+VerifySamusHurtColors();
+VerifySamusHyperBeamColors();
+VerifySpcSoundLibrary2Pointers();
 VerifyScrollingSkyState();
 VerifyOceanSky();
 AuditBoostFloor();
 VerifyEnemyAiCodePointerCatalog();
 VerifyEnemyInstructionCodePointerCatalogs();
 VerifyEnemyRomTablePointerCatalog();
+VerifyMotherBrainContactHitboxes();
+VerifyMamaTurtleShellContourDefinitions();
+VerifyMamaTurtleEnemyDefinitions();
 VerifyPaletteFxInstructionCodeCatalogs();
 VerifyAnimatedTileInstructionCodeCatalog();
 VerifyEnemyProjectileCodePointerCatalog();
+VerifyEnemyMappedSourceRouting();
 VerifyRoomEnemyLoading();
+VerifyEnemyTileArtwork();
+VerifyCompiledEnemyVisualSelectors();
+VerifySpacePirateCollisionDefinitions();
+VerifyRidleyCollisionDefinitions();
+VerifyCeresSteamCollisionDefinitions();
+VerifyMaridiaLargeSnailCollisionDefinitions();
+VerifyCrocomireTongueCollisionDefinitions();
+VerifyCrocomireBodyCollisionDefinitions();
 VerifyBotwoonPlmIdentity();
 VerifyCompiledEnemyTrigonometry();
+VerifyRidleyExplosionDefinitions(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+VerifyCrocomireMeltingDefinitions(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+VerifyDraygonIntroDanceDefinitions(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
 VerifyEnemyProjectileCollisionLifecycle();
 VerifyRipperEnemy();
 VerifyRipperEnemy(verifyXrayTimers: true);
@@ -976,6 +3305,8 @@ VerifyPostCeresGunshipLanding();
 VerifyCeresElevatorPlatformAnimation();
 VerifyCeresDoorBossBranch();
 VerifyCeresRidleyRoomEntry();
+VerifyCeresEscapeVramTransferDefinitions(
+    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
 VerifyCeresEscapeHandoff();
 VerifyCeresDestructionCinematic();
 

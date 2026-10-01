@@ -10,7 +10,6 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    private const int WreckedShipPowerPalette = 0xa7ca61;
     private const ushort PhantoonDeathWaveDelta = 0x0100;
     private const ushort PhantoonDeathWaveMaximum = 0xf000;
 
@@ -219,7 +218,8 @@ public sealed partial class RoomEnemySystem
         for (int color = 0; color < 112; color++)
         {
             ushort current = _cgram!.Colors[color];
-            ushort target = ReadWord(_bus!, WreckedShipPowerPalette + color * 2);
+            ushort target = (TileArtwork?.PhantoonColors ?? throw new InvalidDataException(
+                "Wrecked Ship power-on palette requires installed artwork.")).ResolvePowerOn(color);
             _cgram.SetColor(
                 color,
                 CalculatePhantoonTransitionColor(numerator, denominator, current, target));

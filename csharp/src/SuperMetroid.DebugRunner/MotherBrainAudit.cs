@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -22,8 +23,8 @@ internal static class MotherBrainAudit
     public static int Run(string romPath)
     {
         MotherBrainAcidAudit.Run(romPath);
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(bus, RoomPointer);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, RoomPointer);
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
         if (room.WidthInScreens != 4 || room.HeightInScreens != 1 ||
             room.AreaIndex != AreaId.Tourian ||
@@ -2480,6 +2481,8 @@ internal static class MotherBrainAudit
             frame++;
             ushort healthBefore = samus.Health;
             BabyMetroidCutscenePhase babyPhaseBefore = baby.Phase;
+            ushort soundClock = (ushort)typeof(RoomEnemySystem).GetField("_randomEnemyCounter",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(enemies)!;
             enemies.StepFrame(
                 cameraX: 0,
                 cameraY: 0,
@@ -2518,7 +2521,7 @@ internal static class MotherBrainAudit
                 BabyMetroidCutsceneState.InitialInstructionList &&
                 babyPhaseBefore == BabyMetroidCutscenePhase.StopDraining;
             observedCeilingRoute |= step.SamusCrouchingRequested &&
-                baby.MovementTablePointer == BabyMetroidCutsceneState.CeilingToSamusMovementTable;
+                baby.MovementTablePointer == BabyMetroidRouteDefinitions.FirstRecordPointer;
             observedSamusTouch |= step.SamusTouchCollision;
             releaseDustRequests += step.ReleaseDustClouds.Count;
 
@@ -2545,6 +2548,13 @@ internal static class MotherBrainAudit
             {
                 healingCalls++;
                 observedHealing = true;
+                // $A9:C546 tests post-heal health and the enemy-main clock, not NMI.
+                int expectedTicks = samus.Health >= 81 && (soundClock & 7) == 0 ? 1 : 0;
+                var ticks = enemies.SoundRequests.Where(request =>
+                    request.SoundEffect.Library == SuperMetroid.Core.Audio.SoundEffectLibrary.Library3 &&
+                    request.SoundEffect.Value == 0x2d).ToArray();
+                if (ticks.Length != expectedTicks || ticks.Any(request => request.MaximumQueued != 3))
+                    throw new InvalidDataException($"Baby healing audio: health={samus.Health}, enemy clock={soundClock}, expected {expectedTicks} max-three ticks, got {ticks.Length}.");
                 ushort expectedHealth = Math.Min(
                     samus.MaxHealth,
                     unchecked((ushort)(healthBefore + 1)));
@@ -3151,7 +3161,11 @@ internal static class MotherBrainAudit
         byte cartridgeAngle;
         if (absoluteY < absoluteX)
         {
-            divided = absoluteX == 0 ? 0 : (absoluteY << 8) / absoluteX;
+            // $A0:C0F2 selects byte accumulator width before writing the divider.
+            // The fixture deliberately moves Samus beyond 255 pixels after one hit;
+            // retaining full host operands would change the fourth ring's aim.
+            divided = (byte)absoluteX == 0 ? ushort.MaxValue :
+                unchecked((ushort)(absoluteY << 8)) / (byte)absoluteX;
             cartridgeAngle = quadrant switch
             {
                 0 => unchecked((byte)((divided >> 3) + 64)),
@@ -3162,7 +3176,8 @@ internal static class MotherBrainAudit
         }
         else
         {
-            divided = absoluteY == 0 ? 0 : (absoluteX << 8) / absoluteY;
+            divided = (byte)absoluteY == 0 ? ushort.MaxValue :
+                unchecked((ushort)(absoluteX << 8)) / (byte)absoluteY;
             cartridgeAngle = quadrant switch
             {
                 0 => unchecked((byte)(128 - (divided >> 3))),
@@ -3231,7 +3246,7 @@ internal static class MotherBrainAudit
                 assets.LevelData,
                 streamer,
                 vram,
-                room.State.PlmPointer,
+                RoomPlmPopulationImporter.Read(bus, room.State.PlmPointer),
                 random,
                 room.AreaIndex,
                 getSamus: () => samus,

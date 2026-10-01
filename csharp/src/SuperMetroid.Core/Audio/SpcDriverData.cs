@@ -33,6 +33,8 @@ internal static class SpcDriverData
         internal const int MusicTrackPointerTable = 0x5820; // magic-number-audit: allow(AudioId) - resident SPC music pointer table address
         internal const int InstrumentTable = 0x6c00;
         internal const int InstrumentRecordSize = 6;
+        internal const int InstrumentTableByteLength = 0x0100;
+        internal const int InstrumentCount = InstrumentTableByteLength / InstrumentRecordSize;
     }
 
     internal static class Echo
@@ -59,6 +61,7 @@ internal static class SpcDriverData
         internal const byte DefaultChannelVolume = byte.MaxValue;
         internal const byte CenterPan = 10;
         internal const byte FirstEffect = 0xe0;
+        internal const byte CommandMarker = 0x80;
         internal const byte FirstPercussionNote = 0xca;
         internal const byte PercussionPlaybackNote = 0xa4;
         internal const byte TieNote = 0xc8;
@@ -67,6 +70,12 @@ internal static class SpcDriverData
         internal const byte PatternFastForwardOff = 0x81;
         internal const byte PatternPointerHighByteMinimum = 1;
         internal const int TrackStartupTicks = 2;
+    }
+
+    internal static class Instruments
+    {
+        /// <summary>High bit selecting a DSP noise rate instead of a BRR source number.</summary>
+        internal const byte NoiseMarker = 0x80;
     }
 
     internal static class SoundEffects

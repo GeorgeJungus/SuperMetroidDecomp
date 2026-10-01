@@ -14,6 +14,21 @@ internal static class BoyonAuditDefinitions
 
     /// <summary>Boyon enemy definition at <c>$A0:CEBF</c>.</summary>
     public const ushort BoyonEnemyDefinition = 0xcebf;
+
+    /// <summary>Native enemy slot of the nearer left-hand Boyon in Alpha Power Bomb Room.</summary>
+    public const ushort ForegroundBoyonNativeIndex = 0x0080;
+
+    /// <summary>Native enemy slot of the reported second left-hand Boyon in Alpha Power Bomb Room.</summary>
+    public const ushort ReportedBoyonNativeIndex = 0x00c0;
+
+    /// <summary>Captured world X coordinate of the nearer left-hand Boyon.</summary>
+    public const ushort ForegroundBoyonX = 0x01f8;
+
+    /// <summary>Captured world X coordinate of the reported second left-hand Boyon.</summary>
+    public const ushort ReportedBoyonX = 0x0208;
+
+    /// <summary>Control X coordinate between the two Boyon pairs, used to shoot the reported target from its right.</summary>
+    public const ushort RightSideControlSamusX = 0x0230;
 }
 
 /// <summary>
@@ -25,8 +40,8 @@ internal static class BoyonAudit
 {
     public static int Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroidAddressSpace.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(
             bus,
             BoyonAuditDefinitions.AlphaPowerBombRoomHeader);
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
@@ -301,7 +316,7 @@ internal static class BoyonAudit
     /// </summary>
     private static void VerifyCrateriaSuperFreezePuzzle(SuperMetroidAddressSpace bus)
     {
-        CartridgeRoomHeader room = CartridgeRoomHeader.Load(
+        CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(
             bus,
             BoyonAuditDefinitions.CrateriaSuperRoomHeader);
         CartridgeRoomAssets assets = CartridgeRoomAssets.Load(bus, room);
@@ -463,7 +478,7 @@ internal static class BoyonAudit
 
     private static void VerifyHeader(ISnesAddressSpace bus)
     {
-        RoomEnemyDefinition definition = RoomEnemySystem.ReadDefinition(
+        RoomEnemyDefinition definition = SuperMetroid.AssetExtraction.RoomEnemyDefinitionImporter.Load(
             bus,
             BoyonAuditDefinitions.BoyonEnemyDefinition);
         if (definition.TileDataSize != 0x0400 || definition.PalettePointer != 0x8687 ||

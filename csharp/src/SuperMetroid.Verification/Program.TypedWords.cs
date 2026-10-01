@@ -43,14 +43,11 @@ static void VerifyTypedNativeWords()
     // Facing is an ordinary discriminator, not a flag set. The typed view must recognize
     // verified values four/eight while retaining an unknown byte for debugger inspection.
     var poseBus = new TestAddressSpace();
-    WritePoseDefinition(poseBus, 1, [4, 0, 0, 0, 0, 0, 0, 0]);
-    WritePoseDefinition(poseBus, 2, [8, 0, 0, 0, 0, 0, 0, 0]);
-    WritePoseDefinition(poseBus, 3, [0x7f, 0, 0, 0, 0, 0, 0, 0]);
-    AssertTrue(SamusState.IsFacingLeft(poseBus, 1), "typed left-facing pose query");
-    AssertEqual(SamusFacingDirection.Right, SamusState.ReadFacingDirection(poseBus, 2),
+    AssertTrue(SamusState.IsFacingLeft(poseBus, SamusPoseIds.FacingLeftNormalPose), "typed left-facing pose query");
+    AssertEqual(SamusFacingDirection.Right, SamusState.ReadFacingDirection(poseBus, SamusPoseIds.FacingRightNormalPose),
         "typed right-facing pose query");
-    AssertEqual(0x7f, (byte)SamusState.ReadFacingDirection(poseBus, 3),
-        "typed facing query preserves unnamed direction byte");
+    AssertEqual(41, (byte)SamusState.ReadFacingDirection(poseBus, 0xfe),
+        "typed facing query preserves compiled unnamed adjacent-code byte");
 
     // Fixed-bank pointer arithmetic must wrap only the low word. A host addition would
     // incorrectly cross from bank $91 into $92 and read unrelated cartridge data.

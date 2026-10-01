@@ -19,6 +19,9 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed class SamusBombProjectileSystem
 {
+    /// <summary>Shared installed timed-frame sprite choices for the bomb half of the projectile pool.</summary>
+    [field: NonSerialized]
+    public Assets.ProjectileFrameBindingCatalog? FrameBindings { get; set; }
     /// <summary>Number of physical bomb slots at projectile byte indices $0A-$12.</summary>
     public const int SlotCount = SamusBombSpreadRomData.SlotCount;
 
@@ -247,7 +250,8 @@ public sealed class SamusBombProjectileSystem
         ISnesAddressSpace bus,
         OamBuffer oam,
         ushort layer1X,
-        ushort layer1Y)
+        ushort layer1Y,
+        Assets.ProjectileSpriteCatalog? compositions = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
@@ -279,11 +283,9 @@ public sealed class SamusBombProjectileSystem
             if (screenX < -48 || screenX >= 304 || (screenY & 0xff00) != 0)
                 continue;
 
-            oam.AddProjectileSpritemap(
-                bus,
-                slot.SpritemapPointer,
-                unchecked((ushort)screenX),
-                screenY);
+            (compositions ?? throw new InvalidOperationException(
+                "Bomb projectiles require installed sprite compositions."))
+                .Draw(slot.SpritemapPointer, oam, unchecked((ushort)screenX), screenY);
         }
     }
 
@@ -449,20 +451,12 @@ public sealed class SamusBombProjectileSystem
             slot.YPosition = samus.YPosition;
             InitializeBombFromRom(bus, slot);
 
-            int tableOffset = index * 2;
-            slot.BombTimer = ReadWord(
-                bus,
-                SamusBombSpreadRomData.FuseTimers + tableOffset);
-            slot.BombSpreadXVelocity = ReadWord(
-                bus,
-                SamusBombSpreadRomData.XVelocities + tableOffset);
-            slot.BombSpreadInitialYSubvelocity = ReadWord(
-                bus,
-                SamusBombSpreadRomData.YSubspeeds + tableOffset);
+            BombSpreadLaunchDefinition launch = SamusBombSpreadLaunchDefinitions.ForSlot(index);
+            slot.BombTimer = launch.FuseTimer;
+            slot.BombSpreadXVelocity = launch.XVelocity;
+            slot.BombSpreadInitialYSubvelocity = launch.YSubspeed;
             slot.BombSpreadYSubvelocity = slot.BombSpreadInitialYSubvelocity;
-            ushort wholeYSpeed = unchecked((ushort)(ReadWord(
-                bus,
-                SamusBombSpreadRomData.YSpeeds + tableOffset) + verticalModifier));
+            ushort wholeYSpeed = unchecked((ushort)(launch.YSpeed + verticalModifier));
             slot.BombSpreadYVelocity = unchecked((ushort)(0 - wholeYSpeed));
             slot.BombSpreadBounceYVelocity = slot.BombSpreadYVelocity;
         }
@@ -519,16 +513,15 @@ public sealed class SamusBombProjectileSystem
         // $93:80A6 reads the HIGH byte of type, masks its low nibble, and indexes the
         // non-beam pointer table. Type $0500 therefore selects word five -> $8675.
         int projectileTypeIndex = (slot.Type >> 8) & 0x000f;
-        ushort dataPointer = ReadWord(
-            bus,
+        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(
             AddWithinBank(SamusProjectileRomData.NonBeam.DataPointers, projectileTypeIndex * 2));
         int dataAddress = SamusProjectileRomData.Banks.Projectile | dataPointer;
 
-        slot.Damage = ReadWord(bus, dataAddress);
+        slot.Damage = SamusProjectileDamageDefinitions.Read(dataAddress);
         if ((slot.Damage & 0x8000) != 0)
             throw new InvalidDataException($"Bomb data at $93:{dataPointer:X4} has crash-marker damage ${slot.Damage:X4}.");
 
-        slot.InstructionPointer = ReadWord(bus, AddWithinBank(dataAddress, 2));
+        slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(AddWithinBank(dataAddress, 2));
         slot.InstructionTimer = 1;
     }
 
@@ -591,8 +584,7 @@ public sealed class SamusBombProjectileSystem
             {
                 // $93:814E reads the pointer word embedded in the bomb-explosion data
                 // record at $93:8683 and resets the instruction timer to one.
-                slot.InstructionPointer = ReadWord(
-                    bus,
+                slot.InstructionPointer = SamusProjectileSelectionDefinitions.ReadWord(
                     SamusProjectileRomData.NonBeam.BombExplosionInstructionPointer);
                 slot.InstructionTimer = 1;
                 explosionStarted = true;
@@ -951,7 +943,7 @@ public sealed class SamusBombProjectileSystem
                 // nonreactive synthetic fixtures, so reaching a producer without it is a
                 // caller-composition error rather than untranslated cartridge behavior.
                 throw new InvalidOperationException(
-                    $"Bombed block reaction type ${block.CollisionType:X1}/BTS ${block.Behavior:X2} " +
+                    $"Bombed block reaction type ${(int)block.CollisionType:X1}/BTS ${block.Behavior:X2} " +
                     $"at ({x},{y}) requires a room PLM owner.");
             }
 
@@ -1010,7 +1002,7 @@ public sealed class SamusBombProjectileSystem
             if (roomPlms is null)
             {
                 throw new InvalidOperationException(
-                    $"Bombed shootable type ${block.CollisionType:X1}/BTS ${block.Behavior:X2} " +
+                    $"Bombed shootable type ${(int)block.CollisionType:X1}/BTS ${block.Behavior:X2} " +
                     $"at ({x},{y}) requires a room PLM owner.");
             }
 
@@ -1045,7 +1037,7 @@ public sealed class SamusBombProjectileSystem
         // type 5/D either resolves to its parent or returned before this dispatcher. Keep
         // the guard for corrupted packed words, but do not label it missing behavior.
         throw new InvalidDataException(
-            $"Bombed block reaction reached impossible type ${block.CollisionType:X1}/" +
+            $"Bombed block reaction reached impossible type ${(int)block.CollisionType:X1}/" +
             $"BTS ${block.Behavior:X2} at ({x},{y}).");
     }
 
@@ -1062,8 +1054,7 @@ public sealed class SamusBombProjectileSystem
         ushort pointer = slot.InstructionPointer;
         for (int operationCount = 0; operationCount < 16; operationCount++)
         {
-            ushort durationOrOpcode = ReadWord(
-                bus,
+            ushort durationOrOpcode = SamusProjectileInstructionDefinitions.ReadWord(
                 SamusProjectileRomData.Banks.Projectile | pointer);
             if ((durationOrOpcode & 0x8000) == 0)
             {
@@ -1071,15 +1062,15 @@ public sealed class SamusBombProjectileSystem
                     throw new InvalidDataException($"Projectile instruction at $93:{pointer:X4} has zero duration.");
 
                 slot.InstructionTimer = durationOrOpcode;
-                slot.SpritemapPointer = ReadWord(
-                    bus,
-                    SamusProjectileRomData.Banks.Projectile |
+                slot.SpritemapPointer = FrameBindings?.Resolve(pointer) ??
+                    SamusProjectileInstructionDefinitions.ReadWord(
+                        SamusProjectileRomData.Banks.Projectile |
                         unchecked((ushort)(pointer + 2)));
-                slot.XRadius = bus.ReadByte(
+                slot.XRadius = SamusProjectileRadiusDefinitions.ReadByte(
                     (int)new SnesAddress(
                         SamusProjectileRomData.Banks.ProjectileNumber,
                         unchecked((ushort)(pointer + 4))));
-                slot.YRadius = bus.ReadByte(
+                slot.YRadius = SamusProjectileRadiusDefinitions.ReadByte(
                     (int)new SnesAddress(
                         SamusProjectileRomData.Banks.ProjectileNumber,
                         unchecked((ushort)(pointer + 5))));
@@ -1096,8 +1087,7 @@ public sealed class SamusBombProjectileSystem
                 case SamusProjectileRomData.Instructions.GoTo:
                     // The handler increments Y past the opcode before the instruction
                     // routine reads [[Y]]. Its target is another bank-$93 16-bit pointer.
-                    pointer = ReadWord(
-                        bus,
+                    pointer = SamusProjectileInstructionDefinitions.ReadWord(
                         SamusProjectileRomData.Banks.Projectile |
                             unchecked((ushort)(pointer + 2)));
                     break;
@@ -1173,9 +1163,6 @@ public sealed class SamusBombProjectileSystem
         if ((BombCounter & 0x8000) != 0)
             BombCounter = 0;
     }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        (ushort)(bus.ReadByte(address) | (bus.ReadByte(AddWithinBank(address, 1)) << 8));
 
 }
 

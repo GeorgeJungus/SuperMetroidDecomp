@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -8,8 +8,8 @@ internal sealed class EndingPostShot
 {
     private readonly ISnesAddressSpace bus;
     private readonly ushort[] sourcePalette;
-    private readonly byte[] tiles;
-    private readonly byte[] map;
+    private byte[] tiles = [];
+    private byte[] map = [];
     private readonly byte[] font;
     private int calls;
     private int hold;
@@ -19,13 +19,54 @@ internal sealed class EndingPostShot
     public bool RotationFinished { get; private set; }
     public bool ReadyForWhiteFlash { get; private set; }
 
-    public EndingPostShot(ISnesAddressSpace bus, SnesCgram cgram)
+    public EndingPostShot(ISnesAddressSpace bus, SnesCgram cgram, EndingFontAtlas fontAtlas,
+        EndingObjectArtworkCatalog? artwork = null)
     {
+        ArgumentNullException.ThrowIfNull(fontAtlas);
         this.bus = bus;
         sourcePalette = cgram.Colors.ToArray();
-        tiles = Decode(EndingPostShotDefinitions.LogoTiles);
-        map = Decode(EndingPostShotDefinitions.LogoMap);
-        font = Decode(EndingCreditsRomData.Assets.EndingFontCharacters);
+        BindArtwork(artwork);
+        font = fontAtlas.Transfer.ToArray();
+    }
+
+    /// <summary>
+    /// Rebinds presentation after installation changes or a debugger-state restore,
+    /// without restarting the rotation, fade, hold, or six-step upload cursor.
+    /// </summary>
+    internal void BindArtwork(EndingObjectArtworkCatalog? artwork, SnesVram? vram = null)
+    {
+        EndingObjectArtworkCatalog installed = artwork ?? throw new InvalidOperationException(
+            "Post-shot sequence requires installed object artwork.");
+        tiles = installed.PostShotLogoTiles.Transfer.ToArray();
+        map = installed.PostShotLogoMap.Transfer.ToArray();
+        if (vram is not null)
+        {
+            for (int index = 0; index < Uploads; index++)
+                Upload(vram, index);
+        }
+    }
+
+    /// <summary>
+    /// Reinstalls all five logo-art transfers after the post-shot owner has
+    /// handed off to the white flash or assembling-logo actors. The subtitle
+    /// font transfer is unchanged and is intentionally excluded.
+    /// </summary>
+    internal static void RebindCompletedLogoArtwork(SnesVram vram,
+        EndingObjectArtworkCatalog artwork)
+    {
+        ArgumentNullException.ThrowIfNull(vram);
+        ArgumentNullException.ThrowIfNull(artwork);
+        ReadOnlySpan<byte> tiles = artwork.PostShotLogoTiles.Transfer.Span;
+        ReadOnlySpan<byte> map = artwork.PostShotLogoMap.Transfer.Span;
+        for (int index = 1; index < EndingPostShotUploadDefinitions.Count; index++)
+        {
+            EndingPostShotUploadDefinition transfer = EndingPostShotUploadDefinitions.Get(index);
+            ReadOnlySpan<byte> source = transfer.SourceAddress == EndingPostShotDefinitions.LogoMapSource
+                ? map[..transfer.Length]
+                : tiles.Slice(transfer.SourceAddress - EndingPostShotDefinitions.LogoTileSource,
+                    transfer.Length);
+            vram.LoadBytes(transfer.DestinationWord * sizeof(ushort), source);
+        }
     }
 
     public void Step(SnesVram vram, SnesCgram cgram)
@@ -52,7 +93,7 @@ internal sealed class EndingPostShot
         {
             // Func141 calls the fade before the upload helper: its final fade call
             // permits the first sheet replacement on that very same frame.
-            if (samusFade == EndingPostShotDefinitions.FadeFrames && Uploads < EndingPostShotDefinitions.UploadCount)
+            if (samusFade == EndingPostShotDefinitions.FadeFrames && Uploads < EndingPostShotUploadDefinitions.Count)
                 Upload(vram, Uploads++);
             ReadyForWhiteFlash = --hold == 0;
         }
@@ -75,10 +116,10 @@ internal sealed class EndingPostShot
 
     private void Upload(SnesVram vram, int index)
     {
-        int entry = EndingPostShotDefinitions.UploadTable + index * EndingPostShotDefinitions.UploadRecordBytes;
-        int length = RomDataReader.ReadWordFixedBank(bus, entry);
-        int source = RomDataReader.ReadWordFixedBank(bus, entry + 2) | bus.ReadByte(entry + 4) << 16;
-        int destination = RomDataReader.ReadWordFixedBank(bus, entry + 6);
+        EndingPostShotUploadDefinition transfer = EndingPostShotUploadDefinitions.Get(index);
+        int length = transfer.Length;
+        int source = transfer.SourceAddress;
+        int destination = transfer.DestinationWord;
         ReadOnlySpan<byte> bytes;
         if (source == EndingPostShotDefinitions.SubtitleSource)
             bytes = font.AsSpan(EndingPostShotDefinitions.SubtitleFontOffset, length);
@@ -91,6 +132,4 @@ internal sealed class EndingPostShot
         vram.LoadBytes(destination * sizeof(ushort), bytes);
     }
 
-    private byte[] Decode(int address) => RomDataReader.Decompress(bus, address,
-        EndingCreditsRomData.Rendering.DecompressionLimit);
 }

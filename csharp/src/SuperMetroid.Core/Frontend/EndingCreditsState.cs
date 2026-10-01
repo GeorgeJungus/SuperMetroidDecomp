@@ -1,7 +1,7 @@
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
 using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -11,8 +11,8 @@ namespace SuperMetroid.Core.Frontend;
 /// </summary>
 /// <remarks>
 /// This is deliberately a cinematic state machine rather than a video or a host-authored
-/// slideshow. Backgrounds, character art, palettes, spritemaps, animation durations, and
-/// credits rows all come from the cartridge. The named phases merely replace the native
+/// slideshow. Backgrounds, character art, palettes, spritemaps, and animation durations
+/// preserve cartridge behavior; editable text and fonts come from installed assets. The named phases merely replace the native
 /// <c>cinematic_function</c> address, making the same coroutine boundaries debuggable in C#.
 /// </remarks>
 internal sealed partial class EndingCreditsState
@@ -48,8 +48,15 @@ internal sealed partial class EndingCreditsState
     private bool rewardCopyrightShown;
     private EndingRewardGesture? rewardGesture;
     private EndingRewardJump? rewardJump;
+    private EndingRewardGraphicsUpload? rewardGraphics;
     private EndingPostShot? postShot;
     private RoomPaletteFxSystem paletteFx = new();
+    [NonSerialized] private EndingTextPresentation? endingText;
+    [NonSerialized] private EndingFontAtlas? endingFont;
+    [NonSerialized] private CreditsPresentation? staffCredits;
+    [NonSerialized] private CeresFlightArtworkCatalog? flightArtwork;
+    [NonSerialized] private EndingMode7ArtworkCatalog? mode7Artwork;
+    [NonSerialized] private EndingObjectArtworkCatalog? objectArtwork;
 
     public EndingCreditsState(
         ISnesAddressSpace bus,
@@ -57,7 +64,8 @@ internal sealed partial class EndingCreditsState
         ushort gameTimeHours,
         ushort gameTimeMinutes,
         EndingInventorySnapshot inventory = default,
-        bool japaneseText = false)
+        bool japaneseText = false,
+        EndingTextPresentation? endingText = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.audio = audio ?? throw new ArgumentNullException(nameof(audio));
@@ -65,6 +73,7 @@ internal sealed partial class EndingCreditsState
         this.gameTimeMinutes = gameTimeMinutes;
         this.inventory = inventory;
         this.japaneseText = japaneseText;
+        this.endingText = endingText;
         Phase = EndingCreditsPhase.SetupEscapeFromZebes;
     }
 
@@ -260,10 +269,9 @@ internal sealed partial class EndingCreditsState
                 {
                     // Function 132 installs the complete $8C:DC9B result panel into rows
                     // nine through seventeen before the following 180-frame hold.
-                    CopyPostCreditsWords(
-                        EndingCreditsRomData.Instructions.ResultPanel,
-                        EndingCreditsRomData.Text.ResultPanelDestination,
-                        EndingCreditsRomData.Text.ResultPanelWords);
+                    (endingText ?? throw new InvalidOperationException(
+                        "Post-credits text requires installed ending text.")).BuildResultPanel().CopyTo(
+                        postCreditsTilemap, EndingCreditsRomData.Text.ResultPanelDestination);
                     UploadPostCreditsTilemap();
                     phaseTimer = 180;
                     Phase = EndingCreditsPhase.PostCreditsWaitingSamus;
@@ -306,21 +314,23 @@ internal sealed partial class EndingCreditsState
                 break;
 
             case EndingCreditsPhase.PostCreditsGesture:
-                rewardGesture!.Step();
+                rewardGesture!.Step(objectArtwork is null
+                    ? null : EndingRewardInstructionDefinitions.ReadWord);
                 if (rewardGesture.JumpRequested)
                 {
                     rewardGesture = null;
-                    var graphics = new EndingRewardGraphicsUpload(bus);
-                    rewardJump = new EndingRewardJump(bus, EndingReward, index => graphics.Upload(vram, index));
+                    rewardGraphics = new EndingRewardGraphicsUpload(bus, mode7Artwork?.RewardIcon);
+                    rewardJump = new EndingRewardJump(bus, EndingReward, UploadRewardGraphic);
                     Phase = EndingCreditsPhase.PostCreditsJump;
                 }
                 break;
 
             case EndingCreditsPhase.PostCreditsJump:
-                rewardJump!.Step();
+                rewardJump!.Step(objectArtwork is null
+                    ? null : EndingRewardInstructionDefinitions.ReadWord);
                 if (rewardJump.ShotRequested)
                 {
-                    postShot = new EndingPostShot(bus, cgram);
+                    postShot = new EndingPostShot(bus, cgram, ResolveEndingFont(), objectArtwork);
                     audio.QueueSound(EndingPostShotDefinitions.ShotSound, EndingPostShotDefinitions.SoundQueueLimit);
                     Phase = EndingCreditsPhase.PostCreditsShot;
                 }
@@ -330,14 +340,16 @@ internal sealed partial class EndingCreditsState
                 // Cinematic function runs before actors; palette fades and queued
                 // tile replacements therefore precede the next sprite instruction.
                 postShot!.Step(vram, cgram);
-                rewardJump!.Step();
+                rewardJump!.Step(objectArtwork is null
+                    ? null : EndingRewardInstructionDefinitions.ReadWord);
                 if (postShot.ReadyForWhiteFlash)
                     BeginPostCreditsWhiteFlash();
                 break;
 
             case EndingCreditsPhase.PostCreditsWhiteFlash:
                 if (whiteFlashColor > 0) whiteFlashColor--;
-                rewardJump!.Step();
+                rewardJump!.Step(objectArtwork is null
+                    ? null : EndingRewardInstructionDefinitions.ReadWord);
                 if (--phaseTimer <= 0) FinishPostCreditsWhiteFlash();
                 break;
 
@@ -378,7 +390,9 @@ internal sealed partial class EndingCreditsState
                         instructionPointer: EndingCreditsRomData.Instructions.SeeYouNextMissionText,
                         inventory,
                         japaneseText,
-                        postCreditsUploadWord);
+                        postCreditsUploadWord,
+                        endingText,
+                        endingText is null ? null : EndingTextSequence.FinalMessage);
                     Phase = EndingCreditsPhase.SeeYouNextMission;
                 }
                 break;
@@ -392,7 +406,9 @@ internal sealed partial class EndingCreditsState
         }
 
         // The native cinematic invokes the shared bank-$8D interpreter after actors.
-        paletteFx.Step(bus, cgram, 0, 0, false, false);
+        paletteFx.Step(bus, cgram,
+            paletteFxArtwork ?? throw new InvalidOperationException(
+                "Ending palette FX requires installed palette colors."), 0, 0, false, false);
         if (paletteFx.SoundRequests.Count != 0 || paletteFx.MusicRequests.Count != 0)
             throw new InvalidDataException("Ending palette program requested an unhandled audio command.");
         cinematicFrame++;
@@ -400,10 +416,8 @@ internal sealed partial class EndingCreditsState
 
     private void SetupEscapeSceneA()
     {
-        cgram.LoadFromBus(bus, EndingCreditsRomData.Assets.EscapePalette);
-        LoadMode7(
-            EndingCreditsRomData.Assets.EscapeMapA,
-            EndingCreditsRomData.Assets.EscapeCharactersA);
+        LoadStaticPalette(EndingPaletteId.Escape, 0, 256, 0);
+        LoadMode7(EndingMode7SceneId.EscapeA);
         LoadEscapeCloudCharacters();
         sprites.Clear();
         SpawnSprite(EndingCreditsRomData.Sprites.EscapeACloudRightTop, EndingSpriteRole.CloudRightA);
@@ -426,11 +440,9 @@ internal sealed partial class EndingCreditsState
 
     private void SetupEscapeSceneB()
     {
-        paletteFx = new RoomPaletteFxSystem();
+        ResetPaletteFx();
         paletteFx.SpawnDefinition(bus, EndingPaletteFxDefinitions.GreyClouds, 0);
-        LoadMode7(
-            EndingCreditsRomData.Assets.EscapeMapB,
-            EndingCreditsRomData.Assets.EscapeCharactersB);
+        LoadMode7(EndingMode7SceneId.EscapeB);
         LoadEscapeCloudCharacters();
         sprites.Clear();
         SpawnSprite(EndingCreditsRomData.Sprites.EscapeBCloudTopA, EndingSpriteRole.CloudTopA);
@@ -447,14 +459,10 @@ internal sealed partial class EndingCreditsState
 
     private void SetupZebesExplosion()
     {
-        LoadMode7(
-            EndingCreditsRomData.Assets.ExplosionMap,
-            EndingCreditsRomData.Assets.ExplosionCharacters);
+        LoadMode7(EndingMode7SceneId.PlanetExplosion);
         LoadEndingObjectCharacters();
-        cgram.LoadFromBus(
-            bus,
-            EndingCreditsRomData.Assets.ExplosionPalette +
-                EndingCreditsRomData.Rendering.PaletteSecondHalfOffset,
+        LoadStaticPalette(EndingPaletteId.Explosion,
+            EndingCreditsRomData.Rendering.PaletteHalfBytes,
             EndingCreditsRomData.Rendering.PaletteHalfBytes,
             EndingCreditsRomData.Rendering.PaletteHalfBytes);
         sprites.Clear();
@@ -494,9 +502,10 @@ internal sealed partial class EndingCreditsState
     private void SetupCredits()
     {
         // Func126 clears palette objects before installing credits/reward palettes.
-        paletteFx = new RoomPaletteFxSystem();
+        ResetPaletteFx();
         LoadCreditsAndPostCreditsAssets();
-        credits = new CreditsObjectState(bus);
+        credits = new CreditsObjectState(staffCredits ?? throw new InvalidOperationException(
+            "Ending credits require installed ending-credits.json content."));
         credits.UploadTilemap(vram);
         Array.Fill(postCreditsTilemap, EndingCreditsRomData.Rendering.BlankTile);
         sprites.Clear();
@@ -504,14 +513,35 @@ internal sealed partial class EndingCreditsState
         Phase = EndingCreditsPhase.Credits;
     }
 
+    /// <summary>Rebinds host-owned ending text after catalog reload or graph restoration.</summary>
+    public void BindEndingText(EndingTextPresentation? value)
+    {
+        endingText = value;
+        postCreditsText?.BindPresentation(value);
+    }
+
+    /// <summary>Rebinds the host-owned ending font after catalog reload or restoration.</summary>
+    public void BindEndingFont(EndingFontAtlas? value) => endingFont = value;
+
+    /// <summary>Rebinds host-owned staff credits after catalog reload or restoration.</summary>
+    public void BindStaffCredits(CreditsPresentation? value)
+    {
+        staffCredits = value;
+        credits?.BindPresentation(value);
+    }
+
+    private EndingFontAtlas ResolveEndingFont()
+    {
+        return endingFont ?? throw new InvalidOperationException(
+            "Ending font requires installed presentation assets.");
+    }
+
     private void SetupPostCreditsBlank()
     {
         // F6FE copies Intro4 colors $04-$FF, disables text glow, forces blank, and arms
         // function 129 for sixty calls. Preserve colors zero through three as native does.
-        cgram.LoadFromBus(
-            bus,
-            EndingCreditsRomData.Assets.PostCreditsPalette +
-                EndingCreditsRomData.Rendering.PostCreditsPaletteSourceOffset,
+        LoadStaticPalette(EndingPaletteId.PostCredits,
+            EndingCreditsRomData.Rendering.PostCreditsPaletteDestination,
             EndingCreditsRomData.Rendering.PostCreditsPaletteBytes,
             EndingCreditsRomData.Rendering.PostCreditsPaletteDestination);
         brightness = 0;
@@ -520,28 +550,79 @@ internal sealed partial class EndingCreditsState
         Phase = EndingCreditsPhase.PostCreditsBlank;
     }
 
-    private void LoadMode7(int mapAddress, int characterAddress)
+    /// <summary>
+    /// Selects current host artwork after a debugger-state restore. The active
+    /// backdrop is refreshed without resetting actors, palette, transform or music.
+    /// During the native flyaway DMA, already-uploaded chunks are reapplied last.
+    /// </summary>
+    internal void BindMode7Artwork(EndingMode7ArtworkCatalog? value)
     {
-        byte[] map = RomDataReader.Decompress(
-            bus, mapAddress, EndingCreditsRomData.Rendering.DecompressionLimit);
-        byte[] characters = RomDataReader.Decompress(
-            bus, characterAddress, EndingCreditsRomData.Rendering.DecompressionLimit);
-        RequireMinimum(map, EndingCreditsRomData.Rendering.Mode7Bytes,
-            "ending Mode-7 map");
-        RequireMinimum(characters, EndingCreditsRomData.Rendering.Mode7Bytes,
-            "ending Mode-7 characters");
+        mode7Artwork = value;
+        if (value is null) return;
+        if (Phase == EndingCreditsPhase.PostCreditsJump && rewardGraphics is not null)
+        {
+            rewardGraphics.BindArtwork(value.RewardIcon, vram);
+            return;
+        }
+        EndingMode7SceneId? scene = Phase switch
+        {
+            >= EndingCreditsPhase.WaitForEscapeMusic and <= EndingCreditsPhase.FadeOutEscapeSceneA =>
+                EndingMode7SceneId.EscapeA,
+            >= EndingCreditsPhase.FadeInEscapeSceneB and <= EndingCreditsPhase.FadeOutEscapeSceneB =>
+                EndingMode7SceneId.EscapeB,
+            >= EndingCreditsPhase.FadeInZebesExplosion and <= EndingCreditsPhase.ZebesExplosionTileUpload =>
+                EndingMode7SceneId.PlanetExplosion,
+            _ => null,
+        };
+        if (scene is null) return;
+        UploadMode7Artwork(value[scene.Value]);
+        if (Phase == EndingCreditsPhase.ZebesExplosionTileUpload)
+        {
+            int completedChunks = Math.Clamp(16 - phaseTimer, 0, 16);
+            for (int index = 0; index < completedChunks; index++)
+                UploadFlyawayChunk(index);
+        }
+    }
+
+    /// <summary>Reapplies the current ending OBJ uploads after a state restore.</summary>
+    internal void BindObjectArtwork(EndingObjectArtworkCatalog? value)
+    {
+        objectArtwork = value;
+        postShot?.BindArtwork(value, vram);
+        if (value is null) return;
+        if (Phase >= EndingCreditsPhase.PostCreditsWhiteFlash)
+            EndingPostShot.RebindCompletedLogoArtwork(vram, value);
+        if (Phase is >= EndingCreditsPhase.WaitForEscapeMusic and
+            <= EndingCreditsPhase.FadeOutEscapeSceneB)
+            LoadEscapeCloudCharacters();
+        else if (Phase is >= EndingCreditsPhase.FadeInZebesExplosion and
+            < EndingCreditsPhase.Credits)
+            LoadEndingObjectCharacters();
+        else if (creditsAssetsLoaded && Phase is >= EndingCreditsPhase.Credits and
+            <= EndingCreditsPhase.PostCreditsGesture)
+            LoadCreditsCharacterArt();
+    }
+
+    private void LoadMode7(EndingMode7SceneId scene)
+    {
+        EndingMode7ArtworkCatalog artwork = mode7Artwork ?? throw new InvalidOperationException(
+            "Ending Mode-7 scene requires installed artwork.");
         vram.Clear();
-        // Native mode-1 DMA writes a packed map/character seed twice to $0000/$2000
-        // words. The following single-port $2119 DMA replaces only the high bytes.
-        vram.LoadBytes(0, characters.AsSpan(0, EndingCreditsRomData.Rendering.Mode7Bytes));
-        vram.LoadBytes(EndingCreditsRomData.Rendering.Mode7Bytes, characters.AsSpan(0, EndingCreditsRomData.Rendering.Mode7Bytes));
-        vram.LoadMode7CharacterBytes(map.AsSpan(0, EndingCreditsRomData.Rendering.Mode7Bytes));
+        UploadMode7Artwork(artwork[scene]);
+    }
+
+    private void UploadMode7Artwork(EndingMode7SceneArtwork scene)
+    {
+        vram.LoadMode7MapBytes(scene.Map.Span);
+        vram.LoadMode7MapBytes(scene.Map.Span,
+            destinationWord: EndingMode7ArtworkFormat.MapByteCount);
+        vram.LoadMode7CharacterBytes(scene.Characters.Span);
     }
 
     private void LoadEscapeCloudCharacters()
     {
-        byte[] clouds = RomDataReader.Decompress(bus, EndingCreditsRomData.Assets.EscapeCloudCharacters,
-            EndingCreditsRomData.Rendering.DecompressionLimit);
+        byte[] clouds = (objectArtwork ?? throw new InvalidOperationException(
+            "Escape clouds require installed object artwork.")).Clouds.Transfer.ToArray();
         RequireMinimum(clouds, EndingCreditsRomData.Rendering.Mode7Bytes, "escape cloud characters");
         vram.LoadBytes(EndingCreditsRomData.Rendering.PostCreditsObjectDestination,
             clouds.AsSpan(0, EndingCreditsRomData.Rendering.Mode7Bytes));
@@ -549,10 +630,8 @@ internal sealed partial class EndingCreditsState
 
     private void LoadEndingObjectCharacters()
     {
-        byte[] main = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.EndingObjectCharacters,
-            EndingCreditsRomData.Rendering.DecompressionLimit);
+        byte[] main = (objectArtwork ?? throw new InvalidOperationException(
+            "Ending objects require installed artwork.")).Explosion.Transfer.ToArray();
         // $8B:D8C1 uploads the complete explosion object sheet from $7F:8000.
         RequireMinimum(main, EndingCreditsRomData.Rendering.ExplosionObjectBytes,
             "ending OBJ characters");
@@ -561,31 +640,33 @@ internal sealed partial class EndingCreditsState
             main.AsSpan(0, EndingCreditsRomData.Rendering.ExplosionObjectBytes));
         LoadObjectFragment(
             EndingCreditsRomData.Assets.EndingObjectCharacters70,
-            EndingCreditsRomData.Rendering.Fragment70Destination);
+            EndingCreditsRomData.Rendering.Fragment70Destination,
+            EndingObjectFragmentId.Segment70);
         LoadObjectFragment(
             EndingCreditsRomData.Assets.EndingObjectCharacters74,
-            EndingCreditsRomData.Rendering.Fragment74Destination);
+            EndingCreditsRomData.Rendering.Fragment74Destination,
+            EndingObjectFragmentId.Segment74);
         LoadObjectFragment(
             EndingCreditsRomData.Assets.EndingObjectCharacters78,
-            EndingCreditsRomData.Rendering.Fragment78Destination);
+            EndingCreditsRomData.Rendering.Fragment78Destination,
+            EndingObjectFragmentId.Segment78);
         LoadObjectFragment(
             EndingCreditsRomData.Assets.EndingObjectCharacters7C,
-            EndingCreditsRomData.Rendering.Fragment7CDestination);
-        byte[] font = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.EndingFontCharacters,
-            EndingCreditsRomData.Rendering.Mode7Bytes);
+            EndingCreditsRomData.Rendering.Fragment7CDestination,
+            EndingObjectFragmentId.Segment7C);
+        ReadOnlyMemory<byte> font = ResolveEndingFont().Transfer;
         RequireMinimum(font, EndingCreditsRomData.Rendering.ObjectFragmentLimit,
             "ending font characters");
         vram.LoadBytes(
             EndingCreditsRomData.Rendering.FontCharactersDestination,
-            font.AsSpan(0, EndingCreditsRomData.Rendering.ObjectFragmentLimit));
+            font.Span[..EndingCreditsRomData.Rendering.ObjectFragmentLimit]);
     }
 
-    private void LoadObjectFragment(int sourceAddress, int destinationByte)
+    private void LoadObjectFragment(int sourceAddress, int destinationByte,
+        EndingObjectFragmentId fragmentId)
     {
-        byte[] fragment = RomDataReader.Decompress(
-            bus, sourceAddress, EndingCreditsRomData.Rendering.ObjectFragmentLimit);
+        byte[] fragment = (objectArtwork ?? throw new InvalidOperationException(
+            "Ending object fragments require installed artwork.")).Fragment(fragmentId).Transfer.ToArray();
         RequireMinimum(fragment, EndingCreditsRomData.Rendering.ObjectFragmentBytes,
             "ending OBJ fragment");
         vram.LoadBytes(
@@ -598,87 +679,62 @@ internal sealed partial class EndingCreditsState
         if (creditsAssetsLoaded)
             return;
 
-        cgram.LoadFromBus(
-            bus,
-            EndingCreditsRomData.Assets.CreditsPalette,
-            EndingCreditsRomData.Rendering.PaletteHalfBytes,
-            0);
-        byte[] font = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.EndingFontCharacters,
-            EndingCreditsRomData.Rendering.Mode7Bytes);
-        byte[] waiting = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.WaitingForCreditsCharacters,
-            EndingCreditsRomData.Rendering.Mode7Bytes);
-        byte[] shooting = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.ShootingScreenCharacters,
-            EndingCreditsRomData.Rendering.DecompressionLimit);
-        byte[] waitingMap = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.WaitingForCreditsTilemap,
-            EndingCreditsRomData.Rendering.ObjectFragmentLimit);
-        byte[] mode7 = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.PostCreditsMode7Characters,
-            EndingCreditsRomData.Rendering.DecompressionLimit);
-        byte[] fragmentA = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.PostCreditsTileFragmentA,
-            EndingCreditsRomData.Rendering.ObjectFragmentLimit);
-        byte[] fragmentB = RomDataReader.Decompress(
-            bus,
-            EndingCreditsRomData.Assets.PostCreditsTileFragmentB,
-            EndingCreditsRomData.Rendering.ObjectFragmentLimit);
+        LoadStaticPalette(EndingPaletteId.Credits, 0,
+            EndingCreditsRomData.Rendering.PaletteHalfBytes, 0);
+        ReadOnlyMemory<byte> font = ResolveEndingFont().Transfer;
         RequireMinimum(font, EndingCreditsRomData.Rendering.FontCharacterBytes,
             "credits font");
-        RequireMinimum(waiting, EndingCreditsRomData.Rendering.WaitingCharacterBytes,
+
+        vram.Clear();
+        vram.LoadBytes(
+            EndingCreditsRomData.Rendering.ObjectCharactersDestination,
+            font.Span[..EndingCreditsRomData.Rendering.FontCharacterBytes]);
+        LoadCreditsCharacterArt();
+
+        creditsAssetsLoaded = true;
+    }
+
+    private void UploadRewardGraphic(int index) =>
+        (rewardGraphics ?? throw new InvalidOperationException(
+            "Reward landing has no active graphics upload owner.")).Upload(vram, index);
+
+    private void LoadCreditsCharacterArt()
+    {
+        EndingObjectArtworkCatalog artwork = objectArtwork ?? throw new InvalidOperationException(
+            "Post-credits scenes require installed object artwork.");
+        byte[] waiting = artwork.WaitingSamus.Transfer.ToArray();
+        byte[] shooting = artwork.ShootingScreen.Transfer.ToArray();
+        byte[] waitingMap = artwork.WaitingTilemap.Transfer.ToArray();
+        byte[] fragmentA = artwork.PostCreditsFragmentA.Transfer.ToArray();
+        byte[] fragmentB = artwork.PostCreditsFragmentB.Transfer.ToArray();
+        byte[] result = EndingReward == EndingReward.Suitless
+            ? artwork.SuitlessSamus.Transfer.ToArray()
+            : waiting;
+        RequireMinimum(waiting, EndingCreditsRomData.Rendering.Mode7Bytes,
             "waiting-Samus characters");
         RequireMinimum(shooting, EndingCreditsRomData.Rendering.ShootingCharacterBytes,
             "post-credits OBJ characters");
         RequireMinimum(waitingMap, EndingCreditsRomData.Rendering.WaitingTilemapBytes,
             "waiting-Samus tilemap");
-        RequireMinimum(mode7, EndingCreditsRomData.Rendering.Mode7Bytes,
-            "post-credits Mode-7 characters");
         RequireMinimum(fragmentA, EndingCreditsRomData.Rendering.PostCreditsFragmentABytes,
             "post-credits tile fragment A");
         RequireMinimum(fragmentB, EndingCreditsRomData.Rendering.ObjectFragmentBytes,
             "post-credits tile fragment B");
-
-        vram.Clear();
-        vram.LoadBytes(
-            EndingCreditsRomData.Rendering.ObjectCharactersDestination,
-            font.AsSpan(0, EndingCreditsRomData.Rendering.FontCharacterBytes));
-        vram.LoadBytes(
-            EndingCreditsRomData.Rendering.FontCharactersDestination,
-            waiting.AsSpan(0, EndingCreditsRomData.Rendering.WaitingCharacterBytes));
-        vram.LoadBytes(
-            EndingCreditsRomData.Rendering.PostCreditsObjectDestination,
-            shooting.AsSpan(0, EndingCreditsRomData.Rendering.ShootingCharacterBytes));
-        vram.LoadBytes(
-            EndingCreditsRomData.Rendering.WaitingTilemapDestination,
-            waitingMap.AsSpan(0, EndingCreditsRomData.Rendering.WaitingTilemapBytes));
-        vram.LoadBytes(
-            EndingCreditsRomData.Rendering.PostCreditsFragmentADestination,
-            fragmentA.AsSpan(0, EndingCreditsRomData.Rendering.PostCreditsFragmentABytes));
-        vram.LoadBytes(
-            EndingCreditsRomData.Rendering.PostCreditsFragmentBDestination,
-            fragmentB.AsSpan(0, EndingCreditsRomData.Rendering.ObjectFragmentBytes));
-
-        // Function 126 selects suitless (<3h) or suited (>=3h) OBJ characters.
-        // The suited branch reuses the waiting-scene decompression, not the later Mode-7 sheet.
-        byte[] resultCharacters = EndingReward == EndingReward.Suitless
-            ? RomDataReader.Decompress(
-                bus,
-                EndingCreditsRomData.Assets.SuitlessSamusCharacters,
-                EndingCreditsRomData.Rendering.DecompressionLimit)
-            : waiting;
-        RequireMinimum(resultCharacters, EndingCreditsRomData.Rendering.Mode7Bytes,
+        RequireMinimum(result, EndingCreditsRomData.Rendering.Mode7Bytes,
             "post-credits reward characters");
-        // $8B:E027/E04B use mode-1 DMA to both ports, not a single Mode-7 lane.
-        vram.LoadBytes(0, resultCharacters.AsSpan(0, EndingCreditsRomData.Rendering.Mode7Bytes));
-        creditsAssetsLoaded = true;
+        vram.LoadBytes(EndingCreditsRomData.Rendering.FontCharactersDestination,
+            waiting.AsSpan(0, EndingCreditsRomData.Rendering.WaitingCharacterBytes));
+        vram.LoadBytes(EndingCreditsRomData.Rendering.PostCreditsObjectDestination,
+            shooting.AsSpan(0, EndingCreditsRomData.Rendering.ShootingCharacterBytes));
+        vram.LoadBytes(EndingCreditsRomData.Rendering.WaitingTilemapDestination,
+            waitingMap.AsSpan(0, EndingCreditsRomData.Rendering.WaitingTilemapBytes));
+        // Function 126 selects suitless (<3h) or suited (>=3h) art; the
+        // latter deliberately reuses the waiting-scene sheet, not Mode-7 art.
+        vram.LoadBytes(0, result.AsSpan(0, EndingCreditsRomData.Rendering.Mode7Bytes));
+        vram.LoadBytes(EndingCreditsRomData.Rendering.PostCreditsFragmentADestination,
+            fragmentA.AsSpan(0, EndingCreditsRomData.Rendering.PostCreditsFragmentABytes));
+        vram.LoadBytes(EndingCreditsRomData.Rendering.PostCreditsFragmentBDestination,
+            fragmentB.AsSpan(0, EndingCreditsRomData.Rendering.ObjectFragmentBytes));
     }
 
     private void StepEscapeClouds(bool sceneB)
@@ -687,7 +743,8 @@ internal sealed partial class EndingCreditsState
         {
             IntroDiscoverySprite sprite = wrapper.Sprite;
             EndingCloudMotion.Step(wrapper, mode7Zoom);
-            sprite.Step(bus);
+            sprite.Step(bus, instructionWord: objectArtwork is null
+                ? null : EndingCloudInstructionDefinitions.ReadWord);
         }
     }
 
@@ -708,8 +765,18 @@ internal sealed partial class EndingCreditsState
             EndingSprite? wrapper = sprites.Find(actor => actor.NativeSlot == slot && actor.Sprite.IsActive);
             if (wrapper is null) continue;
             StepEndingSpritePreInstruction(wrapper);
+            Func<ushort, ushort>? instructionWord = objectArtwork is null ? null : wrapper.Role switch
+            {
+                >= EndingSpriteRole.ExplodingZebes and
+                    <= EndingSpriteRole.ExplosionAfterglow => EndingExplosionInstructionDefinitions.ReadWord,
+                >= EndingSpriteRole.OperationWasText and
+                    <= EndingSpriteRole.ClearTimeDigit => EndingCompletionTextInstructionDefinitions.ReadWord,
+                EndingSpriteRole.RewardSamus => EndingRewardInstructionDefinitions.ReadWord,
+                _ => null,
+            };
             wrapper.Sprite.Step(bus, (opcode, cursor) =>
-                HandleSpriteOpcode(wrapper, opcode, cursor));
+                HandleSpriteOpcode(wrapper, opcode, cursor),
+                instructionWord: instructionWord);
         }
         sprites.RemoveAll(wrapper => !wrapper.Sprite.IsActive);
     }
@@ -840,19 +907,6 @@ internal sealed partial class EndingCreditsState
         }
     }
 
-    private void CopyPostCreditsWords(ushort sourcePointer, int destination, int count)
-    {
-        if (destination < 0 || count < 0 || destination + count > postCreditsTilemap.Length)
-            throw new ArgumentOutOfRangeException(nameof(destination));
-        for (int index = 0; index < count; index++)
-        {
-            postCreditsTilemap[destination + index] = RomDataReader.ReadWordFixedBank(
-                bus,
-                EndingCreditsRomData.Instructions.Bank.AddWithinBank(
-                    unchecked((ushort)(sourcePointer + index * sizeof(ushort)))));
-        }
-    }
-
     private void UploadPostCreditsTilemap() =>
         vram.ExecuteWordTransfer(
             postCreditsTilemap,
@@ -949,7 +1003,7 @@ internal sealed partial class EndingCreditsState
         }
         if (mode7Zoom < EndingCreditsRomData.Motion.PlanetExitScale)
         {
-            cgram.LoadFromBus(bus, EndingCreditsRomData.Assets.FinalGunshipPalette, 16, 80);
+            LoadStaticPalette(EndingPaletteId.FinalGunship, 0, 16, 80);
             SpawnSprite(
                 EndingCreditsRomData.Sprites.OperationWasText,
                 EndingSpriteRole.OperationWasText);
@@ -1000,7 +1054,7 @@ internal sealed partial class EndingCreditsState
         fraction = result.Fraction;
     }
 
-    private static void RequireMinimum(byte[] data, int minimum, string name)
+    private static void RequireMinimum(ReadOnlyMemory<byte> data, int minimum, string name)
     {
         if (data.Length < minimum)
             throw new InvalidDataException($"{name} expanded to ${data.Length:X}, expected at least ${minimum:X}.");

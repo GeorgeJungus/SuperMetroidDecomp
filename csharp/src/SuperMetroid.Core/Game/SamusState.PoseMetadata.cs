@@ -6,7 +6,7 @@ using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Core.Game;
 
 /// <summary>
-/// ROM-backed pose metadata, pose-family queries, and compact-body transition setup.
+/// Pose metadata, pose-family queries, and compact-body transition setup.
 /// </summary>
 public sealed partial class SamusState
 {
@@ -23,8 +23,7 @@ public sealed partial class SamusState
 
     /// <summary>Reads a prospective pose's radius without publishing it to live collision state.</summary>
     public static ushort ReadPoseYRadius(ISnesAddressSpace bus, byte pose) =>
-        bus.ReadByte(AddWithinBank(SamusMovementRomData.Poses.Definitions,
-            pose * SamusMovementRomData.Poses.DefinitionByteCount + 6));
+        SamusPoseCollisionDefinitions.ReadVerticalRadius(pose);
 
     /// <summary>Reads pose-definition byte zero, the direction consumed by camera tracking.</summary>
     public byte ReadPoseXDirection(ISnesAddressSpace bus)
@@ -41,9 +40,7 @@ public sealed partial class SamusState
     public static byte ReadPoseXDirection(ISnesAddressSpace bus, byte pose)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        return bus.ReadByte(AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            pose * SamusMovementRomData.Poses.DefinitionByteCount));
+        return SamusPoseDispatchDefinitions.ReadFacing(pose);
     }
 
     /// <summary>
@@ -94,9 +91,7 @@ public sealed partial class SamusState
     public static SamusMovementType ReadMovementType(ISnesAddressSpace bus, byte pose)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        byte rawMovementType = bus.ReadByte(AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            pose * SamusMovementRomData.Poses.DefinitionByteCount + 1));
+        byte rawMovementType = SamusPoseDispatchDefinitions.ReadMovement(pose);
         if (rawMovementType > (byte)SamusMovementType.Special)
         {
             throw new InvalidDataException(
@@ -118,9 +113,7 @@ public sealed partial class SamusState
     public byte ReadNoInputFallbackPose(ISnesAddressSpace bus)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        return bus.ReadByte(AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            Pose * SamusMovementRomData.Poses.DefinitionByteCount + 2));
+        return SamusPoseDispatchDefinitions.ReadNoInputPose(Pose);
     }
 
     /// <summary>
@@ -137,9 +130,7 @@ public sealed partial class SamusState
     public static byte ReadShotDirection(ISnesAddressSpace bus, byte pose)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        return bus.ReadByte(AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            pose * SamusMovementRomData.Poses.DefinitionByteCount + 3));
+        return SamusPoseAimDefinitions.Read(pose);
     }
 
     /// <summary>
@@ -150,9 +141,9 @@ public sealed partial class SamusState
     public sbyte ReadGraphicsYOffset(ISnesAddressSpace bus)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        return unchecked((sbyte)bus.ReadByte(AddWithinBank(
-            SamusMovementRomData.Poses.Definitions,
-            Pose * SamusMovementRomData.Poses.DefinitionByteCount + 4)));
+        return (TileTransfers.Artwork ?? throw new InvalidOperationException(
+            "Samus pose presentation requires installed body artwork."))
+            .GraphicsYOffset(Pose);
     }
 
     /// <summary>True for the four movement-type-zero, right-facing standing poses.</summary>
@@ -759,6 +750,17 @@ public sealed partial class SamusState
     /// <summary>Executes special prospective-pose command three at `$91:EE80`.</summary>
     private void ArmPublishedBombJump()
     {
+        // Command three replaces, rather than suspends, the movement pointer.
+        // A suit-interrupted spark may still own it despite the ordinary body pose.
+        // Keep its independently running palette/boost words, but never resume it
+        // when the bomb arc restores normal movement and input.
+        Shinespark.RelinquishMovementHandler();
+        ShinesparkPoseInputLocked = false;
+        // The same pointer replacement applies when suit pickup suspended Flash.
+        // Its palette keeps running, but its raising/drain handler must never
+        // resume after the bomb arc returns control to normal movement.
+        CrystalFlash.RelinquishMovementHandler();
+        CrystalFlashPoseInputLocked = false;
         BombJumpDirection |= 0x0800;
         BombJumpStarting = true;
         BombJumpActive = false;

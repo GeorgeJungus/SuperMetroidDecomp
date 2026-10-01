@@ -20,7 +20,7 @@ public static class MapPresentationExtractor
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var buffer = new MemoryStream();
-            var map = AreaMapRomData.Load(bus, area);
+            var map = AreaMapImporter.Load(bus, area);
             AreaMapPresentationAsset.Write(buffer, map);
             stationCells.Add(area.ToString(), Enumerable.Range(0, AreaMapLayout.WidthInTiles * AreaMapLayout.HeightInTiles)
                 .Where(i => map.IsRevealedByMapStation(i % AreaMapLayout.WidthInTiles, i / AreaMapLayout.WidthInTiles)).ToArray());
@@ -37,7 +37,7 @@ public static class MapPresentationExtractor
             file.Write(revealBytes);
         hashes.Add(AreaMapCatalogFormat.StationRevealFile, Convert.ToHexString(SHA256.HashData(revealBytes)));
         byte[] tilePixels = SnesGraphics.DecodePlanarTiles(
-            RomDataReader.ReadFixedBank(bus, MapTileAtlasFormat.SourceAddress, MapTileAtlasFormat.ByteCount),
+            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), MapTileAtlasFormat.SourceAddress, MapTileAtlasFormat.ByteCount),
             4, MapTileAtlasFormat.TileColumns, out int atlasWidth, out int atlasHeight);
         using var atlas = new MemoryStream();
         // Palette indexes are tile content; runtime CGRAM supplies the selected map
@@ -48,7 +48,7 @@ public static class MapPresentationExtractor
             file.Write(atlasBytes);
         hashes.Add(MapTileAtlasFormat.FileName, Convert.ToHexString(SHA256.HashData(atlasBytes)));
         byte[] pausePixels = SnesGraphics.DecodePlanarTiles(
-            RomDataReader.ReadFixedBank(bus, PauseTileAtlasFormat.SourceAddress, PauseTileAtlasFormat.ByteCount),
+            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), PauseTileAtlasFormat.SourceAddress, PauseTileAtlasFormat.ByteCount),
             4, MapTileAtlasFormat.TileColumns, out int pauseWidth, out int pauseHeight);
         using var pauseAtlas = new MemoryStream();
         IndexedPng.Write(pauseAtlas, pauseWidth, pauseHeight, pausePixels, SnesGraphics.DiagnosticPalette(MapTileAtlasFormat.ColorCount));
@@ -57,7 +57,7 @@ public static class MapPresentationExtractor
             file.Write(pauseBytes);
         hashes.Add(PauseTileAtlasFormat.FileName, Convert.ToHexString(SHA256.HashData(pauseBytes)));
         byte[] hudPixels = SnesGraphics.DecodePlanarTiles(
-            RomDataReader.ReadFixedBank(bus, HudTileAtlasFormat.SourceAddress, HudTileAtlasFormat.CharacterByteCount),
+            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), HudTileAtlasFormat.SourceAddress, HudTileAtlasFormat.CharacterByteCount),
             2, MapTileAtlasFormat.TileColumns, out int hudWidth, out int hudHeight);
         using var hudAtlas = new MemoryStream();
         IndexedPng.Write(hudAtlas, hudWidth, hudHeight, hudPixels, SnesGraphics.DiagnosticPalette(4));
@@ -77,8 +77,8 @@ public static class MapPresentationExtractor
         for (int area = 0; area < SuperMetroid.Core.Frontend.FileSelectMapRomData.AreaCount; area++)
         {
             int address = SuperMetroid.Core.Frontend.FileSelectMapRomData.LabelPositions + area * 4;
-            labelPoints.Add(((AreaId)area).ToString(), new(RomDataReader.ReadWordFixedBank(bus, address),
-                RomDataReader.ReadWordFixedBank(bus, address + 2)));
+            labelPoints.Add(((AreaId)area).ToString(), new(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address),
+                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 2)));
         }
         using var labels = new MemoryStream();
         WorldMapLabelLayout.Write(labels, new() { Version = WorldMapLabelFormat.Version, Areas = labelPoints });
@@ -130,6 +130,196 @@ public static class MapPresentationExtractor
         using (var file = new FileStream(Path.Combine(directory, PauseReserveTankDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
             file.Write(reserveTankBytes);
         hashes.Add(PauseReserveTankDefinitions.FileName, Convert.ToHexString(SHA256.HashData(reserveTankBytes)));
+        byte[] reserveUiBytes = PauseReserveUiExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseReserveUiDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(reserveUiBytes);
+        hashes.Add(PauseReserveUiDefinitions.FileName, Convert.ToHexString(SHA256.HashData(reserveUiBytes)));
+        byte[] equipmentBaseBytes = PauseEquipmentBaseExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseEquipmentBaseDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(equipmentBaseBytes);
+        hashes.Add(PauseEquipmentBaseDefinitions.FileName, Convert.ToHexString(SHA256.HashData(equipmentBaseBytes)));
+        byte[] equipmentLabelBytes = PauseEquipmentLabelExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PauseEquipmentLabelDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(equipmentLabelBytes);
+        hashes.Add(PauseEquipmentLabelDefinitions.FileName, Convert.ToHexString(SHA256.HashData(equipmentLabelBytes)));
+        byte[] escapeTimerBytes = EscapeTimerPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, EscapeTimerPresentationDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(escapeTimerBytes);
+        hashes.Add(EscapeTimerPresentationDefinitions.FileName, Convert.ToHexString(SHA256.HashData(escapeTimerBytes)));
+        byte[] escapeTimerTileBytes = EscapeTimerTileAtlasExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, EscapeTimerTileAtlasFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(escapeTimerTileBytes);
+        hashes.Add(EscapeTimerTileAtlasFormat.FileName, Convert.ToHexString(SHA256.HashData(escapeTimerTileBytes)));
+        byte[] gameplayHudBytes = GameplayHudPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, GameplayHudDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(gameplayHudBytes);
+        hashes.Add(GameplayHudDefinitions.FileName, Convert.ToHexString(SHA256.HashData(gameplayHudBytes)));
+        byte[] gameOverBytes = GameOverPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, GameOverPresentationDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(gameOverBytes);
+        hashes.Add(GameOverPresentationDefinitions.FileName, Convert.ToHexString(SHA256.HashData(gameOverBytes)));
+        byte[] gameOptionsBytes = GameOptionsPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, GameOptionsPresentationDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(gameOptionsBytes);
+        hashes.Add(GameOptionsPresentationDefinitions.FileName, Convert.ToHexString(SHA256.HashData(gameOptionsBytes)));
+        byte[] fileSelectBytes = FileSelectPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, FileSelectPresentationDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(fileSelectBytes);
+        hashes.Add(FileSelectPresentationDefinitions.FileName, Convert.ToHexString(SHA256.HashData(fileSelectBytes)));
+        byte[] gameplayMessageTitleBytes = GameplayMessageTitleExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, GameplayMessageTitleDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(gameplayMessageTitleBytes);
+        hashes.Add(GameplayMessageTitleDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(gameplayMessageTitleBytes)));
+        byte[] gameplayMessagePanelBytes = GameplayMessagePanelExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, GameplayMessagePanelDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(gameplayMessagePanelBytes);
+        hashes.Add(GameplayMessagePanelDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(gameplayMessagePanelBytes)));
+        byte[] gameplayMessageNoticeBytes = GameplayMessageNoticeExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, GameplayMessageNoticeDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(gameplayMessageNoticeBytes);
+        hashes.Add(GameplayMessageNoticeDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(gameplayMessageNoticeBytes)));
+        byte[] escapeTypewriterBytes = EscapeTypewriterExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, EscapeTypewriterDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(escapeTypewriterBytes);
+        hashes.Add(EscapeTypewriterDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(escapeTypewriterBytes)));
+        byte[] introNarrationBytes = IntroNarrationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, IntroNarrationDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(introNarrationBytes);
+        hashes.Add(IntroNarrationDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(introNarrationBytes)));
+        byte[] introFontBytes = IntroFontAtlasExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, IntroFontAtlasFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(introFontBytes);
+        hashes.Add(IntroFontAtlasFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(introFontBytes)));
+        byte[] endingTextBytes = EndingTextExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, EndingTextDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(endingTextBytes);
+        hashes.Add(EndingTextDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(endingTextBytes)));
+        byte[] endingFontBytes = EndingFontAtlasExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, EndingFontAtlasFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(endingFontBytes);
+        hashes.Add(EndingFontAtlasFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(endingFontBytes)));
+        byte[] creditsBytes = CreditsPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, CreditsPresentationDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(creditsBytes);
+        hashes.Add(CreditsPresentationDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(creditsBytes)));
+        IReadOnlyDictionary<string, byte[]> titleGraphics = TitleGraphicsExtractor.Extract(bus);
+        foreach (string name in new[]
+                 {
+                     TitleGraphicsFormat.Mode7TilesFile,
+                     TitleGraphicsFormat.Mode7MapFile,
+                     TitleGraphicsFormat.ObjectTilesFile,
+                     TitleGraphicsFormat.BabyTilesFile,
+                 })
+        {
+            byte[] bytes = titleGraphics[name];
+            using (var file = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
+                file.Write(bytes);
+            hashes.Add(name, Convert.ToHexString(SHA256.HashData(bytes)));
+        }
+        byte[] titlePaletteBytes = TitlePaletteExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, TitlePaletteFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(titlePaletteBytes);
+        hashes.Add(TitlePaletteFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(titlePaletteBytes)));
+        byte[] titleGradientBytes = TitleGradientExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, TitleGradientFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(titleGradientBytes);
+        hashes.Add(TitleGradientFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(titleGradientBytes)));
+        byte[] roomPaletteFxBytes = RoomPaletteFxPresentationExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, RoomPaletteFxPresentationFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(roomPaletteFxBytes);
+        hashes.Add(RoomPaletteFxPresentationFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(roomPaletteFxBytes)));
+        byte[] motherBrainHealthBytes = MotherBrainHealthPaletteExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MotherBrainHealthPaletteFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(motherBrainHealthBytes);
+        hashes.Add(MotherBrainHealthPaletteFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(motherBrainHealthBytes)));
+        byte[] motherBrainRainbowBytes = MotherBrainRainbowPaletteExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MotherBrainRainbowPaletteFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(motherBrainRainbowBytes);
+        hashes.Add(MotherBrainRainbowPaletteFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(motherBrainRainbowBytes)));
+        byte[] motherBrainRoomColorBytes = MotherBrainRoomColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, MotherBrainRoomColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(motherBrainRoomColorBytes);
+        hashes.Add(MotherBrainRoomColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(motherBrainRoomColorBytes)));
+        byte[] roomFxAnimatedTileBytes = RoomFxAnimatedTileAtlasExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, RoomFxAnimatedTileAtlasFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(roomFxAnimatedTileBytes);
+        hashes.Add(RoomFxAnimatedTileAtlasFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(roomFxAnimatedTileBytes)));
+        byte[] roomFxLayer3TilemapBytes = RoomFxLayer3TilemapExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, RoomFxLayer3TilemapFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(roomFxLayer3TilemapBytes);
+        hashes.Add(RoomFxLayer3TilemapFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(roomFxLayer3TilemapBytes)));
+        byte[] roomFxPaletteBlendBytes = RoomFxPaletteBlendExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, RoomFxPaletteBlendDefinitions.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(roomFxPaletteBlendBytes);
+        hashes.Add(RoomFxPaletteBlendDefinitions.FileName,
+            Convert.ToHexString(SHA256.HashData(roomFxPaletteBlendBytes)));
+        byte[] powerBombFixedColorBytes = PowerBombFixedColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, PowerBombFixedColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(powerBombFixedColorBytes);
+        hashes.Add(PowerBombFixedColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(powerBombFixedColorBytes)));
+        byte[] samusVisorColorBytes = SamusVisorColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, SamusVisorColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(samusVisorColorBytes);
+        hashes.Add(SamusVisorColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(samusVisorColorBytes)));
+        byte[] samusHurtColorBytes = SamusHurtColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, SamusHurtColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(samusHurtColorBytes);
+        hashes.Add(SamusHurtColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(samusHurtColorBytes)));
+        byte[] samusSuitColorBytes = SamusSuitColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, SamusSuitColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(samusSuitColorBytes);
+        hashes.Add(SamusSuitColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(samusSuitColorBytes)));
+        byte[] samusFullBodyCycleBytes = SamusFullBodyCycleColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, SamusFullBodyCycleColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(samusFullBodyCycleBytes);
+        hashes.Add(SamusFullBodyCycleColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(samusFullBodyCycleBytes)));
+        byte[] crystalFlashColorBytes = CrystalFlashColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, CrystalFlashColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(crystalFlashColorBytes);
+        hashes.Add(CrystalFlashColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(crystalFlashColorBytes)));
+        byte[] samusChargeColorBytes = SamusChargeColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, SamusChargeColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(samusChargeColorBytes);
+        hashes.Add(SamusChargeColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(samusChargeColorBytes)));
+        byte[] ceresRidleyColorBytes = CeresRidleyColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, CeresRidleyColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(ceresRidleyColorBytes);
+        hashes.Add(CeresRidleyColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(ceresRidleyColorBytes)));
+        byte[] ceresRidleyMode7ColorBytes = CeresRidleyMode7ColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, CeresRidleyMode7ColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(ceresRidleyMode7ColorBytes);
+        hashes.Add(CeresRidleyMode7ColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(ceresRidleyMode7ColorBytes)));
+        byte[] samusHyperBeamColorBytes = SamusHyperBeamColorExtractor.Extract(bus);
+        using (var file = new FileStream(Path.Combine(directory, SamusHyperBeamColorFormat.FileName), FileMode.CreateNew, FileAccess.Write))
+            file.Write(samusHyperBeamColorBytes);
+        hashes.Add(SamusHyperBeamColorFormat.FileName,
+            Convert.ToHexString(SHA256.HashData(samusHyperBeamColorBytes)));
         using var manifest = new FileStream(Path.Combine(directory, AreaMapCatalogFormat.ManifestFile), FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(manifest, new AreaMapCatalogManifest
         {

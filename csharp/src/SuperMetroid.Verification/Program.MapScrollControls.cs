@@ -12,8 +12,8 @@ internal static partial class Program
         for (int index = 0; index < buttons.Length; index++)
         {
             int record = FileSelectMapRomData.ScrollArrows + index * 10;
-            buttons[index] = RomDataReader.ReadWordFixedBank(bus, record + 6);
-            AssertEqual(index + 1, RomDataReader.ReadWordFixedBank(bus, record + 8), "compiled map direction order matches native records");
+            buttons[index] = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 6);
+            AssertEqual(index + 1, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 8), "compiled map direction order matches native records");
             AssertEqual(buttons[index], MapScrollControls.Buttons[index], "compiled map controller mask matches native record");
         }
         var guard = new MapScrollControlReadGuard(bus);
@@ -50,8 +50,10 @@ internal static partial class Program
         Console.WriteLine("Compiled map controls: four native masks/order, 16 direction combinations, trajectories/sound boundaries and guarded full menu parity pass.");
     }
 
-    private sealed class MapScrollControlReadGuard(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class MapScrollControlReadGuard(ISnesAddressSpace source) : ISnesAddressSpace, IImportCartridgeSource
     {
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address)
         {
             int offset = address - FileSelectMapRomData.ScrollArrows;

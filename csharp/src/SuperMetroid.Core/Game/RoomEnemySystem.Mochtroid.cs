@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Game;
@@ -78,10 +79,6 @@ public sealed class MochtroidEnemyState
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
-    internal const ushort MochtroidDefinition = 0xd8ff;
-
-    private const ushort MochtroidIdleInstructionList = 0xa745;
-    private const ushort MochtroidAttachedInstructionList = 0xa759;
     private const ushort MochtroidAttachmentDamagePeriod = 0x0050;
     private const int MochtroidMaximumVelocity = 3;
     private const int MochtroidAttachedVelocity = 1 << 16;
@@ -107,7 +104,8 @@ public sealed partial class RoomEnemySystem
         };
         _mochtroidStates[slot.SlotIndex] = state;
         slot.Layer = 2;
-        SetMochtroidInstructionList(slot, state, MochtroidIdleInstructionList);
+        SetMochtroidInstructionList(
+            slot, state, MochtroidInstructionProgramDefinitions.FreeFlight);
     }
 
     /// <summary>Ports the reset-before-dispatch behavior of <c>MainAI_Mochtroid</c>.</summary>
@@ -167,7 +165,8 @@ public sealed partial class RoomEnemySystem
         if (MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, xVelocity))
             StoreMochtroidXVelocity(state, 0);
 
-        SetMochtroidInstructionList(slot, state, MochtroidIdleInstructionList);
+        SetMochtroidInstructionList(
+            slot, state, MochtroidInstructionProgramDefinitions.FreeFlight);
     }
 
     private static int ClampMochtroidVelocity(int velocity)
@@ -219,7 +218,8 @@ public sealed partial class RoomEnemySystem
         state.ShakeTimer = unchecked((ushort)(state.ShakeTimer - 1));
         if (state.ShakeTimer == 0)
             state.MovementMode = MochtroidMovementMode.NotTouchingSamus;
-        SetMochtroidInstructionList(slot, state, MochtroidIdleInstructionList);
+        SetMochtroidInstructionList(
+            slot, state, MochtroidInstructionProgramDefinitions.FreeFlight);
     }
 
     private static void StoreMochtroidXVelocity(MochtroidEnemyState state, int velocity)
@@ -255,17 +255,18 @@ public sealed partial class RoomEnemySystem
         ushort controllerInput)
     {
         state.MovementMode = MochtroidMovementMode.TouchingSamus;
-        SetMochtroidInstructionList(slot, state, MochtroidAttachedInstructionList);
+        SetMochtroidInstructionList(
+            slot, state, MochtroidInstructionProgramDefinitions.Attached);
         state.AttachmentDamageTimer = unchecked((ushort)(state.AttachmentDamageTimer + 1));
 
         bool applyCommonTouch = samus.HorizontalSpeed.ContactDamageIndex != 0;
         if (!applyCommonTouch)
         {
-            // The sound queue itself is owned by the frontend/audio layer. Publish the exact
-            // library-three effect on the native global enemy-frame phase so that consumer
-            // code and the verifier can observe it without playing host-invented audio.
+            // Every overlapping actor invokes the queue routine independently. Using the
+            // legacy one-value family field here collapsed a room full of attached actors
+            // into one request and erased the cartridge's sound-backlog processing delay.
             if ((_randomEnemyCounter & 7) == 7 && unchecked((short)(samus.Health - 30)) >= 0)
-                LastMochtroidSoundEffect = 0x002d;
+                QueueEnemySound(SoundEffectLibrary3Sounds.AttachedEnemyDrain, maximumQueued: 6);
 
             if (unchecked((short)(state.AttachmentDamageTimer - MochtroidAttachmentDamagePeriod)) >= 0)
             {

@@ -29,9 +29,18 @@ public static partial class GameplayDisplayCapture
             // Rainbow configuration $24 removes BG3 from the main screen. Its fixed
             // color window replaces room liquid/fog blending while the beam owns HDMA.
             if (runtime.Enemies.MotherBrain?.RainbowBeamHdma.Active != true && runtime.DisplayedRoomLayer3Fx is { } fx)
-                AddLayer(SnesGameplayFrameRenderer.CaptureRoomLayer3Fx(fx));
+            {
+                if (fx.Type == RoomFxType.Spores)
+                {
+                    if (layers[0] is not OrdinaryGameplayRenderLayer ordinary)
+                        throw new NotSupportedException("Spore FX requires an ordinary Mode-1 gameplay base.");
+                    layers[0] = SnesGameplayFrameRenderer.CaptureSpores(ordinary, fx);
+                }
+                else AddLayer(SnesGameplayFrameRenderer.CaptureRoomLayer3Fx(fx));
+            }
             if (runtime.CeresHaze.Enabled)
-                AddLayer(SnesGameplayFrameRenderer.CaptureCeresHaze(runtime.CeresHaze.IsRed, runtime.CeresHaze.Intensity));
+                AddLayer(SnesGameplayFrameRenderer.CaptureCeresHaze(runtime.CeresHaze.IsRed,
+                    runtime.CeresHaze.Intensity, runtime.MapPresentation?.RoomFxPaletteBlends));
             if (runtime.DisplayedMorphBallEyeBeam is { } eye)
                 AddLayer(SnesGameplayFrameRenderer.CaptureMorphBallEyeBeam(runtime.AddressSpace, eye, ppu.Layer1XPosition, ppu.Layer1YPosition));
             if (runtime.Enemies.MotherBrain is { } motherBrain)
@@ -89,9 +98,13 @@ public static partial class GameplayDisplayCapture
         bool kraidBg = kraid is { OwnsBg2Tilemap: true };
         bool crocomireBg = runtime.Enemies.Crocomire is not null;
         bool verticalStatueMap = runtime.RoomLayer3Fx.Type == RoomFxType.TourianEntranceStatue;
-        ushort character = runtime.ActiveRoom?.State.SetupCodePointer ==
-            RoomSetupCodePointers.SetCeresRidleyBgCharacterBaseAndSpawnHaze
+        ushort character = runtime.ActiveRoom?.State.SetupCallback ==
+            RoomSetupCallback.SetCeresRidleyBgCharacterBaseAndSpawnHaze
             ? GameplayRenderDefinitions.CeresCharacterWord : (ushort)0;
+        GameplayWindowRegisterSnapshot displayedWindows =
+            runtime.DisplayedGameplayWindowRegisters;
+        SnesMainScreenLayers displayedMainScreen =
+            (SnesMainScreenLayers)(displayedWindows.MainScreen & 0x1f);
         var registers = new OrdinaryGameplayRegisters(bg1X, bg1Y,
             kraidBg ? Add(kraid!.Bg2HorizontalScroll, shake.Bg2X)
                 : crocomireBg ? Add(runtime.Enemies.CrocomireBg2HorizontalScroll, shake.Bg2X) : bg2X,
@@ -103,9 +116,13 @@ public static partial class GameplayDisplayCapture
             kraidBg ? KraidBackgroundRomData.LiveBg2TilemapWord : SnesPpuLayout.GameplayBg2TilemapWord,
             character, character, runtime.GameplayHudCharacterBaseWord,
             runtime.DoorTransitionMainScreenLayers ??
-                (SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj |
-                    (runtime.Enemies.MotherBrain?.DeathBg2Hidden == true ? 0 : SnesMainScreenLayers.Bg2)),
+                (runtime.Enemies.MotherBrain?.DeathBg2Hidden == true
+                    ? SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj
+                    : displayedMainScreen),
             ppu.Bg2FirstScanline, ppu.Bg2EndScanline,
+            Windows: displayedWindows.Windows,
+            MainScreenWindowMask:
+                (SnesMainScreenLayers)(displayedWindows.MainScreenWindow & 0x1f),
             Bg2Mosaic: BackgroundMosaicSampling.ForBg2(runtime.Enemies.Phantoon?.Blending.DisplayedMosaic ?? 0));
         // Producers can return longer HDMA storage; the renderer consumes only the
         // gameplay region. Own exactly those visible register values in the packet.

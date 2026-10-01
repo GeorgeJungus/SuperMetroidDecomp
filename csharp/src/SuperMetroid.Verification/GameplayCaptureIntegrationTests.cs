@@ -11,7 +11,7 @@ internal static partial class Program
     private static void VerifyGameplayCaptureIntegration()
     {
         byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
-        var bus = new SuperMetroidAddressSpace(rom);
+        var bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug); runtime.RunNmi(0, true);
         runtime.InitializeStartingCeresRoom(); runtime.InitializeCeresStartSamus();
@@ -20,6 +20,34 @@ internal static partial class Program
             SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.TryCaptureFrame(runtime)!)), "Ceres Mode-7 capture parity");
         runtime.LoadCartridgeRoomForDebug(PowerBombRuntimeVerificationDefinitions.AlphaPowerBombRoomHeader, 0, 0);
         runtime.RunNmi(0, true);
+
+        // Chainsaw slot four stores a word at $68: WOBJLOG receives the low byte and TM
+        // receives the high byte. Prove this is the runtime's shared cache rather than a
+        // projectile-private diagnostic copy, and that only an accepted NMI publishes it.
+        runtime.Projectiles.ChainsawWindowRegisters.WriteWord(
+            GameplayWindowRegisterAddresses.ObjectColorLogic,
+            0x0412);
+        runtime.RunNmi(0, mainLoopRequestedNmi: false);
+        OrdinaryGameplayRegisters laggedRegisters =
+            ((OrdinaryGameplayRenderLayer)GameplayDisplayCapture.CaptureOrdinaryBase(runtime)
+                .Layers[0]).Registers;
+        AssertEqual((byte)0, laggedRegisters.Windows.ObjectColorLogic,
+            "lag NMI does not publish Chainsaw WOBJLOG store");
+        AssertEqual(
+            SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Bg2 | SnesMainScreenLayers.Obj,
+            laggedRegisters.MainScreenLayers,
+            "lag NMI retains preceding gameplay TM");
+        runtime.RunNmi(0, mainLoopRequestedNmi: true);
+        OrdinaryGameplayRegisters acceptedRegisters =
+            ((OrdinaryGameplayRenderLayer)GameplayDisplayCapture.CaptureOrdinaryBase(runtime)
+                .Layers[0]).Registers;
+        AssertEqual((byte)0x12, acceptedRegisters.Windows.ObjectColorLogic,
+            "accepted NMI publishes Chainsaw WOBJLOG store");
+        AssertEqual(SnesMainScreenLayers.Bg3, acceptedRegisters.MainScreenLayers,
+            "accepted NMI publishes slot-four Chainsaw TM overwrite");
+        runtime.Projectiles.ChainsawWindowRegisters.InitializeWindowAndScreenSelection();
+        runtime.RunNmi(0, true);
+
         runtime.BombProjectiles.PowerBombExplosion.Arm();
         runtime.BombProjectiles.PowerBombExplosion.Spawn(128, 120);
         for (int i = 0; i < 50; i++) runtime.BombProjectiles.PowerBombExplosion.StepFrame(bus);
@@ -40,8 +68,11 @@ internal static partial class Program
         AssertTrue(expected.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(retained)), "composed gameplay packet survives all effect updates");
 
         var options = new SuperMetroidGameOptions { SkipOpeningCinematic = true };
-        var legacy = new SuperMetroidGame(new SuperMetroidAddressSpace(rom), options);
-        var packets = new SuperMetroidGame(new SuperMetroidAddressSpace(rom), options);
+        AreaMapPresentationCatalog presentation = RetailPresentationFixture();
+        var legacy = new SuperMetroidGame(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), options);
+        var packets = new SuperMetroidGame(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), options);
+        legacy.BindMapPresentation(presentation);
+        packets.BindMapPresentation(presentation);
         long sequence = 0;
         bool sawMode7Packet = false;
         for (int tick = 0; tick < 2000 && legacy.GameState != SuperMetroidGameState.MainGameplay; tick++)

@@ -20,9 +20,6 @@ public sealed partial class BabyMetroidCutsceneState
         return new BabyMetroidOnionRingHitResult(true, healthBefore, Health, OnionRingHitFlashTimer);
     }
 
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
-
     private void StepSamusRainbowPaletteAnimation(
         SamusState samus,
         ref bool samusRainbowActivated)
@@ -84,9 +81,9 @@ public sealed partial class BabyMetroidCutsceneState
         FadeToBlackPaletteIndex = nextIndex;
         paletteTransfer = new BabyMetroidPaletteTransferRequest(
             PaletteIndex: nextIndex,
-            SourceAddress: unchecked((uint)(0xade8f0 + nextIndex * 0x1c)),
-            DestinationColorIndex: 0x01e2,
-            ColorCount: 0x000e);
+            SourceAddress: unchecked((uint)BabyMetroidCutsceneColorRomData.FadeSource(nextIndex)),
+            DestinationColorIndex: BabyMetroidCutsceneColorRomData.DestinationByteIndex,
+            ColorCount: BabyMetroidCutsceneColorRomData.FadeColorCount);
         return false;
     }
 

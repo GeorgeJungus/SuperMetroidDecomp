@@ -2,9 +2,41 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Rendering.Direct3D11;
 
-NativeConsoleErrors.DisableDialogs();
 try
 {
+    NativeConsoleErrors.DisableDialogs();
+    if (args is ["--installed-spores", var sporesRoot, var previousSporeRoot, var nativeSporeArt])
+    {
+        InstalledSporesTests.Run(sporesRoot, previousSporeRoot, nativeSporeArt);
+        return;
+    }
+    if (args is ["--installed-power-bomb-isolation", var powerBombRoot])
+    {
+        InstalledPowerBombIsolationTests.Run(powerBombRoot);
+        return;
+    }
+    if (args is ["--installed-samus-file-contracts", var samusFileRoot])
+    {
+        InstalledSamusFileContractTests.Run(samusFileRoot);
+        return;
+    }
+    if (args is ["--installed-samus-isolation", var samusInstallationRoot])
+    {
+        using var fixture = new InstalledSamusArtworkFixture(samusInstallationRoot, editLayout: true);
+        InstalledSamusIsolationTests.Run(fixture, samusInstallationRoot);
+        return;
+    }
+    if (args is ["--installed-samus-artwork", var installationRoot])
+    {
+        using var fixture = new InstalledSamusArtworkFixture(installationRoot);
+        foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
+        {
+            using var device = new D3D11RenderDevice(kind);
+            using var renderer = new D3D11FrameRenderer(device);
+            InstalledSamusArtworkTests.Run(fixture, device, renderer);
+        }
+        return;
+    }
     if (args is ["--compare-sparse-sequence", var sparseDirectory])
     {
         SnapshotSequenceComparison.RunSparse(sparseDirectory);

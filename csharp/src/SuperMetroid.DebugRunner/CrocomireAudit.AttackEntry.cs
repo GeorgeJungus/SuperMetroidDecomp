@@ -10,12 +10,12 @@ internal static partial class CrocomireAudit
     public static int RunNaturalAttackEntry(string rom, string directory)
     {
         Directory.CreateDirectory(directory);
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
-        runtime.VramWrites.DrainTo(runtime.Vram, bus);
+        runtime.VramWrites.DrainTo(runtime.Vram, ReferenceMutableMemory.From(bus));
         runtime.LoadCartridgeRoomForDebug(RoomHeader, 1024, 0);
         var samus = runtime.Samus!;
         samus.Pose = SamusPoseIds.FacingRightNormalPose;

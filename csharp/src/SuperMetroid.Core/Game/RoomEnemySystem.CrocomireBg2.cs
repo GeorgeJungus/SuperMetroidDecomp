@@ -1,65 +1,11 @@
+using SuperMetroid.Core.Assets;
+
 namespace SuperMetroid.Core.Game;
 
-/// <summary>Crocomire's generic extended-tilemap writer and private BG2 scroll ownership.</summary>
+/// <summary>Crocomire's private BG2 scroll and sinking-image ownership.</summary>
 public sealed partial class RoomEnemySystem
 {
     private const ushort CrocomireBlankBg2Tile = 0x0338;
-    private const ushort CrocomireBg2TilemapVramBase = 0x4800;
-    private const ushort CrocomireBg2WorkingRamBase = 0x2000;
-    private const int CrocomireVerticalCorrectionMapTable = 0xa48b79;
-
-    /// <summary>
-    /// Ports <c>ProcessExtendedTilemap</c> at $A0:96CA. Each command provides a WRAM byte
-    /// destination, word count, and inline words; $FFFF terminates the stream. The original
-    /// copies into $7E:2000 and queues one BG2 DMA. Writing the same addressed slices into
-    /// both the typed working image and modeled VRAM produces the identical visible state.
-    /// </summary>
-    private void ProcessExtendedEnemyBg2Tilemap(byte bank, ushort streamPointer)
-    {
-        int cursor = (bank << 16) | unchecked((ushort)(streamPointer + 2));
-        for (int command = 0; command < 128; command++)
-        {
-            ushort destination = ReadWord(_bus!, cursor);
-            if (destination == 0xffff)
-                return;
-
-            int wordCount = ReadWord(_bus!, cursor + 2);
-            if (wordCount is <= 0 or > CrocomireDeathState.Bg2WorkingWordCount)
-            {
-                throw new InvalidDataException(
-                    $"Extended BG2 command ${bank:X2}:{cursor & 0xffff:X4} has invalid word count {wordCount}.");
-            }
-
-            int relativeByte = unchecked((ushort)(destination - CrocomireBg2WorkingRamBase));
-            if ((relativeByte & 1) != 0)
-            {
-                throw new InvalidDataException(
-                    $"Extended BG2 command destination ${destination:X4} is not word aligned.");
-            }
-            int destinationWord = relativeByte >> 1;
-            if (destinationWord < 0 ||
-                destinationWord + wordCount > CrocomireDeathState.Bg2WorkingWordCount)
-            {
-                throw new InvalidDataException(
-                    $"Extended BG2 command destination ${destination:X4} exceeds the enemy tilemap buffer.");
-            }
-
-            ushort[] words = new ushort[wordCount];
-            for (int word = 0; word < wordCount; word++)
-                words[word] = ReadWord(_bus!, cursor + 4 + word * 2);
-
-            if (_crocomireDeath is { } death)
-                words.CopyTo(death.MutableBg2WorkingTilemap.Slice(destinationWord, wordCount));
-            _vram!.ExecuteWordTransfer(
-                words,
-                unchecked((ushort)(CrocomireBg2TilemapVramBase + destinationWord)),
-                wordIncrement: 1);
-            cursor += 4 + wordCount * 2;
-        }
-
-        throw new InvalidDataException(
-            $"Extended BG2 command stream ${bank:X2}:{streamPointer:X4} has no terminator.");
-    }
 
     private void ClearCrocomireBg2WorkingTilemap()
     {
@@ -77,7 +23,7 @@ public sealed partial class RoomEnemySystem
 
         _vram!.ExecuteWordTransfer(
             RequireCrocomireDeath().Bg2WorkingTilemap.Slice(startWord, wordCount),
-            unchecked((ushort)(CrocomireBg2TilemapVramBase + startWord)),
+            unchecked((ushort)(EnemyBg2FrameLayout.VramBase + startWord)),
             wordIncrement: 1);
     }
 
@@ -110,24 +56,8 @@ public sealed partial class RoomEnemySystem
     {
         RoomEnemySlot body = state.Body;
         if (includeVerticalPosition)
-        {
-            ushort vertical = unchecked((ushort)(67 - body.YPosition));
-            for (int tableIndex = 16; tableIndex >= 0; tableIndex--)
-            {
-                ushort authoredMap = ReadWord(
-                    _bus!,
-                    CrocomireVerticalCorrectionMapTable + tableIndex * 2);
-                if (body.SpritemapPointer != authoredMap)
-                    continue;
-
-                vertical = unchecked((ushort)(vertical + ReadWord(
-                    _bus!,
-                    (body.Definition.Bank << 16) |
-                    unchecked((ushort)(body.SpritemapPointer + 0x001c)))));
-                break;
-            }
-            CrocomireBg2VerticalScroll = vertical;
-        }
+            CrocomireBg2VerticalScroll = CrocomireBg2ScrollDefinitions.VerticalScroll(
+                body.YPosition, body.SpritemapPointer);
 
         // The tongue is a normal second enemy actor whose var A is the body-relative X
         // offset. $8BA4 updates it even while the body's bulk is represented by BG2.

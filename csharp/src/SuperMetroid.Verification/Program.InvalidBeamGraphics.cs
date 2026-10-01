@@ -5,7 +5,7 @@ internal static partial class Program
 {
     private static void VerifyInvalidBeamGraphics()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(0x9090, SnesIndirectLongDataRead.ReadWord(bus, 0x90, 0x7ffe, 0),
             "both expansion bytes retain the fetched pointer bank");
         AssertEqual(0x0890, SnesIndirectLongDataRead.ReadWord(bus, 0x90, 0x7fff, 0),
@@ -37,7 +37,7 @@ internal static partial class Program
                 var writes = new VramWriteQueue();
                 SamusProjectileSystem.QueueBeamTilesAndLoadPalette(bus, writes, cgram, 0x000d);
                 AssertEqual(1, writes.Entries.Count, "Chainsaw queues one native graphics transfer");
-                writes.DrainTo(vram, bus);
+                writes.DrainTo(vram, ReferenceMutableMemory.From(bus));
             }
             else SamusProjectileSystem.LoadBeamTilesAndPalette(bus, vram, cgram, 0x000d);
             for (int offset = 0; offset < 256; offset++)

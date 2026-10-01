@@ -116,8 +116,9 @@ static void VerifySamusAerialMovement()
     AssertEqual(75, samus.YPosition, "landing radius expansion keeps feet fixed");
     AssertEqual(0, samus.Kinematics.YDirection, "landing clears vertical direction");
 
-    // Four ticks plus two ticks reach $F8 at byte index two; its operand returns to $01.
-    for (int tick = 0; tick < 6; tick++)
+    // The compiled retail $A4 stream is 05,02,F8,01. Five plus two ticks
+    // reach $F8 at byte index two; its operand returns to $01.
+    for (int tick = 0; tick < 7; tick++)
         samus.AnimateNoFx(bus);
     AssertEqual(0xf8, samus.LastAnimationDelayCommand!.Value, "landing reaches F8");
     AssertTrue(samus.ApplyPendingVerifiedAnimationTransition(bus), "landing F8 transition applies");
@@ -418,7 +419,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
     WritePoseDefinition(bus, SamusPoseIds.SpinLandingLeftPose,
         [4, 0, 0xff, 7, 0, 0, 21, 0]);
     WritePoseDefinition(bus, SamusPoseIds.NormalJumpGunExtendedRightPose,
-        [8, 2, 0xff, 2, 0, 0, 24, 0]);
+        [8, 2, 0xff, 2, 0, 0, 19, 0]);
     WritePoseDefinition(bus, SamusPoseIds.WallJumpRightPose,
         [8, 0x14, SamusPoseIds.SpinJumpRightPose, 0xff, 8, 0, 19, 0]);
     WritePoseDefinition(bus, SamusPoseIds.NormalJumpAimDownLeftPose,
@@ -546,7 +547,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
     AssertEqual(0, screwLaunch.LiquidPhysics.SoundRequests.Count,
         "Screw Attack reversal does not restart its sound");
 
-    // Fire from a spin uses `$19/$1B/$81 -> $13`, expanding radius 12 -> 24 through
+    // Fire from a spin uses `$19/$1B/$81 -> $13`, expanding radius 12 -> 19 through
     // changed-pose collision but preserving the live jump arc. `$91:F543` also selects
     // mode two from residual extra-run speed and publishes the target's shot direction.
     var spinFire = new SamusState
@@ -574,7 +575,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         "spin Fire body expansion fits empty room");
     AssertEqual(SamusPoseIds.NormalJumpGunExtendedRightPose, spinFire.Pose,
         "spin Fire selects gun-extended normal jump");
-    AssertEqual(24, spinFire.Kinematics.YRadius,
+    AssertEqual(19, spinFire.Kinematics.YRadius,
         "spin Fire expands to normal-jump radius");
     AssertEqual(3, spinFire.Kinematics.YSpeed,
         "spin Fire preserves whole vertical speed");
@@ -615,7 +616,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         "wall-jump Shot body expansion fits empty room");
     AssertEqual(SamusPoseIds.NormalJumpGunExtendedRightPose, wallFire.Pose,
         "wall-jump Shot selects cartridge target $13");
-    AssertEqual(24, wallFire.Kinematics.YRadius,
+    AssertEqual(19, wallFire.Kinematics.YRadius,
         "wall-jump Shot expands to normal-jump radius");
     AssertEqual(4, wallFire.Kinematics.YSpeed,
         "wall-jump Shot preserves whole vertical speed");
@@ -791,16 +792,16 @@ static void VerifySamusSpaceJumpAndScrewAttack()
     AssertEqual(0x0a, minimum.AnimationFrame,
         "Space Jump wall contact uses ordinary frame 10 rewind");
 
-    // Three suit-list entries exist in retail; this fixture exercises Power Suit offset
-    // zero and gives all six Screw frames unique first colors to prove wrapping order.
-    WriteTestWord(bus, 0x91d727, 0x9400);
+    // The compiled Power Suit Screw list visits four distinct shades in the
+    // native 0,1,2,3,2,1 order before wrapping to phase zero.
     WriteTestWord(bus, 0x9b9400, 0x0111);
-    WriteTestWord(bus, 0x91da4a, 0xd000);
-    for (int frame = 0; frame < 6; frame++)
+    for (int shade = 0; shade < 4; shade++)
     {
-        ushort palette = unchecked((ushort)(0xe000 + frame * 0x20));
-        WriteTestWord(bus, 0x91d000 + frame * 2, palette);
-        WriteTestWord(bus, 0x9b0000 | palette, unchecked((ushort)(0x1200 + frame)));
+        AssertTrue(SamusPaletteRomData.FullBodyCycles.TryScrewAttackPalettePointer(
+            0, unchecked((ushort)(shade * 2)), out ushort pointer),
+            $"compiled Power Screw shade {shade} exists");
+        WriteTestWord(bus, SamusPaletteRomData.Banks.Palette | pointer,
+            unchecked((ushort)(0x1200 + shade)));
     }
 
     var palettes = new SamusHorizontalSpeedState();
@@ -814,7 +815,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         AssertTrue(palettes.UpdateSpeedBoosterPalette(
             bus, cgram, movementType: SamusMovementType.SpinJumping, animationFrame: 0x1b, equippedItems: 0x0008),
             $"Screw palette frame {frame} copies");
-        AssertEqual(unchecked((ushort)(0x1200 + frame)), cgram.Colors[192],
+        AssertEqual(unchecked((ushort)(0x1200 + Math.Min(frame, 6 - frame))), cgram.Colors[192],
             $"Screw palette frame {frame} ROM color");
     }
     AssertEqual(0, palettes.SpecialPaletteFrame, "six Screw palettes wrap to offset zero");
@@ -1159,12 +1160,12 @@ static void VerifySamusAtmosphericEffects()
 {
     var bus = new TestAddressSpace();
 
-    // Pose `$01` is sufficient to expose the literal movement type and X direction used by
-    // all producer branches. Its delay metadata also lets the footstep fixture land exactly
+    // Use native running pose `$09` for the movement type and X direction used by
+    // the producer branches. Its delay metadata also lets the footstep fixture land exactly
     // on running frame two with timer one, matching `$90:A3EE-$A401`.
-    WritePoseDefinition(bus, SamusPoseIds.FacingRightNormalPose,
+    WritePoseDefinition(bus, SamusPoseIds.MovingRightNormalPose,
         [8, 1, 0xff, 0, 0, 0, 12, 0]);
-    WriteTestWord(bus, 0x91b010 + SamusPoseIds.FacingRightNormalPose * 2, 0xc000);
+    WriteTestWord(bus, 0x91b010 + SamusPoseIds.MovingRightNormalPose * 2, 0xc000);
     bus.WriteBytes(0x91c000, [1, 1, 1, 1]);
 
     // Seed only the bank-$90 table records exercised below. Distinct attributes and timers
@@ -1176,19 +1177,24 @@ static void VerifySamusAtmosphericEffects()
     WriteTestWord(bus, 0x908bff + 4 * 2, 0x9100);
     WriteTestWord(bus, 0x909100, 0x2a48);
     WriteTestWord(bus, 0x909102, 0x2a49);
+    var atmosphericArt = new SamusAtmosphericArtworkCatalog(
+        new ushort[SamusMovementRomData.Environment.DirectAtmosphericFrameCount],
+        [0x2a48, 0x2a49, 0, 0]);
 
     var samus = new SamusState
     {
-        Pose = SamusPoseIds.FacingRightNormalPose,
+        Pose = SamusPoseIds.MovingRightNormalPose,
         XPosition = 100,
         YPosition = 100,
+        // This atmosphere fixture deliberately uses a twelve-pixel test body.
+        // Authored collision radii are compiled now; do not fake a ROM override
+        // for running pose $09, whose actual native radius is twenty-one.
+        Kinematics = { XRadius = 5, YRadius = 12 },
     };
-    samus.RefreshCollisionRadii(bus);
     samus.InitializeAnimation(bus);
 
-    // Movement type one is a diving splash according to the real `$81A4` table. Keep NMI
+    // Movement type one is a diving splash according to the compiled `$81A4` policy. Keep NMI
     // away from the 128-frame bubble cadence so entry has exactly one sound request.
-    bus.WriteByte(0x9081a4 + 1, 0);
     samus.LiquidPhysics.ConfigureWater(surfaceY: 110);
     samus.LiquidPhysics.PrepareAnimationFrame(bus, samus, nmiFrameCounter: 1);
     SamusAtmosphericEffectSlot entrySplash = samus.LiquidPhysics.AtmosphericEffects.Slots[0];
@@ -1222,8 +1228,6 @@ static void VerifySamusAtmosphericEffects()
 
     // Surface spray uses four type-four slots and exact asymmetric X positions. A half-unit
     // lava rate then borrows from fractional health on the same `$E9CE` consumer call.
-    WriteTestWord(bus, 0x909e8b, 0x8000);
-    WriteTestWord(bus, 0x909e8d, 0);
     samus.LiquidPhysics.ConfigureLavaAcid(surfaceY: 110);
     samus.Health = 99;
     samus.SubunitHealth = 0;
@@ -1246,7 +1250,8 @@ static void VerifySamusAtmosphericEffects()
     effects.SetSlot(0, type: 4, animationFrame: 0, animationTimer: 2, worldX: 104, worldY: 104);
     var oam = new OamBuffer();
     oam.BeginFrame();
-    effects.UpdateAndDraw(bus, oam, cameraX: 0, cameraY: 0, fxYPosition: 0);
+    effects.UpdateAndDraw(bus, oam, cameraX: 0, cameraY: 0, fxYPosition: 0,
+        directArtwork: atmosphericArt);
     AssertEqual(1, effects.Slots[0].AnimationTimer, "atmospheric positive timer decrements");
     AssertEqual(105, effects.Slots[0].XPosition, "lava slot zero drifts right");
     AssertEqual(103, effects.Slots[0].YPosition, "lava spray rises one pixel");
@@ -1254,7 +1259,8 @@ static void VerifySamusAtmosphericEffects()
     AssertEqual(5, oam.GetEntry(0).Palette, "lava direct OAM retains ROM palette");
 
     oam.BeginFrame();
-    effects.UpdateAndDraw(bus, oam, cameraX: 0, cameraY: 0, fxYPosition: 0);
+    effects.UpdateAndDraw(bus, oam, cameraX: 0, cameraY: 0, fxYPosition: 0,
+        directArtwork: atmosphericArt);
     AssertEqual(1, effects.Slots[0].AnimationFrame,
         "timer zero reloads old frame then advances packed word");
     AssertEqual(2, effects.Slots[0].AnimationTimer,
@@ -1266,10 +1272,10 @@ static void VerifySamusAtmosphericEffects()
     effects.Clear();
     effects.SetSlot(1, type: 4, animationFrame: 0, animationTimer: 0x8002, worldX: 100, worldY: 100);
     oam.BeginFrame();
-    effects.UpdateAndDraw(bus, oam, 0, 0, 0);
+    effects.UpdateAndDraw(bus, oam, 0, 0, 0, directArtwork: atmosphericArt);
     AssertEqual(100, effects.Slots[1].XPosition, "$8001 suppresses atmospheric motion");
     AssertEqual(0, oam.NextByteOffset, "$8001 suppresses atmospheric drawing");
-    effects.UpdateAndDraw(bus, oam, 0, 0, 0);
+    effects.UpdateAndDraw(bus, oam, 0, 0, 0, directArtwork: atmosphericArt);
     AssertEqual(101, effects.Slots[1].XPosition, "$8000 reload call begins motion");
     AssertEqual(4, oam.NextByteOffset, "$8000 reload call emits one OAM record");
 
@@ -1277,14 +1283,17 @@ static void VerifySamusAtmosphericEffects()
     // is delayed and the second immediate, exactly like `$90:EE64-$EEE3`.
     var runner = new SamusState
     {
-        Pose = SamusPoseIds.FacingRightNormalPose,
+        Pose = SamusPoseIds.MovingRightNormalPose,
         XPosition = 100,
         YPosition = 100,
     };
     runner.RefreshCollisionRadii(bus);
     runner.InitializeAnimation(bus, initialFrame: 2);
+    // The native foot-contact gate checks the final tick of this frame. The
+    // compiled running stream initializes frame two at two ticks, so stage its
+    // final tick explicitly instead of relying on the old synthetic ROM delay.
+    runner.SetAnimationFrameFromSpecialHandler(frame: 2, timer: 1);
     runner.HorizontalSpeed.SpeedBoostCounter = 0x0400;
-    bus.WriteByte(0x90a424 + 2, 1);
     runner.LiquidPhysics.PrepareAnimationFrame(bus, runner, nmiFrameCounter: 1);
     AssertEqual(7, runner.LiquidPhysics.AtmosphericEffects.Slots[0].Type,
         "boost-stage-four foot contact creates dust");

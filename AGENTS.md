@@ -35,12 +35,74 @@ Use these references during cartridge diagnostics to cross-check routines, symbo
 addresses, and behavior. Confirm findings against the project's ROM revision and
 pinned local sources; reference annotations do not replace reproducing a reported bug.
 
+## Process-boundary error handling
+
+- No repository executable, verifier, diagnostic, replay tool, or temporary probe may
+  allow an exception to escape to the CLR or Windows error reporter. This applies to
+  one-off investigation programs under `test-temp` just as strictly as shipped hosts.
+- Every console entry point must install the existing Windows no-dialog process policy
+  before doing fallible work, wrap its outermost process boundary in `try`/`catch`, write
+  `exception.ToString()` to standard error, and return a nonzero exit code. Follow
+  `SuperMetroid.Verification` or `SuperMetroid.DebugRunner`; do not create unguarded
+  top-level statements that can throw.
+- GUI entry points must use the established `UnhandledExceptionConsole`/dispatcher
+  boundary so failures remain visible in the console or diagnostic log without a modal
+  dialog. Do not add `MessageBox`, Windows Error Reporting, or debugger-only UI as an
+  error path.
+- Failing loudly means a full exception and failing exit code or the configured GitHub
+  recoverable-error report. It never means a focus-stealing dialog. Tests for expected
+  failures must catch them inside the test harness rather than leaking them from the
+  process.
+
+## Testing ownership and scope
+
+- The agent is the DEVELOPER, not the TESTER. The user is the project tester.
+  The user owns exploratory playtesting, bug discovery, and final whole-game
+  validation; the agent implements requested work
+  and confirms specific changes. Do not take over the user's testing role.
+- NEVER USE TEST CASES TO SEARCH FOR PROBLEMS. Automated tests, replays, frame
+  probes, room sweeps, parameter searches, and expanded test matrices must not
+  be used to hunt for unreported defects or choose the next implementation task.
+- Test cases exist ONLY to confirm an identified change or reproduce/confirm a
+  reported problem. Before adding or running a case, identify the requested
+  change or reported defect and the exact property the case confirms. If it is
+  being run to discover what else might be broken, do not run it.
+- A focused reproduction of a reported failure, including the mandatory
+  reproduction after a failed fix, is confirmation work, not exploratory testing.
+  Keep it scoped to that report; do not expand it into a playthrough or new bug hunt.
+- Whole-game validation is an END GOAL, not a checkpoint for every fix. Do not
+  hold a completed change or usable build for exhaustive parity, every-room,
+  every-effect, or whole-game acceptance. Perform proportionate confirmation of
+  the change, commit/push it, and hand it back for the user's testing.
+- Ticket goals and acceptance text must describe the specific implementation or
+  reported defect. Never add whole-game validation as an individual ticket's goal
+  or per-fix gate. Scope confirmation to the changed contract and reported property;
+  do not turn unspecified "remaining acceptance" into an agent-owned test campaign.
+- Source inspection and compiler/type-boundary work needed to implement the
+  requested task remain appropriate. They do not authorize a test-driven search
+  for additional work. Mark implemented player-facing fixes
+  `awaiting-player-validation`; passing agent checks is not player confirmation.
+
 ## Regression tests
 
 - Tests may use synthetic rooms, constructed cartridge data, fake address spaces, and other focused fixtures. A regression test does not need to drive a real retail room when a smaller fixture faithfully reproduces the reported failure.
 - Prefer the smallest deterministic fixture that exercises the real production code path and makes the failure observable.
 - Match the assertion to the report. Visual, positioning, animation, timing, and state-transition bugs need assertions for those exact properties; a nearby endpoint or no-crash assertion is not sufficient evidence of a fix.
 - Use a real room or recorded controller sequence when the behavior depends on retail room data, interactions across systems, or a sequence that a synthetic fixture cannot reproduce faithfully.
+
+## ROM-free migration
+
+- Do not discover remaining cartridge reads by running gameplay, replays, unit tests,
+  or progressively longer frame probes. A passing path cannot establish that other
+  paths are ROM-free, and finding one read at a time is not a completion strategy.
+- Inventory cartridge access statically from the source and its call graph. Separate
+  extraction/startup imports from executable gameplay dependencies, and use API or
+  type-boundary changes that make unresolved gameplay reads visible at build time.
+- Tests may confirm a specifically identified conversion and its behavior, but must
+  never search for remaining reads or unrelated defects. Establish ROM-capability
+  removal through source/type ownership and compiler boundaries. A focused host
+  check may confirm a particular integration change; whole-game validation remains
+  the user's end goal, not a prerequisite for each conversion or build handoff.
 
 ## Issue report versions
 
@@ -50,6 +112,9 @@ pinned local sources; reference annotations do not replace reproducing a reporte
 - Use the version supplied by the player; carry it forward for subsequent reports
   in the same testing session until the player specifies a different version.
   Never infer the affected version from the current repository or latest release.
+- The player explicitly uses the latest test build handed off by this agent unless
+  they say otherwise. Carry that supplied build forward; do not repeatedly ask
+  whether they used an older build. This does not mean the latest GitHub release.
 - If the version is unknown, record `Unknown (awaiting player version)` and ask
   for it. Update the issue when supplied, preserving earlier reported versions.
 
@@ -64,6 +129,48 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   `awaiting-player-validation` label to its GitHub issue. Remove that label if
   player validation fails, and close the issue when the player confirms the fix.
   An open issue without this label must not be assumed to be awaiting validation.
+
+## Single ticket development
+
+- Work on only ONE ticket at a time. The GitHub label `in-progress` is the
+  repository's active development status and must be assigned before beginning
+  a ticket's diagnosis, implementation, or confirmation work.
+- Before starting a ticket, query the repository for open tickets marked
+  `in-progress`. If any exists, continue that ticket; do not start another.
+  If multiple active tickets already exist, report the conflict rather than
+  selecting another ticket or silently clearing their status.
+- While an `in-progress` ticket exists, taking work on any other ticket is
+  FORBIDDEN. Do not investigate, implement, or confirm another ticket, including
+  a related child or follow-up, until the active ticket is development complete.
+  Difficulty, waiting, a blocker, or convenient adjacent work does not permit
+  switching tickets or clearing the active status.
+- Development complete means the requested implementation is finished, its
+  specific change has passed proportionate confirmation, and the completed work
+  is committed and pushed. Do not invent whole-game coverage requirements or
+  use exploratory tests to delay this status.
+- Remove `in-progress` only when development is complete. For a player-facing
+  change awaiting the user's confirmation, replace it with
+  `awaiting-player-validation`; pending player validation does not prevent
+  beginning the next ticket. Closure still follows the existing player-confirmation
+  rule or the user's explicit instruction.
+- Tracking umbrellas and their implementation children are not simultaneous
+  active tickets. Finish the current ticket before taking a different ticket,
+  and keep the status accurate across turns and handoffs.
+
+## Emulation scope limits
+
+- Techniques and reported behavior that require unbounded memory corruption are
+  outside the project's implementation scope. This exemption applies specifically
+  when the behavior cannot be reproduced with bounded modeled state or a faithful
+  deterministic fixture and would instead require full cartridge-compatible memory,
+  CPU-state, and native-side-effect emulation.
+- Do not approximate, hard-code, or otherwise implement the observed outcome of an
+  exempt technique. Once investigation establishes this boundary, stop implementation,
+  document the architectural reason on the GitHub issue, and close it as `not planned`.
+- Do not treat memory corruption by itself as sufficient grounds for exemption. If its
+  relevant effects can be bounded and reproduced faithfully without full memory
+  emulation, follow the normal issue-fix and regression-test workflow. Keep any
+  separable bounded behavior in scope, using a separate issue when appropriate.
 
 ## Batch handoff summaries
 

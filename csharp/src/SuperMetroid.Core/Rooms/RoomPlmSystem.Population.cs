@@ -4,7 +4,8 @@ using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Core.Rooms;
 
 /// <summary>
-/// Cartridge-authentic construction of bank-$84 room PLMs from a bank-$8F population.
+/// Cartridge-authentic construction of bank-$84 room PLMs from compiled retail
+/// bank-$8F placements or an explicitly supplied synthetic population.
 /// </summary>
 public sealed partial class RoomPlmSystem
 {
@@ -40,17 +41,18 @@ public sealed partial class RoomPlmSystem
     }
 
     /// <summary>
-    /// Parses one zero-terminated room population exactly once, in increasing ROM-record
+    /// Allocates one decoded room population exactly once, in increasing source-record
     /// order. Each record is allocated before its setup routine runs, matching
     /// <c>Spawn_Room_PLM</c> at <c>$84:846A</c>. A setup may immediately delete its slot;
-    /// the next record can consequently reuse that same highest native slot.
+    /// the next record can consequently reuse that same highest native slot. Retail
+    /// loads require decoded records; no population or header can be read from a bus.
     /// </summary>
     public int LoadRoomPopulation(
         ISnesAddressSpace bus,
         RoomLevelData level,
         BackgroundTilemapStreamer streamer,
         SnesVram vram,
-        ushort populationPointer,
+        RoomPlmPopulationDefinition population,
         Bank80SystemState system,
         AreaId areaIndex,
         Func<SamusState?> getSamus,
@@ -71,6 +73,7 @@ public sealed partial class RoomPlmSystem
         ArgumentNullException.ThrowIfNull(streamer);
         ArgumentNullException.ThrowIfNull(vram);
         ArgumentNullException.ThrowIfNull(system);
+        ArgumentNullException.ThrowIfNull(population);
         ArgumentNullException.ThrowIfNull(getSamus);
         ArgumentNullException.ThrowIfNull(isAreaTorizoDefeated);
 
@@ -100,23 +103,16 @@ public sealed partial class RoomPlmSystem
         _spawnEyeDoorProjectile = spawnEyeDoorProjectile;
         _disableDraygonCannon = disableDraygonCannon;
 
-        ushort cursor = populationPointer;
+        ushort populationPointer = population.Pointer;
         int spawnedRecordCount = 0;
-        for (int recordIndex = 0; recordIndex < 256; recordIndex++)
+        for (int recordIndex = 0; recordIndex < population.Placements.Length; recordIndex++)
         {
-            ushort header = ReadBank8fWord(bus, cursor);
-            if (header == 0)
-                return spawnedRecordCount;
-
+            RoomPlmPlacement placement = population.Placements.Span[recordIndex];
+            ushort header = placement.Header.Header;
             var record = new RoomPlmPopulationRecord(
-                PopulationPointer: populationPointer,
-                RecordIndex: recordIndex,
-                RecordPointer: cursor,
-                HeaderPointer: header,
-                BlockX: bus.ReadByte((int)new SnesAddress(0x8f, unchecked((ushort)(cursor + 2)))),
-                BlockY: bus.ReadByte((int)new SnesAddress(0x8f, unchecked((ushort)(cursor + 3)))),
-                RoomArgument: ReadBank8fWord(bus, unchecked((ushort)(cursor + 4))));
-            cursor = unchecked((ushort)(cursor + 6));
+                populationPointer, recordIndex,
+                unchecked((ushort)(populationPointer + recordIndex * RoomPlmPopulationFormat.RecordByteCount)),
+                header, placement.BlockX, placement.BlockY, placement.RoomArgument);
 
             int blockIndex;
             try
@@ -137,7 +133,8 @@ public sealed partial class RoomPlmSystem
                     error);
             }
 
-            PlmSlot? slot = AllocateRoomPopulationSlot(bus, record, blockIndex);
+            PlmSlot? slot = AllocateRoomPopulationSlot(
+                record, blockIndex, placement.Header.InitialInstruction);
             if (slot is null)
                 continue; // The native routine returns carry set when all forty IDs are live.
 
@@ -151,16 +148,15 @@ public sealed partial class RoomPlmSystem
                     getSamus,
                     isAreaTorizoDefeated,
                     record,
-                    slot))
+                    slot,
+                    placement))
             {
                 // Do not leave the preallocated but untranslated actor resident. The load is
                 // intentionally loud and includes every value needed to locate the exact ROM
                 // record without relying on a room-name special case.
                 ClearSlot(slot);
-                ushort setupPointer = ReadBank84Word(bus, header);
-                ushort instructionList = ReadBank84Word(
-                    bus,
-                    unchecked((ushort)(header + 2)));
+                ushort setupPointer = placement.Header.Setup;
+                ushort instructionList = placement.Header.InitialInstruction;
                 throw new NotSupportedException(
                     $"Room PLM population $8F:{populationPointer:X4} record {recordIndex} " +
                     $"at $8F:{record.RecordPointer:X4} uses untranslated header " +
@@ -172,8 +168,7 @@ public sealed partial class RoomPlmSystem
             spawnedRecordCount++;
         }
 
-        throw new InvalidDataException(
-            $"Room PLM population $8F:{populationPointer:X4} has no zero terminator.");
+        return spawnedRecordCount;
     }
 
     /// <summary>Physical-slot views in cartridge handler order, highest ID first.</summary>
@@ -194,9 +189,9 @@ public sealed partial class RoomPlmSystem
         .ToArray();
 
     private PlmSlot? AllocateRoomPopulationSlot(
-        ISnesAddressSpace bus,
         RoomPlmPopulationRecord record,
-        int blockIndex)
+        int blockIndex,
+        ushort initialInstruction)
     {
         for (int index = _slots.Length - 1; index >= 0; index--)
         {
@@ -208,9 +203,7 @@ public sealed partial class RoomPlmSystem
             slot.Active = true;
             slot.HeaderPointer = record.HeaderPointer;
             slot.BlockIndex = blockIndex;
-            slot.InstructionPointer = ReadBank84Word(
-                bus,
-                unchecked((ushort)(record.HeaderPointer + 2)));
+            slot.InstructionPointer = initialInstruction;
             slot.InstructionTimer = 1;
             slot.RoomArgument = record.RoomArgument;
             return slot;
@@ -259,7 +252,8 @@ public sealed partial class RoomPlmSystem
         Func<SamusState?> getSamus,
         Func<bool> isAreaTorizoDefeated,
         RoomPlmPopulationRecord record,
-        PlmSlot slot)
+        PlmSlot slot,
+        RoomPlmPlacement placement)
     {
         ushort header = record.HeaderPointer;
         if (TryIdentifyColoredDoor(
@@ -283,7 +277,7 @@ public sealed partial class RoomPlmSystem
             RoomPlmHeaders.DownwardsScrollExtension or
             RoomPlmHeaders.UpwardsScrollExtension)
         {
-            SetupScrollSlot(level, slot, header);
+            SetupScrollSlot(level, slot, header, placement.ScrollProgram.Span);
             return true;
         }
 
@@ -292,7 +286,8 @@ public sealed partial class RoomPlmSystem
                 out InWorldCollectibleKind kind,
                 out CollectiblePresentation presentation))
         {
-            SetupCollectibleSlot(bus, level, streamer, vram, system, slot, kind, presentation);
+            SetupCollectibleSlot(level, streamer, vram, system, slot, kind,
+                presentation, placement.DynamicGraphic);
             return true;
         }
 
@@ -348,7 +343,7 @@ public sealed partial class RoomPlmSystem
 
         if (header == RoomPlmHeaders.DownwardGateShotBlock)
         {
-            SetupDownwardGateShotBlock(bus, level, slot);
+            SetupDownwardGateShotBlock(level, slot);
             return true;
         }
 

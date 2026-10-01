@@ -24,9 +24,12 @@ internal static partial class Program
             bossBytes[(int)area] = (byte)bits;
             system.LoadBossBytes(bossBytes);
             if (downloaded) system.SetAreaMapAcquired(area);
-            var native = new FileSelectMapIcons(bus, system, area);
-            var installed = new FileSelectMapIcons(iconGuard, system, area);
+            var native = new FileSelectMapIcons(system, area);
+            var installed = new FileSelectMapIcons(system, area);
+            native.BindLandmarks(original.Landmarks);
+            native.BindSprites(original.Sprites);
             installed.BindLandmarks(original.Landmarks);
+            installed.BindSprites(original.Sprites);
             AssertTrue(Draw(native, area).AsSpan().SequenceEqual(Draw(installed, area)), $"landmark OAM {area}/{bits}/{downloaded}");
             AssertEqual((byte)bits, system.GetBossBitsRaw(area), "landmark drawing preserves boss state");
             AssertEqual(downloaded, system.HasAreaMap(area), "landmark drawing preserves map acquisition");
@@ -43,7 +46,8 @@ internal static partial class Program
         AssertTrue(original.ContentIdentity != edited.ContentIdentity, "landmark edit changes content identity");
         // An undiscovered living boss remains invisible even after its visual is moved.
         var unknown = new Bank80SystemState();
-        var hidden = new FileSelectMapIcons(guard, unknown, AreaId.WreckedShip);
+        var hidden = new FileSelectMapIcons(unknown, AreaId.WreckedShip);
+        hidden.BindSprites(original.Sprites);
         hidden.BindLandmarks(original.Landmarks); byte[] hiddenBefore = Draw(hidden, AreaId.WreckedShip);
         hidden.BindLandmarks(edited.Landmarks);
         AssertTrue(hiddenBefore.AsSpan().SequenceEqual(Draw(hidden, AreaId.WreckedShip)), "landmark edit cannot reveal living boss/elevators without map download");
@@ -53,8 +57,9 @@ internal static partial class Program
         {
             var system = new Bank80SystemState(); system.SetAreaMapAcquired(area); system.SetBossBits(area, (BossBits)1);
             system.LoadExploredMapBytes(Enumerable.Repeat((byte)255, 7 * 256).ToArray());
-            var marker = new FileSelectStationMarker(bus, area, 0);
-            var native = new FileSelectRoomMapGraphics(bus, system, area);
+            var marker = new FileSelectStationMarker(bus, area, 0, original.SaveMarkers);
+            var native = new FileSelectRoomMapGraphics(bus, system, area,
+                mapPresentation: original);
             var room = new FileSelectRoomMapGraphics(guard, system, area, mapPresentation: original);
             var before = native.Render(0, 0, marker);
             AssertTrue(before.AsSpan().SequenceEqual(room.Render(0, 0, marker)), "full file-select landmark stock pixel parity");
@@ -65,7 +70,8 @@ internal static partial class Program
             room.BindMapPresentation(original);
             AssertTrue(before.AsSpan().SequenceEqual(room.Render(0, 0, marker)), "restored file-select uses current landmark content");
             if (area != AreaId.WreckedShip) continue;
-            var pauseNative = new PauseMenuState(bus, new SamusState(), system, area, 19, 20);
+            var pauseNative = new PauseMenuState(bus, new SamusState(), system, area,
+                19, 20, mapPresentation: original);
             var pause = new PauseMenuState(guard, new SamusState(), system, area, 19, 20, mapPresentation: original);
             var pauseBefore = pauseNative.Render();
             AssertTrue(pauseBefore.AsSpan().SequenceEqual(pause.Render()), "pause stock boss pixels with ROM coordinates blocked");
@@ -99,7 +105,7 @@ internal static partial class Program
         }
     }
 
-    private sealed class LandmarkReadGuard : ISnesAddressSpace
+    private sealed class LandmarkReadGuard : ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> blocked = new();
@@ -116,7 +122,7 @@ internal static partial class Program
             if (blockGunship)
             {
                 int table = FileSelectMapRomData.SavePointMapPointers;
-                int pointer = RomDataReader.ReadWordFixedBank(source, table);
+                int pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), table);
                 blocked.Add(table); blocked.Add(table + 1);
                 for (int i = 0; i < 4; i++) blocked.Add(FileSelectMapRomData.MenuObjectBank | (pointer + i));
             }
@@ -125,18 +131,37 @@ internal static partial class Program
         {
             int entry = table + AreaIds.ToIndex(area) * 2;
             blocked.Add(entry); blocked.Add(entry + 1);
-            int list = RomDataReader.ReadWordFixedBank(source, entry);
+            int list = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), entry);
             if (list == 0) return;
             for (int record = 0; ; record++)
             {
                 int address = FileSelectMapRomData.MenuObjectBank | (list + record * stride);
                 blocked.Add(address); blocked.Add(address + 1);
-                if (RomDataReader.ReadWordFixedBank(source, address) == ushort.MaxValue) break;
+                if (RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), address) == ushort.MaxValue) break;
                 for (int i = 2; i < stride; i++) blocked.Add(address + i);
             }
         }
-        public byte ReadByte(int address) => blocked.Contains(address)
-            ? throw new InvalidOperationException("Installed landmarks read boss/elevator ROM definitions.") : source.ReadByte(address);
+        private void RejectLandmarkSource(int address)
+        {
+            if (blocked.Contains(address))
+                throw new InvalidOperationException("Installed landmarks read boss/elevator ROM definitions.");
+        }
+        public byte ReadByte(int address)
+        {
+            RejectLandmarkSource(address);
+            return source.ReadByte(address);
+        }
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectLandmarkSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Landmark guard source does not expose WRAM.")).ReadWorkRamByte(address);
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Landmark guard source does not expose SRAM.")).ReadSaveRamByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

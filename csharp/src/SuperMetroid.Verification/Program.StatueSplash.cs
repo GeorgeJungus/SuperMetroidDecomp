@@ -8,8 +8,8 @@ internal static partial class Program
 {
     private static void VerifyStatueSplash()
     {
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var room = CartridgeRoomHeader.Load(bus, 0xa66a);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, 0xa66a);
         var assets = CartridgeRoomAssets.Load(bus, room);
         int splashes = 0;
         for (ushort random = 0; random < 64; random++)
@@ -29,9 +29,9 @@ internal static partial class Program
             }
             AssertTrue(particle is not null, "retail eye instruction spawned a particle");
             int angle = unchecked((byte)(random - 32));
-            ushort nativeX = RomDataReader.ReadWordFixedBank(bus, 0xa0b3c3 + (angle + 64) * 2);
+            ushort nativeX = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xa0b3c3 + (angle + 64) * 2);
             AssertEqual(nativeX, particle!.XVelocity, $"native launch velocity for random {random}");
-            ushort nativeY = unchecked((ushort)(4 * RomDataReader.ReadWordFixedBank(bus, 0xa0b3c3 + angle * 2) + 16));
+            ushort nativeY = unchecked((ushort)(4 * RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xa0b3c3 + angle * 2) + 16));
             AssertEqual(nativeY, particle.YVelocity, $"native launch gravity for random {random}");
             // Children run later in the same descending pool pass, so seed the
             // subsequent integration from the already-advanced production position.
@@ -62,7 +62,7 @@ internal static partial class Program
                     {
                         var expectedOam = new OamBuffer();
                         expectedOam.BeginFrame();
-                        expectedOam.AddEnemyProjectileSpritemap(bus, splash.SpritemapPointer,
+                        DrawImportedEnemyProjectileSpritemap(bus, expectedOam, splash.SpritemapPointer,
                             unchecked((ushort)(splashX - 32)), 164, splash.GraphicsIndex, true);
                         expectedOam.FinalizeFrame();
                         var actualOam = new OamBuffer();

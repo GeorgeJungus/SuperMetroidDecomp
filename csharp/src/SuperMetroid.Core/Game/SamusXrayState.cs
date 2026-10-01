@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 
@@ -18,8 +19,56 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed class SamusXrayState
 {
+    [NonSerialized] private SamusVisorColorCatalog? presentationColors;
+
+    /// <summary>Host-owned visor colors, excluded from debugger-state serialization.</summary>
+    public SamusVisorColorCatalog? PresentationColors
+    {
+        get => presentationColors;
+        set => presentationColors = value;
+    }
+
     /// <summary>True while the dedicated bank-$91 X-ray input/movement handlers are installed.</summary>
     public bool IsActive { get; private set; }
+
+    /// <summary>
+    /// True while X-Ray owns Samus's bank-$91 input and bank-$90 movement handlers.
+    /// The HDMA object can remain active after automatic Reserve recovery restores the
+    /// normal handler pair; that cartridge state is the persistent greyout glitch.
+    /// </summary>
+    public bool OwnsSamusControl { get; private set; }
+
+    /// <summary>
+    /// True when Reserve recovery cleared the shared freeze word underneath X-Ray's
+    /// still-live phase-five HDMA object. The object deliberately cannot clean itself up.
+    /// </summary>
+    public bool IsReserveMode => IsActive && !OwnsSamusControl && !TimeIsFrozen;
+
+    /// <summary>
+    /// The four independent native enable words disabled by X-Ray setup. Unlike shared
+    /// time freeze, automatic Reserve completion and a room transition do not restore
+    /// these words; that mismatch is the cartridge's direct/indirect G-Mode state.
+    /// </summary>
+    public XraySuspendedSubsystems SuspendedSubsystems { get; private set; }
+
+    /// <summary>True after Reserve recovery has stranded X-Ray's subsystem disables.</summary>
+    public bool IsGMode => !TimeIsFrozen &&
+        SuspendedSubsystems == XraySuspendedSubsystems.All;
+
+    public bool AreEnemyProjectilesSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.EnemyProjectiles) != 0;
+
+    public bool ArePlmsSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.Plms) != 0;
+
+    public bool AreAnimatedTilesSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.AnimatedTiles) != 0;
+
+    public bool ArePaletteFxSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.PaletteFx) != 0;
+
+    /// <summary>Interrupted pose published by alpha, awaiting bank-$91 pose commit in beta.</summary>
+    public byte? PendingActivationPose { get; private set; }
 
     /// <summary>WRAM `$0A78`; X-ray freezes enemy/projectile/PLM/animated-tile time.</summary>
     public bool TimeIsFrozen { get; private set; }
@@ -101,12 +150,14 @@ public sealed class SamusXrayState
         ushort gameState = 8,
         ushort powerBombExplosionStatus = 0,
         ushort projectileCooldownTimer = 0,
-        ushort bombCounter = 0)
+        ushort bombCounter = 0,
+        bool deferActivation = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
 
-        if (IsActive)
+        bool cancellingDirectGMode = IsReserveMode;
+        if ((IsActive && !cancellingDirectGMode) || PendingActivationPose is not null)
             return false;
 
         // `$91:E173-$E189` contains a very specific five-bomb/cooldown/divisor rejection.
@@ -137,9 +188,66 @@ public sealed class SamusXrayState
             return false;
 
         bool facingLeft = samus.IsFacingLeft(bus);
-        samus.Pose = posture == XrayPosture.Crouching
+        byte targetPose = posture == XrayPosture.Crouching
             ? facingLeft ? SamusPoseIds.XrayingCrouchingLeftPose : SamusPoseIds.XrayingCrouchingRightPose
             : facingLeft ? SamusPoseIds.XrayingStandingLeftPose : SamusPoseIds.XrayingStandingRightPose;
+
+        // A second X-Ray setup under direct G-Mode makes the stranded phase-five object
+        // observe a nonzero freeze word. Its `$88:8A08 -> $91:E2AD` cleanup immediately
+        // restores the four subsystem-enable words. Represent the two native HDMA objects
+        // at their shared observable boundary instead of inventing gate-specific state.
+        if (cancellingDirectGMode)
+        {
+            TimeIsFrozen = true;
+            Finish(bus, samus);
+            return true;
+        }
+        if (deferActivation)
+        {
+            BeginAdmittedBeam(facingLeft);
+            PendingActivationPose = targetPose;
+            return true;
+        }
+        BeginAdmittedBeam(facingLeft);
+        InstallSamusControl(bus, samus, targetPose);
+        return true;
+    }
+
+    /// <summary>Commits the setup after movement/animation; higher-priority poses can supersede it.</summary>
+    public bool CommitPendingActivation(ISnesAddressSpace bus, SamusState samus, bool superseded)
+    {
+        if (PendingActivationPose is not { } targetPose) return false;
+        PendingActivationPose = null;
+        if (superseded) return false;
+        InstallSamusControl(bus, samus, targetPose);
+        return true;
+    }
+
+    private void BeginAdmittedBeam(bool facingLeft)
+    {
+        // `$91:E217-$E28A` runs inside XraySetup itself, before UpdateSamusPose
+        // arbitrates the special command that installs X-Ray's Samus handlers. If a
+        // same-frame hurt expiry wins that later arbitration, the beam HDMA lifecycle,
+        // frozen-time word, and four subsystem disables still remain live: X-Mode.
+        Angle = facingLeft ? SnesAngle.ThreeQuarterTurn : SnesAngle.QuarterTurn;
+        AngularWidth = 0;
+        AngularSubwidth = 0;
+        AngularWidthDelta = 0;
+        AngularSubwidthDelta = 0;
+        BeamSizeFlag = 0;
+        SetupStage = 1;
+        BeamPhase = XrayBeamPhase.NoBeam;
+        TimeIsFrozen = true;
+        SuspendedSubsystems = XraySuspendedSubsystems.All;
+        IsActive = true;
+        OwnsSamusControl = false;
+        ActivationSoundRequested = false;
+        DeactivationSoundRequested = false;
+    }
+
+    private void InstallSamusControl(ISnesAddressSpace bus, SamusState samus, byte targetPose)
+    {
+        samus.Pose = targetPose;
         samus.RefreshCollisionRadii(bus);
         samus.InitializeAnimation(bus, initialFrame: 0);
 
@@ -147,23 +255,86 @@ public sealed class SamusXrayState
         // delay with frame two/timer `$3F`, installs the dedicated handler pair, starts the
         // visor palette, clears beam-flare state, and queues activation sound nine.
         samus.SetAnimationFrameFromSpecialHandler(frame: 2, timer: 0x003f);
-        Angle = facingLeft ? SnesAngle.ThreeQuarterTurn : SnesAngle.QuarterTurn;
+        SpecialPaletteType = (ushort)SamusSpecialPaletteType.Xray;
+        samus.Shinespark.RelinquishPaletteToXray();
+        samus.Shinespark.RelinquishMovementHandler();
+        // `$91:EEA6` installs both X-Ray handler pointers, so an interrupted Flash's RTS
+        // pose-input pointer is gone as well as its movement pointer. Keeping the host lock
+        // would make Samus immobile again when X-Ray teardown restores ordinary input.
+        samus.CrystalFlashPoseInputLocked = false;
+        // The same routine replaces the shared movement/palette handlers and clears
+        // `$0A68` even when an interrupted Flash, not a normal charge, owns it.
+        samus.CrystalFlash.RelinquishMovementHandler();
+        samus.CrystalFlash.RelinquishPaletteHandler();
+        SpecialPaletteFrame = 0;
+        CommonPaletteTimer = 1;
+        ActivationSoundRequested = true;
+        OwnsSamusControl = true;
+    }
+
+    /// <summary>
+    /// Models Samus command <c>$1B</c> replacing the X-Ray handler pair when automatic
+    /// Reserve recovery begins. The independent HDMA object and shared freeze word remain.
+    /// </summary>
+    internal void RelinquishSamusControlForReserveRecovery()
+    {
+        if (IsActive)
+            OwnsSamusControl = false;
+    }
+
+    /// <summary>
+    /// Models <c>$82:DB77</c> setting the shared <c>$0A78</c> freeze word when automatic
+    /// Reserve recovery begins. A stranded phase-five X-Ray object from Reserve Mode sees
+    /// this second trigger and can execute its forced-stand cleanup on the following frame.
+    /// </summary>
+    internal void FreezeSharedTimeForReserveRecovery()
+    {
+        if (IsActive)
+            TimeIsFrozen = true;
+    }
+
+    /// <summary>
+    /// Models state <c>$1B</c> clearing shared WRAM <c>$0A78</c> before restoring ordinary
+    /// Samus handlers. X-Ray phase five observes zero and therefore leaves its HDMA object
+    /// installed, producing Reserve Mode/greyout rather than normal X-Ray teardown.
+    /// </summary>
+    internal void ClearSharedFreezeForReserveMode()
+    {
+        if (IsActive)
+            TimeIsFrozen = false;
+    }
+
+    /// <summary>
+    /// Models the door-transition cleanup which removes direct G-Mode's stranded X-Ray
+    /// HDMA object without restoring any of the four independent subsystem-enable words.
+    /// </summary>
+    internal void TransitionDirectGModeToIndirect()
+    {
+        if (!IsReserveMode)
+            return;
+
+        IsActive = false;
+        OwnsSamusControl = false;
+        SetupStage = 0;
+        BeamPhase = XrayBeamPhase.NoBeam;
+        Angle = SnesAngle.Zero;
         AngularWidth = 0;
         AngularSubwidth = 0;
         AngularWidthDelta = 0;
         AngularSubwidthDelta = 0;
         BeamSizeFlag = 0;
-        SpecialPaletteType = (ushort)SamusSpecialPaletteType.Xray;
-        samus.Shinespark.RelinquishPaletteToXray();
+        SpecialPaletteType = (ushort)SamusSpecialPaletteType.None;
         SpecialPaletteFrame = 0;
-        CommonPaletteTimer = 1;
-        ActivationSoundRequested = true;
-        DeactivationSoundRequested = false;
-        SetupStage = 1;
-        BeamPhase = XrayBeamPhase.NoBeam;
-        TimeIsFrozen = true;
-        IsActive = true;
-        return true;
+        CommonPaletteTimer = 0;
+    }
+
+    /// <summary>Another special-palette handler replaces shared WRAM <c>$0A68/$0ACE/$0AD0</c>.</summary>
+    internal void RelinquishPaletteHandler()
+    {
+        SpecialPaletteType = (ushort)SamusSpecialPaletteType.None;
+        SpecialPaletteFrame = 0;
+        CommonPaletteTimer = 0;
+        BeamSizeFlag = 0;
     }
 
     /// <summary>
@@ -338,7 +509,11 @@ public sealed class SamusXrayState
                 break;
 
             case XrayBeamPhase.Finish:
-                Finish(bus, samus);
+                // `$88:8A08` performs every cleanup write only while the shared freeze
+                // word is nonzero. Automatic Reserve completion clears that word first;
+                // phase five then remains installed forever and produces greyout mode.
+                if (TimeIsFrozen)
+                    Finish(bus, samus);
                 break;
 
             default:
@@ -356,7 +531,8 @@ public sealed class SamusXrayState
     public bool UpdatePalette(
         ISnesAddressSpace bus,
         SnesCgram cgram,
-        ushort equippedItems)
+        ushort equippedItems,
+        SamusSuitColorCatalog? suitColors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
@@ -365,16 +541,7 @@ public sealed class SamusXrayState
         {
             // Carry clear from the native handler asks the outer dispatcher to load the
             // complete normal suit palette, then clears every X-ray palette word.
-            ushort suitOffset = (equippedItems & 0x0020) != 0 ? (ushort)4 :
-                (equippedItems & 0x0001) != 0 ? (ushort)2 : (ushort)0;
-            ushort palettePointer = ReadWord(
-                bus,
-                SamusXrayRomData.Palette.NormalSuitPointers + suitOffset);
-            cgram.LoadFromBus(
-                bus,
-                SamusXrayRomData.Palette.PaletteBank | palettePointer,
-                colorCount: SamusXrayRomData.Palette.SuitColorCount,
-                destinationIndex: SamusXrayRomData.Palette.SamusCgramIndex);
+            SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
             SpecialPaletteType = (ushort)SamusSpecialPaletteType.None;
             SpecialPaletteFrame = 0;
             CommonPaletteTimer = 0;
@@ -399,9 +566,13 @@ public sealed class SamusXrayState
             return false;
 
         CommonPaletteTimer = SamusXrayRomData.Palette.FrameDelay;
-        cgram.SetColor(
-            SamusXrayRomData.Palette.VisorCgramIndex,
-            ReadWord(bus, SamusXrayRomData.Palette.VisorWords + SpecialPaletteFrame));
+        // Keep the cartridge read for non-catalog offsets reachable through externally
+        // edited debugger state; ordinary widening/cycling uses installed artwork.
+        if (presentationColors is null ||
+            !presentationColors.TryResolveByteOffset(SpecialPaletteFrame, out ushort visorColor))
+            throw new InvalidDataException(
+                $"X-ray visor offset {SpecialPaletteFrame} has no installed color.");
+        cgram.SetColor(SamusXrayRomData.Palette.VisorCgramIndex, visorColor);
 
         if (BeamSizeFlag == 0)
         {
@@ -519,8 +690,15 @@ public sealed class SamusXrayState
         if (radiusDifference >= 0)
             samus.YPosition = unchecked((ushort)(samus.YPosition - radiusDifference));
 
+        // `$91:E2AD` restores both normal Samus handler pointers. X-Mode can arrange for
+        // an active spark to own the movement word while the old visor HDMA reaches this
+        // teardown; replacing that spark while retaining `$0B3E` is the Blue Suit result.
+        samus.Shinespark.RelinquishMovementHandler();
+        samus.ShinesparkPoseInputLocked = false;
         TimeIsFrozen = false;
+        SuspendedSubsystems = XraySuspendedSubsystems.None;
         IsActive = false;
+        OwnsSamusControl = false;
         SetupStage = 0;
         BeamPhase = XrayBeamPhase.NoBeam;
         Angle = SnesAngle.Zero;
@@ -572,14 +750,6 @@ public sealed class SamusXrayState
     {
         if (!IsActive)
             throw new InvalidOperationException("X-ray has no installed Samus handler.");
-    }
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address)
-    {
-        SnesAddress source = SnesAddress.FromBusAddress(address);
-        return unchecked((ushort)(
-            bus.ReadByte((int)source) |
-            (bus.ReadByte((int)source.AddWithinBank(1)) << 8)));
     }
 
     private enum XrayPosture

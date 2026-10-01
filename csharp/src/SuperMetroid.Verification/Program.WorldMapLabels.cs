@@ -11,17 +11,21 @@ internal static partial class Program
     {
         var guard = new WorldLabelReadGuard(bus);
         ushort[] used = Enumerable.Repeat(ushort.MaxValue, FileSelectMapRomData.AreaCount).ToArray();
-        var native = new FileSelectAreaMapGraphics(bus, 0);
-        var installed = new FileSelectAreaMapGraphics(guard, 0);
+        var native = new FileSelectAreaMapGraphics(bus, 0, original.Tiles,
+            original.Palettes, original.Screens, original.WorldArtwork, original.Sprites);
+        var installed = new FileSelectAreaMapGraphics(guard, 0, original.Tiles,
+            original.Palettes, original.Screens, original.WorldArtwork, original.Sprites);
+        native.BindLabels(original.Labels);
         installed.BindLabels(original.Labels);
         for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
         {
             int address = FileSelectMapRomData.LabelPositions + area * 4;
-            AssertEqual(RomDataReader.ReadWordFixedBank(bus, address), original.Labels.Get(area).X, "stock label X");
-            AssertEqual(RomDataReader.ReadWordFixedBank(bus, address + 2), original.Labels.Get(area).Y, "stock label Y");
+            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address), original.Labels.Get(area).X, "stock label X");
+            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 2), original.Labels.Get(area).Y, "stock label Y");
             native.SelectArea(area); installed.SelectArea(area);
             AssertTrue(native.Render(used).AsSpan().SequenceEqual(installed.Render(used)), "stock label pixels with position ROM blocked");
-            var nativeWindow = new FileSelectMapWindow(bus, area, ReadCartridgeMapWindowMotion(bus, area));
+            var nativeWindow = new FileSelectMapWindow(bus, area,
+                ReadCartridgeMapWindowMotion(bus, area), original.Labels);
             var installedWindow = new FileSelectMapWindow(guard, area, original.Labels);
             while (!nativeWindow.IsComplete)
             {
@@ -64,13 +68,38 @@ internal static partial class Program
         Console.WriteLine("World-map labels: native pixels/window timing, blocked ROM reads, visible edits, availability isolation and override preservation pass.");
     }
 
-    private sealed class WorldLabelReadGuard(ISnesAddressSpace source) : ISnesAddressSpace
+    private sealed class WorldLabelReadGuard(ISnesAddressSpace source) :
+        ISnesAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {
-        public byte ReadByte(int address) =>
-            (address >= FileSelectMapRomData.LabelPositions && address < FileSelectMapRomData.LabelPositions + FileSelectMapRomData.AreaCount * 4) ||
+        private static void RejectLabelSource(int address)
+        {
+            if ((address >= FileSelectMapRomData.LabelPositions && address < FileSelectMapRomData.LabelPositions + FileSelectMapRomData.AreaCount * 4) ||
             (address >= FileSelectMapRomData.WindowVelocities && address < FileSelectMapRomData.WindowVelocities + FileSelectMapRomData.AreaCount * FileSelectMapRomData.VelocityRecordBytes) ||
-            (address >= FileSelectMapRomData.WindowTimers && address < FileSelectMapRomData.WindowTimers + FileSelectMapRomData.AreaCount * 2)
-            ? throw new InvalidOperationException("Installed world labels/windows read cartridge coordinate or motion tables.") : source.ReadByte(address);
+            (address >= FileSelectMapRomData.WindowTimers && address < FileSelectMapRomData.WindowTimers + FileSelectMapRomData.AreaCount * 2))
+                throw new InvalidOperationException(
+                    "Installed world labels/windows read cartridge coordinate or motion tables.");
+        }
+
+        public byte ReadByte(int address)
+        {
+            RejectLabelSource(address);
+            return source.ReadByte(address);
+        }
+
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectLabelSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+
+        public byte ReadWorkRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "World-label guard source does not expose WRAM.")).ReadWorkRamByte(address);
+
+        public byte ReadSaveRamByte(int address) =>
+            (source as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "World-label guard source does not expose SRAM.")).ReadSaveRamByte(address);
+
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

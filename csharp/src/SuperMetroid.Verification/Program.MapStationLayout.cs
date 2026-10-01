@@ -19,9 +19,14 @@ internal static partial class Program
                 var system = new Bank80SystemState();
                 for (int i = 0; i < rules.Length; i++)
                     if ((mask & (1 << i)) != 0) system.MarkExploredMapTile(area, rules[i].CellX, rules[i].CellY);
-                var native = new FileSelectMapIcons(bus, system, area);
-                var installed = new FileSelectMapIcons(guard, system, area);
+                var native = new FileSelectMapIcons(system, area);
+                var installed = new FileSelectMapIcons(system, area);
+                native.BindStations(original.Stations);
+                native.BindLandmarks(original.Landmarks);
+                native.BindSprites(original.Sprites);
                 installed.BindStations(original.Stations);
+                installed.BindLandmarks(original.Landmarks);
+                installed.BindSprites(original.Sprites);
                 AssertTrue(Draw(native).AsSpan().SequenceEqual(Draw(installed)), $"station OAM stock parity {area}/{mask}");
                 combinations++;
             }
@@ -41,14 +46,21 @@ internal static partial class Program
         AssertTrue(original.ContentIdentity != edited.ContentIdentity, "station position edit changes catalog identity");
         var state = new Bank80SystemState();
         state.MarkExploredMapTile(AreaId.Brinstar, 10, 8); // Edited visual cell, not native discovery cell.
-        var baseIcons = new FileSelectMapIcons(bus, state, AreaId.Brinstar);
-        var editIcons = new FileSelectMapIcons(guard, state, AreaId.Brinstar);
+        var baseIcons = new FileSelectMapIcons(state, AreaId.Brinstar);
+        var editIcons = new FileSelectMapIcons(state, AreaId.Brinstar);
+        baseIcons.BindStations(original.Stations);
+        baseIcons.BindLandmarks(original.Landmarks);
+        baseIcons.BindSprites(original.Sprites);
         editIcons.BindStations(edited.Stations);
+        editIcons.BindLandmarks(edited.Landmarks);
+        editIcons.BindSprites(edited.Sprites);
         AssertTrue(Draw(baseIcons).AsSpan().SequenceEqual(Draw(editIcons)), "moving icon onto explored tile cannot reveal it");
         state.MarkExploredMapTile(AreaId.Brinstar, 5, 8);
         AssertTrue(!Draw(baseIcons).AsSpan().SequenceEqual(Draw(editIcons)), "native discovery reveals relocated icon");
-        var marker = new FileSelectStationMarker(bus, AreaId.Brinstar, 0);
-        var nativeGraphics = new FileSelectRoomMapGraphics(bus, state, AreaId.Brinstar);
+        var marker = new FileSelectStationMarker(bus, AreaId.Brinstar, 0,
+            original.SaveMarkers);
+        var nativeGraphics = new FileSelectRoomMapGraphics(bus, state, AreaId.Brinstar,
+            mapPresentation: original);
         var graphics = new FileSelectRoomMapGraphics(guard, state, AreaId.Brinstar, mapPresentation: original);
         var nativePixels = nativeGraphics.Render(0, 0, marker);
         AssertTrue(nativePixels.AsSpan().SequenceEqual(graphics.Render(0, 0, marker)), "stock station full-menu pixels with ROM layout blocked");
@@ -86,7 +98,7 @@ internal static partial class Program
         }
     }
 
-    private sealed class StationLayoutReadGuard : ISnesAddressSpace
+    private sealed class StationLayoutReadGuard : ISnesAddressSpace, IImportCartridgeSource
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> blocked = new();
@@ -98,19 +110,36 @@ internal static partial class Program
             {
                 int entry = table + area * 2;
                 blocked.Add(entry); blocked.Add(entry + 1);
-                int list = RomDataReader.ReadWordFixedBank(source, entry);
+                int list = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), entry);
                 if (list == 0) continue;
                 for (int record = 0; ; record++)
                 {
                     int address = FileSelectMapRomData.MenuObjectBank | (list + record * 4);
                     blocked.Add(address); blocked.Add(address + 1);
-                    if ((short)RomDataReader.ReadWordFixedBank(source, address) < 0) break;
+                    if ((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), address) < 0) break;
                     blocked.Add(address + 2); blocked.Add(address + 3);
                 }
             }
         }
-        public byte ReadByte(int address) => blocked.Contains(address)
-            ? throw new InvalidOperationException("Installed station drawing read ROM coordinates/discovery tables.") : source.ReadByte(address);
+        private void RejectStationSource(int address)
+        {
+            if (blocked.Contains(address))
+                throw new InvalidOperationException(
+                    "Installed station drawing read ROM coordinates/discovery tables.");
+        }
+
+        public byte ReadByte(int address)
+        {
+            RejectStationSource(address);
+            return source.ReadByte(address);
+        }
+
+        public byte ReadCartridgeByte(int address)
+        {
+            RejectStationSource(address);
+            return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
+        }
+
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }
 }

@@ -24,11 +24,11 @@ internal static partial class Program
         {
             var expected = new OamBuffer(); var actual = new OamBuffer(); expected.BeginFrame(); actual.BeginFrame();
             for (int i = 0; i < occupied; i++) { expected.AddRawSmallSprite(12, 34, 56); actual.AddRawSmallSprite(12, 34, 56); }
-            ushort x = RomDataReader.ReadWordFixedBank(bus, 0x82c1d6 + index * 2);
-            ushort y = (ushort)(RomDataReader.ReadWordFixedBank(bus, 0x82c1e2) - 1);
+            ushort x = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x82c1d6 + index * 2);
+            ushort y = (ushort)(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x82c1e2) - 1);
             AssertEqual(new MapLabelPoint(x, y), catalog.PauseReserveTanks.Anchor(index), "reserve anchor matches native X and decremented Y");
-            int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(bus, 0x82c569 + frame.Id * 2);
-            expected.AddOnScreenSpritemap(bus, pointer, x, y, 0x600);
+            int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x82c569 + frame.Id * 2);
+            DrawImportedSpritemap(bus, expected, pointer, x, y, 0x600);
             catalog.PauseReserveTanks.Draw(actual, frame.Id, index);
             expected.FinalizeFrame(); actual.FinalizeFrame();
             AssertTrue(expected.LowTable.SequenceEqual(actual.LowTable) && expected.HighTable.SequenceEqual(actual.HighTable), "reserve composition matches native OAM including capacity cutoff");
@@ -37,7 +37,8 @@ internal static partial class Program
         {
             var nativeSamus = new SamusState { MaxReserveEnergy = capacity, ReserveTankMode = 2 };
             var installedSamus = new SamusState { MaxReserveEnergy = capacity, ReserveTankMode = 2 };
-            var native = Create(bus, nativeSamus, null); var installed = Create(guard, installedSamus, catalog);
+            var native = Create(bus, nativeSamus, catalog);
+            var installed = Create(guard, installedSamus, catalog);
             for (ushort supply = 0; supply <= capacity; supply++)
             foreach (byte phase in new byte[] { 0, 4 })
             {
@@ -101,14 +102,14 @@ internal static partial class Program
         }
         finally { File.WriteAllBytes(stockPath, bytes); }
         Console.WriteLine($"Reserve presentation: 180 native composition/capacity cases and {comparisons} exhaustive supply/flicker menu frames; edits, restore, transfer and strict failures pass.");
-        static PauseMenuState Create(ISnesAddressSpace source, SamusState state, AreaMapPresentationCatalog? content)
+        static PauseMenuState Create(ISnesAddressSpace source, SamusState state, AreaMapPresentationCatalog content)
         {
             var pause = new PauseMenuState(source, state, new Bank80SystemState(), AreaId.Crateria, 0, 0, mapPresentation: content);
             pause.Step((ushort)SnesButton.R, (ushort)SnesButton.R); for (int i = 0; i < 32; i++) pause.Step(0, 0);
             return pause;
         }
     }
-    private sealed class ReserveTankAssetReadGuard : ISnesAddressSpace
+    private sealed class ReserveTankAssetReadGuard : ISnesAddressSpace, IImportCartridgeSource
     {
         private readonly ISnesAddressSpace source;
         private readonly HashSet<int> blocked = [];
@@ -118,11 +119,13 @@ internal static partial class Program
             foreach (ushort id in new ushort[] { 0x1b, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27 })
             {
                 Add(0x82c569 + id * 2, 2);
-                int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(source, 0x82c569 + id * 2);
-                Add(pointer, 2 + RomDataReader.ReadWordFixedBank(source, pointer) * 5);
+                int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), 0x82c569 + id * 2);
+                Add(pointer, 2 + RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), pointer) * 5);
             }
         }
         private void Add(int address, int count) { for (int i = 0; i < count; i++) blocked.Add(address + i); }
+        public byte ReadCartridgeByte(int address) => ReadByte(address);
+
         public byte ReadByte(int address) => blocked.Contains(address) ? throw new InvalidOperationException($"Installed pause read reserve visual ROM at {address:X6}.") : source.ReadByte(address);
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
     }

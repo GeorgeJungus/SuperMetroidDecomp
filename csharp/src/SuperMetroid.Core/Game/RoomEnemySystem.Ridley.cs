@@ -46,7 +46,7 @@ public sealed partial class RoomEnemySystem
 
         slot.Parameter1 = 0;
         slot.Parameter2 = 0;
-        SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E538);
+        SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.Initial);
         slot.PaletteIndex = EnemyPaletteBits.Palette7;
         slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.UsesExtendedSpritemap);
 
@@ -89,15 +89,13 @@ public sealed partial class RoomEnemySystem
         // WriteColorsToTargetPalette($140, $A6:E1CF, $20) installs both body and manual
         // tail/wing source palettes. The following loops clear the two fifteen-color OBJ
         // ranges that the reveal gradually fills; color zero remains transparent.
-        _cgram!.LoadFromBus(
-            _bus!,
-            EnemyRomTablePointers.Ridley.InitialPaletteWords,
-            colorCount: 32,
-            destinationIndex: 0x140 / 2);
+        (TileArtwork?.NorfairRidleyColors ?? throw new InvalidOperationException(
+            "Norfair Ridley requires installed colors."))
+            .ApplyInitial(_cgram!);
         for (int color = 113; color <= 127; color++)
-            _cgram.SetColor(color, 0);
+            _cgram!.SetColor(color, 0);
         for (int color = 241; color <= 255; color++)
-            _cgram.SetColor(color, 0);
+            _cgram!.SetColor(color, 0);
     }
 
     /// <summary>
@@ -170,7 +168,7 @@ public sealed partial class RoomEnemySystem
                 state.FunctionTimer = unchecked((ushort)(state.FunctionTimer - 1));
                 if ((short)state.FunctionTimer < 0)
                 {
-                    SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E690);
+                    SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.OpeningRoar);
                     state.FunctionTimer = 0;
                     state.Function = RidleyAiFunction.WaitBeforeLiftoff;
                 }
@@ -391,25 +389,23 @@ public sealed partial class RoomEnemySystem
             return;
 
         state.FunctionTimer = 2;
-        ushort sourcePointer = ReadWord(
-            _bus!,
-            EnemyRomTablePointers.Ridley.RevealPaletteSourcePointers +
-            state.FadePaletteOffset * 2);
+        ushort row = state.FadePaletteOffset;
+        bool hasPalette;
+        var colors = TileArtwork?.NorfairRidleyColors ?? throw new InvalidOperationException(
+            "Norfair Ridley reveal requires installed colors.");
+        if (row > NorfairRidleyPaletteRomData.RevealRowCount)
+            throw new InvalidDataException($"Norfair Ridley reveal row {row} escaped its native terminator.");
+        hasPalette = row < NorfairRidleyPaletteRomData.RevealRowCount;
+        if (hasPalette)
+            colors.ApplyReveal(_cgram!, row);
         state.FadePaletteOffset = unchecked((ushort)(state.FadePaletteOffset + 1));
-        if (sourcePointer != 0)
-        {
-            _cgram!.LoadFromBus(
-                _bus!,
-                0xa60000 | sourcePointer,
-                colorCount: 14,
-                destinationIndex: 0x00e2 / 2);
+        if (hasPalette)
             return;
-        }
 
         PublishRidleyLiquidMotion(state, RidleyLiquidRomData.BattleHeight,
             RidleyLiquidRomData.RiseVelocity, RidleyLiquidRomData.RiseDelay);
         state.FadePaletteOffset = 0;
-        SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E91D);
+        SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.TransitionToFlying);
         state.WingAnimationTimer = 8;
         state.WingAnimationTimerDelta = 8;
         foreach (RidleyTailSegment segment in state.TailSegments)
@@ -617,7 +613,7 @@ public sealed partial class RoomEnemySystem
         {
             state.PogoBounceCount = 0;
             if (state.FacingDirection != 1)
-                SetRidleyInstruction(slot, RidleyInstructionLists.Ilist_E73A);
+                SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.Fireballing);
         }
         state.Function = RidleyAiFunction.NorfairFireballRecover;
     }
@@ -807,8 +803,8 @@ public sealed partial class RoomEnemySystem
         SetRidleyInstruction(
             slot,
             state.FacingDirection == 0
-                ? RidleyInstructionLists.Ilist_E6F0
-                : RidleyInstructionLists.Ilist_E706);
+                ? RidleyInstructionProgramDefinitions.TurnFromLeftToRight
+                : RidleyInstructionProgramDefinitions.TurnFromRightToLeft);
         slot.InstructionTimer = 2;
     }
 
@@ -901,12 +897,13 @@ public sealed partial class RoomEnemySystem
         if (state.HealthStage == 0)
             return;
 
-        _cgram!.LoadFromBus(
-            _bus!,
-            EnemyRomTablePointers.Ridley.HealthPaletteWords +
-            (state.HealthStage - 1) * 28,
-            colorCount: 14,
-            destinationIndex: 0x01e2 / 2);
+        // Norfair and Ceres select the same authored $A6:E46A health rows. Keep
+        // Norfair's health thresholds here, but use the installed palette so
+        // editing that one asset updates both encounters consistently.
+        int row = state.HealthStage - 1;
+        (CeresRidleyColors ?? throw new InvalidOperationException(
+            "Ridley damage requires installed health colors."))
+            .ApplyHealth(_cgram!, row);
     }
 
     private RidleyEnemyState RequireRidley(RoomEnemySlot slot)

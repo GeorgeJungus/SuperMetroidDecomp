@@ -32,6 +32,19 @@ public sealed class SamusCrystalFlashState
     /// <summary>WRAM <c>$0DEC</c>, reloaded to ten between the three ammunition families.</summary>
     public ushort AmmoDecrementTimer { get; private set; }
 
+    /// <summary>Mirrors another owner's write to shared WRAM $0DEC.</summary>
+    internal void SetSharedAmmoCounter(ushort value) => AmmoDecrementTimer = value;
+
+    /// <summary>Replaces the movement pointer without clearing the live Flash palette/timer.</summary>
+    internal void RelinquishMovementHandler() => Phase = CrystalFlashPhase.Inactive;
+
+    /// <summary>Another special palette handler replaces $0ACC and its live $0A68 timer.</summary>
+    internal void RelinquishPaletteHandler()
+    {
+        SpecialPaletteType = 0;
+        SpecialPaletteTimer = 0;
+    }
+
     /// <summary>WRAM <c>$0DF0</c>, captured after the complete 20-pixel rise.</summary>
     public ushort RaisedYPosition { get; private set; }
 
@@ -129,9 +142,22 @@ public sealed class SamusCrystalFlashState
 
         // The native routine reuses shinespark words but installs a distinct pointer. The
         // C# states stay separate so a debugger cannot mistake Crystal Flash for a spark.
+        samus.Shinespark.RelinquishToCrystalFlash();
+        // Reserve Mode leaves X-Ray's HDMA object alive but Crystal Flash still replaces
+        // the shared special-palette handler. Keep the greyout object; release only its
+        // palette words so handler seven is the sole cartridge owner.
+        samus.Xray.RelinquishPaletteHandler();
+        samus.DraygonGrabbed.RelinquishMovementHandler();
+        // Flash admission can occur after the Super Metroid has already installed drained
+        // crouching art. `$90:D5A2` then replaces that pose/movement owner; if the host kept
+        // its synthetic Drained phase alive, it would re-lock Samus after Flash completed
+        // instead of reproducing the documented adjacent timing that frees the stun.
+        samus.Drained.RelinquishMovementHandler();
+        samus.CrystalFlashPoseInputLocked = true;
         RaiseTimer = 9;
         AmmoDecrementIndex = 0;
         AmmoDecrementTimer = 10;
+        samus.DraygonGrabbed.SetSharedEscapeCounter(AmmoDecrementTimer);
         RaisedYPosition = 0;
         CrystalPaletteTimer = 1;
         SpecialPaletteType = (ushort)SamusSpecialPaletteType.CrystalFlash;
@@ -253,6 +279,7 @@ public sealed class SamusCrystalFlashState
         SamusEnergyRestoration.Restore(samus, 50);
         NativeWordCounterStep ammoTimer = NativeWordCounter.Decrement(AmmoDecrementTimer);
         AmmoDecrementTimer = ammoTimer.Value;
+        samus.DraygonGrabbed.SetSharedEscapeCounter(AmmoDecrementTimer);
         bool timerExpired = ammoTimer.IsZeroOrNegative;
         if (!timerExpired)
             return;
@@ -260,6 +287,7 @@ public sealed class SamusCrystalFlashState
         if (AmmoDecrementIndex < 2)
         {
             AmmoDecrementTimer = 10;
+            samus.DraygonGrabbed.SetSharedEscapeCounter(AmmoDecrementTimer);
             AmmoDecrementIndex = unchecked((ushort)(AmmoDecrementIndex + 1));
             return;
         }
@@ -285,6 +313,8 @@ public sealed class SamusCrystalFlashState
             return;
 
         SpecialPaletteTimer = 0xffff;
+        samus.ShinesparkPoseInputLocked = false;
+        samus.CrystalFlashPoseInputLocked = false;
         // Normal-input completion clears the same hit timers as the native return path.
         samus.InvincibilityTimer = 0;
         samus.KnockbackTimer = 0;
@@ -305,7 +335,9 @@ public sealed class SamusCrystalFlashState
     public bool UpdatePalette(
         ISnesAddressSpace bus,
         SnesCgram cgram,
-        SamusState samus)
+        SamusState samus,
+        Assets.BeamPaletteCatalog? palettes = null,
+        Assets.CrystalFlashColorCatalog? colors = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(cgram);
@@ -320,15 +352,8 @@ public sealed class SamusCrystalFlashState
             int beamType = new SamusBeamLoadoutWord(samus.EquippedBeams).NativeConfigurationIndex;
             if ((uint)beamType >= SamusPaletteRomData.CrystalFlash.BeamPaletteCount)
                 throw new ArgumentOutOfRangeException(nameof(samus), "Equipped beam combination is outside the retail table.");
-            ushort beamPalette = ReadWord(
-                bus,
-                SamusPaletteRomData.CrystalFlash.BeamPalettePointers +
-                    beamType * sizeof(ushort));
-            cgram.LoadFromBus(
-                bus,
-                SamusPaletteRomData.CrystalFlash.BeamPaletteBank | beamPalette,
-                colorCount: SamusPaletteRomData.Common.ColorsPerObjPalette,
-                destinationIndex: SamusPaletteRomData.CrystalFlash.BodyCgramStart);
+            (palettes ?? throw new InvalidOperationException(
+                "Crystal Flash requires installed beam palettes.")).LoadTo(cgram, beamType);
 
             SpecialPaletteType = (ushort)SamusSpecialPaletteType.None;
             SpecialPaletteFrame = 0;
@@ -346,14 +371,11 @@ public sealed class SamusCrystalFlashState
         if (specialPaletteTimer.IsZeroOrNegative)
         {
             SpecialPaletteTimer = 5;
-            ushort bubblePalette = ReadWord(
-                bus,
-                SamusPaletteRomData.CrystalFlash.BubblePointers + SpecialPaletteFrame);
-            cgram.LoadFromBus(
-                bus,
-                SamusPaletteRomData.Banks.Palette | bubblePalette,
-                colorCount: SamusPaletteRomData.CrystalFlash.BubbleColorCount,
-                destinationIndex: SamusPaletteRomData.CrystalFlash.BubbleCgramStart);
+            if (colors is null || (SpecialPaletteFrame & 1) != 0 ||
+                SpecialPaletteFrame >= SamusPaletteRomData.CrystalFlash.BubblePaletteCount * sizeof(ushort))
+                throw new InvalidDataException(
+                    $"Crystal Flash bubble frame {SpecialPaletteFrame} has no installed color.");
+            colors.ApplyBubble(cgram, SpecialPaletteFrame / sizeof(ushort));
 
             ushort nextBubbleFrame = unchecked((ushort)(SpecialPaletteFrame + 2));
             SpecialPaletteFrame = nextBubbleFrame <
@@ -367,15 +389,18 @@ public sealed class SamusCrystalFlashState
         CrystalPaletteTimer = crystalPaletteTimer.Value;
         if (crystalPaletteTimer.IsZeroOrNegative)
         {
-            int recordAddress = SamusPaletteRomData.CrystalFlash.BodyRecords +
-                CommonPaletteTimer;
-            ushort bodyPalette = ReadWord(bus, recordAddress);
-            CrystalPaletteTimer = ReadWord(bus, recordAddress + 2);
-            cgram.LoadFromBus(
-                bus,
-                SamusPaletteRomData.Banks.Palette | bodyPalette,
-                colorCount: SamusPaletteRomData.CrystalFlash.BodyColorCount,
-                destinationIndex: SamusPaletteRomData.CrystalFlash.BodyCgramStart);
+            bool cataloguedBody = colors is not null &&
+                CommonPaletteTimer % SamusPaletteRomData.CrystalFlash.BodyRecordByteCount == 0 &&
+                CommonPaletteTimer < SamusPaletteRomData.CrystalFlash.BodyRecordCount *
+                    SamusPaletteRomData.CrystalFlash.BodyRecordByteCount;
+            if (!cataloguedBody)
+                throw new InvalidDataException(
+                    $"Crystal Flash body frame {CommonPaletteTimer} has no installed color.");
+            CrystalPaletteTimer =
+                CrystalFlashPaletteTimingDefinitions.DurationForByteOffset(
+                    CommonPaletteTimer);
+            colors!.ApplyBody(cgram,
+                CommonPaletteTimer / SamusPaletteRomData.CrystalFlash.BodyRecordByteCount);
 
             ushort nextRecord = unchecked((ushort)(
                 CommonPaletteTimer + SamusPaletteRomData.CrystalFlash.BodyRecordByteCount));
@@ -394,9 +419,6 @@ public sealed class SamusCrystalFlashState
 
     private static bool SignedLessThan(ushort left, ushort right) =>
         unchecked((short)(left - right)) < 0;
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        (ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8));
 
     private void PublishSharedPaletteWords(SamusState samus)
     {

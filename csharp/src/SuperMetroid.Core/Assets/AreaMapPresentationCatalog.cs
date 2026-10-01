@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Assets;
 public sealed class AreaMapPresentationCatalog : IVramAssetProvider
 {
     private readonly IAreaMapView[] areas;
-    private AreaMapPresentationCatalog(IAreaMapView[] areas, string contentIdentity, MapTileAtlas tiles, HudTileAtlas hudTiles, MapPaletteCycle highlightCycle, MapStaticPalettes palettes, WorldMapLabelLayout labels, MapStationLayout stations, MapLandmarkLayout landmarks, MapSaveMarkerLayout saveMarkers, MapArrowPresentation arrows, MapScreenPresentation screens, WorldMapArtwork worldArtwork, MapSpriteCatalog sprites, MapTileAtlas pauseTiles, PauseBackdropPresentation pauseBackdrops, PauseWireframePresentation pauseWireframes, PauseSelectorPresentation pauseSelectors, PauseReserveTankPresentation pauseReserveTanks)
+private AreaMapPresentationCatalog(IAreaMapView[] areas, string contentIdentity, MapTileAtlas tiles, HudTileAtlas hudTiles, MapPaletteCycle highlightCycle, MapStaticPalettes palettes, WorldMapLabelLayout labels, MapStationLayout stations, MapLandmarkLayout landmarks, MapSaveMarkerLayout saveMarkers, MapArrowPresentation arrows, MapScreenPresentation screens, WorldMapArtwork worldArtwork, MapSpriteCatalog sprites, MapTileAtlas pauseTiles, PauseBackdropPresentation pauseBackdrops, PauseWireframePresentation pauseWireframes, PauseSelectorPresentation pauseSelectors, PauseReserveTankPresentation pauseReserveTanks, PauseReserveUiPresentation pauseReserveUi, PauseEquipmentBasePresentation pauseEquipmentBase, PauseEquipmentLabelPresentation pauseEquipmentLabels, EscapeTimerPresentation escapeTimer, EscapeTimerTileAtlas escapeTimerTiles, GameplayHudPresentation gameplayHud, GameOverPresentation gameOver, GameOptionsPresentation gameOptions, FileSelectPresentation fileSelect, GameplayMessageTitlePresentation gameplayMessageTitles, GameplayMessagePanelPresentation gameplayMessagePanels, GameplayMessageNoticePresentation gameplayMessageNotices, EscapeTypewriterPresentation escapeTypewriter, IntroNarrationPresentation introNarration, IntroFontAtlas introFont, EndingTextPresentation endingText, EndingFontAtlas endingFont, CreditsPresentation staffCredits, TitleGraphicsPresentation titleGraphics, TitlePalettePresentation titlePalette, TitleGradientPresentation titleGradient, RoomPaletteFxPresentation roomPaletteFx, MotherBrainHealthPalettePresentation motherBrainHealthPalette, MotherBrainRainbowPalettePresentation motherBrainRainbowPalette, RoomFxAnimatedTileAtlas roomFxAnimatedTiles, RoomFxLayer3TilemapCatalog roomFxLayer3Tilemaps, RoomFxPaletteBlendCatalog roomFxPaletteBlends, PowerBombFixedColorCatalog powerBombFixedColors, SamusVisorColorCatalog samusVisorColors, SamusHurtColorCatalog samusHurtColors, SamusSuitColorCatalog samusSuitColors, SamusFullBodyCycleColorCatalog samusFullBodyCycleColors, CrystalFlashColorCatalog crystalFlashColors, SamusChargeColorCatalog samusChargeColors, CeresRidleyColorCatalog ceresRidleyColors, CeresRidleyMode7ColorCatalog ceresRidleyMode7Colors, SamusHyperBeamColorCatalog samusHyperBeamColors)
     {
         this.areas = areas;
         ContentIdentity = contentIdentity;
@@ -31,6 +31,43 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         PauseWireframes = pauseWireframes;
         PauseSelectors = pauseSelectors;
         PauseReserveTanks = pauseReserveTanks;
+        PauseReserveUi = pauseReserveUi;
+        PauseEquipmentBase = pauseEquipmentBase;
+        PauseEquipmentLabels = pauseEquipmentLabels;
+        EscapeTimer = escapeTimer;
+        EscapeTimerTiles = escapeTimerTiles;
+        GameplayHud = gameplayHud;
+        GameOver = gameOver;
+        GameOptions = gameOptions;
+        FileSelect = fileSelect;
+        GameplayMessageTitles = gameplayMessageTitles;
+        GameplayMessagePanels = gameplayMessagePanels;
+        GameplayMessageNotices = gameplayMessageNotices;
+        EscapeTypewriter = escapeTypewriter;
+        IntroNarration = introNarration;
+        IntroFont = introFont;
+        EndingText = endingText;
+        EndingFont = endingFont;
+        StaffCredits = staffCredits;
+        TitleGraphics = titleGraphics;
+        TitlePalette = titlePalette;
+        TitleGradient = titleGradient;
+        RoomPaletteFx = roomPaletteFx;
+        MotherBrainHealthPalette = motherBrainHealthPalette;
+        MotherBrainRainbowPalette = motherBrainRainbowPalette;
+        RoomFxAnimatedTiles = roomFxAnimatedTiles;
+        RoomFxLayer3Tilemaps = roomFxLayer3Tilemaps;
+        RoomFxPaletteBlends = roomFxPaletteBlends;
+        PowerBombFixedColors = powerBombFixedColors;
+        SamusVisorColors = samusVisorColors;
+        SamusHurtColors = samusHurtColors;
+        SamusSuitColors = samusSuitColors;
+        SamusFullBodyCycleColors = samusFullBodyCycleColors;
+        CrystalFlashColors = crystalFlashColors;
+        SamusChargeColors = samusChargeColors;
+        CeresRidleyColors = ceresRidleyColors;
+        CeresRidleyMode7Colors = ceresRidleyMode7Colors;
+        SamusHyperBeamColors = samusHyperBeamColors;
     }
 
     public string ContentIdentity { get; }
@@ -51,8 +88,54 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
     public PauseWireframePresentation PauseWireframes { get; }
     public PauseSelectorPresentation PauseSelectors { get; }
     public PauseReserveTankPresentation PauseReserveTanks { get; }
-    public ReadOnlyMemory<byte> Resolve(VramAssetId asset) => asset == VramAssetId.StandardHudTiles
-        ? HudTiles.Transfer : throw new InvalidDataException($"Map catalog cannot resolve VRAM asset {asset}.");
+    public PauseReserveUiPresentation PauseReserveUi { get; }
+    public PauseEquipmentBasePresentation PauseEquipmentBase { get; }
+    public PauseEquipmentLabelPresentation PauseEquipmentLabels { get; }
+    public EscapeTimerPresentation EscapeTimer { get; }
+    public EscapeTimerTileAtlas EscapeTimerTiles { get; }
+    public GameplayHudPresentation GameplayHud { get; }
+    public GameOverPresentation GameOver { get; }
+    public GameOptionsPresentation GameOptions { get; }
+    public FileSelectPresentation FileSelect { get; }
+    public GameplayMessageTitlePresentation GameplayMessageTitles { get; }
+    public GameplayMessagePanelPresentation GameplayMessagePanels { get; }
+    public GameplayMessageNoticePresentation GameplayMessageNotices { get; }
+    public EscapeTypewriterPresentation EscapeTypewriter { get; }
+    public IntroNarrationPresentation IntroNarration { get; }
+    public IntroFontAtlas IntroFont { get; }
+    public EndingTextPresentation EndingText { get; }
+    public EndingFontAtlas EndingFont { get; }
+    public CreditsPresentation StaffCredits { get; }
+    public TitleGraphicsPresentation TitleGraphics { get; }
+    public TitlePalettePresentation TitlePalette { get; }
+    public TitleGradientPresentation TitleGradient { get; }
+    public RoomPaletteFxPresentation RoomPaletteFx { get; }
+    public MotherBrainHealthPalettePresentation MotherBrainHealthPalette { get; }
+    public MotherBrainRainbowPalettePresentation MotherBrainRainbowPalette { get; }
+    public MotherBrainRoomColorPresentation MotherBrainRoomColors { get; private set; } = null!;
+    public RoomFxAnimatedTileAtlas RoomFxAnimatedTiles { get; }
+    public RoomFxLayer3TilemapCatalog RoomFxLayer3Tilemaps { get; }
+    public RoomFxPaletteBlendCatalog RoomFxPaletteBlends { get; }
+    public PowerBombFixedColorCatalog PowerBombFixedColors { get; }
+    public SamusVisorColorCatalog SamusVisorColors { get; }
+    public SamusHurtColorCatalog SamusHurtColors { get; }
+    public SamusSuitColorCatalog SamusSuitColors { get; }
+    public SamusFullBodyCycleColorCatalog SamusFullBodyCycleColors { get; }
+    public CrystalFlashColorCatalog CrystalFlashColors { get; }
+    public SamusChargeColorCatalog SamusChargeColors { get; }
+    public CeresRidleyColorCatalog CeresRidleyColors { get; }
+    public CeresRidleyMode7ColorCatalog CeresRidleyMode7Colors { get; }
+    public SamusHyperBeamColorCatalog SamusHyperBeamColors { get; }
+    public ReadOnlyMemory<byte> Resolve(VramAssetId asset) => asset switch
+    {
+        VramAssetId.StandardHudTiles => HudTiles.Transfer,
+        VramAssetId.KraidBg3RestoreQuarter0 => HudTiles.KraidRestoreQuarter(0),
+        VramAssetId.KraidBg3RestoreQuarter1 => HudTiles.KraidRestoreQuarter(1),
+        VramAssetId.KraidBg3RestoreQuarter2 => HudTiles.KraidRestoreQuarter(2),
+        VramAssetId.KraidBg3RestoreQuarter3 => HudTiles.KraidRestoreQuarter(3),
+        VramAssetId.EscapeTimerFirstTiles or VramAssetId.EscapeTimerSecondTiles => EscapeTimerTiles.Resolve(asset),
+        _ => throw new InvalidDataException($"Map catalog cannot resolve VRAM asset {asset}."),
+    };
     public IAreaMapView Get(AreaId area) => areas[AreaIds.ToIndex(area)];
 
     /// <summary>Reads all areas atomically into a new catalog; an invalid override is never replaced with stock.</summary>
@@ -170,7 +253,177 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         PauseReserveTankPresentation pauseReserveTanks;
         try { pauseReserveTanks = PauseReserveTankPresentation.Load(new MemoryStream(Select(PauseReserveTankDefinitions.FileName, stock.PauseReserveTanks))); }
         catch (InvalidDataException error) { throw new InvalidDataException($"Invalid reserve tank presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
-        return new(areas, Convert.ToHexString(identity.GetHashAndReset()), tiles, hudTiles, cycle, palettes, labels, stations, landmarks, saveMarkers, arrows, screens, artwork, sprites, pauseTiles, pauseBackdrops, pauseWireframes, pauseSelectors, pauseReserveTanks);
+        PauseReserveUiPresentation pauseReserveUi;
+        try { pauseReserveUi = PauseReserveUiPresentation.Load(new MemoryStream(Select(PauseReserveUiDefinitions.FileName, stock.PauseReserveUi))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid reserve UI presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        PauseEquipmentBasePresentation pauseEquipmentBase;
+        try { pauseEquipmentBase = PauseEquipmentBasePresentation.Load(new MemoryStream(Select(PauseEquipmentBaseDefinitions.FileName, stock.PauseEquipmentBase))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid pause equipment base in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        PauseEquipmentLabelPresentation pauseEquipmentLabels;
+        try { pauseEquipmentLabels = PauseEquipmentLabelPresentation.Load(new MemoryStream(Select(PauseEquipmentLabelDefinitions.FileName, stock.PauseEquipmentLabels))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid pause equipment labels in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        EscapeTimerPresentation escapeTimer;
+        try { escapeTimer = EscapeTimerPresentation.Load(new MemoryStream(Select(EscapeTimerPresentationDefinitions.FileName, stock.EscapeTimer))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid escape timer presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        EscapeTimerTileAtlas escapeTimerTiles;
+        try { escapeTimerTiles = EscapeTimerTileAtlas.Load(new MemoryStream(Select(EscapeTimerTileAtlasFormat.FileName, stock.EscapeTimerTiles))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid escape timer artwork in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        GameplayHudPresentation gameplayHud;
+        try { gameplayHud = GameplayHudPresentation.Load(new MemoryStream(Select(GameplayHudDefinitions.FileName, stock.GameplayHud))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid gameplay HUD presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        GameOverPresentation gameOver;
+        try { gameOver = GameOverPresentation.Load(new MemoryStream(Select(GameOverPresentationDefinitions.FileName, stock.GameOver))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid game-over presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        GameOptionsPresentation gameOptions;
+        try { gameOptions = GameOptionsPresentation.Load(new MemoryStream(Select(GameOptionsPresentationDefinitions.FileName, stock.GameOptions))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid options-menu presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        FileSelectPresentation fileSelect;
+        try { fileSelect = FileSelectPresentation.Load(new MemoryStream(Select(FileSelectPresentationDefinitions.FileName, stock.FileSelect))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid file-select presentation in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        GameplayMessageTitlePresentation gameplayMessageTitles;
+        try { gameplayMessageTitles = GameplayMessageTitlePresentation.Load(new MemoryStream(Select(GameplayMessageTitleDefinitions.FileName, stock.GameplayMessageTitles))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid gameplay-message titles in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        GameplayMessagePanelPresentation gameplayMessagePanels;
+        try { gameplayMessagePanels = GameplayMessagePanelPresentation.Load(new MemoryStream(Select(GameplayMessagePanelDefinitions.FileName, stock.GameplayMessagePanels))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid gameplay-message panels in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        GameplayMessageNoticePresentation gameplayMessageNotices;
+        try { gameplayMessageNotices = GameplayMessageNoticePresentation.Load(new MemoryStream(Select(GameplayMessageNoticeDefinitions.FileName, stock.GameplayMessageNotices))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid gameplay-message notices in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        EscapeTypewriterPresentation escapeTypewriter;
+        try { escapeTypewriter = EscapeTypewriterPresentation.Load(new MemoryStream(Select(EscapeTypewriterDefinitions.FileName, stock.EscapeTypewriter))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid escape typewriter in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        IntroNarrationPresentation introNarration;
+        try { introNarration = IntroNarrationPresentation.Load(new MemoryStream(Select(IntroNarrationDefinitions.FileName, stock.IntroNarration))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid intro narration in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        IntroFontAtlas introFont;
+        try { introFont = IntroFontAtlas.Load(new MemoryStream(Select(IntroFontAtlasFormat.FileName, stock.IntroFont))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid intro font in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        EndingTextPresentation endingText;
+        try { endingText = EndingTextPresentation.Load(new MemoryStream(Select(EndingTextDefinitions.FileName, stock.EndingText))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid ending text in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        EndingFontAtlas endingFont;
+        try { endingFont = EndingFontAtlas.Load(new MemoryStream(Select(EndingFontAtlasFormat.FileName, stock.EndingFont))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid ending font in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        CreditsPresentation staffCredits;
+        try { staffCredits = CreditsPresentation.Load(new MemoryStream(Select(CreditsPresentationDefinitions.FileName, stock.StaffCredits))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid staff credits in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        TitleGraphicsPresentation titleGraphics;
+        try
+        {
+            titleGraphics = TitleGraphicsPresentation.Load(
+                new MemoryStream(Select(TitleGraphicsFormat.Mode7TilesFile, stock.TitleMode7Tiles)),
+                new MemoryStream(Select(TitleGraphicsFormat.Mode7MapFile, stock.TitleMode7Map)),
+                new MemoryStream(Select(TitleGraphicsFormat.ObjectTilesFile, stock.TitleObjectTiles)),
+                new MemoryStream(Select(TitleGraphicsFormat.BabyTilesFile, stock.TitleBabyTiles)));
+        }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid title graphics in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        TitlePalettePresentation titlePalette;
+        try { titlePalette = TitlePalettePresentation.Load(new MemoryStream(Select(TitlePaletteFormat.FileName, stock.TitlePalette))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid title palette in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        TitleGradientPresentation titleGradient;
+        try { titleGradient = TitleGradientPresentation.Load(new MemoryStream(Select(TitleGradientFormat.FileName, stock.TitleGradient))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid title gradient in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        RoomPaletteFxPresentation roomPaletteFx;
+        try
+        {
+            // Version-seventeen overrides predate the Samus-in-heat rows. Preserve
+            // their edits while inheriting only those new rows from current stock.
+            RoomPaletteFxPresentation currentStock = RoomPaletteFxPresentation.Load(
+                new MemoryStream(stock.RoomPaletteFx));
+            AppendFramed(stock.RoomPaletteFx);
+            roomPaletteFx = RoomPaletteFxPresentation.Load(
+                new MemoryStream(Select(RoomPaletteFxPresentationFormat.FileName,
+                    stock.RoomPaletteFx)), currentStock);
+        }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid room palette effects in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        MotherBrainHealthPalettePresentation motherBrainHealthPalette;
+        try { motherBrainHealthPalette = MotherBrainHealthPalettePresentation.Load(new MemoryStream(Select(MotherBrainHealthPaletteFormat.FileName, stock.MotherBrainHealthPalette))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Mother Brain health palette in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        MotherBrainRainbowPalettePresentation motherBrainRainbowPalette;
+        try
+        {
+            // A version-two user override predates the fake-death rows. Preserve its edits
+            // and fill only that new color family from verified, current stock content.
+            var currentStock = MotherBrainRainbowPalettePresentation.Load(
+                new MemoryStream(stock.MotherBrainRainbowPalette));
+            AppendFramed(stock.MotherBrainRainbowPalette);
+            motherBrainRainbowPalette = MotherBrainRainbowPalettePresentation.Load(
+                new MemoryStream(Select(MotherBrainRainbowPaletteFormat.FileName,
+                    stock.MotherBrainRainbowPalette)), currentStock);
+        }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Mother Brain rainbow palette in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        MotherBrainRoomColorPresentation motherBrainRoomColors;
+        try
+        {
+            var currentStock = MotherBrainRoomColorPresentation.Load(
+                new MemoryStream(stock.MotherBrainRoomColors));
+            AppendFramed(stock.MotherBrainRoomColors);
+            motherBrainRoomColors = MotherBrainRoomColorPresentation.Load(
+                new MemoryStream(Select(MotherBrainRoomColorFormat.FileName,
+                    stock.MotherBrainRoomColors)), currentStock);
+        }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Mother Brain room colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        RoomFxAnimatedTileAtlas currentRoomFxStock = CompileFxFile(
+            Path.Combine(stockDirectory, RoomFxAnimatedTileAtlasFormat.FileName),
+            stock.RoomFxAnimatedTiles, stream => RoomFxAnimatedTileAtlas.Load(stream));
+        RoomFxAnimatedTileAtlas roomFxAnimatedTiles = CompileFxFile(
+            SelectedPath(RoomFxAnimatedTileAtlasFormat.FileName),
+            Select(RoomFxAnimatedTileAtlasFormat.FileName, stock.RoomFxAnimatedTiles),
+            stream => RoomFxAnimatedTileAtlas.Load(stream, currentRoomFxStock));
+        RoomFxLayer3TilemapCatalog roomFxLayer3Tilemaps = CompileFxFile(
+            SelectedPath(RoomFxLayer3TilemapFormat.FileName),
+            Select(RoomFxLayer3TilemapFormat.FileName, stock.RoomFxLayer3Tilemaps), RoomFxLayer3TilemapCatalog.Load);
+        RoomFxPaletteBlendCatalog roomFxPaletteBlends = CompileFxFile(
+            SelectedPath(RoomFxPaletteBlendDefinitions.FileName),
+            Select(RoomFxPaletteBlendDefinitions.FileName, stock.RoomFxPaletteBlends), RoomFxPaletteBlendCatalog.Load);
+        PowerBombFixedColorCatalog powerBombFixedColors;
+        try { powerBombFixedColors = PowerBombFixedColorCatalog.Load(new MemoryStream(Select(PowerBombFixedColorFormat.FileName, stock.PowerBombFixedColors))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Power Bomb fixed colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        SamusVisorColorCatalog samusVisorColors;
+        try { samusVisorColors = SamusVisorColorCatalog.Load(new MemoryStream(Select(SamusVisorColorFormat.FileName, stock.SamusVisorColors))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Samus visor colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        SamusHurtColorCatalog samusHurtColors;
+        try { samusHurtColors = SamusHurtColorCatalog.Load(new MemoryStream(Select(SamusHurtColorFormat.FileName, stock.SamusHurtColors))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Samus hurt colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        SamusSuitColorCatalog samusSuitColors;
+        try { samusSuitColors = SamusSuitColorCatalog.Load(new MemoryStream(Select(SamusSuitColorFormat.FileName, File.ReadAllBytes(Path.Combine(stockDirectory, SamusSuitColorFormat.FileName))))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Samus suit colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        SamusFullBodyCycleColorCatalog samusFullBodyCycleColors;
+        try { samusFullBodyCycleColors = SamusFullBodyCycleColorCatalog.Load(new MemoryStream(Select(SamusFullBodyCycleColorFormat.FileName, File.ReadAllBytes(Path.Combine(stockDirectory, SamusFullBodyCycleColorFormat.FileName))))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Samus full-body cycle colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        CrystalFlashColorCatalog crystalFlashColors;
+        try { crystalFlashColors = CrystalFlashColorCatalog.Load(new MemoryStream(Select(CrystalFlashColorFormat.FileName, File.ReadAllBytes(Path.Combine(stockDirectory, CrystalFlashColorFormat.FileName))))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Crystal Flash colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        SamusChargeColorCatalog samusChargeColors;
+        try { samusChargeColors = SamusChargeColorCatalog.Load(new MemoryStream(Select(SamusChargeColorFormat.FileName, File.ReadAllBytes(Path.Combine(stockDirectory, SamusChargeColorFormat.FileName))))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Samus charge colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        CeresRidleyColorCatalog ceresRidleyColors;
+        try
+        {
+            byte[] stockRidleyColors = File.ReadAllBytes(
+                Path.Combine(stockDirectory, CeresRidleyColorFormat.FileName));
+            CeresRidleyColorCatalog stockRidleyCatalog = CeresRidleyColorCatalog.Load(
+                new MemoryStream(stockRidleyColors, writable: false));
+            ceresRidleyColors = CeresRidleyColorCatalog.Load(
+                new MemoryStream(Select(CeresRidleyColorFormat.FileName,
+                    stockRidleyColors), writable: false), stockRidleyCatalog);
+        }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Ceres Ridley colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        CeresRidleyMode7ColorCatalog ceresRidleyMode7Colors;
+        try { ceresRidleyMode7Colors = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(Select(CeresRidleyMode7ColorFormat.FileName, File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyMode7ColorFormat.FileName))))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Ceres Ridley Mode-7 colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        SamusHyperBeamColorCatalog samusHyperBeamColors;
+        try { samusHyperBeamColors = SamusHyperBeamColorCatalog.Load(new MemoryStream(Select(SamusHyperBeamColorFormat.FileName, stock.SamusHyperBeamColors))); }
+        catch (InvalidDataException error) { throw new InvalidDataException($"Invalid Samus Hyper Beam colors in {overrideDirectory ?? stockDirectory}: {error.Message}", error); }
+        var catalog = new AreaMapPresentationCatalog(areas, Convert.ToHexString(identity.GetHashAndReset()), tiles, hudTiles, cycle, palettes, labels, stations, landmarks, saveMarkers, arrows, screens, artwork, sprites, pauseTiles, pauseBackdrops, pauseWireframes, pauseSelectors, pauseReserveTanks, pauseReserveUi, pauseEquipmentBase, pauseEquipmentLabels, escapeTimer, escapeTimerTiles, gameplayHud, gameOver, gameOptions, fileSelect, gameplayMessageTitles, gameplayMessagePanels, gameplayMessageNotices, escapeTypewriter, introNarration, introFont, endingText, endingFont, staffCredits, titleGraphics, titlePalette, titleGradient, roomPaletteFx, motherBrainHealthPalette, motherBrainRainbowPalette, roomFxAnimatedTiles, roomFxLayer3Tilemaps, roomFxPaletteBlends, powerBombFixedColors, samusVisorColors, samusHurtColors, samusSuitColors, samusFullBodyCycleColors, crystalFlashColors, samusChargeColors, ceresRidleyColors, ceresRidleyMode7Colors, samusHyperBeamColors);
+        catalog.MotherBrainRoomColors = motherBrainRoomColors;
+        return catalog;
+
+        string SelectedPath(string name)
+        {
+            string? edited = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
+            return Path.GetFullPath(edited is not null && File.Exists(edited) ? edited : Path.Combine(stockDirectory, name));
+        }
 
         byte[] Select(string name, byte[] baseline)
         {
@@ -192,18 +445,33 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
     /// <summary>Installer integrity check; never repairs files or touches the override directory.</summary>
     public static void ValidateStock(string directory) => _ = ReadVerifiedStock(directory);
 
-    private static (Dictionary<AreaId, byte[]> Maps, Dictionary<AreaId, HashSet<int>> StationCells, byte[] Atlas, byte[] HudAtlas, byte[] HighlightCycle, byte[] Palettes, byte[] Labels, byte[] Stations, byte[] Landmarks, byte[] SaveMarkers, byte[] Arrows, byte[] Screens, byte[] WorldFront, byte[] WorldBack, byte[] SpriteJson, byte[] SpritePng, byte[] PauseTiles, byte[] PauseBackdrops, byte[] PauseWireframes, byte[] PauseSelectors, byte[] PauseReserveTanks) ReadVerifiedStock(string directory)
+    private static T CompileFxFile<T>(string path, byte[] bytes, Func<Stream, T> compile)
+    {
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            return compile(stream);
+        }
+        catch (InvalidDataException error)
+        {
+            // Attribute both required stock and optional edits to the actual file,
+            // retaining the codec error instead of reporting only its directory.
+            throw new InvalidDataException($"Invalid room-FX presentation '{Path.GetFullPath(path)}': {error.Message}", error);
+        }
+    }
+
+    private static (Dictionary<AreaId, byte[]> Maps, Dictionary<AreaId, HashSet<int>> StationCells, byte[] Atlas, byte[] HudAtlas, byte[] HighlightCycle, byte[] Palettes, byte[] Labels, byte[] Stations, byte[] Landmarks, byte[] SaveMarkers, byte[] Arrows, byte[] Screens, byte[] WorldFront, byte[] WorldBack, byte[] SpriteJson, byte[] SpritePng, byte[] PauseTiles, byte[] PauseBackdrops, byte[] PauseWireframes, byte[] PauseSelectors, byte[] PauseReserveTanks, byte[] PauseReserveUi, byte[] PauseEquipmentBase, byte[] PauseEquipmentLabels, byte[] EscapeTimer, byte[] EscapeTimerTiles, byte[] GameplayHud, byte[] GameOver, byte[] GameOptions, byte[] FileSelect, byte[] GameplayMessageTitles, byte[] GameplayMessagePanels, byte[] GameplayMessageNotices, byte[] EscapeTypewriter, byte[] IntroNarration, byte[] IntroFont, byte[] EndingText, byte[] EndingFont, byte[] StaffCredits, byte[] TitleMode7Tiles, byte[] TitleMode7Map, byte[] TitleObjectTiles, byte[] TitleBabyTiles, byte[] TitlePalette, byte[] TitleGradient, byte[] RoomPaletteFx, byte[] MotherBrainHealthPalette, byte[] MotherBrainRainbowPalette, byte[] MotherBrainRoomColors, byte[] RoomFxAnimatedTiles, byte[] RoomFxLayer3Tilemaps, byte[] RoomFxPaletteBlends, byte[] PowerBombFixedColors, byte[] SamusVisorColors, byte[] SamusHurtColors, byte[] SamusHyperBeamColors) ReadVerifiedStock(string directory)
     {
         AreaMapCatalogManifest manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize<AreaMapCatalogManifest>(
+            manifest = JsonAssetDocument.Read<AreaMapCatalogManifest>(
                 File.ReadAllBytes(Path.Combine(directory, AreaMapCatalogFormat.ManifestFile)), MapPresentationFormat.JsonOptions)
                 ?? throw new InvalidDataException("Map catalog manifest is null.");
         }
         catch (JsonException error) { throw new InvalidDataException($"Invalid map catalog manifest in {directory}.", error); }
-        if (manifest.Version != AreaMapCatalogFormat.Version || manifest.Sha256 is null || manifest.Sha256.Count != AreaIds.RetailCount + 20)
-            throw new InvalidDataException("Map catalog manifest must contain the supported version, seven maps and all twenty shared presentation resource hashes.");
+        if (manifest.Version != AreaMapCatalogFormat.Version || manifest.Sha256 is null || manifest.Sha256.Count != AreaIds.RetailCount + AreaMapCatalogFormat.SharedResourceCount)
+            throw new InvalidDataException($"Map catalog manifest must contain the supported version, seven maps and all {AreaMapCatalogFormat.SharedResourceCount} shared presentation resource hashes.");
         var result = new Dictionary<AreaId, byte[]>();
         foreach (AreaId area in Enum.GetValues<AreaId>())
         {
@@ -213,7 +481,7 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         Dictionary<string, int[]> masks;
         try
         {
-            masks = JsonSerializer.Deserialize<Dictionary<string, int[]>>(ReadChecked(AreaMapCatalogFormat.StationRevealFile), MapPresentationFormat.JsonOptions)
+            masks = JsonAssetDocument.Read<Dictionary<string, int[]>>(ReadChecked(AreaMapCatalogFormat.StationRevealFile), MapPresentationFormat.JsonOptions)
                 ?? throw new InvalidDataException("Station reveal content is null.");
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid station reveal content.", error); }
@@ -261,7 +529,93 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
         _ = PauseSelectorPresentation.Load(new MemoryStream(pauseSelectors));
         byte[] pauseReserveTanks = ReadChecked(PauseReserveTankDefinitions.FileName);
         _ = PauseReserveTankPresentation.Load(new MemoryStream(pauseReserveTanks));
-        return (result, stationCells, atlas, hudAtlas, highlightCycle, palettes, labels, stations, landmarks, saveMarkers, arrows, screens, front, back, spriteJson, spritePng, pauseTiles, pauseBackdrops, pauseWireframes, pauseSelectors, pauseReserveTanks);
+        byte[] pauseReserveUi = ReadChecked(PauseReserveUiDefinitions.FileName);
+        _ = PauseReserveUiPresentation.Load(new MemoryStream(pauseReserveUi));
+        byte[] pauseEquipmentBase = ReadChecked(PauseEquipmentBaseDefinitions.FileName);
+        _ = PauseEquipmentBasePresentation.Load(new MemoryStream(pauseEquipmentBase));
+        byte[] pauseEquipmentLabels = ReadChecked(PauseEquipmentLabelDefinitions.FileName);
+        _ = PauseEquipmentLabelPresentation.Load(new MemoryStream(pauseEquipmentLabels));
+        byte[] escapeTimer = ReadChecked(EscapeTimerPresentationDefinitions.FileName);
+        _ = EscapeTimerPresentation.Load(new MemoryStream(escapeTimer));
+        byte[] escapeTimerTiles = ReadChecked(EscapeTimerTileAtlasFormat.FileName);
+        _ = EscapeTimerTileAtlas.Load(new MemoryStream(escapeTimerTiles));
+        byte[] gameplayHud = ReadChecked(GameplayHudDefinitions.FileName);
+        _ = GameplayHudPresentation.Load(new MemoryStream(gameplayHud));
+        byte[] gameOver = ReadChecked(GameOverPresentationDefinitions.FileName);
+        _ = GameOverPresentation.Load(new MemoryStream(gameOver));
+        byte[] gameOptions = ReadChecked(GameOptionsPresentationDefinitions.FileName);
+        _ = GameOptionsPresentation.Load(new MemoryStream(gameOptions));
+        byte[] fileSelect = ReadChecked(FileSelectPresentationDefinitions.FileName);
+        _ = FileSelectPresentation.Load(new MemoryStream(fileSelect));
+        byte[] gameplayMessageTitles = ReadChecked(GameplayMessageTitleDefinitions.FileName);
+        _ = GameplayMessageTitlePresentation.Load(new MemoryStream(gameplayMessageTitles));
+        byte[] gameplayMessagePanels = ReadChecked(GameplayMessagePanelDefinitions.FileName);
+        _ = GameplayMessagePanelPresentation.Load(new MemoryStream(gameplayMessagePanels));
+        byte[] gameplayMessageNotices = ReadChecked(GameplayMessageNoticeDefinitions.FileName);
+        _ = GameplayMessageNoticePresentation.Load(new MemoryStream(gameplayMessageNotices));
+        byte[] escapeTypewriter = ReadChecked(EscapeTypewriterDefinitions.FileName);
+        _ = EscapeTypewriterPresentation.Load(new MemoryStream(escapeTypewriter));
+        byte[] introNarration = ReadChecked(IntroNarrationDefinitions.FileName);
+        _ = IntroNarrationPresentation.Load(new MemoryStream(introNarration));
+        byte[] introFont = ReadChecked(IntroFontAtlasFormat.FileName);
+        _ = IntroFontAtlas.Load(new MemoryStream(introFont));
+        byte[] endingText = ReadChecked(EndingTextDefinitions.FileName);
+        _ = EndingTextPresentation.Load(new MemoryStream(endingText));
+        byte[] endingFont = ReadChecked(EndingFontAtlasFormat.FileName);
+        _ = EndingFontAtlas.Load(new MemoryStream(endingFont));
+        byte[] staffCredits = ReadChecked(CreditsPresentationDefinitions.FileName);
+        _ = CreditsPresentation.Load(new MemoryStream(staffCredits));
+        byte[] titleMode7Tiles = ReadChecked(TitleGraphicsFormat.Mode7TilesFile);
+        byte[] titleMode7Map = ReadChecked(TitleGraphicsFormat.Mode7MapFile);
+        byte[] titleObjectTiles = ReadChecked(TitleGraphicsFormat.ObjectTilesFile);
+        byte[] titleBabyTiles = ReadChecked(TitleGraphicsFormat.BabyTilesFile);
+        _ = TitleGraphicsPresentation.Load(
+            new MemoryStream(titleMode7Tiles),
+            new MemoryStream(titleMode7Map),
+            new MemoryStream(titleObjectTiles),
+            new MemoryStream(titleBabyTiles));
+        byte[] titlePalette = ReadChecked(TitlePaletteFormat.FileName);
+        _ = TitlePalettePresentation.Load(new MemoryStream(titlePalette));
+        byte[] titleGradient = ReadChecked(TitleGradientFormat.FileName);
+        _ = TitleGradientPresentation.Load(new MemoryStream(titleGradient));
+        byte[] roomPaletteFx = ReadChecked(RoomPaletteFxPresentationFormat.FileName);
+        _ = RoomPaletteFxPresentation.Load(new MemoryStream(roomPaletteFx));
+        byte[] motherBrainHealthPalette = ReadChecked(MotherBrainHealthPaletteFormat.FileName);
+        _ = MotherBrainHealthPalettePresentation.Load(new MemoryStream(motherBrainHealthPalette));
+        byte[] motherBrainRainbowPalette = ReadChecked(MotherBrainRainbowPaletteFormat.FileName);
+        _ = MotherBrainRainbowPalettePresentation.Load(new MemoryStream(motherBrainRainbowPalette));
+        byte[] motherBrainRoomColors = ReadChecked(MotherBrainRoomColorFormat.FileName);
+        _ = MotherBrainRoomColorPresentation.Load(new MemoryStream(motherBrainRoomColors));
+        byte[] roomFxAnimatedTiles = ReadChecked(RoomFxAnimatedTileAtlasFormat.FileName);
+        _ = CompileFxFile(Path.Combine(directory, RoomFxAnimatedTileAtlasFormat.FileName),
+            roomFxAnimatedTiles, stream => RoomFxAnimatedTileAtlas.Load(stream));
+        byte[] roomFxLayer3Tilemaps = ReadChecked(RoomFxLayer3TilemapFormat.FileName);
+        _ = CompileFxFile(Path.Combine(directory, RoomFxLayer3TilemapFormat.FileName),
+            roomFxLayer3Tilemaps, RoomFxLayer3TilemapCatalog.Load);
+        byte[] roomFxPaletteBlends = ReadChecked(RoomFxPaletteBlendDefinitions.FileName);
+        _ = CompileFxFile(Path.Combine(directory, RoomFxPaletteBlendDefinitions.FileName),
+            roomFxPaletteBlends, RoomFxPaletteBlendCatalog.Load);
+        byte[] powerBombFixedColors = ReadChecked(PowerBombFixedColorFormat.FileName);
+        _ = PowerBombFixedColorCatalog.Load(new MemoryStream(powerBombFixedColors));
+        byte[] samusVisorColors = ReadChecked(SamusVisorColorFormat.FileName);
+        _ = SamusVisorColorCatalog.Load(new MemoryStream(samusVisorColors));
+        byte[] samusHurtColors = ReadChecked(SamusHurtColorFormat.FileName);
+        _ = SamusHurtColorCatalog.Load(new MemoryStream(samusHurtColors));
+        byte[] samusSuitColors = ReadChecked(SamusSuitColorFormat.FileName);
+        _ = SamusSuitColorCatalog.Load(new MemoryStream(samusSuitColors));
+        byte[] samusFullBodyCycleColors = ReadChecked(SamusFullBodyCycleColorFormat.FileName);
+        _ = SamusFullBodyCycleColorCatalog.Load(new MemoryStream(samusFullBodyCycleColors));
+        byte[] crystalFlashColors = ReadChecked(CrystalFlashColorFormat.FileName);
+        _ = CrystalFlashColorCatalog.Load(new MemoryStream(crystalFlashColors));
+        byte[] samusChargeColors = ReadChecked(SamusChargeColorFormat.FileName);
+        _ = SamusChargeColorCatalog.Load(new MemoryStream(samusChargeColors));
+        byte[] ceresRidleyColors = ReadChecked(CeresRidleyColorFormat.FileName);
+        _ = CeresRidleyColorCatalog.Load(new MemoryStream(ceresRidleyColors));
+        byte[] ceresRidleyMode7Colors = ReadChecked(CeresRidleyMode7ColorFormat.FileName);
+        _ = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(ceresRidleyMode7Colors));
+        byte[] samusHyperBeamColors = ReadChecked(SamusHyperBeamColorFormat.FileName);
+        _ = SamusHyperBeamColorCatalog.Load(new MemoryStream(samusHyperBeamColors));
+        return (result, stationCells, atlas, hudAtlas, highlightCycle, palettes, labels, stations, landmarks, saveMarkers, arrows, screens, front, back, spriteJson, spritePng, pauseTiles, pauseBackdrops, pauseWireframes, pauseSelectors, pauseReserveTanks, pauseReserveUi, pauseEquipmentBase, pauseEquipmentLabels, escapeTimer, escapeTimerTiles, gameplayHud, gameOver, gameOptions, fileSelect, gameplayMessageTitles, gameplayMessagePanels, gameplayMessageNotices, escapeTypewriter, introNarration, introFont, endingText, endingFont, staffCredits, titleMode7Tiles, titleMode7Map, titleObjectTiles, titleBabyTiles, titlePalette, titleGradient, roomPaletteFx, motherBrainHealthPalette, motherBrainRainbowPalette, motherBrainRoomColors, roomFxAnimatedTiles, roomFxLayer3Tilemaps, roomFxPaletteBlends, powerBombFixedColors, samusVisorColors, samusHurtColors, samusHyperBeamColors);
 
         byte[] ReadChecked(string file)
         {
@@ -269,7 +623,7 @@ public sealed class AreaMapPresentationCatalog : IVramAssetProvider
                 throw new InvalidDataException($"Map catalog manifest is missing {file}.");
             byte[] bytes = File.ReadAllBytes(Path.Combine(directory, file));
             if (!string.Equals(expected, Convert.ToHexString(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock map {file} failed its SHA-256 check. Put edits in the overrides directory, not stock content.");
+                throw new InvalidDataException($"Stock map '{Path.GetFullPath(Path.Combine(directory, file))}' failed its SHA-256 check. Put edits in the overrides directory, not stock content.");
             return bytes;
         }
     }
@@ -285,7 +639,9 @@ public sealed record AreaMapCatalogManifest
 
 public static class AreaMapCatalogFormat
 {
-    public const int Version = 18;
+    public const int Version = 78;
+    /// <summary>Manifest-bound non-area artwork files, including Ceres Mode-7 colors.</summary>
+    public const int SharedResourceCount = 61;
     /// <summary>Bundled authored reveal mask: logical row-major cell indexes, not SRAM offsets or editable engine code.</summary>
     public const string StationRevealFile = "station-reveal.json";
     public const string ManifestFile = "manifest.json";

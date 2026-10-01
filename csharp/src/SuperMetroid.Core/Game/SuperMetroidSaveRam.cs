@@ -19,9 +19,14 @@ public sealed class SuperMetroidSaveRam
     public const int SelectedSlotOffset = SaveRamLayout.SelectedSlotOffset;
 
     private readonly ISnesAddressSpace bus;
+    private readonly ISnesMutableMemory mutableMemory;
 
-    public SuperMetroidSaveRam(ISnesAddressSpace bus) =>
+    public SuperMetroidSaveRam(ISnesAddressSpace bus)
+    {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+        mutableMemory = bus as ISnesMutableMemory ??
+            throw new ArgumentException("Save slots require an SRAM-capable address space.", nameof(bus));
+    }
 
     /// <summary>Returns a decoded slot only when either redundant checksum pair is valid.</summary>
     public SuperMetroidSaveSlot? ReadSlot(int slot)
@@ -84,6 +89,8 @@ public sealed class SuperMetroidSaveRam
             ExploredMapBytes: UnpackExploredMap(ReadSramBytes(
                 slotOffset + SaveRamLayout.CompressedMapDataOffset,
                 SaveRamLayout.CompressedMapDataByteCount)),
+            LoadingGameState: ReadSramWord(
+                slotOffset + SaveRamLayout.LoadingGameStateOffset),
             SaveStation: ReadSramWord(slotOffset + SaveRamLayout.SaveStationOffset),
             Area: ReadSramWord(slotOffset + SaveRamLayout.AreaOffset))
         {
@@ -212,6 +219,7 @@ public sealed class SuperMetroidSaveRam
         if (snapshot.MapStationBytes.Length != Bank80SystemState.MapStationByteCount)
             throw new InvalidDataException("A save snapshot requires exactly 12 map-station bytes.");
         snapshot.MapStationBytes.CopyTo(payload, SaveRamLayout.MapStationsOffset);
+        WriteWord(payload, SaveRamLayout.LoadingGameStateOffset, snapshot.LoadingGameState);
         WriteWord(payload, SaveRamLayout.SaveStationOffset, snapshot.SaveStation);
         WriteWord(payload, SaveRamLayout.AreaOffset, snapshot.Area);
         byte[] compressedMap = PackExploredMap(snapshot.ExploredMapBytes);
@@ -308,7 +316,8 @@ public sealed class SuperMetroidSaveRam
     }
 
     private byte ReadSramByte(int offset) =>
-        bus.ReadByte((int)new SnesAddress(0x70, (ushort)(offset & 0x1fff)));
+        mutableMemory.ReadSaveRamByte((int)new SnesAddress(
+            SaveRamLayout.SramBank, (ushort)(offset & SaveRamLayout.SramOffsetMask)));
 
     private ushort ReadSramWord(int offset) => unchecked((ushort)(
         ReadSramByte(offset) | (ReadSramByte(offset + 1) << 8)));
@@ -330,7 +339,7 @@ public sealed class SuperMetroidSaveRam
         WriteSramByte(offset + 1, unchecked((byte)(value >> 8)));
     }
 
-    private byte[] PackExploredMap(ReadOnlySpan<byte> exploredMap)
+    private static byte[] PackExploredMap(ReadOnlySpan<byte> exploredMap)
     {
         int expectedByteCount =
             Bank80SystemState.ExploredMapAreaCount * Bank80SystemState.ExploredMapBytesPerArea;
@@ -343,21 +352,15 @@ public sealed class SuperMetroidSaveRam
         var compressed = new byte[SaveRamLayout.CompressedMapDataByteCount];
         for (int area = 0; area < SaveRamLayout.PackedMapAreaCount; area++)
         {
-            int count = bus.ReadByte(
-                (int)SaveRamLayout.PackedMapByteCountTable.AddWithinBank(area));
-            int destination = ReadBusWord(
-                SaveRamLayout.PackedMapDestinationOffsetTable.AddWithinBank(area * 2));
-            ushort sourceIndexPointer = ReadBusWord(
-                SaveRamLayout.PackedMapSourceIndexPointerTable.AddWithinBank(area * 2));
-            for (int index = 0; index < count; index++)
+            ExploredMapPackingDefinition definition =
+                ExploredMapPackingDefinitions.Area(area);
+            ReadOnlySpan<byte> areaByteIndexes = definition.AreaByteIndexes.Span;
+            for (int index = 0; index < areaByteIndexes.Length; index++)
             {
-                int compressedIndex = destination + index;
+                int compressedIndex = definition.DestinationOffset + index;
                 if ((uint)compressedIndex >= compressed.Length)
-                    throw new InvalidDataException("ROM packed-map table escapes the $500-byte SRAM field.");
-                int areaByteIndex = bus.ReadByte(
-                    (int)new SnesAddress(
-                        SaveRamLayout.PackedMapSourceIndexPointerTable.Bank,
-                        unchecked((ushort)(sourceIndexPointer + index))));
+                    throw new InvalidDataException("Compiled packed-map table escapes the $500-byte SRAM field.");
+                int areaByteIndex = areaByteIndexes[index];
                 compressed[compressedIndex] = exploredMap[
                     area * Bank80SystemState.ExploredMapBytesPerArea + areaByteIndex];
             }
@@ -365,7 +368,7 @@ public sealed class SuperMetroidSaveRam
         return compressed;
     }
 
-    private byte[] UnpackExploredMap(ReadOnlySpan<byte> compressed)
+    private static byte[] UnpackExploredMap(ReadOnlySpan<byte> compressed)
     {
         if (compressed.Length != SaveRamLayout.CompressedMapDataByteCount)
             throw new ArgumentException("Compressed map payload must contain exactly $500 bytes.", nameof(compressed));
@@ -374,33 +377,20 @@ public sealed class SuperMetroidSaveRam
             Bank80SystemState.ExploredMapAreaCount * Bank80SystemState.ExploredMapBytesPerArea];
         for (int area = 0; area < SaveRamLayout.PackedMapAreaCount; area++)
         {
-            int count = bus.ReadByte(
-                (int)SaveRamLayout.PackedMapByteCountTable.AddWithinBank(area));
-            int source = ReadBusWord(
-                SaveRamLayout.PackedMapDestinationOffsetTable.AddWithinBank(area * 2));
-            ushort destinationIndexPointer = ReadBusWord(
-                SaveRamLayout.PackedMapSourceIndexPointerTable.AddWithinBank(area * 2));
-            for (int index = 0; index < count; index++)
+            ExploredMapPackingDefinition definition =
+                ExploredMapPackingDefinitions.Area(area);
+            ReadOnlySpan<byte> areaByteIndexes = definition.AreaByteIndexes.Span;
+            for (int index = 0; index < areaByteIndexes.Length; index++)
             {
-                int compressedIndex = source + index;
+                int compressedIndex = definition.DestinationOffset + index;
                 if ((uint)compressedIndex >= compressed.Length)
-                    throw new InvalidDataException("ROM packed-map table escapes the $500-byte SRAM field.");
-                int areaByteIndex = bus.ReadByte(
-                    (int)new SnesAddress(
-                        SaveRamLayout.PackedMapSourceIndexPointerTable.Bank,
-                        unchecked((ushort)(destinationIndexPointer + index))));
+                    throw new InvalidDataException("Compiled packed-map table escapes the $500-byte SRAM field.");
+                int areaByteIndex = areaByteIndexes[index];
                 explored[area * Bank80SystemState.ExploredMapBytesPerArea + areaByteIndex] =
                     compressed[compressedIndex];
             }
         }
         return explored;
-    }
-
-    private ushort ReadBusWord(SnesAddress source)
-    {
-        return unchecked((ushort)(
-            bus.ReadByte((int)source) |
-            (bus.ReadByte((int)source.AddWithinBank(1)) << 8)));
     }
 
     private static void WriteWord(Span<byte> destination, int offset, ushort value)
@@ -441,6 +431,7 @@ public sealed record SuperMetroidSaveSlot(
     byte[] UsedSaveStationBytes,
     byte[] MapStationBytes,
     byte[] ExploredMapBytes,
+    ushort LoadingGameState,
     ushort SaveStation,
     ushort Area)
 {
@@ -497,6 +488,7 @@ public sealed record SuperMetroidSaveSlot(
         UsedSaveStationBytes = UsedSaveStationBytes.ToArray(),
         MapStationBytes = MapStationBytes.ToArray(),
         ExploredMapBytes = ExploredMapBytes.ToArray(),
+        LoadingGameState = LoadingGameState,
     };
 
     /// <summary>Restores the subset already represented by the translated Samus owner.</summary>
@@ -534,6 +526,7 @@ public sealed record SuperMetroidSaveSlot(
         system.LoadUsedSaveStationBytes(UsedSaveStationBytes);
         system.LoadMapStationBytes(MapStationBytes);
         system.LoadExploredMapBytes(ExploredMapBytes);
+        system.LoadSavedLoadingGameState(LoadingGameState);
     }
 }
 
@@ -567,6 +560,8 @@ public sealed record SuperMetroidSaveSnapshot
     public ushort GameTimeSeconds { get; init; }
     public ushort GameTimeMinutes { get; init; }
     public ushort GameTimeHours { get; init; }
+    /// <summary>Saved dispatcher word at WRAM <c>$7E:D914</c>.</summary>
+    public ushort LoadingGameState { get; init; } = SaveLoadingGameStates.MainGame;
     public ushort SaveStation { get; init; }
     public ushort Area { get; init; }
     public byte[] EventBytes { get; init; } = new byte[Bank80SystemState.EventByteCount];
@@ -656,6 +651,7 @@ public sealed record SuperMetroidSaveSnapshot
             GameTimeSeconds = gameTime?.Seconds ?? 0,
             GameTimeMinutes = gameTime?.Minutes ?? 0,
             GameTimeHours = gameTime?.Hours ?? 0,
+            LoadingGameState = system.SavedLoadingGameState,
             SaveStation = saveStation,
             Area = area,
             EventBytes = events,

@@ -74,7 +74,6 @@ public static partial class SamusGrappleMovement
                 $"Pose ${samus.Pose:X2} has no fireable grapple direction (${direction:X2}).");
         }
 
-        int tableOffset = direction * 2;
         grapple.Phase = GrapplePhase.Firing;
         grapple.FireDirection = direction;
         grapple.PoseChangeAutoFireTimer = SamusGrappleRomData.Firing.PoseChangeAutoFireFrames;
@@ -88,22 +87,16 @@ public static partial class SamusGrappleMovement
         // distinct type `$10`, so every stable/aimed moonwalk pose naturally takes the
         // no-run origin and flare tables without a pose-number exception.
         bool useRunOffsets = samus.ReadMovementKind(bus) == SamusMovementType.Running;
-        var origin = ReadFiringOrigin(bus, direction, useRunOffsets);
-        int flareXTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningFlareX
-            : SamusGrappleRomData.Firing.DefaultFlareX;
-        int flareYTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningFlareY
-            : SamusGrappleRomData.Firing.DefaultFlareY;
+        var origin = GrappleFiringDefinitions.Origin(direction, useRunOffsets);
+        var flare = ReadFlareOrigin(bus, grapple, direction, useRunOffsets);
         sbyte graphicsYOffset = movingHeld ? SamusGrappleRomData.Firing.DraygonMovingGraphicsYOffset : samus.ReadGraphicsYOffset(bus);
         int physicalYOffset = movingHeld ? SamusGrappleRomData.Firing.DraygonMovingGraphicsYOffset :
-            SamusPoseProjectileOriginDefinitions.ReadYOffset(bus, samus.Pose);
+            SamusPoseProjectileOriginDefinitions.ReadYOffset(samus.Pose);
 
         grapple.OriginXOffset = origin.X;
         grapple.OriginYOffset = unchecked((short)(origin.Y - physicalYOffset));
-        grapple.FlareXOffset = unchecked((short)ReadWord(bus, flareXTable + tableOffset));
-        grapple.FlareYOffset = unchecked((short)(
-            (short)ReadWord(bus, flareYTable + tableOffset) - graphicsYOffset));
+        grapple.FlareXOffset = flare.X;
+        grapple.FlareYOffset = unchecked((short)(flare.Y - graphicsYOffset));
 
         // The endpoint-offset pair is a signed 16.16 displacement from Samus plus the
         // origin table. $9B:C51E clears all four words, not merely their whole halves.
@@ -169,7 +162,8 @@ public static partial class SamusGrappleMovement
         SamusState samus,
         OamBuffer oam,
         ushort layer1X,
-        ushort layer1Y)
+        ushort layer1Y,
+        Assets.ChargeFlareSpriteCatalog? compositions = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
@@ -191,28 +185,28 @@ public static partial class SamusGrappleMovement
         // performs the usual 16-bit DEC/BMI. The first visible frame therefore stores two.
         if (grapple.FlareCounter == 1)
         {
-            grapple.FlareAnimationFrame = 16;
-            grapple.FlareAnimationTimer = 3;
+            grapple.FlareAnimationFrame = ChargeFlareAnimationDefinitions.GrappleInitialFrame;
+            grapple.FlareAnimationTimer = ChargeFlareAnimationDefinitions.GrappleInitialDelay;
         }
 
         grapple.FlareAnimationTimer = unchecked((ushort)(grapple.FlareAnimationTimer - 1));
         if (unchecked((short)grapple.FlareAnimationTimer) < 0)
         {
             grapple.FlareAnimationFrame = unchecked((ushort)(grapple.FlareAnimationFrame + 1));
-            byte delay = bus.ReadByte(
+            byte delay = ChargeFlareAnimationDefinitions.ReadByte(
                 SamusGrappleRomData.Firing.MainFlareAnimationDelays +
                     grapple.FlareAnimationFrame);
-            if (delay == 0xfe)
+            if (delay == ChargeFlareAnimationDefinitions.Rewind)
             {
                 // `$FE,n` is the compact loop command in the shared delay bytecode. The
                 // subtraction applies to the already-incremented frame word and wraps like
                 // 16-bit ADC/SBC; malformed ROM data remains visible instead of clamped.
-                byte rewind = bus.ReadByte(
+                byte rewind = ChargeFlareAnimationDefinitions.ReadByte(
                     SamusGrappleRomData.Firing.MainFlareAnimationDelays +
                     unchecked((ushort)(grapple.FlareAnimationFrame + 1)));
                 grapple.FlareAnimationFrame = unchecked((ushort)(
                     grapple.FlareAnimationFrame - rewind));
-                delay = bus.ReadByte(
+                delay = ChargeFlareAnimationDefinitions.ReadByte(
                     SamusGrappleRomData.Firing.MainFlareAnimationDelays +
                         grapple.FlareAnimationFrame);
             }
@@ -227,12 +221,13 @@ public static partial class SamusGrappleMovement
         if ((screenY & 0xff00) != 0)
             return false;
 
-        int orientationTable = SamusState.IsFacingLeft(bus, samus.Pose)
-            ? SamusGrappleRomData.Firing.LeftFlareSpritemapOffsets
-            : SamusGrappleRomData.Firing.RightFlareSpritemapOffsets;
+        // The first word of both native facing rows is zero. Grapple uses the
+        // shared main flare only; charge-spark direction offsets do not apply.
         ushort tableIndex = unchecked((ushort)(
-            grapple.FlareAnimationFrame + ReadWord(bus, orientationTable)));
-        oam.AddFlareSpritemap(bus, tableIndex, screenX, screenY);
+            grapple.FlareAnimationFrame + Assets.ChargeFlareSpriteDefinitions.MainFlareSelectorOffset));
+        (compositions ?? throw new InvalidOperationException(
+            "Grapple flare requires installed sprite compositions."))
+            .Draw(tableIndex, oam, screenX, screenY);
         return true;
     }
 
@@ -246,7 +241,8 @@ public static partial class SamusGrappleMovement
         SamusState samus,
         ushort controllerInput,
         RoomPlmSystem? plms = null,
-        Func<ushort, ushort, GrappleEnemyCollision>? enemyCollision = null)
+        Func<ushort, ushort, GrappleEnemyCollision>? enemyCollision = null,
+        bool deferConnectionPoseChange = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(level);
@@ -287,14 +283,15 @@ public static partial class SamusGrappleMovement
                 case GrappleEnemyReaction.AttachAndParalyze:
                     grapple.AnchorX = enemy.AnchorX;
                     grapple.AnchorY = enemy.AnchorY;
-                    return ConnectAcceptedFiring(
+                    return ConnectAcceptedFiringCore(
                         bus,
                         samus,
                         grapple,
                         previousXPosition,
                         previousYPosition,
                         validateAnchorBlock: false,
-                        validateAnchorEnemy: true);
+                        validateAnchorEnemy: true,
+                        deferConnectionPoseChange: deferConnectionPoseChange);
 
                 case GrappleEnemyReaction.Cancel:
                     return QueueFiringCancellation(grapple);
@@ -314,6 +311,7 @@ public static partial class SamusGrappleMovement
         // authored per-frame velocity while retaining every intermediate collision point.
         int xSubstep = grapple.ExtensionXVelocity << 6;
         int ySubstep = grapple.ExtensionYVelocity << 6;
+        GrappleBlockReaction finalReaction = default;
         for (int substep = 0; substep < 4; substep++)
         {
             grapple.EndpointXOffsetFixed = unchecked(grapple.EndpointXOffsetFixed + xSubstep);
@@ -326,22 +324,33 @@ public static partial class SamusGrappleMovement
                 grapple.AnchorX,
                 grapple.AnchorY,
                 plms);
-            if (!reaction.Carry)
+            finalReaction = reaction;
+            if (!reaction.Carry || !reaction.Overflow)
                 continue;
-            if (!reaction.Overflow)
-                return QueueFiringCancellation(grapple);
 
             // Carry+overflow is the native connected result. $94:A8DA centers the point in
             // the accepted 16x16 block before bank $9B chooses the swing/locked pose.
             grapple.AnchorX = unchecked((ushort)((grapple.AnchorX & 0xfff0) | 8));
             grapple.AnchorY = unchecked((ushort)((grapple.AnchorY & 0xfff0) | 8));
-            return ConnectAcceptedFiring(
+            return ConnectAcceptedFiringCore(
                 bus,
                 samus,
                 grapple,
                 previousXPosition,
-                previousYPosition);
+                previousYPosition,
+                validateAnchorBlock: true,
+                validateAnchorEnemy: false,
+                deferConnectionPoseChange: deferConnectionPoseChange);
         }
+
+        // `$94:A85B` does not stop when an intermediate probe returns carry without
+        // overflow. It executes all four quarter-velocity probes and returns only the
+        // fourth reaction to `$9B:C703`. At high running speed a thin solid cell can
+        // therefore be sampled and then cleared before the caller decides whether to
+        // cancel. Green Hill Zone's Grapple/Speed Booster gate exploit depends on this
+        // general cartridge ordering; it is not a gate-specific collision exception.
+        if (finalReaction.Carry)
+            return QueueFiringCancellation(grapple);
 
         return new GrappleMovementResult(
             grapple.Phase,
@@ -455,7 +464,8 @@ public static partial class SamusGrappleMovement
         ushort newlyPressedInput,
         ushort nmiFrameCounter = 0,
         Func<ushort, ushort, GrappleEnemyCollision>? enemyCollision = null,
-        RoomPlmSystem? plms = null)
+        RoomPlmSystem? plms = null,
+        bool deferDropPoseChange = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(level);
@@ -481,7 +491,7 @@ public static partial class SamusGrappleMovement
         if (grapple.Phase == GrapplePhase.WallJumping)
             return CompleteGrappleWallJump(bus, level, samus, grapple);
         if (grapple.Phase == GrapplePhase.Dropped)
-            return CompleteDropped(bus, level, samus, grapple, nmiFrameCounter, plms);
+            return CompleteDropped(bus, level, samus, grapple, nmiFrameCounter, plms, deferDropPoseChange);
 
         if (grapple.Phase != GrapplePhase.ConnectedSwinging)
             throw new InvalidOperationException("Connected grapple movement is not active.");
@@ -814,18 +824,27 @@ public static partial class SamusGrappleMovement
         SamusState samus,
         SamusGrappleState grapple,
         ushort nmiFrameCounter,
-        RoomPlmSystem? plms)
+        RoomPlmSystem? plms,
+        bool deferPoseChange)
     {
         byte targetPose = SelectDroppedPose(bus, samus);
         QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Stop);
         SamusBlockCollision.EjectAfterGrapple(bus, level, samus.Kinematics);
-        samus.ApplyGrappleDropTransition(bus, level, targetPose, nmiFrameCounter, plms);
+        // C8C5 clears these words now, but publishes its pose to the transitional
+        // slot. Normal beta movement still runs before that pose is committed.
+        samus.HorizontalSpeed.BaseSpeed = samus.HorizontalSpeed.BaseSubspeed = 0;
+        samus.Kinematics.YSpeed = samus.Kinematics.YSubspeed = 0;
+        bool emptyBeta = samus.ReadMovementKind(bus) == SamusMovementType.Grappling;
+        if (!deferPoseChange)
+            samus.ApplyGrappleDropTransition(bus, level, targetPose, nmiFrameCounter, plms);
         ClearConnectedGrapple(grapple);
         return new GrappleMovementResult(
             GrapplePhase.Inactive,
             Released: false,
             ReleaseQueued: false,
-            Dropped: true);
+            Dropped: true,
+            OwnsMovement: !deferPoseChange || emptyBeta,
+            PendingDropPose: deferPoseChange ? targetPose : null);
     }
 
     private static byte SelectDroppedPose(ISnesAddressSpace bus, SamusState samus)

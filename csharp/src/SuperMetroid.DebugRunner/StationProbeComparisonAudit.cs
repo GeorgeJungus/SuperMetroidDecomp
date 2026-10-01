@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using System.Security.Cryptography;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
@@ -11,7 +12,7 @@ internal static class StationProbeComparisonAudit
         if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(capture))) !=
             "7214D1C1E3ABCB039ABD9EAA3D599908ADF30ED2F68632E0A6D393A67B8793AC")
             throw new InvalidDataException("Use the accepted station-probe v2 capture.");
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         int cases = 0, mismatches = 0;
         foreach (string line in File.ReadLines(capture).Skip(1))
         {
@@ -31,7 +32,7 @@ internal static class StationProbeComparisonAudit
             var samus = new SamusState { Health = 50, MaxHealth = 99, MaxMissiles = 5,
                 XPosition = (ushort)(left ? 117 + gap : 139 - gap), YPosition = 139,
                 Pose = left ? SamusPoseIds.RanIntoWallLeftPose : SamusPoseIds.RanIntoWallRightPose };
-            plms.LoadRoomPopulation(selected, level, streamer, new SnesVram(), RemoteItemFixtureData.PopulationPointer,
+            plms.LoadRoomPopulation(selected, level, streamer, new SnesVram(), RoomPlmPopulationImporter.Read(selected, RemoteItemFixtureData.PopulationPointer),
                 new Bank80SystemState(), areaIndex: AreaId.Crateria, getSamus: () => samus, isAreaTorizoDefeated: () => false);
             // Isolate the access tile created by the real station setup from its other tiles.
             for (int i = 0; i < 256; i++) if (i != 8 * 16 + column) { level.SetForegroundEntry(i, 0); level.SetBehavior(i, 0); }

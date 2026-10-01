@@ -4,7 +4,7 @@ using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Rooms;
 
-/// <summary>Cartridge-backed loader for Landing Site's native BG stream inputs.</summary>
+/// <summary>Installed-asset loader for Landing Site's native BG stream inputs.</summary>
 public static class LandingSiteStreamingData
 {
     private const int WidthInBlocks =
@@ -18,21 +18,28 @@ public static class LandingSiteStreamingData
     /// Decompresses the same three inputs that bank $82 installs in WRAM and constructs the
     /// verified bank-$80 row/column producer over them.
     /// </summary>
-    public static BackgroundTilemapStreamer CreateStreamer(ISnesAddressSpace bus)
+    public static BackgroundTilemapStreamer CreateStreamer(ISnesAddressSpace bus,
+        RoomMetatileCatalog? metatileArt = null,
+        RoomVisualLayoutCatalog? visualLayouts = null)
     {
-        return LoadLevel(bus).CreateBackgroundStreamer(sizeOfBg2: 0);
+        return LoadLevel(bus, metatileArt, visualLayouts).CreateBackgroundStreamer(sizeOfBg2: 0);
     }
 
     /// <summary>
     /// Decompresses Landing Site's unified BG1/BTS/BG2 allocation exactly once so visual
     /// streaming and the forthcoming bank-$94 collision port share identical source data.
     /// </summary>
-    public static RoomLevelData LoadLevel(ISnesAddressSpace bus)
+    public static RoomLevelData LoadLevel(ISnesAddressSpace bus,
+        RoomMetatileCatalog? metatileArt = null,
+        RoomVisualLayoutCatalog? visualLayouts = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
+        if (metatileArt is null || visualLayouts is null)
+            throw new InvalidOperationException("Landing Site requires installed metatile and visual-layout assets.");
 
-        byte[] creDefinitions = DecompressExact(bus, RoomAssetRomData.LandingSite.CreBlockDefinitions);
-        byte[] areaDefinitions = DecompressExact(bus, RoomAssetRomData.LandingSite.AreaBlockDefinitions);
+        byte[] creDefinitions = metatileArt.Cre.Transfer.ToArray();
+        byte[] areaDefinitions = metatileArt.Get(
+            RoomAssetRomData.LandingSite.AreaBlockDefinitions.Address).Transfer.ToArray();
         if (creDefinitions.Length != RoomAssetRomData.GraphicsLayout.CreBlockDefinitionsByteCount)
             throw new InvalidDataException($"CRE block table expanded to ${creDefinitions.Length:X}, expected $800.");
 
@@ -40,7 +47,8 @@ public static class LandingSiteStreamingData
         creDefinitions.CopyTo(combinedDefinitions, 0);
         areaDefinitions.CopyTo(combinedDefinitions, creDefinitions.Length);
 
-        byte[] levelStream = DecompressExact(bus, RoomAssetRomData.LandingSite.LevelData);
+        byte[] levelStream = RoomLevelStreamDefinitions.Get(
+            RoomAssetRomData.LandingSite.LevelData.Address).ToArray();
         if (levelStream.Length < 2)
             throw new InvalidDataException("Landing Site level stream has no layer-size word.");
         int declaredLayerBytes = BinaryPrimitives.ReadUInt16LittleEndian(levelStream);
@@ -79,7 +87,8 @@ public static class LandingSiteStreamingData
             behavior,
             background,
             combinedDefinitions,
-            streamingForegroundAllocation);
+            streamingForegroundAllocation,
+            visualLayout: visualLayouts?.Get(RoomAssetRomData.LandingSite.LevelData.Address));
     }
 
     /// <summary>
@@ -89,33 +98,30 @@ public static class LandingSiteStreamingData
     public static void LoadCharacterGraphics(
         ISnesAddressSpace bus,
         SnesVram vram,
-        LandingSiteEntryState entry)
+        LandingSiteEntryState entry,
+        RoomSkyTilemapCatalog? skyArt = null,
+        RoomCharacterAtlasCatalog? characterArt = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(vram);
         ArgumentNullException.ThrowIfNull(entry);
-        byte[] creTiles = DecompressExact(bus, RoomAssetRomData.LandingSite.CreCharacters);
-        byte[] areaTiles = DecompressExact(bus, RoomAssetRomData.LandingSite.AreaCharacters);
+        if (skyArt is null || characterArt is null)
+            throw new InvalidOperationException("Landing Site requires installed sky and character artwork.");
+        byte[] creTiles = characterArt.Cre.Transfer.ToArray();
+        byte[] areaTiles = characterArt.Get(
+            RoomAssetRomData.LandingSite.AreaCharacters.Address).Transfer.ToArray();
         vram.LoadBytes(RoomAssetRomData.GraphicsLayout.CreCharactersVramByteOffset, creTiles);
         vram.LoadBytes(RoomAssetRomData.GraphicsLayout.AreaCharactersVramByteOffset, areaTiles);
 
         // $82:E9E7's door-dependent library-background command has already been resolved
         // by LandingSiteEntryState. Copy its literal ROM slice to its literal VRAM word;
         // unlike the CRE/area inputs above, scrolling-sky tilemaps are not compressed.
-        var skyTilemap = new byte[entry.SkyByteCount];
-        for (int index = 0; index < skyTilemap.Length; index++)
-            skyTilemap[index] = bus.ReadByte(entry.SkySourceAddress + index);
-        vram.LoadBytes(entry.SkyVramDestination * 2, skyTilemap);
-    }
-
-    private static byte[] DecompressExact(
-        ISnesAddressSpace bus,
-        RoomAssetRomData.BoundedCompressedAsset asset)
-    {
-        var stored = new byte[asset.StoredByteCount];
-        for (int index = 0; index < stored.Length; index++)
-            stored[index] = bus.ReadByte(asset.Address + index);
-        return SmCompression.Decompress(stored);
+        if (!skyArt.TryResolve(entry.SkySourceAddress, entry.SkyByteCount,
+                out ReadOnlyMemory<byte> selected))
+            throw new InvalidDataException(
+                $"Installed scrolling sky does not own transfer " +
+                $"${entry.SkySourceAddress:X6} ({entry.SkyByteCount} bytes).");
+        vram.LoadBytes(entry.SkyVramDestination * 2, selected.Span);
     }
 
     private static ushort[] ReadWords(ReadOnlySpan<byte> bytes)

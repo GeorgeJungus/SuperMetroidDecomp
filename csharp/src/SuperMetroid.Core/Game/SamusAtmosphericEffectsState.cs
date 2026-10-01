@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Game;
@@ -79,7 +80,9 @@ public sealed class SamusAtmosphericEffectsState
         OamBuffer oam,
         ushort cameraX,
         ushort cameraY,
-        ushort fxYPosition)
+        ushort fxYPosition,
+        SamusSpritemapArtworkCatalog? artwork = null,
+        SamusAtmosphericArtworkCatalog? directArtwork = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(oam);
@@ -101,9 +104,11 @@ public sealed class SamusAtmosphericEffectsState
                 // `$90:8A86` reloads using the OLD frame and only then increments the
                 // packed word. That ordering is why a newly created timer-three frame is
                 // visible for two calls before frame one begins.
-                slot.AnimationTimer = ReadFrameTimer(bus, type, frameBeforeTimer);
+                slot.AnimationTimer =
+                    SamusAtmosphericAnimationDefinitions.FrameTimer(type, frameBeforeTimer);
                 slot.FrameAndType = unchecked((ushort)(slot.FrameAndType + 1));
-                if (slot.AnimationFrame >= ReadFrameCount(bus, type))
+                if (slot.AnimationFrame >=
+                    SamusAtmosphericAnimationDefinitions.FrameCount(type))
                 {
                     slot.FrameAndType = 0;
                     continue;
@@ -115,21 +120,22 @@ public sealed class SamusAtmosphericEffectsState
                 // delayed-start marker: reload the current frame's ROM duration and draw it.
                 if (slot.AnimationTimer != 0x8000)
                     continue;
-                slot.AnimationTimer = ReadFrameTimer(bus, type, frameBeforeTimer);
+                slot.AnimationTimer =
+                    SamusAtmosphericAnimationDefinitions.FrameTimer(type, frameBeforeTimer);
             }
 
             switch (type)
             {
                 case 1:
                 case 2:
-                    DrawDirectSmallSprite(bus, oam, slot, type, cameraX, cameraY);
+                    DrawDirectSmallSprite(bus, oam, slot, type, cameraX, cameraY, directArtwork);
                     break;
 
                 case 3:
                     // Diving splash graphics remain pinned to the live water surface even
                     // if room FX moves it while the nine-frame animation is running.
                     slot.YPosition = fxYPosition;
-                    DrawSamusTableSpritemap(bus, oam, slot, 0x018f, cameraX, cameraY);
+                    DrawSamusTableSpritemap(bus, oam, slot, 0x018f, cameraX, cameraY, artwork);
                     break;
 
                 case 4:
@@ -139,17 +145,17 @@ public sealed class SamusAtmosphericEffectsState
                         ? unchecked((ushort)(slot.XPosition - 1))
                         : unchecked((ushort)(slot.XPosition + 1));
                     slot.YPosition = unchecked((ushort)(slot.YPosition - 1));
-                    DrawDirectSmallSprite(bus, oam, slot, type, cameraX, cameraY);
+                    DrawDirectSmallSprite(bus, oam, slot, type, cameraX, cameraY, directArtwork);
                     break;
 
                 case 5:
-                    DrawSamusTableSpritemap(bus, oam, slot, 0x0186, cameraX, cameraY);
+                    DrawSamusTableSpritemap(bus, oam, slot, 0x0186, cameraX, cameraY, artwork);
                     break;
 
                 case 6:
                 case 7:
                     slot.YPosition = unchecked((ushort)(slot.YPosition - 1));
-                    DrawDirectSmallSprite(bus, oam, slot, type, cameraX, cameraY);
+                    DrawDirectSmallSprite(bus, oam, slot, type, cameraX, cameraY, directArtwork);
                     break;
 
                 default:
@@ -166,23 +172,41 @@ public sealed class SamusAtmosphericEffectsState
         SamusAtmosphericEffectSlot slot,
         byte type,
         ushort cameraX,
-        ushort cameraY)
+        ushort cameraY,
+        SamusAtmosphericArtworkCatalog? directArtwork)
     {
         short screenX = unchecked((short)(slot.XPosition - cameraX - 4));
         short screenY = unchecked((short)(slot.YPosition - cameraY - 4));
         if (screenX < 0 || screenX >= 0x0100 || screenY < 0 || screenY >= 0x0100)
             return;
 
-        // `$90:8BFF` is a pointer table. Type two's retail pointer is literally zero; do
-        // not silently alias it to type one if a debugger deliberately creates that slot.
-        ushort attributeList = ReadWord(
-            bus,
-            SamusMovementRomData.Environment.AtmosphericSpriteAttributeListPointers + type * 2);
-        ushort attributes = ReadWord(
-            bus,
-            SamusMovementRomData.Banks.Movement |
-                unchecked((ushort)(attributeList + slot.AnimationFrame * 2)));
+        // Type two's native list pointer is zero. In bank $90 that address mirrors
+        // live WRAM, so it is not an art asset and must retain its mutable read.
+        ushort attributes = type == 2
+            ? ReadTypeTwoWorkRamAttributes(bus, slot.AnimationFrame)
+            : ResolveInstalledAttributes(directArtwork, type, slot.AnimationFrame);
         oam.AddRawSmallSprite(unchecked((ushort)screenX), unchecked((ushort)screenY), attributes);
+    }
+
+    private static ushort ReadTypeTwoWorkRamAttributes(ISnesAddressSpace bus, byte frame)
+    {
+        ISnesMutableMemory memory = bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+            "Atmospheric type two requires mirrored WRAM.");
+        int source = SamusMovementRomData.Banks.Movement | (frame * sizeof(ushort));
+        return (ushort)(memory.ReadWorkRamByte(source) |
+            memory.ReadWorkRamByte(source + 1) << 8);
+    }
+
+    private static ushort ResolveInstalledAttributes(
+        SamusAtmosphericArtworkCatalog? artwork, byte type, byte frame)
+    {
+        if (artwork is null)
+            throw new InvalidOperationException(
+                $"Atmospheric type {type} requires installed small-sprite artwork.");
+        if (!artwork.TryResolve(type, frame, out ushort attributes))
+            throw new InvalidDataException(
+                $"Atmospheric type {type} frame {frame} is outside the installed sprite artwork.");
+        return attributes;
     }
 
     private static void DrawSamusTableSpritemap(
@@ -191,7 +215,8 @@ public sealed class SamusAtmosphericEffectsState
         SamusAtmosphericEffectSlot slot,
         ushort firstSpritemap,
         ushort cameraX,
-        ushort cameraY)
+        ushort cameraY,
+        SamusSpritemapArtworkCatalog? artwork)
     {
         ushort screenX = unchecked((ushort)(slot.XPosition - cameraX));
         ushort screenY = unchecked((ushort)(slot.YPosition - cameraY));
@@ -202,30 +227,14 @@ public sealed class SamusAtmosphericEffectsState
             return;
 
         oam.AddSamusSpritemap(
-            bus,
+            bus as ISnesMutableMemory ?? throw new InvalidOperationException(
+                "Samus atmospheric spritemap requires WRAM."),
             unchecked((ushort)(firstSpritemap + slot.AnimationFrame)),
             screenX,
-            screenY);
+            screenY,
+            artwork ?? throw new InvalidOperationException(
+                "Samus atmospheric spritemap requires installed artwork."));
     }
-
-    private static ushort ReadFrameTimer(ISnesAddressSpace bus, byte type, byte frame)
-    {
-        ushort timerList = ReadWord(
-            bus,
-            SamusMovementRomData.Environment.AtmosphericAnimationTimerListPointers + type * 2);
-        return ReadWord(
-            bus,
-            SamusMovementRomData.Banks.Movement |
-                unchecked((ushort)(timerList + frame * 2)));
-    }
-
-    private static ushort ReadFrameCount(ISnesAddressSpace bus, byte type) =>
-        ReadWord(
-            bus,
-            SamusMovementRomData.Environment.AtmosphericAnimationFrameCounts + type * 2);
-
-    private static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-        unchecked((ushort)(bus.ReadByte(address) | (bus.ReadByte(address + 1) << 8)));
 
     private static void ValidateSlotIndex(int slotIndex)
     {

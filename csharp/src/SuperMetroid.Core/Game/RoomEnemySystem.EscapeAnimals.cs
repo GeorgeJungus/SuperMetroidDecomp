@@ -77,26 +77,7 @@ public sealed partial class RoomEnemySystem
     internal const ushort EscapeEtecoonDefinition = 0xf2d3;
     internal const ushort EscapeDachoraDefinition = 0xf313;
 
-    private const int EscapeAnimalBank = 0xb30000;
     private const ushort EmptyBankB3Spritemap = 0x804d;
-    private const ushort EscapeEtecoonLeftWalkList = 0xe556;
-    private const ushort EscapeEtecoonRightWalkList = 0xe582;
-    private const ushort EscapeEtecoonRightEscapeList = 0xe5ae;
-    private const ushort EscapeEtecoonDelayedEscapeList = 0xe5da;
-    private const ushort EscapeDachoraNormalList = 0xe964;
-
-    private const ushort EscapeEtecoonXPositionTable = 0xe718;
-    private const ushort EscapeEtecoonYPositionTable = 0xe71e;
-    private const ushort EscapeEtecoonPreInstructionTable = 0xe724;
-    private const ushort EscapeEtecoonInstructionTable = 0xe72a;
-    private const ushort EscapeEtecoonSpeedTable = 0xe730;
-
-    private const ushort EscapeEtecoonLavaBranchInstruction = 0xe545;
-    private const ushort EscapeEtecoonAddXInstruction = 0xe610;
-    private const ushort EscapeDachoraLavaBranchInstruction = 0xeaa8;
-    private const ushort EscapeDachoraEventBranchInstruction = 0xeab8;
-    private const ushort EscapeDachoraMoveLeftInstruction = 0xeac9;
-    private const ushort EscapeDachoraMoveRightInstruction = 0xead7;
 
     private const ushort EscapeDachoraPixelsPerCallback = 6;
     private const ushort EscapeAnimalLavaBranchY = 0x00ce;
@@ -149,21 +130,13 @@ public sealed partial class RoomEnemySystem
         slot.Timer = 0;
         slot.PaletteIndex = 0;
 
-        // Parameter 1 is an even byte offset in every retail record (0, 2, 4). The native
-        // C expression shifts right to a word index and then indexes ushort tables, which is
-        // exactly equivalent to clearing a possible low bit before adding the byte offset.
-        // Retaining ROM reads also preserves the cartridge's unchecked behavior for a
-        // debugger-edited parameter instead of imposing a host-only three-value restriction.
-        ushort tableOffset = unchecked((ushort)(slot.Parameter1 & 0xfffe));
-        slot.XPosition = ReadEscapeAnimalWord(EscapeEtecoonXPositionTable, tableOffset);
-        slot.YPosition = ReadEscapeAnimalWord(EscapeEtecoonYPositionTable, tableOffset);
-        state.PreInstruction = (EscapeEtecoonPreInstruction)ReadEscapeAnimalWord(
-            EscapeEtecoonPreInstructionTable,
-            tableOffset);
-        slot.CurrentInstruction = ReadEscapeAnimalWord(
-            EscapeEtecoonInstructionTable,
-            tableOffset);
-        state.HorizontalSpeed = ReadEscapeAnimalWord(EscapeEtecoonSpeedTable, tableOffset);
+        EscapeEtecoonInitialization initialization =
+            EscapeEtecoonDefinitions.Initialization(slot.Parameter1);
+        slot.XPosition = initialization.XPosition;
+        slot.YPosition = initialization.YPosition;
+        state.PreInstruction = initialization.PreInstruction;
+        slot.CurrentInstruction = initialization.InstructionList;
+        state.HorizontalSpeed = initialization.HorizontalSpeed;
     }
 
     /// <summary>Ports <c>EscapeDachora_Init</c> at <c>$B3:EAE5</c>.</summary>
@@ -183,7 +156,8 @@ public sealed partial class RoomEnemySystem
         slot.SpritemapPointer = EmptyBankB3Spritemap;
         slot.InstructionTimer = 1;
         slot.Timer = 0;
-        slot.CurrentInstruction = EscapeDachoraNormalList;
+        slot.CurrentInstruction =
+            EscapeDachoraInstructionProgramDefinitions.RunningAroundLowTide;
     }
 
     /// <summary>Ports <c>EscapeEtecoon_Main</c> and its complete indirect dispatch.</summary>
@@ -206,7 +180,8 @@ public sealed partial class RoomEnemySystem
                 // existing instruction timer intact, so the new list begins on the same
                 // scheduler boundary the SNES would observe.
                 if (HasCrittersEscaped())
-                    slot.CurrentInstruction = EscapeEtecoonDelayedEscapeList;
+                    slot.CurrentInstruction =
+                        EscapeEtecoonInstructionProgramDefinitions.ExpressGratitudeThenEscape;
                 return;
 
             case EscapeEtecoonPreInstruction.WalkAndFall:
@@ -238,10 +213,11 @@ public sealed partial class RoomEnemySystem
             slot.InstructionTimer = 1;
             state.HorizontalSpeed = unchecked((ushort)-state.HorizontalSpeed);
             slot.CurrentInstruction = unchecked((short)state.HorizontalSpeed) < 0
-                ? EscapeEtecoonLeftWalkList
-                : EscapeEtecoonRightWalkList;
+                ? EscapeEtecoonInstructionProgramDefinitions.RunningLeftLowTide
+                : EscapeEtecoonInstructionProgramDefinitions.RunningRightLowTide;
             if (HasCrittersEscaped())
-                slot.CurrentInstruction = EscapeEtecoonRightEscapeList;
+                slot.CurrentInstruction =
+                    EscapeEtecoonInstructionProgramDefinitions.RunningForEscape;
         }
 
         // Enemy_MoveDown is called even after horizontal collision, and its carry result is
@@ -266,7 +242,8 @@ public sealed partial class RoomEnemySystem
             switch (opcode)
             {
                 case EscapeAnimalInstructionCodes.Instruction_CommonB3_Enemy0FB2_InY:
-                    state.PreInstruction = (EscapeEtecoonPreInstruction)ReadEscapeAnimalOperand(cursor);
+                    state.PreInstruction = (EscapeEtecoonPreInstruction)
+                        ReadEscapeAnimalOperand(slot, cursor);
                     cursor = unchecked((ushort)(cursor + 4));
                     return true;
 
@@ -275,15 +252,15 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 2));
                     return true;
 
-                case EscapeEtecoonLavaBranchInstruction:
+                case EscapeAnimalInstructionCodes.Instruction_EtecoonEscape_GotoY_IfAcidPositionLessThanCE:
                     cursor = EscapeAnimalLavaY(samus) >= EscapeAnimalLavaBranchY
                         ? unchecked((ushort)(cursor + 4))
-                        : ReadEscapeAnimalOperand(cursor);
+                        : ReadEscapeAnimalOperand(slot, cursor);
                     return true;
 
-                case EscapeEtecoonAddXInstruction:
+                case EscapeAnimalInstructionCodes.Instruction_EtecoonEscape_XPositionPlusY:
                     slot.XPosition = unchecked((ushort)(
-                        slot.XPosition + ReadEscapeAnimalOperand(cursor)));
+                        slot.XPosition + ReadEscapeAnimalOperand(slot, cursor)));
                     cursor = unchecked((ushort)(cursor + 4));
                     return true;
             }
@@ -292,25 +269,25 @@ public sealed partial class RoomEnemySystem
         {
             switch (opcode)
             {
-                case EscapeDachoraLavaBranchInstruction:
+                case EscapeAnimalInstructionCodes.InstList_DachoraEscape_GotoY_IfAcidLessThanCE:
                     cursor = EscapeAnimalLavaY(samus) >= EscapeAnimalLavaBranchY
                         ? unchecked((ushort)(cursor + 4))
-                        : ReadEscapeAnimalOperand(cursor);
+                        : ReadEscapeAnimalOperand(slot, cursor);
                     return true;
 
-                case EscapeDachoraEventBranchInstruction:
+                case EscapeAnimalInstructionCodes.InstList_DachoraEscape_GotoY_IfCrittersEscaped:
                     cursor = HasCrittersEscaped()
-                        ? ReadEscapeAnimalOperand(cursor)
+                        ? ReadEscapeAnimalOperand(slot, cursor)
                         : unchecked((ushort)(cursor + 4));
                     return true;
 
-                case EscapeDachoraMoveLeftInstruction:
+                case EscapeAnimalInstructionCodes.Instruction_DachoraEscape_XPositionMinus6:
                     slot.XPosition = unchecked((ushort)(
                         slot.XPosition - EscapeDachoraPixelsPerCallback));
                     cursor = unchecked((ushort)(cursor + 2));
                     return true;
 
-                case EscapeDachoraMoveRightInstruction:
+                case EscapeAnimalInstructionCodes.Instruction_DachoraEscape_XPositionPlus6:
                     slot.XPosition = unchecked((ushort)(
                         slot.XPosition + EscapeDachoraPixelsPerCallback));
                     cursor = unchecked((ushort)(cursor + 2));
@@ -326,11 +303,10 @@ public sealed partial class RoomEnemySystem
     private static ushort EscapeAnimalLavaY(SamusState? samus) =>
         samus?.LiquidPhysics.LavaAcidYPosition ?? ushort.MaxValue;
 
-    private ushort ReadEscapeAnimalOperand(ushort instructionCursor) =>
-        ReadEscapeAnimalWord(unchecked((ushort)(instructionCursor + 2)), 0);
-
-    private ushort ReadEscapeAnimalWord(ushort basePointer, ushort byteOffset) =>
-        ReadWord(_bus!, EscapeAnimalBank | unchecked((ushort)(basePointer + byteOffset)));
+    private ushort ReadEscapeAnimalOperand(RoomEnemySlot slot, ushort instructionCursor) =>
+        ReadEnemyInstructionMechanicsWord(
+            slot,
+            unchecked((ushort)(instructionCursor + 2)));
 
     private static void AddEscapeAnimalX(RoomEnemySlot slot, int displacement)
     {

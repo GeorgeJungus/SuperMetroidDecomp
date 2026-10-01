@@ -10,8 +10,8 @@ internal static partial class Program
     /// </summary>
     static void VerifyPostCeresGunshipLanding()
     {
-        const ushort topDefinition = 0xd000;
-        const ushort bottomDefinition = 0xd040;
+        const ushort topDefinition = GunshipEnemyDefinitions.Top;
+        const ushort bottomDefinition = GunshipEnemyDefinitions.BottomEntrance;
         const ushort populationPointer = 0x9200;
         const ushort tilesetPointer = 0x9200;
 
@@ -50,22 +50,18 @@ internal static partial class Program
         WriteWord(bus, 0xa00000 | (bottomDefinition + 18), 0xa6d2);
         WriteWord(bus, 0xa00000 | (bottomDefinition + 24), 0x804c);
 
-        // The exact gunship lists are animation owners, not phase timers. Small looping
-        // fixture maps keep ProcessInstructions alive while the main-AI assertions below
-        // prove that opening/closing selects the cartridge's $A5BE/$A5EE entry addresses.
-        foreach (ushort list in new ushort[] { 0xa616, 0xa61c, 0xa60e, 0xa5be, 0xa5ee })
+        // Gunship control words are compiled engine data. This synthetic address space
+        // supplies only the interleaved spritemap operands that remain presentation-owned.
+        for (int index = 0;
+             index < GunshipInstructionProgramDefinitions.PresentationWordCount;
+             index++)
         {
-            WriteWord(bus, 0xa20000 | list, 1);
-            WriteWord(bus, (0xa20000 | list) + 2, 0xa700);
-            WriteWord(bus, (0xa20000 | list) + 4, 0x80ed);
-            WriteWord(bus, (0xa20000 | list) + 6, list);
+            WriteWord(
+                bus,
+                0xa20000 |
+                    GunshipInstructionProgramDefinitions.PresentationWordAddress(index),
+                0xa700);
         }
-
-        // A signed bounce table makes both positive and negative rigid translations
-        // observable and has a zero sum, so the post-bounce top returns to Y=$045F.
-        short[] bounce = [3, 3, 2, 2, 1, 1, 0, -1, -2, -3, -3, -2, -1, 0, 0, 0, 0];
-        for (int index = 0; index < bounce.Length; index++)
-            WriteWord(bus, 0xa2a622 + index * 2, unchecked((ushort)bounce[index]));
 
         // Function 17 uploads five consecutive $400-byte dust-cloud chunks from bank $94.
         for (int index = 0; index < 5; index++)
@@ -73,12 +69,6 @@ internal static partial class Program
             WriteWord(bus, 0xa2ac07 + index * 2, unchecked((ushort)(0x8000 + index * 0x0400)));
             WriteWord(bus, 0xa2ac11 + index * 2, unchecked((ushort)(0x7600 + index * 0x0200)));
         }
-
-        // Bobbing begins only after the bounce. Durations and signed deltas are interleaved
-        // bytes at the native odd address, so seed all four records explicitly.
-        byte[] bob = [2, 1, 2, 0xff, 2, 1, 2, 0xff];
-        for (int index = 0; index < bob.Length; index++)
-            bus.WriteByte(0xa2a7cf + index, bob[index]);
 
         WriteWord(bus, 0xb40000 | tilesetPointer, 0xffff);
         int population = 0xa10000 | populationPointer;
@@ -99,7 +89,7 @@ internal static partial class Program
         };
         var enemies = new RoomEnemySystem();
         enemies.Load(
-            bus,
+            new GunshipMotionDefinitionReadGuard(bus),
             populationPointer,
             tilesetPointer,
             vram,
@@ -157,13 +147,19 @@ internal static partial class Program
             {
                 // EnemyMain installs $A5BE, then this same slot's ordinary instruction
                 // phase consumes its first four-byte timed frame before StepFrame returns.
-                AssertEqual(0xa5c2, pad.CurrentInstruction,
+                AssertEqual(
+                    unchecked((ushort)(
+                        GunshipInstructionProgramDefinitions.EntrancePadOpening + 4)),
+                    pad.CurrentInstruction,
                     "bounce completion advances the cartridge pad-open list once");
             }
             observedPadClose |= enemies.LastGunshipEvent == GunshipFrameEvent.LandingPadClosed;
             if (enemies.LastGunshipEvent == GunshipFrameEvent.LandingPadClosed)
             {
-                AssertEqual(0xa5f2, pad.CurrentInstruction,
+                AssertEqual(
+                    unchecked((ushort)(
+                        GunshipInstructionProgramDefinitions.EntrancePadClosing + 4)),
+                    pad.CurrentInstruction,
                     "Samus lift advances the cartridge pad-close list once");
             }
         }

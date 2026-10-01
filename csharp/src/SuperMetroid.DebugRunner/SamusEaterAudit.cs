@@ -12,14 +12,14 @@ internal static class SamusEaterAudit
     public static int Run(string rom, string? captureDirectory = null)
     {
         if (captureDirectory is not null) Directory.CreateDirectory(captureDirectory);
-        var bus = SuperMetroidAddressSpace.LoadRetailRom(rom);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(rom);
         VerifyAdmission(bus);
         VerifyCeilingSequence(bus);
         var runtime = new SuperMetroidRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
-        runtime.VramWrites.DrainTo(runtime.Vram, bus);
+        runtime.VramWrites.DrainTo(runtime.Vram, ReferenceMutableMemory.From(bus));
         runtime.LoadCartridgeRoomForDebug(MawFloorContactData.Room, 256, 0);
         var samus = runtime.Samus!;
         samus.Pose = SamusPoseIds.FacingRightNormalPose;

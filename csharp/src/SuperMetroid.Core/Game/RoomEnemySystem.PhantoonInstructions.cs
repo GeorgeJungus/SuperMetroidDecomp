@@ -17,9 +17,9 @@ public sealed partial class RoomEnemySystem
         switch (function)
         {
             case PhantoonInstructionCodes.PlayPhantoonMaterializationSFX:
-                state.LastMaterializationSound = ReadWord(
-                    _bus!,
-                    0xa7cded + state.MaterializationSoundIndex * 2);
+                state.LastMaterializationSound =
+                    PhantoonSoundDefinitions.MaterializationSound(
+                        state.MaterializationSoundIndex);
                 state.MaterializationSoundIndex++;
                 if (state.MaterializationSoundIndex >= 3)
                     state.MaterializationSoundIndex = 0;
@@ -52,12 +52,12 @@ public sealed partial class RoomEnemySystem
         state.Tentacles!.VariableA = 0;
         RoomEnemySlot body = state.Body;
         body.InstructionTimer = 1;
-        body.CurrentInstruction = PhantoonInstructionLists.EyeHitboxBody;
+        body.CurrentInstruction = PhantoonInstructionProgramDefinitions.EyeHitboxBody;
         body.Properties = body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
         body.VariableE = PhantoonTimerDefinitions.VulnerableWindow[_nextRandom!() & 7];
         body.VariableF = (ushort)PhantoonAiFunction.EyeTracksSamus;
         state.Eye!.InstructionTimer = 1;
-        state.Eye.CurrentInstruction = PhantoonInstructionLists.EyeCentered;
+        state.Eye.CurrentInstruction = PhantoonInstructionProgramDefinitions.EyeballCentered;
     }
 
     private void PickPhantoonSecondRoundPattern(

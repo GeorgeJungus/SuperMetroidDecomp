@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 
 using SuperMetroid.Core.Rooms;
@@ -13,13 +14,11 @@ public sealed partial class RoomEnemySystem
 {
     private const ushort MotherBrainBodyDefinition = 0xec7f;
     private const ushort MotherBrainHeadDefinition = 0xec3f;
-    private const ushort MotherBrainFallingTubeDefinition = 0xecff;
+    private const ushort MotherBrainFallingTubeDefinition =
+        EnemyDefinitionPointers.MotherBrainFallingTube;
     private const ushort MotherBrainBlankBg2Tile = 0x0338;
     private const ushort MotherBrainBg2VramBase = 0x4800;
     private const int MotherBrainBg2WordCount = 0x0800;
-    private const int MotherBrainGlassShardPalette = 0xa99514;
-    private const int MotherBrainTubeProjectilePalette = 0xa994f4;
-    private const ushort MotherBrainInitialDummyInstruction = 0x9c13;
     private const ushort MotherBrainInitialHeadInstruction = 0x9c21;
 
     private MotherBrainEnemyState? _motherBrain;
@@ -27,6 +26,10 @@ public sealed partial class RoomEnemySystem
 
     /// <summary>The typed multipart encounter while Mother Brain's retail population is loaded.</summary>
     public MotherBrainEnemyState? MotherBrain => _motherBrain;
+
+    private RoomCharacterAtlas MotherBrainCorpseArtwork =>
+        TileArtwork?.MotherBrainCorpse ?? throw new InvalidDataException(
+            "Installed enemy artwork is missing mother-brain-corpse-tiles.png.");
 
     private static bool IsMotherBrainDefinition(ushort definition) =>
         definition is MotherBrainBodyDefinition or MotherBrainHeadDefinition;
@@ -49,7 +52,7 @@ public sealed partial class RoomEnemySystem
         Array.Fill(clearedTilemap, MotherBrainBlankBg2Tile);
         _vram!.ExecuteWordTransfer(clearedTilemap, MotherBrainBg2VramBase, wordIncrement: 1);
 
-        body.CurrentInstruction = MotherBrainInitialDummyInstruction;
+        body.CurrentInstruction = MotherBrainBodyInstructionProgramDefinitions.InitialDummy;
         body.InstructionTimer = 1;
         body.VramTilesIndex = 0;
         body.Properties = body.Properties.With(
@@ -61,16 +64,7 @@ public sealed partial class RoomEnemySystem
         // Both source labels include transparent color zero. `$A9:86B3/$86C0` deliberately
         // begin at +2 and copy only colors 1..15 into the otherwise unrelated room palette
         // ranges used by glass shards and tube projectiles.
-        _cgram!.LoadFromBus(
-            _bus!,
-            MotherBrainGlassShardPalette,
-            colorCount: 15,
-            destinationIndex: 0x0162 / 2);
-        _cgram.LoadFromBus(
-            _bus!,
-            MotherBrainTubeProjectilePalette,
-            colorCount: 15,
-            destinationIndex: 0x01e2 / 2);
+        LoadMotherBrainRoomEntryColors();
 
         _motherBrain = new MotherBrainEnemyState(body)
         {
@@ -84,6 +78,13 @@ public sealed partial class RoomEnemySystem
         };
         _motherBrain.RecordInitialTurretRequests();
         SpawnMotherBrainInitialTurrets();
+    }
+
+    private void LoadMotherBrainRoomEntryColors()
+    {
+        (MotherBrainRoomColors ?? throw new InvalidOperationException(
+            "Mother Brain room requires installed color artwork."))
+            .ApplyRoomEntry(_cgram!);
     }
 
     /// <summary>Ports <c>InitAI_MotherBrainHead</c> at <c>$A9:8705</c>.</summary>
@@ -100,7 +101,7 @@ public sealed partial class RoomEnemySystem
         // The cartridge seeds the complete future corpse effect during room load, not when
         // Mother Brain dies. Keeping this eager call preserves the exact WRAM state visible
         // throughout every earlier phase and prevents the death sequence from inventing it.
-        state.CorpseRotting.Initialize(_bus!);
+        state.CorpseRotting.Initialize(_bus!, MotherBrainCorpseArtwork);
 
         head.Health = 0x0bb8;
         head.CurrentInstruction = MotherBrainInitialHeadInstruction;
@@ -417,9 +418,9 @@ public sealed partial class RoomEnemySystem
         if (unchecked((short)screenY) < 0)
             return;
 
-        oam.AddEnemySpritemap(
-            _bus!,
-            bank: 0xa9,
+        DrawEnemySpritemap(
+            oam,
+            MotherBrainVisualDefinitions.Bank,
             spritemapPointer,
             unchecked((ushort)(worldX - cameraX)),
             screenY,
@@ -446,7 +447,7 @@ public sealed partial class RoomEnemySystem
         return (MotherBrainShakeXOffsets[index], MotherBrainShakeYOffsets[index]);
     }
 
-    private void StepMotherBrainNeck(MotherBrainEnemyState state, SamusState samus)
+    private static void StepMotherBrainNeck(MotherBrainEnemyState state, SamusState samus)
     {
         if (state.NeckMovementEnabled)
         {
@@ -469,7 +470,6 @@ public sealed partial class RoomEnemySystem
         }
 
         MotherBrainNeckGeometry geometry = MotherBrainNeckKinematics.CalculateGeometry(
-            _bus!,
             state.Body.XPosition,
             state.Body.YPosition,
             state.LowerNeckAngle,
@@ -499,16 +499,14 @@ public sealed partial class RoomEnemySystem
         switch (instruction)
         {
             case MotherBrainInstructionCodes.Instruction_MotherBrain_GotoX:
-                cursor = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                cursor = ReadEnemyInstructionMechanicsWord(
+                    slot, unchecked((ushort)(cursor + 2)));
                 return true;
 
             case MotherBrainInstructionCodes.Instruction_MotherBrainHead_EnableNeckMovement_GotoX:
                 RequireCompleteMotherBrainState(slot).NeckMovementEnabled = true;
-                cursor = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                cursor = ReadEnemyInstructionMechanicsWord(
+                    slot, unchecked((ushort)(cursor + 2)));
                 return true;
 
             // `$95B6-$95F2` are the six posture-transition displacements. Each command
@@ -645,18 +643,16 @@ public sealed partial class RoomEnemySystem
             case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueSoundX_Lib2_Max6:
             {
                 MotherBrainEnemyState state = RequireCompleteMotherBrainState(slot);
-                state.LastSoundEffect = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                state.LastSoundEffect = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                    unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
             }
             case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueSoundX_Lib3_Max6:
             {
                 MotherBrainEnemyState state = RequireCompleteMotherBrainState(slot);
-                state.LastSoundEffectLibrary3 = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                state.LastSoundEffectLibrary3 = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                    unchecked((ushort)(cursor + 2)));
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;
             }
@@ -675,15 +671,15 @@ public sealed partial class RoomEnemySystem
             case MotherBrainInstructionCodes.Instruction_MotherBrainBody_SpawnDustCloudExplosionProj:
             {
                 MotherBrainEnemyState state = RequireCompleteMotherBrainState(slot);
-                short xOffset = unchecked((short)ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2))));
-                short yOffset = unchecked((short)ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 4))));
-                ushort animationIndex = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 6)));
+                short xOffset = unchecked((short)
+                    MotherBrainHandBeamBodyInstructionDefinitions.ReadMechanicsWord(
+                        unchecked((ushort)(cursor + 2))));
+                short yOffset = unchecked((short)
+                    MotherBrainHandBeamBodyInstructionDefinitions.ReadMechanicsWord(
+                        unchecked((ushort)(cursor + 4))));
+                ushort animationIndex =
+                    MotherBrainHandBeamBodyInstructionDefinitions.ReadMechanicsWord(
+                        unchecked((ushort)(cursor + 6)));
                 SpawnRoomGraphicsDustExplosion(
                     unchecked((ushort)(state.Body.XPosition + xOffset)),
                     unchecked((ushort)(state.Body.YPosition + yOffset)),
@@ -786,9 +782,8 @@ public sealed partial class RoomEnemySystem
             case MotherBrainInstructionCodes.Instruction_MotherBrainHead_SpawnBombProjectileWithParamX:
             {
                 MotherBrainEnemyState state = RequireCompleteMotherBrainState(slot);
-                ushort afterburnCount = ReadWord(
-                    _bus!,
-                    (slot.Definition.Bank << 16) | unchecked((ushort)(cursor + 2)));
+                ushort afterburnCount = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
+                    unchecked((ushort)(cursor + 2)));
                 SpawnMotherBrainBomb(state, afterburnCount);
                 cursor = unchecked((ushort)(cursor + 4));
                 return true;

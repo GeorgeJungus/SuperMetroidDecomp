@@ -19,6 +19,10 @@ internal static partial class Program
         VerifyManagedSpcUsesAddressedFirCoefficients();
         VerifyManagedSpcSoundOwnershipPreservesPhase();
         VerifyBrrLoopExtractionRetainsPredictorHistory();
+        VerifyEditableAudioInstruments();
+        VerifyPersistentAudioOverrides();
+        VerifyEditableSoundEffectPrograms();
+        VerifyEditableMusicPrograms();
     }
 
     private static void VerifyManagedDspUsesLiveSourceAtLoop()
@@ -327,6 +331,7 @@ internal static partial class Program
                 AudioAssetManifest.CurrentFormatVersion,
                 [],
                 [original],
+                [],
                 [],
                 []);
             File.WriteAllText(

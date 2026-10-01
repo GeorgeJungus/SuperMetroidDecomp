@@ -235,6 +235,27 @@ public static partial class SamusGrappleMovement
         bool validateAnchorBlock = true,
         bool validateAnchorEnemy = false)
     {
+        return ConnectAcceptedFiringCore(
+            bus,
+            samus,
+            grapple,
+            previousXPosition,
+            previousYPosition,
+            validateAnchorBlock,
+            validateAnchorEnemy,
+            deferConnectionPoseChange: false);
+    }
+
+    private static GrappleMovementResult ConnectAcceptedFiringCore(
+        ISnesAddressSpace bus,
+        SamusState samus,
+        SamusGrappleState grapple,
+        ushort previousXPosition,
+        ushort previousYPosition,
+        bool validateAnchorBlock,
+        bool validateAnchorEnemy,
+        bool deferConnectionPoseChange)
+    {
         QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Attach);
         // $9B:B98C bypasses ordinary connection pose/position setup while Draygon owns
         // Samus. Only the beam locks; the enemy continues to place the held body.
@@ -259,7 +280,7 @@ public static partial class SamusGrappleMovement
                 ? SamusGrappleRomData.Connections.CrouchingTable
                 : SamusGrappleRomData.Connections.DefaultTable;
         int recordAddress = connectionTable + grapple.FireDirection * 4;
-        var connection = ReadConnectionRecord(bus, recordAddress);
+        var connection = GrappleConnectionDefinitions.ResolveConnection(recordAddress);
         ushort nextFunction = connection.Function;
         ushort handler = connection.Handler;
 
@@ -323,47 +344,9 @@ public static partial class SamusGrappleMovement
             grapple.RopeLength);
         grapple.RopeStartX = ropeStart.X;
         grapple.RopeStartY = ropeStart.Y;
-
-        samus.Pose = pose;
-        samus.RefreshCollisionRadii(bus);
-        samus.InitializeAnimation(bus, initialFrame: 0);
-
-        if (swinging)
-        {
-            // Special pose command 9 runs $9B:BD95. Swinging copies Start into Flare, then
-            // chooses the angle-authored animation frame and body offsets.
-            grapple.Phase = GrapplePhase.ConnectedSwinging;
-            PositionSamusFromPendulum(bus, samus, grapple);
-        }
-        else
-        {
-            // Special pose command 10 runs $9B:BEEB. The locked body is positioned from
-            // Start minus the raw NO-RUN origin table, then Flare is independently rebuilt
-            // from the raw no-run flare table. Graphics-Y correction does not participate.
-            int tableOffset = grapple.FireDirection * 2;
-            var origin = ReadFiringOrigin(bus, grapple.FireDirection, running: false);
-            short flareX = unchecked((short)ReadWord(
-                bus,
-                SamusGrappleRomData.Firing.DefaultFlareX + tableOffset));
-            short flareY = unchecked((short)ReadWord(
-                bus,
-                SamusGrappleRomData.Firing.DefaultFlareY + tableOffset));
-            samus.XPosition = unchecked((ushort)(grapple.RopeStartX - origin.X));
-            samus.YPosition = unchecked((ushort)(grapple.RopeStartY - origin.Y));
-            grapple.BeamStartX = unchecked((ushort)(samus.XPosition + flareX));
-            grapple.BeamStartY = unchecked((ushort)(samus.YPosition + flareY));
-            grapple.Phase = GrapplePhase.ConnectedLocked;
-        }
-
-        // $91:EF53 is shared by connection commands 9 and 10. Speed-booster bookkeeping
-        // has no host field yet, but every modeled speed word cleared there is reset here.
-        // AccelerationMode is deliberately retained: the native common tail does not write it.
-        samus.HorizontalSpeed.BaseSpeed = 0;
-        samus.HorizontalSpeed.BaseSubspeed = 0;
-        samus.HorizontalSpeed.ExtraRunSpeed = 0;
-        samus.HorizontalSpeed.ExtraRunSubspeed = 0;
-        samus.Kinematics.YSpeed = 0;
-        samus.Kinematics.YSubspeed = 0;
+        grapple.Phase = swinging
+            ? GrapplePhase.ConnectedSwinging
+            : GrapplePhase.ConnectedLocked;
 
         // Block and enemy acquisition share the same connection/pose machinery, but their
         // following-frame validators have different owners. Keep those origins mutually
@@ -385,8 +368,33 @@ public static partial class SamusGrappleMovement
         // both block and enemy connections, never for an arbitrary restored swing state.
         grapple.RopeLengthDelta = SamusGrappleRomData.Physics.InitialConnectionRetraction;
 
-        ushort cameraPreviousX = ClampPreviousPosition(samus.XPosition, previousXPosition);
-        ushort cameraPreviousY = ClampPreviousPosition(samus.YPosition, previousYPosition);
+        if (deferConnectionPoseChange)
+        {
+            // `$9B:BA61/$BA9B` publish special prospective command 9/10. They do not
+            // execute `$91:EF4F/$EF53` inline. A super-special command can therefore keep
+            // the old pose and every speed word while the Grapple function remains live.
+            return new GrappleMovementResult(
+                grapple.Phase,
+                Released: false,
+                ReleaseQueued: false,
+                Connected: true,
+                OwnsMovement: false,
+                LockedInPlace: !swinging,
+                PendingConnection: new GrapplePendingConnection(
+                    pose,
+                    swinging,
+                    previousXPosition,
+                    previousYPosition));
+        }
+
+        (ushort cameraPreviousX, ushort cameraPreviousY) = ApplyPendingConnectionPose(
+            bus,
+            samus,
+            new GrapplePendingConnection(
+                pose,
+                swinging,
+                previousXPosition,
+                previousYPosition));
         return new GrappleMovementResult(
             grapple.Phase,
             Released: false,
@@ -396,6 +404,59 @@ public static partial class SamusGrappleMovement
             LockedInPlace: !swinging,
             CameraPreviousX: cameraPreviousX,
             CameraPreviousY: cameraPreviousY);
+    }
+
+    /// <summary>
+    /// Applies bank $91's accepted Grapple special-pose command after the frame's
+    /// super-special transition owners have declined it.
+    /// </summary>
+    internal static (ushort CameraPreviousX, ushort CameraPreviousY) ApplyPendingConnectionPose(
+        ISnesAddressSpace bus,
+        SamusState samus,
+        GrapplePendingConnection pending)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        ArgumentNullException.ThrowIfNull(samus);
+        SamusGrappleState grapple = samus.Grapple;
+
+        samus.Pose = pending.Pose;
+        samus.RefreshCollisionRadii(bus);
+        samus.InitializeAnimation(bus, initialFrame: 0);
+
+        if (pending.Swinging)
+        {
+            // Special pose command 9 runs $9B:BD95. Swinging copies Start into Flare, then
+            // chooses the angle-authored animation frame and body offsets.
+            grapple.Phase = GrapplePhase.ConnectedSwinging;
+            PositionSamusFromPendulum(bus, samus, grapple);
+        }
+        else
+        {
+            // Special pose command 10 runs $9B:BEEB. The locked body is positioned from
+            // Start minus the raw NO-RUN origin table, then Flare is independently rebuilt
+            // from the raw no-run flare table. Graphics-Y correction does not participate.
+            var origin = GrappleFiringDefinitions.Origin(grapple.FireDirection, running: false);
+            var flare = ReadFlareOrigin(bus, grapple, grapple.FireDirection, running: false);
+            samus.XPosition = unchecked((ushort)(grapple.RopeStartX - origin.X));
+            samus.YPosition = unchecked((ushort)(grapple.RopeStartY - origin.Y));
+            grapple.BeamStartX = unchecked((ushort)(samus.XPosition + flare.X));
+            grapple.BeamStartY = unchecked((ushort)(samus.YPosition + flare.Y));
+            grapple.Phase = GrapplePhase.ConnectedLocked;
+        }
+
+        // $91:EF53 is shared by connection commands 9 and 10. Speed-booster bookkeeping
+        // has no host field yet, but every modeled speed word cleared there is reset here.
+        // AccelerationMode is deliberately retained: the native common tail does not write it.
+        samus.HorizontalSpeed.BaseSpeed = 0;
+        samus.HorizontalSpeed.BaseSubspeed = 0;
+        samus.HorizontalSpeed.ExtraRunSpeed = 0;
+        samus.HorizontalSpeed.ExtraRunSubspeed = 0;
+        samus.Kinematics.YSpeed = 0;
+        samus.Kinematics.YSubspeed = 0;
+
+        return (
+            ClampPreviousPosition(samus.XPosition, pending.PreviousX),
+            ClampPreviousPosition(samus.YPosition, pending.PreviousY));
     }
 
     /// <summary>
@@ -446,7 +507,7 @@ public static partial class SamusGrappleMovement
         grapple.FlareCounter = 1;
         grapple.FlareAnimationFrame = 0;
         grapple.FlareAnimationTimer = 0;
-        grapple.PointAnimationTimer = 5;
+        grapple.PointAnimationTimer = GrapplePointAnimationDefinitions.Delay;
         grapple.PointAnimationFrame = 0;
         // GrappleFunc_AF87 at $94:AF87 seeds sixteen independent segment instruction
         // slots. Slot 15 starts on tile $24, slot 14 on $23, slot 13 on $22, slot 12 on
@@ -465,17 +526,11 @@ public static partial class SamusGrappleMovement
         SamusState samus,
         SamusGrappleState grapple)
     {
-        int tableOffset = grapple.FireDirection * 2;
         bool useRunOffsets = samus.ReadMovementKind(bus) == SamusMovementType.Running;
-        var origin = ReadFiringOrigin(bus, grapple.FireDirection, useRunOffsets);
-        int flareXTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningFlareX
-            : SamusGrappleRomData.Firing.DefaultFlareX;
-        int flareYTable = useRunOffsets
-            ? SamusGrappleRomData.Firing.RunningFlareY
-            : SamusGrappleRomData.Firing.DefaultFlareY;
+        var origin = GrappleFiringDefinitions.Origin(grapple.FireDirection, useRunOffsets);
+        var flare = ReadFlareOrigin(bus, grapple, grapple.FireDirection, useRunOffsets);
         sbyte graphicsYOffset = samus.ReadGraphicsYOffset(bus);
-        byte physicalYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(bus, samus.Pose);
+        byte physicalYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(samus.Pose);
 
         // Recompute from the final pose/position, not cached launch offsets. Physical
         // Start and presentation Flare remain separate coordinate pairs.
@@ -484,32 +539,18 @@ public static partial class SamusGrappleMovement
         grapple.RopeStartY = unchecked((ushort)(
             samus.YPosition + origin.Y - physicalYOffset));
         grapple.BeamStartX = unchecked((ushort)(
-            samus.XPosition + (short)ReadWord(bus, flareXTable + tableOffset)));
+            samus.XPosition + flare.X));
         grapple.BeamStartY = unchecked((ushort)(
-            samus.YPosition + (short)ReadWord(bus, flareYTable + tableOffset) -
+            samus.YPosition + flare.Y -
             graphicsYOffset));
     }
 
-    private static (short X, short Y) ReadFiringOrigin(ISnesAddressSpace bus, byte direction, bool running)
+    private static (short X, short Y) ReadFlareOrigin(ISnesAddressSpace bus, SamusGrappleState grapple, byte direction, bool running)
     {
-        if (GrappleFiringDefinitions.TryGetOrigin(direction, running, out var origin))
-            return origin;
-
-        // A restored out-of-domain direction previously indexed adjacent ROM data.
-        // Preserve that fallback; compiling authored mechanics is not a new clamp.
-        int xTable = running ? SamusGrappleRomData.Firing.RunningOriginX : SamusGrappleRomData.Firing.DefaultOriginX;
-        int yTable = running ? SamusGrappleRomData.Firing.RunningOriginY : SamusGrappleRomData.Firing.DefaultOriginY;
-        return (unchecked((short)ReadWord(bus, xTable + direction * 2)),
-            unchecked((short)ReadWord(bus, yTable + direction * 2)));
-    }
-
-    private static (ushort Function, ushort Handler) ReadConnectionRecord(ISnesAddressSpace bus, int address)
-    {
-        if (GrappleConnectionDefinitions.TryResolveConnection(address, out var connection))
-            return connection;
-        // Address selection occurs before classification so native cross-table indexes
-        // remain intact. Non-catalog and unaligned records keep their original reader.
-        return (ReadWord(bus, address), ReadWord(bus, address + 2));
+        var offset = (grapple.FlarePlacement ?? throw new InvalidOperationException(
+            "Grapple flare requires installed placement definitions."))
+            .Resolve(running, direction);
+        return (offset.X, offset.Y);
     }
 
 }
