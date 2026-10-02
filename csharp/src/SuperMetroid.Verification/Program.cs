@@ -26,6 +26,16 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--phantoon-flame-sound"])
+{
+    VerifyPhantoonFlameSound();
+    return 0;
+}
+if (args is ["--evir-death-frame"])
+{
+    VerifyEvirDeathFrame();
+    return 0;
+}
 if (args is ["--recharge-station-admission"])
 {
     VerifyRechargeStationAdmission();
