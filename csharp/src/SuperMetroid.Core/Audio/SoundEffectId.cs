@@ -52,6 +52,9 @@ public readonly record struct SoundEffectId
 /// <summary>Named, proven sound sequences in cartridge SFX library one.</summary>
 public static class SoundEffectLibrary1Sounds
 {
+    /// <summary>$A0:A7CB / $A7:B0EB: library-one $3D, a shot absorbed without damage.</summary>
+    public static readonly SoundEffectId DudShot = new(SoundEffectLibrary.Library1, 0x3d); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
     /// <summary>$91:F624, SamusFunc_F468_SpinJump: library-one $31, initial ordinary spin.</summary>
     public static readonly SoundEffectId SpinJump = new(SoundEffectLibrary.Library1, 0x31); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
@@ -141,6 +144,9 @@ public static class SoundEffectLibrary2Sounds
 /// <summary>Named, proven sound sequences in cartridge SFX library three.</summary>
 public static class SoundEffectLibrary3Sounds
 {
+    /// <summary>$A9:CBFF-CC02 queues library-three $19 with Max6 when the Baby Metroid takes its fatal blow.</summary>
+    public static readonly SoundEffectId BabyMetroidDeathCry = new(SoundEffectLibrary.Library3, 0x19); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
     /// <summary>$91:F076 queues library-three $04 for a landing with whole Y speed at least five.</summary>
     public static readonly SoundEffectId HardLanding = new(SoundEffectLibrary.Library3, 0x04); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
@@ -161,7 +167,9 @@ public static class SoundEffectLibrary3Sounds
     public static readonly SoundEffectId EnemyFreeze = new(SoundEffectLibrary.Library3, 0x0a); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
     /// <summary>$90:85A6 queues library-three $03 when Speed Booster reaches stage four.</summary>
     public static readonly SoundEffectId SpeedBoosterEcho = new(SoundEffectLibrary.Library3, 0x03); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
-    /// <summary>$A2:AB58 queues library-three $14 as the ship's entrance pad opens.</summary>
+    /// <summary>$90:F5A1-F5A4 queues library-three $25 to end an armed Speed Booster echo after boosting stops.</summary>
+    public static readonly SoundEffectId StopSpeedBoosterEcho = new(SoundEffectLibrary.Library3, 0x25); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+    /// <summary>$A2:AA47/AB58 queue library-three $14 as the ship's pad opens for entry/exit.</summary>
     public static readonly SoundEffectId GunshipEntrancePad = new(SoundEffectLibrary.Library3, 0x14); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
     /// <summary>$A2:AB9D queues library-three $15 as the ship's entrance pad closes after exit.</summary>
     public static readonly SoundEffectId GunshipEntrancePadClosing = new(SoundEffectLibrary.Library3, 0x15); // magic-number-audit: allow(AudioId) - named cartridge SFX identity

@@ -36,6 +36,12 @@ public static partial class GameplayDisplayCapture
                         throw new NotSupportedException("Spore FX requires an ordinary Mode-1 gameplay base.");
                     layers[0] = SnesGameplayFrameRenderer.CaptureSpores(ordinary, fx);
                 }
+                else if (fx.LayerBlendConfiguration == LayerBlendingConfiguration.WaterfallSubtractive)
+                {
+                    if (layers[0] is not OrdinaryGameplayRenderLayer ordinary)
+                        throw new NotSupportedException("Waterfall FX requires an ordinary Mode-1 gameplay base.");
+                    layers[0] = SnesGameplayFrameRenderer.CaptureWaterfall(ordinary, fx);
+                }
                 else AddLayer(SnesGameplayFrameRenderer.CaptureRoomLayer3Fx(fx));
             }
             if (runtime.CeresHaze.Enabled)
@@ -131,7 +137,9 @@ public static partial class GameplayDisplayCapture
             VisibleLines(crocomireBg
                 ? runtime.Enemies.CrocomireDeath is { MeltingHdmaActive: true } melting
                     ? melting.Bg2ScrollByScanline : null
-                : lavaY));
+                : lavaY),
+            runtime.DoorTransitionMainScreenLayers is null && runtime.Enemies.MotherBrain?.RisingHdmaActive == true
+                ? MotherBrainAscentDisplayDefinitions.BuildGameplayLayers() : default);
         return new(PpuMemorySnapshot.Capture(runtime.Vram, runtime.Cgram, runtime.DisplayedOam),
             new RenderLayer[] { layer }, GameplayRenderDefinitions.ObjectSelection,
             SnesPpuLayout.MaximumMasterBrightness);

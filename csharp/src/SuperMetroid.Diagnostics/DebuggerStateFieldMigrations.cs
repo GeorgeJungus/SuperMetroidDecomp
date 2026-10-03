@@ -21,6 +21,37 @@ internal static class DebuggerStateFieldMigrations
     internal static FieldInfo[] SelectSerializedFields(Type type, FieldInfo[] current, int count)
     {
         if (count == current.Length) return current;
+        if (type == typeof(TorizoEnemyState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<PaletteTransition>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Older Torizo state lacks fade targets/progress; retaining current colors until the next palette target instruction. The old snapshot cannot recover an already-running fade.");
+            return current.Where(field => field.Name != "<PaletteTransition>k__BackingField").ToArray();
+        }
+        if (type.FullName == "SuperMetroid.Core.Frontend.EndingCreditsState" && count == current.Length - 1 &&
+            current.Any(field => field.Name == "shootingStars"))
+        {
+            Console.Error.WriteLine("WARNING: Older ending state lacks shooting-star records; restarting the native star sequence on the next post-credits step.");
+            return current.Where(field => field.Name != "shootingStars").ToArray();
+        }
+        if (type == typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime) &&
+            current.Any(field => field.Name == "_roomSpikes"))
+        {
+            Console.Error.WriteLine("WARNING: Older runtime has no horizontal-spike animation; restarting the selected room's spike loop at frame zero.");
+            return SelectSerializedFields(type, current.Where(field => field.Name != "_roomSpikes").ToArray(), count);
+        }
+        if (type == typeof(SamusHorizontalSpeedState) && count == current.Length - 1 &&
+            current.Any(field => field.Name == "<EchoSoundFlag>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Older speed state lacks the echo-sound flag; inferring it from the saved active boost stage. A previously stopped, stale audio loop cannot be inferred from movement state.");
+            return current.Where(field => field.Name != "<EchoSoundFlag>k__BackingField").ToArray();
+        }
+        if (type == typeof(SamusState) &&
+            current.Any(field => field.Name == "<PreviousHealthForHurtCheck>k__BackingField"))
+        {
+            Console.Error.WriteLine("WARNING: Older Samus state lacks draw-time health history; initializing it from saved health without inventing a hurt event.");
+            return SelectSerializedFields(type, current.Where(field =>
+                field.Name != "<PreviousHealthForHurtCheck>k__BackingField").ToArray(), count);
+        }
         if (type == typeof(SamusPowerBombExplosionState) && count == current.Length - 1 &&
             current.Any(field => field.Name == "_crystalFlashAfterglowStepsRemaining"))
         {
@@ -546,6 +577,12 @@ internal static class DebuggerStateFieldMigrations
     /// <summary>Initializes fields omitted by explicitly recognized legacy layouts.</summary>
     internal static void InitializeMissingFields(object instance, int serializedCount)
     {
+        if (instance is SamusHorizontalSpeedState speed && serializedCount ==
+            GetCurrentInstanceFieldCount(typeof(SamusHorizontalSpeedState)) - 1)
+            speed.EchoSoundFlag = (speed.SpeedBoostCounter & SamusMovementRomData.HorizontalMotion.ActiveSpeedBoostStage) != 0
+                ? (ushort)1 : (ushort)0;
+        if (instance is SamusState samus && serializedCount < GetCurrentInstanceFieldCount(typeof(SamusState)))
+            samus.PreviousHealthForHurtCheck = samus.Health;
         if (instance is SamusPowerBombExplosionState explosion && serializedCount ==
             GetCurrentInstanceFieldCount(typeof(SamusPowerBombExplosionState)) - 1)
         {

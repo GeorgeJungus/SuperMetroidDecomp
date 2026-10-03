@@ -419,6 +419,24 @@ public sealed partial class SuperMetroidRuntime
     /// <summary>Ceiling and falling-sand character animation selected by the current room FX record.</summary>
     public RoomSandAnimatedTilesState SandAnimatedTiles { get; } = new();
 
+    private RoomSpikeAnimatedTilesState? _roomSpikes;
+
+    /// <summary>FX-selected horizontal spikes; older debugger states restart the absent owner at frame zero.</summary>
+    public RoomSpikeAnimatedTilesState RoomSpikes
+    {
+        get
+        {
+            if (_roomSpikes is null)
+            {
+                _roomSpikes = new();
+                if (ActiveRoom is { } room)
+                    _roomSpikes.LoadRoom(_addressSpace, room.State.FxPointer,
+                        ActiveDoor?.Pointer ?? 0, room.AreaIndex);
+            }
+            return _roomSpikes;
+        }
+    }
+
     /// <summary>Room-main owner for Maridia elevatube routine $8F:E2B6.</summary>
     public MaridiaElevatubeRoomMainState MaridiaElevatube { get; } = new();
 
@@ -1081,15 +1099,15 @@ public sealed partial class SuperMetroidRuntime
         LoadDebugGrapplePalette();
     }
 
-    internal void LoadDebugGrapplePalette()
+    internal void LoadDebugGrapplePalette() => LoadGrapplePalette();
+
+    private void LoadGrapplePalette()
     {
-        // Firing initialization selects beam-palette index two. Installed sessions use
-        // the same editable colors as ordinary gameplay; an unbound reference runner
-        // retains the native pointer-table lookup for cartridge comparison.
+        // Both ordinary HUD firing and debug entry select the installed native palette.
         (beamArtwork?.Palettes ?? throw new InvalidOperationException(
-            "Debug grapple palette requires installed beam artwork."))
-            .LoadTo(Cgram, 2);
-        Cgram.SetColor(SamusProjectileRomData.Palettes.BeamDestinationIndex - 1, 32657);
+            "Grapple palette requires installed beam artwork."))
+            .LoadTo(Cgram, SamusGrappleRomData.Palettes.FiringSelection);
+        Cgram.SetColor(SamusGrappleRomData.Palettes.FlareColorIndex, SamusGrappleRomData.Palettes.FlareColor);
     }
 
     /// <summary>
@@ -1506,6 +1524,8 @@ public sealed partial class SuperMetroidRuntime
                 _pendingSaveStationCompletion = null;
             }
 
+            Plms.CompleteCollectibleMessage();
+
             // The final zero-radius close NMI returns directly to the suspended item-PLM
             // instruction list. Varia/Gravity immediately call their shared setup routine;
             // all other items simply continue the rest of this gameplay pass.
@@ -1559,7 +1579,7 @@ public sealed partial class SuperMetroidRuntime
                     Enemies.EarthquakeTimer | roomFxEarthquake.TimerBits));
             }
             if (Samus is not null && RoomLayer3Fx.Type is
-                    RoomFxType.Water or RoomFxType.Lava or RoomFxType.Acid)
+                    RoomFxType.Water or RoomFxType.TourianEntranceStatue or RoomFxType.Lava or RoomFxType.Acid)
                 RoomLayer3Fx.ApplyToSamusLiquidPhysics(Samus.LiquidPhysics);
         }
 
@@ -1614,7 +1634,6 @@ public sealed partial class SuperMetroidRuntime
         LastGrappleDrawingHandlerActive = false;
         LastGrappleBeamSpecificDrawingPath = false;
         LastGrappleFlareDrawn = false;
-        bool escapeTimerExpired = EscapeTimer.Process(NmiFrameCounter, PreventEscapeTimeout);
 
         PrepareEnemyFrame();
         // Host-disabled Samus movement has no alpha phase to wait for. Otherwise
@@ -2084,6 +2103,17 @@ public sealed partial class SuperMetroidRuntime
                         CancelQueued: Samus.Grapple.Phase == GrapplePhase.CancelPending,
                         Cancelled: false,
                         OwnsMovement: false);
+                }
+
+                if (LastGrappleMovement is { Fired: true })
+                    LoadGrapplePalette();
+                else if (LastGrappleMovement is { Phase: GrapplePhase.Inactive })
+                {
+                    // Native cancellation, drop, wall-jump and swing-release tails all
+                    // reload the equipped beam palette before returning to inactive.
+                    (beamArtwork?.Palettes ?? throw new InvalidOperationException(
+                        "Grapple cleanup requires installed beam artwork."))
+                        .LoadTo(Cgram, Samus.EquippedBeams & SamusGrappleRomData.Palettes.EquippedSelectionMask);
                 }
 
                 // `$9B:C4B1-$C4EA` runs after every grapple function, including inactive.
@@ -4063,7 +4093,14 @@ public sealed partial class SuperMetroidRuntime
                 // stored shine instead of consuming it while Samus is stationary.
                 advanceSamusPalette: !suitOwnsSamus && !stationaryScriptControlAtFrameStart);
         }
-        if (EscapeTimer.IsActive)
+        // EnemyMain can install the gunship's $90:E902 beta handler on this frame.
+        // It omits the normal $90:E738 timer-hack call: neither countdown nor OAM
+        // survives boarding, even though timer status stays active. Decide after the
+        // actor transition, before liftoff can repurpose the timer's OBJ tiles as dust.
+        bool runEscapeTimerHandler = !Enemies.HasGunshipHealthHandler;
+        bool escapeTimerExpired = runEscapeTimerHandler &&
+            EscapeTimer.Process(NmiFrameCounter, PreventEscapeTimeout);
+        if (runEscapeTimerHandler && EscapeTimer.IsActive)
             EscapeTimerRenderer.Draw(EscapeTimer, Oam,
                 (MapPresentation ?? throw new InvalidOperationException(
                     "Escape timer requires installed presentation assets.")).EscapeTimer);
@@ -4102,6 +4139,7 @@ public sealed partial class SuperMetroidRuntime
         if (Samus?.Xray.AreAnimatedTilesSuspended != true)
         {
             SandAnimatedTiles.Step(_addressSpace, Vram, VramWrites);
+            RoomSpikes.Step(_addressSpace, Vram, VramWrites);
             if (ActiveRoom is not null)
                 RoomTreadmills.Step(_addressSpace,
                     System.HasAnyBossBits(ActiveRoom.AreaIndex, BossBits.AreaBoss), VramWrites);
@@ -4149,6 +4187,7 @@ public sealed partial class SuperMetroidRuntime
             ActiveSamusMode7Transform = LastCeresElevatorShaftRoomMain.Transform;
 
         RunCeresFallingDebrisRoomMain();
+        RunCrocomireComebackRoomMain();
 
         // HandleSamusOutOfHealthAndGameTile advances the four-word gameplay clock after
         // room main and before shaking. Message-box frames returned above, exactly as the

@@ -26,6 +26,89 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+if (args is ["--torizo-palette-shake"]) return VerifyTorizoPaletteShake();
+if (args is ["--gunship-escape-timer"]) return VerifyGunshipEscapeTimer();
+if (args is ["--baby-metroid-theme"]) return VerifyBabyMetroidTheme();
+if (args is ["--baby-metroid-death-cry"]) return VerifyBabyMetroidDeathCry();
+if (args is ["--mother-brain-plasma-impact"]) return VerifyMotherBrainPlasmaImpact();
+if (args is ["--mother-brain-later-contact"]) return VerifyMotherBrainLaterContact();
+if (args is ["--mother-brain-ascent-capture"]) return VerifyMotherBrainTankBackground(ascentMaskOnly: true);
+if (args is ["--mother-brain-tube-descent"]) return VerifyMotherBrainTubeDescent();
+if (args is ["--mother-brain-tank-background"]) return VerifyMotherBrainTankBackground();
+if (args is ["--dead-torizo-collision"]) return VerifyDeadTorizoCollision();
+if (args is ["--frozen-metroid-shell"]) return VerifyFrozenMetroidShell();
+if (args is ["--tourian-statue-water"]) return VerifyTourianStatueWater();
+if (args is ["--crocomire-spike-animation"]) return VerifyCrocomirePresentation(true);
+if (args is ["--crocomire-comeback-rumble"]) return VerifyCrocomirePresentation(false);
+if (args is ["--kraid-super-missile-damage"])
+{
+    return VerifyKraidSuperMissileDamage();
+}
+if (args is ["--phantoon-intro-flame-sound"])
+{
+    VerifyPhantoonIntroFlameSound();
+    return 0;
+}
+if (args is ["--phantoon-death-wave-initialization"])
+{
+    VerifyPhantoonDeathWaveInitialization();
+    return 0;
+}
+if (args is ["--speed-booster-echo-stop"])
+{
+    VerifySpeedBoosterEchoStop();
+    return 0;
+}
+if (args is ["--grapple-hurt-feedback"])
+{
+    VerifyGrappleHurtFeedback();
+    return 0;
+}
+if (args is ["--pause-door-shinespark"])
+{
+    VerifyPauseDoorShinespark();
+    return 0;
+}
+if (args is ["--overlapping-enemy-shots"])
+{
+    VerifyOverlappingEnemyShots();
+    return 0;
+}
+if (args is ["--gameplay-grapple-palette"])
+{
+    VerifyGameplayGrapplePalette();
+    return 0;
+}
+if (args is ["--xray-no-fx-darkening"])
+{
+    VerifyXrayNoFxDarkening();
+    return 0;
+}
+if (args is ["--chozo-grab-animation"])
+{
+    VerifyChozoGrabAnimation();
+    return 0;
+}
+if (args is ["--etecoon-door-fanfare"])
+{
+    VerifyEtecoonFanfareAfterDoor();
+    return 0;
+}
+if (args is ["--waterfall-rooms"])
+{
+    VerifyWaterfallRooms();
+    return 0;
+}
+if (args is ["--gunship-entry-sound"])
+{
+    VerifyPostCeresGunshipLanding(entrySoundOnly: true);
+    return 0;
+}
+if (args is ["--speed-booster-pickup"])
+{
+    VerifySpeedBoosterPickupContinuation();
+    return 0;
+}
 if (args is ["--escape-running-footsteps"])
 {
     VerifyEscapeRunningFootsteps();
