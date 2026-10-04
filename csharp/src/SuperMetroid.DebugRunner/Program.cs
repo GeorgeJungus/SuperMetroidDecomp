@@ -22,6 +22,18 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+    if (args is ["--file-select-energy-tanks-audit", var tanksInstallation])
+        return FileSelectEnergyTanksAudit.Run(tanksInstallation);
+    if (args is ["--rescued-animals-ship-audit", var animalsInstallation])
+        return RescuedAnimalsShipAudit.Run(animalsInstallation);
+    if (args is ["--mother-brain-drool-timing-audit", var droolInstallation])
+        return MotherBrainDroolTimingAudit.Run(droolInstallation);
+    if (args is ["--screw-attack-palette-audit", var screwInstallation])
+        return ScrewAttackPaletteAudit.Run(screwInstallation);
+    if (args is ["--statue-release-sound-audit", var statueInstallation])
+        return StatueReleaseSoundAudit.Run(statueInstallation);
+    if (args is ["--immune-plasma-hit-audit", var plasmaInstallation])
+        return ImmunePlasmaHitAudit.Run(plasmaInstallation);
     if (args is ["--colosseum-sand-fade-audit", var sandInstallation])
         return ColosseumSandFadeAudit.Run(sandInstallation);
     if (args is ["--pause-map-cursor-audit", var cursorInstallation])
