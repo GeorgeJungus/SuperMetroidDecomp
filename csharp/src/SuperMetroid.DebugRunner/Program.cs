@@ -22,6 +22,20 @@ if (OperatingSystem.IsWindows())
 
 try
 {
+    if (args is ["--pause-map-cursor-audit", var cursorInstallation])
+        return PauseMapCursorAudit.Run(cursorInstallation);
+    if (args is ["--hud-select-sound-audit", var selectInstallation])
+        return HudSelectSoundAudit.Run(selectInstallation);
+    if (args is ["--captured-ground-shot-audit", var groundState, var groundInstallation, var groundOutput])
+        return CapturedGroundShotAudit.Run(groundState, groundInstallation, groundOutput);
+    if (args is ["--pause-suit-appearance-audit", var suitInstallation])
+        return PauseSuitAppearanceAudit.Run(suitInstallation);
+    if (args is ["--fireflea-contact-death-audit", var firefleaInstallation])
+        return FirefleaContactDeathAudit.Run(firefleaInstallation);
+    if (args is ["--crateria-acid-background-audit", var acidInstallation])
+        return CrateriaAcidBackgroundAudit.Run(acidInstallation);
+    if (args is ["--tester-options-audit", var testerInstallation])
+        return TesterOptionsAudit.Run(testerInstallation);
     if (args is ["--reported-running-footsteps", var runningRecording, var runningInstallation, var runningTrace])
     {
         var recordedInputs = ControllerInputRecording.Read(runningRecording);
