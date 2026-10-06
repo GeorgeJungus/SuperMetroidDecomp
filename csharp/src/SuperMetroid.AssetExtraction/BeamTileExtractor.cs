@@ -11,8 +11,9 @@ public static class BeamTileExtractor
     public static Dictionary<string, byte[]> Extract(ISnesAddressSpace bus)
     {
         var files = new Dictionary<string, byte[]>();
-        for (int selection = 0; selection < BeamTileAtlasDefinitions.SelectionCount; selection++)
+        for (int index = 0; index < BeamTileAtlasDefinitions.ArtworkCount; index++)
         {
+            int selection = BeamTileAtlasDefinitions.SelectionAt(index);
             ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), SamusProjectileRomData.Beams.TilePointers + selection * 2);
             byte[] planar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
                 SamusProjectileRomData.Banks.CharacterData | pointer, BeamTileAtlasDefinitions.ByteCount);
@@ -21,7 +22,7 @@ public static class BeamTileExtractor
             using var stream = new MemoryStream();
             IndexedPng.Write(stream, width, height, pixels, SnesGraphics.DiagnosticPalette(16));
             byte[] png = stream.ToArray();
-            var verified = BeamTileAtlas.Load(new MemoryStream(png));
+            var verified = BeamTileAtlas.Load(new MemoryStream(png), selection);
             if (!verified.Transfer.Span.SequenceEqual(planar))
                 throw new InvalidDataException("Beam PNG roundtrip changed native tile bytes.");
             files.Add(BeamTileAtlasDefinitions.FileName(selection), png);

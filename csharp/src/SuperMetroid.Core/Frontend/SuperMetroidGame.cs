@@ -88,7 +88,7 @@ public sealed partial class SuperMetroidGame
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
         this.gameOptions = gameOptions ?? new SuperMetroidGameOptions();
         this.renderGameplayFrames = renderGameplayFrames;
-        saveRam = new SuperMetroidSaveRam(bus);
+        saveRam = new SuperMetroidSaveRam(bus, mapPresentation);
         selectedSaveSlot = saveRam.ReadSelectedSlot();
     }
 
@@ -814,7 +814,7 @@ public sealed partial class SuperMetroidGame
             case SuperMetroidGameState.UnpausingA:
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
                 pauseMenu!.SynchronizeAcceptedHud(runtime.Vram);
-                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8);
+                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8, fadingOut: true);
                 PublishMenu(pauseMenu!);
                 AdvancePauseFade(brightening: false);
                 ApplyDisplayBrightness(pauseBrightness);
@@ -1114,7 +1114,12 @@ public sealed partial class SuperMetroidGame
         if (runtime?.ActiveRoom?.State is { } roomState &&
             roomState.Pointer != lastAudioRoomStatePointer)
         {
-            audio.QueueRoomMusic(roomState.MusicDataIndex, roomState.MusicTrackIndex);
+            // $82:E071 loads data during door setup. $82:E664 selects the track
+            // only after the opening scroll and this data queue have completed.
+            if (GameState == SuperMetroidGameState.LoadingNextRoomB)
+                audio.QueueRoomMusicData(roomState.MusicDataIndex);
+            else
+                audio.QueueRoomMusic(roomState.MusicDataIndex, roomState.MusicTrackIndex);
             lastAudioRoomStatePointer = roomState.Pointer;
         }
 

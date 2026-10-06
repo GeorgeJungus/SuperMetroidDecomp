@@ -39,7 +39,7 @@ public sealed partial class PlayableGameControl : UserControl
     private readonly string? installedAudioDirectory;
     private readonly string playerDataDirectory;
     private GameContentIdentity? installedContentIdentity;
-    private WaveOutAudioDevice? audioDevice;
+    private RecoveringAudioOutput? audioDevice;
     private ControllerInputRecorder? inputRecorder;
     private DebuggerSaveStateStore stateStore = null!;
     private int replayFrameIndex;
@@ -236,24 +236,24 @@ public sealed partial class PlayableGameControl : UserControl
         // exact options with which the debugger-visible session was constructed.
         var installation = new GameInstallation(playerDataDirectory);
         addressSpace = installation.OpenRuntimeAddressSpace();
+        mapPresentation = installation.LoadMaps();
         ExtractedAudioAssetCatalog selectedAudioAssets = LoadAudioAssets();
         if (gameOptions.AudioEnabled)
         {
             audioEngine = new SpcAudioEngine(
                 selectedAudioAssets,
                 new ManagedSpcPlayer());
-            audioDevice = new WaveOutAudioDevice(
+            audioDevice = new RecoveringAudioOutput(() => new WaveOutAudioDevice(
                 SpcAudioEngine.SampleRate,
                 SpcAudioEngine.ChannelCount,
                 SpcAudioEngine.StereoFramesPerVideoFrame * SpcAudioEngine.ChannelCount,
-                gameOptions.MasterVolumePercent);
+                gameOptions.MasterVolumePercent));
         }
         if (replay is null)
             LoadSaveRamFromDisk();
         else
             LoadReplaySaveRam();
         game = new SuperMetroidGame(addressSpace, gameOptions);
-        mapPresentation = installation.LoadMaps();
         game.BindMapPresentation(mapPresentation);
         gameplayBasePalettes = installation.LoadGameplayBasePalettes();
         game.BindGameplayBasePalettes(gameplayBasePalettes);
@@ -536,11 +536,11 @@ public sealed partial class PlayableGameControl : UserControl
             audioEngine = new SpcAudioEngine(
                 LoadAudioAssets(),
                 restoredAudio);
-            audioDevice = new WaveOutAudioDevice(
+            audioDevice = new RecoveringAudioOutput(() => new WaveOutAudioDevice(
                 SpcAudioEngine.SampleRate,
                 SpcAudioEngine.ChannelCount,
                 SpcAudioEngine.StereoFramesPerVideoFrame * SpcAudioEngine.ChannelCount,
-                gameOptions.MasterVolumePercent);
+                gameOptions.MasterVolumePercent));
         }
 
         // Begin a new crash recorder at the restored boundary. The debugger state itself
@@ -628,7 +628,8 @@ public sealed partial class PlayableGameControl : UserControl
         GameSaveLoadResult result = GameSaveFileStore.LoadOrMigrate(
             addressSpace,
             saveFilePath,
-            legacySaveRamPath);
+            legacySaveRamPath,
+            mapPresentation ?? throw new InvalidOperationException("Save loading requires installed maps."));
         if (result.MigratedLegacySram)
         {
             Console.WriteLine(
@@ -643,7 +644,8 @@ public sealed partial class PlayableGameControl : UserControl
     /// stopped at a breakpoint or closed immediately after the Ceres checkpoint.
     /// </summary>
     private void PersistSaveRamToDisk() =>
-        GameSaveFileStore.WriteAtomic(addressSpace, saveFilePath);
+        GameSaveFileStore.WriteAtomic(addressSpace, saveFilePath,
+            mapPresentation ?? throw new InvalidOperationException("Save persistence requires installed maps."));
 
     private bool CanAdvanceAudioFrame() => audioEngine is null || audioDevice is null || audioDevice.CanAcceptFrame;
 
@@ -692,8 +694,8 @@ public sealed partial class PlayableGameControl : UserControl
                 audioFrameRecovery.Run(() =>
                 {
                     ReadOnlySpan<short> samples = audioEngine.RenderFrame(frame.AudioCommands);
-                    audioDevice.Submit(samples);
                     game.SetAudioAcknowledgements(audioEngine.ReadAcknowledgements());
+                    audioDevice.Submit(samples);
                 }, exception =>
                 {
                     lastRecoverableError = errorReporter?.Report(exception, new GitHubErrorContext(
