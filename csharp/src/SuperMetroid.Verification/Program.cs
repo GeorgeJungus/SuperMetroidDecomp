@@ -64,6 +64,15 @@ if (args is ["--samus-liquid-physics"]) { VerifySamusLiquidPhysics(); return 0; 
 if (args is ["--shallow-water-jump"]) { VerifyShallowWaterJump(); return 0; }
 if (args is ["--export-shallow-water-jump"]) { VerifyShallowWaterJump(exportOnly: true); return 0; }
 if (args is ["--yapping-maw-grapple-release"]) { VerifyYappingMawGrappleRelease(); return 0; }
+if (args is ["--ridley-acceleration-carry"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    VerifyCompiledRidleyInertia(rom);
+    VerifyRidleyDeathAcceleration(rom);
+    return 0;
+}
+if (args is ["--ridley-player-opening"]) { VerifyRidleyPlayerOpening(); return 0; }
+if (args is ["--door-autosave"]) { VerifyDoorTransitionAutosave(); return 0; }
 if (args is ["--door-music-timing"]) { VerifyDoorMusicTiming(); return 0; }
 if (args is ["--collectible-message-timing"]) { VerifyCollectibleMessageTiming(); return 0; }
 if (args is ["--permanent-collectibles-fixture"]) { VerifyPermanentCollectibles(); return 0; }
@@ -262,6 +271,76 @@ if (args is ["--single-frame-enemy-visuals"])
     VerifyPolypInstructionProgramDefinitions();
     VerifyPolypRockInstructionProgramDefinitions();
     VerifySingleFrameEnemyVisuals();
+    return 0;
+}
+if (args is ["--lookup-stream-1-body-oam-bases"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "OAM base oracle revision");
+    VerifyLookupStream1BodyOamBases(rom);
+    return 0;
+}
+if (args is ["--lookup-stream-1-hurt-blend"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Hurt palette oracle revision");
+    VerifyLookupStream1HurtBlend(rom);
+    VerifySamusHurtColors();
+    return 0;
+}
+if (args is ["--lookup-stream3-hand-beam-body-layout"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Hand-beam body oracle revision");
+    VerifyStream3HandBeamBodyLayout();
+    return 0;
+}
+if (args is ["--lookup-stream5-map-landmarks"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Map landmark oracle revision");
+    VerifyLookupStream5MapLandmarkCases(rom);
+    return 0;
+}
+if (args is ["--lookup-stream3-baby-instruction-layout"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Baby instruction oracle revision");
+    VerifyStream3BabyInstructionLayout(rom);
+    VerifyMotherBrainBabyInstructionProgramDefinitions(rom);
+    Console.WriteLine("Baby command layout: twelve native words, nine visual addresses and rejection domains pass; six hold roles remain required.");
+    return 0;
+}
+if (args is ["--lookup-stream3-baby-body-sharing"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Baby OAM oracle revision");
+    VerifyStream3BabySpriteReflection(rom);
+    Console.WriteLine("Baby upper-body sharing: native OAM/order/hash, independent symmetric edits and legacy schemas pass; geometry/artwork remain required.");
+    return 0;
+}
+if (args is ["--lookup-stream3-hand-beam-layout"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Hand-beam oracle revision");
+    VerifyStream3HandBeamLayout();
+    VerifyEnemyProjectileInstructionMechanicsDefinitions();
+    Console.WriteLine("Hand-beam command layout: stage/callback/visual order, exact byte ownership and production checks pass; selected holds remain required.");
+    return 0;
+}
+if (args is ["--lookup-stream5-phantoon-timers"])
+{
+    var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Phantoon timer oracle revision");
+    VerifyCompiledPhantoonTimers(rom);
     return 0;
 }
 if (args is ["--lookup-stream-1-power-programs"])
