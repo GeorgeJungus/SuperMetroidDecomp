@@ -11,8 +11,14 @@ internal static partial class Program
     /// </summary>
     static void VerifyEnemyRomTablePointerCatalog()
     {
-        Type[] families = typeof(EnemyRomTablePointers).GetNestedTypes(
-            BindingFlags.Public | BindingFlags.NonPublic);
+        // Families production reads stay nested in the catalog; oracle-only families live in
+        // test-support as flattened EnemyRomTablePointers* classes.
+        Type[] families =
+        [
+            .. typeof(EnemyRomTablePointers).GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic),
+            .. typeof(Program).Assembly.GetTypes().Where(type => type != typeof(EnemyRomTablePointers) &&
+                type.Name.StartsWith(nameof(EnemyRomTablePointers), StringComparison.Ordinal)),
+        ];
         AssertTrue(families.Length >= 14, "enemy ROM data is grouped by owning family");
 
         FieldInfo[] fields = families
@@ -37,13 +43,13 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         foreach ((int start, int byteLength) in RepresentativeEnemyRomRanges())
         {
             _ = bus.ReadByte(start);
             _ = bus.ReadByte(start + byteLength - 1);
         }
-        VerifyCompiledEnemyInstructionSelectors(bus);
+        Suite(nameof(VerifyCompiledEnemyInstructionSelectors), () => VerifyCompiledEnemyInstructionSelectors(bus));
 
         Console.WriteLine(
             $"  Enemy ROM data: {fields.Length} named ranges and " +
@@ -56,15 +62,15 @@ internal static partial class Program
     /// </summary>
     private static (int Start, int ByteLength)[] RepresentativeEnemyRomRanges() =>
     [
-        (EnemyRomTablePointers.Common.SignedSineCosineWords, 512),
-        (EnemyRomTablePointers.Torizo.WakeXPositions, 4),
-        (EnemyRomTablePointers.ChozoStatue.CarryVelocityWords, 64),
-        (EnemyRomTablePointers.Gunship.DustInstructionPointers, 12),
-        (EnemyRomTablePointers.Crocomire.DeathGraphicsSourceWords, 14),
-        (EnemyRomTablePointers.DeadSidehopper.HorizontalVelocityWords, 8),
-        (EnemyRomTablePointers.Gunship.LiftoffVramDestinationWords, 10),
+        (EnemyRomTablePointersCommon.SignedSineCosineWords, 512),
+        (EnemyRomTablePointersTorizo.WakeXPositions, 4),
+        (EnemyRomTablePointersChozoStatue.CarryVelocityWords, 64),
+        (EnemyRomTablePointersGunship.DustInstructionPointers, 12),
+        (EnemyRomTablePointersCrocomire.DeathGraphicsSourceWords, 14),
+        (EnemyRomTablePointersDeadSidehopper.HorizontalVelocityWords, 8),
+        (EnemyRomTablePointersGunship.LiftoffVramDestinationWords, 10),
         (EnemyRomTablePointers.Kraid.RoomBackgroundPaletteWords, 32),
-        (EnemyRomTablePointers.Phantoon.FirstRoundHidingTimerWords, 16),
+        (EnemyRomTablePointersPhantoon.FirstRoundHidingTimerWords, 16),
         (EnemyRomTablePointers.Ridley.HealthPaletteWords, 84),
         (EnemyRomTablePointers.TourianStatue.StatuePaletteWords, 32),
         (EnemyRomTablePointers.WorkRobot.InitialInstructionListWords, 4),
@@ -76,13 +82,13 @@ internal static partial class Program
         ushort Word(int address) => unchecked((ushort)(
             rom.ReadByte(address) | rom.ReadByte(address + 1) << 8));
 
-        AssertEqual(Word(EnemyRomTablePointers.Torizo.SuperMissileInstructionPointers),
+        AssertEqual(Word(EnemyRomTablePointersTorizo.SuperMissileInstructionPointers),
             GoldenTorizoProjectileDefinitions.GetReflectedSuperMissileInstruction(false),
             "Golden Torizo left reflected-Super list");
-        AssertEqual(Word(EnemyRomTablePointers.Torizo.SuperMissileInstructionPointers + 2),
+        AssertEqual(Word(EnemyRomTablePointersTorizo.SuperMissileInstructionPointers + 2),
             GoldenTorizoProjectileDefinitions.GetReflectedSuperMissileInstruction(true),
             "Golden Torizo right reflected-Super list");
-        VerifyWorkRobotInitialSelection(rom);
+        Suite(nameof(VerifyWorkRobotInitialSelection), () => VerifyWorkRobotInitialSelection(rom));
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
             AssertEqual(Word(EnemyRomTablePointers.TourianStatue.InstructionListWords + parameter),
                 TourianEntranceStatueInstructionProgramDefinitions.GetInitialInstruction(parameter),
@@ -97,7 +103,7 @@ internal static partial class Program
             "InitializeTourianEntranceStatue", BindingFlags.Instance | BindingFlags.NonPublic)!;
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
         {
-            var system = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+            var system = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
             type.GetField("_bus", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(system, guarded);
             type.GetField("_cgram", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -115,7 +121,7 @@ internal static partial class Program
             "SpawnGoldenTorizoSuperMissile", BindingFlags.Instance | BindingFlags.NonPublic)!;
         foreach (bool facingRight in new[] { false, true })
         {
-            var system = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+            var system = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
             type.GetField("_bus", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(system, guarded);
             var torizo = new RoomEnemySlot(0)
@@ -144,12 +150,12 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (address is >= EnemyRomTablePointers.Torizo.SuperMissileInstructionPointers and
-                    < EnemyRomTablePointers.Torizo.SuperMissileInstructionPointers + 4 ||
-                address is >= EnemyRomTablePointers.WorkRobot.InitialInstructionListWords and
-                    < EnemyRomTablePointers.WorkRobot.InitialInstructionListWords + 8 ||
-                address is >= EnemyRomTablePointers.TourianStatue.InstructionListWords and
-                    < EnemyRomTablePointers.TourianStatue.InstructionListWords + 6)
+            if (address is >= EnemyRomTablePointersTorizo.SuperMissileInstructionPointers and
+                    < EnemyRomTablePointersTorizo.SuperMissileInstructionPointers + 4 ||
+                address is >= EnemyRomTablePointersWorkRobotConstants.InitialInstructionListWords and
+                    < EnemyRomTablePointersWorkRobotConstants.InitialInstructionListWords + 8 ||
+                address is >= EnemyRomTablePointersTourianStatueConstants.InstructionListWords and
+                    < EnemyRomTablePointersTourianStatueConstants.InstructionListWords + 6)
                 throw new InvalidOperationException(
                     $"Enemy instruction selector still reads compiled ROM byte ${address:X6}.");
             return source.ReadByte(address);

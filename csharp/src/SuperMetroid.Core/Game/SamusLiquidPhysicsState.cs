@@ -161,24 +161,6 @@ public sealed partial class SamusLiquidPhysicsState
     }
 
     /// <summary>
-    /// Reproduces <c>SetLiquidPhysicsType</c> at <c>$90:8E0F</c>. Unlike movement-table
-    /// selection, this room-load helper dispatches on FX type and does not exempt Gravity
-    /// Suit; animation later suppresses the suit's delay while retaining the medium word.
-    /// </summary>
-    public void InitializeRememberedMedium(SamusState samus)
-    {
-        ArgumentNullException.ThrowIfNull(samus);
-        ushort bottom = samus.Kinematics.BottomBoundary;
-        LiquidPhysicsType = FxType switch
-        {
-            RoomFxType.Lava or RoomFxType.Acid
-                when IsBelowSurface(LavaAcidYPosition, bottom) => LavaAcid,
-            RoomFxType.Water or RoomFxType.TourianEntranceStatue when WaterAffectsBoundary(bottom) => Water,
-            _ => Air,
-        };
-    }
-
-    /// <summary>
     /// Selects air/water/lava physics for routines that test Samus's bottom boundary and
     /// bypass all liquid behavior when Gravity Suit bit <c>$0020</c> is equipped.
     /// </summary>
@@ -535,7 +517,10 @@ public sealed partial class SamusLiquidPhysicsState
 
     private void SpawnLandingPairUnlessSubmerged(SamusState samus, byte type)
     {
-        ushort bottom = samus.Kinematics.BottomBoundary;
+        // GetBottom_R18 uses the current pose definition and includes the last
+        // occupied pixel; the live collision radius can still belong to the old pose.
+        ushort bottom = unchecked((ushort)(samus.YPosition +
+            SamusPoseCollisionDefinitions.ReadVerticalRadius(samus.Pose) - 1));
 
         // Both `$91:F116` and `$91:F166` suppress their particles when Samus's current
         // bottom is genuinely below active water or lava/acid. `DetermineRawMedium...`

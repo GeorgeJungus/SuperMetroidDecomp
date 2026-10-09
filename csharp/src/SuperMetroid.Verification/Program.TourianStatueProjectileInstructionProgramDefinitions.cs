@@ -6,8 +6,8 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyTourianStatueProjectileInstructionProgramDefinitions() =>
-        VerifyTourianStatueProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyTourianStatueProjectileInstructionProgramDefinitions), () => VerifyTourianStatueProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyTourianStatueProjectileInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -17,7 +17,7 @@ internal static partial class Program
              index < TourianStatueProjectileInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            TourianStatueProjectileInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 TourianStatueProjectileInstructionProgramDefinitions.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
@@ -27,11 +27,11 @@ internal static partial class Program
                 $"Tourian statue projectile mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new TourianStatueProjectileInstructionReadGuard(rom);
-        var enemies = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+        var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
         typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, guard);
         typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, new SnesCgram());
         typeof(RoomEnemySystem).GetField("_nextRandom", flags)!.SetValue(
@@ -199,7 +199,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (TourianStatueProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(
+            if (TourianStatueProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(
                     address))
             {
                 ForbiddenReadAttempts++;

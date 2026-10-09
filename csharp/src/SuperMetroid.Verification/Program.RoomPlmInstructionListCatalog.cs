@@ -11,8 +11,7 @@ internal static partial class Program
     /// </summary>
     static void VerifyRoomPlmInstructionListCatalog()
     {
-        FieldInfo[] fields = typeof(RoomPlmInstructionLists)
-            .GetFields(BindingFlags.Public | BindingFlags.Static)
+        FieldInfo[] fields = CatalogFields.Of(typeof(RoomPlmInstructionLists), BindingFlags.Public | BindingFlags.Static)
             .Where(field => field.IsLiteral && field.FieldType == typeof(ushort))
             .ToArray();
         ushort[] pointers = fields
@@ -36,7 +35,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         foreach ((FieldInfo field, ushort pointer) in fields.Zip(pointers))
         {
             // Read a complete first word. We intentionally do not interpret it here: an

@@ -24,7 +24,7 @@ internal static partial class Program
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
             var g = samus.Grapple;
-            g.SwingFrames = replaceArt ? edited : installed ? projectileFixtureArt.Value.GrappleTiles.SwingFrames : stock;
+            g.SwingFrames = replaceArt ? edited : installed ? RepositoryInstallation.Projectiles.GrappleTiles.SwingFrames : stock;
             bus.ForbidArt = true;
             samus.Pose = left ? SamusPoseIds.GrappleSwingLeftPose : SamusPoseIds.GrappleSwingRightPose;
             g.AnchorX = (ushort)raw; g.AnchorY = unchecked((ushort)~raw);
@@ -68,7 +68,7 @@ internal static partial class Program
                 AssertEqual(native.AnimationFrameTimer, changed.AnimationFrameTimer, "Visual mapping cannot change swing timing");
                 ushort displayed = changed.AnimationFrame;
                 changed.SetGrappleSwingAnimationFrame(native.AnimationFrame);
-                AssertTrue(SaveGrappleFixture(native).SequenceEqual(SaveGrappleFixture(changed)), "Entire swing simulation state matches except displayed frame");
+                AssertTrue(GraphDigest(native).SequenceEqual(GraphDigest(changed)), "Entire swing simulation state matches except displayed frame");
                 changed.SetGrappleSwingAnimationFrame(displayed);
             }
         }

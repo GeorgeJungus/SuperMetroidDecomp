@@ -31,8 +31,6 @@ public sealed partial class SamusProjectileSystem
     /// Because every parallel array is word-indexed, that is eighteen independent slots.
     /// </summary>
     public const int TrailSlotCount = 18;
-
-    private const int PoseDirectionOffset = 3;
     // `$93:83FF` is only the pointer-table entry that names the beam-explosion DATA
     // record (`$8679`). KillProjectileInner does not install that address. Its assembly
     // reads the instruction-list pointer stored two bytes into the data record, at
@@ -47,15 +45,6 @@ public sealed partial class SamusProjectileSystem
 
     /// <summary>The slots in native low-to-high byte-index order: $00, $02, ... $08.</summary>
     public IReadOnlyList<SamusProjectileSlot> Slots => _slots;
-
-    /// <summary>
-    /// The independent trail pool in native low-to-high byte-index order. Allocation scans
-    /// this collection backward, matching <c>$90:B679-$B683</c> rather than using a queue.
-    /// </summary>
-    public IReadOnlyList<SamusProjectileTrailSlot> TrailSlots => _trailSlots;
-
-    /// <summary>Debugger-friendly count of slots whose left stream still owns the slot.</summary>
-    public int ActiveTrailCount => _trailSlots.Count(slot => slot.IsActive);
 
     /// <summary>WRAM <c>$0CCE</c>; maintained separately from free-slot scans by the ROM.</summary>
     public ushort ProjectileCounter { get; private set; }
@@ -86,7 +75,7 @@ public sealed partial class SamusProjectileSystem
     public ushort SamusChargePaletteIndex { get; private set; }
 
     /// <summary>
-    /// WRAM <c>$0BD0</c>; humanoid shots temporarily suppress Samus/projectile
+    /// WRAM <c>$18AC</c>; humanoid shots temporarily suppress Samus/projectile
     /// interaction, including bomb jumps. Decremented by the shared gameplay tail.
     /// </summary>
     public ushort ProjectileInvincibilityTimer { get; private set; }
@@ -100,6 +89,7 @@ public sealed partial class SamusProjectileSystem
 
     /// <summary>Last impact's quake request; runtime requests also write the shared room owner immediately.</summary>
     public ushort EarthquakeType { get; private set; }
+    /// <summary>Duration of the most recent Super Missile impact quake request, not a ticking countdown; cleared by <see cref="ResetForRoomTransition"/> and published immediately to the shared room earthquake owner when bound.</summary>
     public ushort EarthquakeTimer { get; private set; }
 
     private readonly ushort[] _flareFrames = new ushort[3];
@@ -254,12 +244,7 @@ public sealed partial class SamusProjectileSystem
                 LastBeamChargePaletteStep = new(
                     pseudoScrew
                         ? SamusBeamChargePaletteAction.PseudoScrewCycle
-                        : SamusBeamChargePaletteAction.ChargeCycle,
-                    timerBefore,
-                    ChargedShotGlowTimer,
-                    palettePointer,
-                    HyperPaletteIndex: null,
-                    ChargePaletteIndex: paletteIndex);
+                        : SamusBeamChargePaletteAction.ChargeCycle);
                 return LastBeamChargePaletteStep;
             }
 
@@ -273,12 +258,7 @@ public sealed partial class SamusProjectileSystem
                 samus.Xray.SpecialPaletteType,
                 layerBlendingDefaultConfig);
             LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.Inactive,
-                TimerBefore: 0,
-                TimerAfter: 0,
-                PalettePointer: 0,
-                HyperPaletteIndex: null,
-                ChargePaletteIndex: null);
+                SamusBeamChargePaletteAction.Inactive);
             return LastBeamChargePaletteStep;
         }
 
@@ -292,11 +272,7 @@ public sealed partial class SamusProjectileSystem
             {
                 ushort normalPointer = LoadNormalSuitPalette(bus, cgram, samus);
                 LastBeamChargePaletteStep = new(
-                    SamusBeamChargePaletteAction.RestoredNormalSuit,
-                    timerBefore,
-                    ChargedShotGlowTimer,
-                    normalPointer,
-                    HyperPaletteIndex: null);
+                    SamusBeamChargePaletteAction.RestoredNormalSuit);
                 return LastBeamChargePaletteStep;
             }
 
@@ -307,11 +283,7 @@ public sealed partial class SamusProjectileSystem
                 cgram.SetColor(SamusProjectileRomData.Palettes.SamusCgramIndex + color, 0x03ff);
 
             LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.OrdinaryWhite,
-                timerBefore,
-                ChargedShotGlowTimer,
-                PalettePointer: 0,
-                HyperPaletteIndex: null);
+                SamusBeamChargePaletteAction.OrdinaryWhite);
             return LastBeamChargePaletteStep;
         }
 
@@ -322,11 +294,7 @@ public sealed partial class SamusProjectileSystem
         {
             ChargedShotGlowTimer = unchecked((ushort)(ChargedShotGlowTimer - 1));
             LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.HyperHold,
-                timerBefore,
-                ChargedShotGlowTimer,
-                PalettePointer: 0,
-                HyperPaletteIndex: null);
+                SamusBeamChargePaletteAction.HyperHold);
             return LastBeamChargePaletteStep;
         }
 
@@ -338,11 +306,7 @@ public sealed partial class SamusProjectileSystem
             ChargedShotGlowTimer = 0;
             ushort normalPointer = LoadNormalSuitPalette(bus, cgram, samus);
             LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.RestoredNormalSuit,
-                timerBefore,
-                ChargedShotGlowTimer,
-                normalPointer,
-                HyperPaletteIndex: null);
+                SamusBeamChargePaletteAction.RestoredNormalSuit);
             return LastBeamChargePaletteStep;
         }
 
@@ -357,22 +321,29 @@ public sealed partial class SamusProjectileSystem
             .ApplyHyper(cgram, hyperPaletteIndex);
         ChargedShotGlowTimer = unchecked((ushort)(ChargedShotGlowTimer - 1));
         LastBeamChargePaletteStep = new(
-            SamusBeamChargePaletteAction.HyperPalette,
-            timerBefore,
-            ChargedShotGlowTimer,
-            hyperPointer,
-            hyperPaletteIndex);
+            SamusBeamChargePaletteAction.HyperPalette);
         return LastBeamChargePaletteStep;
     }
 
     /// <summary>
     /// Runs the power-beam HUD producer and then handles all allocated ordinary slots.
     /// </summary>
+    /// <param name="bus">Address space passed to native pose, projectile, and collision helpers.</param>
+    /// <param name="level">Live room block geometry used for muzzle and moving-projectile collisions.</param>
+    /// <param name="samus">Mutable player owner supplying pose, equipment, charge, and HUD selection.</param>
+    /// <param name="controllerInput">Held controller word after the runtime's action-binding normalization.</param>
+    /// <param name="controllerNewInput">Current normalized press-edge word for firing decisions.</param>
+    /// <param name="layer1X">Horizontal camera origin in whole room pixels, used by projectile offscreen handling.</param>
+    /// <param name="layer1Y">Vertical camera origin in whole room pixels, used by projectile offscreen handling.</param>
     /// <param name="sharedProjectiles">
     /// Bomb-slot owner carrying shared WRAM cooldown <c>$0CCC</c>. The runtime steps that
     /// clock once, immediately before calling this method; this method may replace it after
     /// a successful shot just as bank $90 does.
     /// </param>
+    /// <param name="projectileProducerEnabled">Whether to admit the HUD weapon producer; existing ordinary slots still run when this is false, subject to live X-ray freeze.</param>
+    /// <param name="roomPlms">Optional live PLM owner receiving projectile block-reaction effects.</param>
+    /// <param name="controllerPreviousNewInput">Previous normalized press-edge latch, independently consulted by native beam/missile firing rather than recomputed from held input.</param>
+    /// <param name="producerSoundSuppressed">Optional captured sound-suppression decision at production; null uses the shared Power Bomb owner's current active state.</param>
     public SamusProjectileFrameResult StepFrame(
         ISnesAddressSpace bus,
         RoomLevelData level,
@@ -437,7 +408,8 @@ public sealed partial class SamusProjectileSystem
                     level,
                     samus,
                     controllerInput,
-                    controllerNewInput,
+                    // FireUnchargedBeam tests both current and prior new-input latches.
+                    unchecked((ushort)(controllerNewInput | controllerPreviousNewInput)),
                     sharedProjectiles,
                     roomPlms);
             }
@@ -465,13 +437,7 @@ public sealed partial class SamusProjectileSystem
         List<SamusSoundRequest>? comboSounds = null;
 
         LastFiredProjectileSnapshot = firedSlot is { } newSlot
-            ? new SamusProjectileSpawnSnapshot(
-                newSlot,
-                _slots[newSlot].Direction,
-                _slots[newSlot].XPosition,
-                _slots[newSlot].YPosition,
-                _slots[newSlot].XVelocity,
-                _slots[newSlot].YVelocity)
+            ? new SamusProjectileSpawnSnapshot()
             : null;
 
         // `$90:AECE` walks the complete ten-slot arrays from byte index $12 down to zero.
@@ -517,7 +483,8 @@ public sealed partial class SamusProjectileSystem
                     slot,
                     layer1X,
                     layer1Y,
-                    roomPlms);
+                    roomPlms,
+                    sharedProjectiles.PowerBombExplosion);
             }
             else if (slot.PreInstruction is
                 SamusProjectilePreInstruction.WaveBeamThreeFrameTrail or
@@ -602,13 +569,10 @@ public sealed partial class SamusProjectileSystem
         }
 
         LastFrameResult = new SamusProjectileFrameResult(
-            firedSlot,
             queuedSound == 0
                 ? null
                 : SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, queuedSound),
             queuedSoundMaximum,
-            collisionStartedExplosion,
-            projectileDeleted,
             comboSounds?.ToArray(),
             soundSuppressedAtProduction,
             persistentMemoryCorrupted);
@@ -736,10 +700,15 @@ public sealed partial class SamusProjectileSystem
     /// Runs and draws <c>$90:B6A9</c>'s eighteen projectile-trail slots after the ordinary
     /// projectile pass. Each side owns its own timer, instruction pointer, position, and OBJ.
     /// </summary>
+    /// <param name="bus">Address space passed to the trail instruction and draw helpers.</param>
+    /// <param name="oam">Mutable OBJ destination appended in descending trail-slot order, left side before right.</param>
+    /// <param name="layer1X">Whole-pixel room camera X origin subtracted from trail coordinates when drawing.</param>
+    /// <param name="layer1Y">Whole-pixel room camera Y origin subtracted from trail coordinates when drawing.</param>
     /// <param name="timeIsFrozen">
     /// WRAM <c>$0A78</c>. Frozen trails retain their current record and are still drawn;
     /// their timers and embedded position commands do not advance.
     /// </param>
+    /// <param name="artwork">Installed trail frame artwork; required by a trail side when it resolves a timed display record.</param>
     public void HandleTrailsAndDraw(
         ISnesAddressSpace bus,
         OamBuffer oam,
@@ -820,7 +789,7 @@ public sealed partial class SamusProjectileSystem
         }
         ComboState = 0;
         foreach (SamusProjectileSlot slot in _slots)
-            slot.ClearFields();
+            slot.ClearForProjectileDataReset();
         foreach (SamusProjectileTrailSlot trail in _trailSlots)
             trail.ClearFields();
         ProjectileCounter = 0;

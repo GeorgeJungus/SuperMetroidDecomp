@@ -7,17 +7,21 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class BabyMetroidCutsceneState
 {
+    /// <summary>Applies the Baby's health/flash mutation from the blue-ring collision handler at $86:C381–C3A8: a living Baby gets a $0010 flash timer and health subtraction saturated at zero.</summary>
+    /// <param name="damage">Unsigned health units to subtract, defaulting to the native $0050 (80); even zero damage refreshes the flash timer when health is nonzero.</param>
+    /// <returns>An empty compatibility result; the effects are written directly to <see cref="Health"/> and <see cref="OnionRingHitFlashTimer"/>.</returns>
+    /// <remarks>Zero health leaves all state unchanged. The caller must establish overlap and owns the Baby cry request, physical enemy-slot synchronization, and ring explosion/deletion.</remarks>
     public BabyMetroidOnionRingHitResult ApplyMotherBrainOnionRingHit(ushort damage = 0x0050)
     {
         ushort healthBefore = Health;
         if (healthBefore == 0)
-            return new BabyMetroidOnionRingHitResult(false, healthBefore, healthBefore, OnionRingHitFlashTimer);
+            return new BabyMetroidOnionRingHitResult();
 
         OnionRingHitFlashTimer = 0x0010;
         Health = healthBefore < damage
             ? (ushort)0
             : unchecked((ushort)(healthBefore - damage));
-        return new BabyMetroidOnionRingHitResult(true, healthBefore, Health, OnionRingHitFlashTimer);
+        return new BabyMetroidOnionRingHitResult();
     }
 
     private void StepSamusRainbowPaletteAnimation(
@@ -95,13 +99,14 @@ public sealed partial class BabyMetroidCutsceneState
 
         DeathExplosionTimer = 4;
         DeathExplosionPatternIndex++;
-        if (DeathExplosionPatternIndex >= 10)
+        if (DeathExplosionPatternIndex >= DeathExplosionScatterDefinitions.Count)
             DeathExplosionPatternIndex = 0;
-        int index = DeathExplosionPatternIndex;
+        // `$A9:CDFC` holds the scatter shared with Ridley's death. The handler increments its
+        // index before looking up a pair, so a freshly cleared counter begins at entry one.
+        (short x, short y) = DeathExplosionScatterDefinitions.Offset(DeathExplosionPatternIndex);
         return new BabyMetroidDeathExplosionRequest(
-            PatternIndex: DeathExplosionPatternIndex,
-            XPosition: unchecked((ushort)(XPosition + DeathExplosionXOffsets[index])),
-            YPosition: unchecked((ushort)(YPosition + DeathExplosionYOffsets[index])),
+            XPosition: unchecked((ushort)(XPosition + x)),
+            YPosition: unchecked((ushort)(YPosition + y)),
             ProjectileParameter: 3,
             SoundEffect: 0x0013);
     }
@@ -202,74 +207,12 @@ public sealed partial class BabyMetroidCutsceneState
         ushort layer1X,
         ushort layer1Y)
     {
-        GraduallyAccelerateHorizontally(
-            targetX,
-            accelerationDivisor,
-            wrongWayOffScreenXSpeed,
-            layer1X,
-            layer1Y);
-
-        short signedDistance = unchecked((short)(YPosition - targetY));
-        if (signedDistance == 0)
-            return;
-        int acceleration = Math.Max(1, Math.Abs((int)signedDistance) / accelerationDivisor);
-        int velocity = unchecked((short)YVelocity);
-        if (signedDistance < 0)
-        {
-            velocity += velocity < 0 ? 8 + acceleration * 2 : acceleration;
-            YVelocity = unchecked((ushort)Math.Min(velocity, 0x0500));
-        }
-        else
-        {
-            velocity -= velocity >= 0 ? 8 + acceleration * 2 : acceleration;
-            YVelocity = unchecked((ushort)Math.Max(velocity, -0x0500));
-        }
-    }
-
-    private void GraduallyAccelerateHorizontally(
-        ushort targetX,
-        ushort accelerationDivisor,
-        ushort wrongWayOffScreenSpeed,
-        ushort layer1X,
-        ushort layer1Y)
-    {
-        short signedDistance = unchecked((short)(XPosition - targetX));
-        if (signedDistance == 0)
-            return;
-        int acceleration = Math.Max(1, Math.Abs((int)signedDistance) / accelerationDivisor);
-        int velocity = unchecked((short)XVelocity);
-        bool offScreen = IsVaguelyOffScreen(layer1X, layer1Y);
-
-        if (signedDistance < 0)
-        {
-            if (velocity < 0)
-            {
-                // The off-screen helper returns carry set. The following ADC therefore
-                // adds `$0401`, an easily missed one-unit native asymmetry.
-                if (offScreen)
-                    velocity += wrongWayOffScreenSpeed + 1;
-                velocity += 8 + acceleration * 2;
-            }
-            else
-            {
-                velocity += acceleration;
-            }
-            XVelocity = unchecked((ushort)Math.Min(velocity, 0x0800));
-        }
-        else
-        {
-            if (velocity >= 0)
-            {
-                if (offScreen)
-                    velocity -= wrongWayOffScreenSpeed;
-                velocity -= 8 + acceleration * 2;
-            }
-            else
-            {
-                velocity -= acceleration;
-            }
-            XVelocity = unchecked((ushort)Math.Max(velocity, -0x0800));
-        }
+        byte divisor = checked((byte)accelerationDivisor);
+        XVelocity = BabyMetroidGradualAcceleration.AccelerateHorizontally(
+            XPosition, targetX, XVelocity, divisor, wrongWayOffScreenXSpeed,
+            () => IsVaguelyOffScreen(layer1X, layer1Y));
+        YVelocity = BabyMetroidGradualAcceleration.AccelerateVertically(
+            YPosition, targetY, YVelocity, divisor);
     }
 
     private bool IsVaguelyOffScreen(ushort layer1X, ushort layer1Y)
@@ -351,9 +294,5 @@ public sealed partial class BabyMetroidCutsceneState
         return true;
     }
 
-    private BabyMetroidCutscenePoint Capture() => new(
-        XPosition,
-        XSubposition,
-        YPosition,
-        YSubposition);
+    private static BabyMetroidCutscenePoint Capture() => new();
 }

@@ -6,7 +6,9 @@ namespace SuperMetroid.Core.Assets;
 public sealed class BeamTileCatalog : IVramAssetProvider, IInstalledArtworkTransferSource
 {
     private readonly BeamTileAtlas[] sheets;
+    /// <summary>Gets the optional installed beam and grapple palette catalog paired with these tile sheets.</summary>
     public BeamPaletteCatalog? Palettes { get; }
+    /// <summary>Gets the optional installed fixed-color cycle used by the Hyper Beam visual effect.</summary>
     public HyperBeamFxColorCatalog? HyperBeamFxColors { get; }
     private BeamTileCatalog(BeamTileAtlas[] sheets, BeamPaletteCatalog? palettes,
         HyperBeamFxColorCatalog? hyperBeamFxColors)
@@ -38,20 +40,8 @@ public sealed class BeamTileCatalog : IVramAssetProvider, IInstalledArtworkTrans
             throw new ArgumentException("Every beam selection needs a compiled atlas.", nameof(sheets));
         return new((BeamTileAtlas[])sheets.Clone(), palettes, hyperBeamFxColors);
     }
-    public static BeamTileCatalog Load(IReadOnlyDictionary<string, byte[]> files,
-        BeamPaletteCatalog? palettes = null, HyperBeamFxColorCatalog? hyperBeamFxColors = null)
-    {
-        var sheets = new BeamTileAtlas[BeamTileAtlasDefinitions.ArtworkCount];
-        for (int i = 0; i < sheets.Length; i++)
-        {
-            string name = BeamTileAtlasDefinitions.FileName(BeamTileAtlasDefinitions.SelectionAt(i));
-            if (!files.TryGetValue(name, out var png) || png is null)
-                throw new InvalidDataException($"Missing beam artwork {name}.");
-            sheets[i] = BeamTileAtlas.Load(new MemoryStream(png, writable: false), BeamTileAtlasDefinitions.SelectionAt(i));
-        }
-        return new(sheets, palettes, hyperBeamFxColors);
-    }
 
+    /// <summary>Resolves a supported typed beam-tile identity to its immutable 256-byte planar transfer.</summary>
     public ReadOnlyMemory<byte> Resolve(VramAssetId asset)
     {
         if (asset == VramAssetId.BeamChainsawTiles) return sheets[BeamTileAtlasDefinitions.SelectionCount].Transfer;
@@ -74,6 +64,7 @@ public sealed class BeamTileCatalog : IVramAssetProvider, IInstalledArtworkTrans
         return false;
     }
 
+    /// <summary>Maps a supported native equipped-beam selection to its queued VRAM asset identity.</summary>
     public static VramAssetId AssetFor(int selection)
     {
         if (selection == Game.ChainsawBeamGraphicsDefinitions.Selection) return VramAssetId.BeamChainsawTiles;

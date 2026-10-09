@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyShitroidInstructionProgramDefinitions()
     {
-        VerifyShitroidInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyShitroidInstructionProgramDefinitions), () => VerifyShitroidInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyShitroidInstructionProgramDefinitions(
@@ -18,7 +18,7 @@ internal static partial class Program
              index < ShitroidInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            ShitroidInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 ShitroidInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadShitroidInstructionWord(rom, definition.Address),
@@ -37,7 +37,7 @@ internal static partial class Program
         ushort randomNumber = 0;
         var guard = new ShitroidInstructionReadGuard(rom);
         var executedOperands = new HashSet<ushort>();
-        var enemies = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+        var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
         Type type = typeof(RoomEnemySystem);
         type.GetField("_bus", flags)!.SetValue(enemies, guard);
         type.GetField("_cgram", flags)!.SetValue(enemies, new SnesCgram());
@@ -204,7 +204,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (ShitroidInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (ShitroidInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

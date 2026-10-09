@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Lower Norfair Rio mechanics word at its bank-$A2 address.</summary>
-internal readonly record struct LowerNorfairRioInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled timing, private callbacks, and loop control for Lower Norfair Rio parent and
 /// flame programs. Interleaved spritemap operands select extracted presentation frames.
 /// </summary>
-internal static class LowerNorfairRioInstructionProgramDefinitions
+internal abstract class LowerNorfairRioInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Holtz_Idle_0</c> at $A2:C61A.</summary>
     internal const ushort Idle = 0xc61a;
@@ -28,40 +23,14 @@ internal static class LowerNorfairRioInstructionProgramDefinitions
     /// <summary><c>UNUSED_HoltzConstants_A2C6C0</c>, adjacent data at $A2:C6C0.</summary>
     internal const ushort AdjacentMovementDefinitions = 0xc6c0;
 
-    /// <summary>A2:C630 preparation holds; required timing inputs until a functional derivation is established.</summary>
+    /// <summary>$A2:C630 preparation holds. Reviewed under #1165 as authored animation cadence: the interpreter loads each value into the instruction timer and no simulation quantity derives it.</summary>
     private static readonly ushort[] PreparationDurations = [3, 3, 3, 3, 2, 1, 2, 3, 3];
-    /// <summary>A2:C686 cooldown holds, including the distinct final three poses; required issue-1165 timing inputs.</summary>
+    /// <summary>$A2:C686 cooldown holds, including the distinct final three poses. Reviewed under #1165 as authored animation cadence: the interpreter loads each value into the instruction timer and no simulation quantity derives it.</summary>
     private static readonly ushort[] CooldownDurations = [3, 3, 2, 1, 2, 3, 1, 1, 1];
-    /// <summary>A2:C6B0 flame display holds; the three values alone do not establish a halving process. Required input.</summary>
+    /// <summary>$A2:C6B0 flame display holds; three values do not establish a halving process. Reviewed under #1165 as authored animation cadence: the interpreter loads each value into the instruction timer and no simulation quantity derives it.</summary>
     private static readonly ushort[] FlameDurations = [6, 4, 3];
-    internal static int MechanicsWordCount => 51;
-    internal static int PresentationWordCount => 32;
 
-    internal static LowerNorfairRioInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount)
-            throw new IndexOutOfRangeException();
-        for (int address = Idle; address < AdjacentMovementDefinitions; address += 2)
-        {
-            if (!IsPresentationWord((ushort)address) && index-- == 0)
-                return new((ushort)address, ReadMechanicsWord((ushort)address));
-        }
-        throw new IndexOutOfRangeException();
-    }
-
-    internal static ushort PresentationWordAddress(int index)
-    {
-        if ((uint)index >= PresentationWordCount)
-            throw new IndexOutOfRangeException();
-        for (int address = Idle; address < AdjacentMovementDefinitions; address += 2)
-        {
-            if (IsPresentationWord((ushort)address) && index-- == 0)
-                return (ushort)address;
-        }
-        throw new IndexOutOfRangeException();
-    }
-
-    private static ushort ProgramAt(ushort address) => address switch
+    internal static ushort ProgramAt(ushort address) => address switch
     {
         >= Idle and < PrepareToSwoop => Idle,
         >= PrepareToSwoop and < Descending => PrepareToSwoop,
@@ -131,12 +100,4 @@ internal static class LowerNorfairRioInstructionProgramDefinitions
         Flames => FlameDurations[frame],
         _ => throw new InvalidDataException(),
     };
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa20000)
-            return false;
-        ushort word = (ushort)(address & ~1);
-        return ProgramAt(word) != 0 && !IsPresentationWord(word);
-    }
 }

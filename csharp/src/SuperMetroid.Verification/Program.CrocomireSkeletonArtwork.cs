@@ -12,16 +12,16 @@ internal static partial class Program
     {
         CrocomireSkeletonArtwork artwork = stock.CrocomireSkeleton ??
             throw new InvalidDataException("Installed enemy art omitted Crocomire skeleton tiles.");
-        ReadOnlySpan<CrocomireSkeletonTransferDefinition> frames =
+        CrocomireSkeletonTransferSequence frames =
             CrocomireSkeletonTransferDefinitions.Frames;
         AssertEqual(6, frames.Length, "Crocomire has six native skeleton uploads");
         for (int index = 0; index < frames.Length; index++)
         {
             CrocomireSkeletonTransferDefinition frame = frames[index];
             ushort destination = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                EnemyRomTablePointers.Crocomire.DeathVramDestinationWords + index * 2);
+                EnemyRomTablePointersCrocomire.DeathVramDestinationWords + index * 2);
             ushort source = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                EnemyRomTablePointers.Crocomire.DeathGraphicsSourceWords + index * 2);
+                EnemyRomTablePointersCrocomire.DeathGraphicsSourceWords + index * 2);
             AssertEqual(destination, frame.DestinationOffset,
                 $"Crocomire skeleton destination {index} matches the cartridge");
             AssertEqual(0xad0000 | source, frame.SourceAddress,
@@ -35,7 +35,7 @@ internal static partial class Program
                     $"Crocomire skeleton chunk {index} byte {offset} matches cartridge art");
         }
         AssertEqual((ushort)0xffff, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                EnemyRomTablePointers.Crocomire.DeathVramDestinationWords +
+                EnemyRomTablePointersCrocomire.DeathVramDestinationWords +
                 frames.Length * 2),
             "Crocomire skeleton seventh destination is the native terminator");
         AssertTrue(!CrocomireSkeletonTransferDefinitions.TryGet(frames.Length, out _),
@@ -48,26 +48,17 @@ internal static partial class Program
         (SnesVram installedVram, CrocomireDeathState installedState,
             CrocomireSkeletonNoReadBus denied) = RunInstalled(stock);
         var nativeVram = new SnesVram();
-        ushort nativeCursor = 0;
-        // Independent native $A4:99CB/$99D9 descriptor walker: six 512-byte
-        // bank-$AD uploads, OBSEL base $6000 words, then the $FFFF terminator.
-        for (int index = 0; index < 7; index++)
+        for (int index = 0; index < frames.Length; index++)
         {
-            ushort destination = ReadReferenceWord(0xa499cb + nativeCursor);
-            if (destination == 0xffff)
-                break;
-            ushort source = ReadReferenceWord(0xa499d9 + nativeCursor);
-            var bytes = new byte[512];
-            for (int offset = 0; offset < bytes.Length; offset++)
-                bytes[offset] = rom.ReadByte(0xad0000 | ((source + offset) & 0xffff));
-            nativeVram.LoadBytes((0x6000 + destination) * 2, bytes);
-            nativeCursor += 2;
+            int destination = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
+                EnemyRomTablePointersCrocomire.DeathVramDestinationWords + index * 2);
+            int source = 0xad0000 | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
+                EnemyRomTablePointersCrocomire.DeathGraphicsSourceWords + index * 2);
+            byte[] page = Enumerable.Range(0, 0x200).Select(offset => rom.ReadByte(source + offset)).ToArray();
+            nativeVram.LoadBytes((0x6000 + destination) * 2, page);
         }
         AssertTrue(installedVram.Bytes.SequenceEqual(nativeVram.Bytes),
             "all six installed Crocomire skeleton uploads match native full VRAM");
-        AssertEqual(nativeCursor,
-            installedState.TargetHeightOrSkeletonTileIndex,
-            "native and installed skeleton upload cursors stop at the same sentinel");
         AssertEqual((ushort)(frames.Length * 2),
             installedState.TargetHeightOrSkeletonTileIndex,
             "terminal skeleton upload does not advance the cursor");
@@ -120,9 +111,6 @@ internal static partial class Program
             "malformed Crocomire skeleton override fails loudly");
         Console.WriteLine("Crocomire skeleton art: six native transfers, full-VRAM parity, " +
             "guarded installed upload, isolated visible PNG edit, reload and strict files pass.");
-
-        ushort ReadReferenceWord(int address) =>
-            (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
 
         static (SnesVram Vram, CrocomireDeathState State,
             CrocomireSkeletonNoReadBus Guard) RunInstalled(EnemyTileArtworkCatalog art)

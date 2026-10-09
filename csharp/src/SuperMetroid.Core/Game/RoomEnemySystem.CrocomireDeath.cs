@@ -37,10 +37,7 @@ public sealed partial class RoomEnemySystem
                 RunCrocomireSinkingComposite(state, samus, tickAcidSound: true);
                 return;
             case CrocomireDeathPhases.InstallFirstMeltImage:
-                InitializeCrocomireMeltingTilemap(
-                    state,
-                    CrocomireMeltingArtworkAddresses.FirstTilemap,
-                    CrocomireInstructionProgramDefinitions.MeltingOneTopRow);
+                LoadFirstCrocomireMeltingTilemap(state);
                 return;
             case CrocomireDeathPhases.CopyFirstMeltGraphics:
                 InitializeCrocomireMeltingGraphics(state);
@@ -83,10 +80,7 @@ public sealed partial class RoomEnemySystem
                 RunCrocomireSinkingComposite(state, samus, tickAcidSound: false);
                 return;
             case CrocomireDeathPhases.InstallSecondMeltImage:
-                InitializeCrocomireMeltingTilemap(
-                    state,
-                    CrocomireMeltingArtworkAddresses.SecondTilemap,
-                    CrocomireInstructionProgramDefinitions.MeltingTwoTopRow);
+                LoadSecondCrocomireMeltingTilemap(state);
                 return;
             case CrocomireDeathPhases.CopySecondMeltGraphics:
                 InitializeCrocomireMeltingGraphics(state);
@@ -311,18 +305,6 @@ public sealed partial class RoomEnemySystem
             graphicsIndex: 0);
     }
 
-    private static void SelectCrocomireSinkingInstruction(RoomEnemySlot body)
-    {
-        ushort pointer = body.YPosition < 248
-            ? CrocomireInstructionProgramDefinitions.MeltingOneTopFourRows
-            : body.YPosition < 264
-                ? CrocomireInstructionProgramDefinitions.MeltingOneTopThreeRows
-                : body.YPosition < 280
-                    ? CrocomireInstructionProgramDefinitions.MeltingOneTopTwoRows
-                    : CrocomireInstructionProgramDefinitions.MeltingOneTopRow;
-        InstallCrocomireInstructionList(body, pointer);
-    }
-
     private static void SelectCrocomireRisingInstruction(RoomEnemySlot body)
     {
         ushort pointer = body.YPosition < 248
@@ -355,6 +337,7 @@ public sealed partial class RoomEnemySystem
         if (state.Tongue is { } tongue)
             tongue.Properties = tongue.Properties.With(EnemyProperties.Deleted);
         PublishCrocomirePlm(0x4e, 0x03, RoomPlmHeaders.ClearCrocomireInvisibleWall);
+        CameraDistanceIndex = CameraDistanceMode.NormalTracking; // $A4:90D8
         RequireCrocomireDeath().TargetHeightOrSkeletonTileIndex = 0;
     }
 
@@ -385,6 +368,7 @@ public sealed partial class RoomEnemySystem
         RequireSetRoomScrollState(3, RoomScrollState.RedBoundary);
         RequireSetRoomScrollState(4, RoomScrollState.Blue);
         PublishCrocomirePlm(0x30, 0x03, RoomPlmHeaders.CreateCrocomireInvisibleWall);
+        CameraDistanceIndex = CameraDistanceMode.RightEdge; // $A4:97F3-97F6
         RoomEnemySlot body = state.Body;
         body.Properties = body.Properties.Replace(
             EnemyProperties.SolidToSamus | EnemyProperties.IgnoreSamusCollision,
@@ -557,10 +541,7 @@ public sealed partial class RoomEnemySystem
         state.Body.YRadius = 28;
         state.Body.XRadius = 40;
         PublishCrocomirePlm(0x30, 0x03, RoomPlmHeaders.ClearCrocomireInvisibleWall);
-        LastCrocomireDropRequest = new CrocomireDropRequest(
-            state.Body.XPosition,
-            state.Body.YPosition,
-            state.Body.Definition.ItemDropChancesPointer);
+        LastCrocomireDropRequest = new CrocomireDropRequest();
 
         // $A0:B995 emits sixteen independent $F337 projectiles across Crocomire's
         // authored arena rectangle. These are not a single pickup at the corpse position:
@@ -589,6 +570,7 @@ public sealed partial class RoomEnemySystem
         LastCrocomireMusicRequest = new CrocomireMusicRequest(
             MusicCommand.SelectTrack(6),
             MusicCommandDelay.EightFrames);
+        CameraDistanceIndex = CameraDistanceMode.NormalTracking; // $A4:9B8D
         RequireSetAreaMiniBossDefeated();
         RequireCrocomireDeath().BossBitSet = true;
         SpawnCrocomireDust(state, -16);

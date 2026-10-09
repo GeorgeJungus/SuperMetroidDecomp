@@ -3,8 +3,10 @@ using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Core.Game;
 
 /// <summary>One $A6 Mode 7 low-byte tilemap DMA descriptor and its authored source bytes.</summary>
+/// <param name="DestinationWord">VRAM word address of the first map cell; each tile replaces its low byte while preserving the high-byte Mode 7 character data.</param>
+/// <param name="TileNumbers">Ordered eight-bit character selectors for consecutive map cells, not character pixel bytes.</param>
 public readonly record struct CeresMode7Transfer(
-    int SourceAddress, ushort DestinationWord, CeresMode7TransferDefinitions.TileSequence TileNumbers);
+ushort DestinationWord, CeresMode7TransferDefinitions.TileSequence TileNumbers);
 
 /// <summary>
 /// The seven fixed transfer lists selected by the Ceres door/elevator and Ridley
@@ -42,19 +44,13 @@ public static class CeresMode7TransferDefinitions
 
     /// <summary>Mode7 maps have128 tiles per row. Transfer destinations name low bytes of VRAM words.</summary>
     private const int MapColumns = 128;
-    /// <summary>$A6:F918: paired four-byte platform frames following both ten-byte DMA lists.</summary>
-    private const int PlatformPayload = 0xa6f918;
-    /// <summary>$A6:AD1B: three baby frames, each two rows of two atlas tiles.</summary>
-    private const int BabyPayload = 0xa6ad1b;
-    /// <summary>$A6:ADB7: wing rows store frame0 then frame1, with identical extent per row.</summary>
-    private const int WingPayload = 0xa6adb7;
-    /// <summary>$A6:F904/F90E: chosen platform map position(14,12) remains REQUIRED layout input.</summary>
+    /// <summary>$A6:F904/F90E: platform map position (14,12), an authored layout placement.</summary>
     private const int PlatformColumn = 14, PlatformRow = 12;
-    /// <summary>$A6:ACE2/ACF5/AD08: chosen baby map position(4,10) remains REQUIRED layout input.</summary>
+    /// <summary>$A6:ACE2/ACF5/AD08: baby map position (4,10), an authored layout placement.</summary>
     private const int BabyColumn = 4, BabyRow = 10;
     private readonly record struct WingRegion(int Column, int Width);
-    /// <summary>$A6:AD49/AD80: six chosen wing row extents remain REQUIRED under Wing0/Wing1. Only row stepping and packed paired-frame addresses derive from them.</summary>
-    private static readonly WingRegion[] RequiredWingRegions =
+    /// <summary>$A6:AD49/AD80: the six wing row extents trace the drawn wing silhouette and are authored drawing content; row stepping and packed paired-frame addresses derive from them (see residualScalarInputsReview).</summary>
+    private static readonly WingRegion[] WingRegions =
     [ new(11,4), new(0,14), new(0,14), new(1,12), new(1,15), new(0,16) ];
 
     /// <summary>Resolves a native list pointer without reading cartridge memory or constructing a transfer table.</summary>
@@ -62,60 +58,91 @@ public static class CeresMode7TransferDefinitions
     {
         ElevatorLight or ElevatorDark => new(pointer, 1),
         BabyFrame0 or BabyFrame1 or BabyFrame2 => new(pointer, 2),
-        WingFrame0 or WingFrame1 => new(pointer, RequiredWingRegions.Length),
+        WingFrame0 or WingFrame1 => new(pointer, WingRegions.Length),
         _ => throw new InvalidDataException($"Unknown Ceres Mode7 transfer list $A6:{pointer:X4}."),
     };
+    /// <summary>Allocation-free calculated view of one native Ceres transfer list, preserving descriptor order and the 128-cell map-row stride.</summary>
+    /// <param name="pointer">Supported bank-$A6 list identity, normally selected through <see cref="Get"/>.</param>
+    /// <param name="count">Descriptor count matching that identity: one for the elevator, two for the capsule, or six for Ridley's wing.</param>
     public readonly struct TransferSequence(ushort pointer, int count) : IReadOnlyList<CeresMode7Transfer>
     {
+        /// <summary>Number of transfer descriptors in this view, not total tile bytes or elapsed animation updates.</summary>
         public int Count => count;
-        public int Length => Count;
+        /// <summary>Calculates one descriptor's VRAM word destination and ordered tile selectors without reading its native ROM list.</summary>
+        /// <param name="index">Zero-based descriptor ordinal in 0..<c>Count - 1</c>; capsule and wing ordinals also select their respective drawn rows.</param>
+        /// <returns>A contiguous low-byte map transfer with its native placement and authored width.</returns>
+        /// <exception cref="IndexOutOfRangeException">The descriptor ordinal is outside this view.</exception>
         public CeresMode7Transfer this[int index]
         {
             get
             {
                 if ((uint)index >= Count) throw new IndexOutOfRangeException();
                 if (pointer is ElevatorLight or ElevatorDark)
-                    return new(PlatformPayload + (pointer == ElevatorDark ? 4 : 0),
-                        (ushort)(PlatformRow * MapColumns + PlatformColumn), new(pointer, index, 4));
+                    return new(                        (ushort)(PlatformRow * MapColumns + PlatformColumn), new(pointer, index, 4));
                 if (pointer is BabyFrame0 or BabyFrame1 or BabyFrame2)
                 {
                     int frame = (pointer - BabyFrame0) / (2 * 9 + 1);
-                    return new(BabyPayload + frame * 4 + index * 2,
-                        (ushort)((BabyRow + index) * MapColumns + BabyColumn), new(pointer, index, 2));
+                    return new(                        (ushort)((BabyRow + index) * MapColumns + BabyColumn), new(pointer, index, 2));
                 }
-                WingRegion region = RequiredWingRegions[index];
+                WingRegion region = WingRegions[index];
                 int offset = 0;
-                for (int row = 0; row < index; row++) offset += 2 * RequiredWingRegions[row].Width;
+                for (int row = 0; row < index; row++) offset += 2 * WingRegions[row].Width;
                 if (pointer == WingFrame1) offset += region.Width;
-                return new(WingPayload + offset, (ushort)(index * MapColumns + region.Column),
+                return new((ushort)(index * MapColumns + region.Column),
                     new(pointer, index, region.Width));
             }
         }
+        /// <summary>Enumerates calculated descriptors in native transfer order without executing DMA or advancing animation.</summary>
+        /// <returns>An enumerator yielding the same descriptors as indexed access.</returns>
         public IEnumerator<CeresMode7Transfer> GetEnumerator()
         {
             for (int index = 0; index < Count; index++) yield return this[index];
         }
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
+    /// <summary>Allocation-free view of the authored character selectors in one contiguous Ceres Mode 7 map-row transfer.</summary>
+    /// <param name="pointer">Supported bank-$A6 elevator, capsule, or wing list identity defining the displayed frame.</param>
+    /// <param name="row">Descriptor-row ordinal: zero for the elevator, 0..1 for the capsule, or 0..5 for the wing; not the absolute map Y coordinate.</param>
+    /// <param name="count">Authored row width: four elevator cells, two capsule cells, or the selected wing region's width.</param>
     public readonly struct TileSequence(ushort pointer, int row, int count) : IReadOnlyList<byte>
     {
+        /// <summary>Number of eight-bit tile selectors written to consecutive low-byte map cells by this row transfer.</summary>
         public int Count => count;
-        public int Length => Count;
+        /// <summary>Calculates the selected frame's character number at a transfer-relative column, retaining transparent wing cells as tile $FF.</summary>
+        /// <param name="index">Zero-based column within this row transfer, not the absolute map column.</param>
+        /// <returns>The eight-bit Mode 7 character selector.</returns>
+        /// <exception cref="IndexOutOfRangeException">The column is outside this view.</exception>
         public byte this[int index] => (uint)index < Count ? TileAt(pointer, row, index) : throw new IndexOutOfRangeException();
+        /// <summary>Enumerates character selectors from left to right in their native row-transfer order.</summary>
+        /// <returns>An enumerator yielding the same tile bytes as indexed access.</returns>
         public IEnumerator<byte> GetEnumerator()
         {
             for (int index = 0; index < Count; index++) yield return this[index];
         }
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
-    /// <summary>$A6:F918-F91F,AD1B-AD26: independent platform boundary/middle glyphs and six baby row origins remain REQUIRED; duplicate middle and adjacent right tiles calculate.</summary>
+    /// <summary>$A6:F918/F91C: the selected light and dark platform left caps in the source Mode7 atlas. Their adjacent cells are the corresponding interior strips.</summary>
+    private const byte LightPlatformLeftCap = 0x68, DarkPlatformLeftCap = 0x8d;
+    /// <summary>$C0:E22A native character sheet packs sixteen8px tiles per source row; the full sheet reconstructs continuous multirow room artwork. This is source atlas geometry, not a Mode7 hardware requirement.</summary>
+    private const int PlatformAtlasColumns = 16;
+    /// <summary>$A6:F91B/F91F: light right cap is directly below the light left cap in the native atlas, followed by the adjacent dark-phase right cap.</summary>
+    private const byte PlatformRightCapPair = LightPlatformLeftCap + PlatformAtlasColumns;
+
+    /// <summary>Canonical two-phase four-cell platform composition. Selected light/dark left-cap identities, phase membership and the four-cell cap/interior/interior/cap topology are the exact authored strip imagery; generating different choices would change its drawn ends or width. Interior and paired right-cap atlas addresses calculate. This does not select animation timing, map placement, pixels or paint.</summary>
+    internal static byte PlatformTile(int frame, int column)
+    {
+        if ((uint)frame >= CeresDoorVisualRomData.Mode7FrameCount ||
+            (uint)column >= CeresDoorVisualRomData.Mode7FrameByteCount) throw new IndexOutOfRangeException();
+        byte left = frame == 0 ? LightPlatformLeftCap : DarkPlatformLeftCap;
+        return column == 0 ? left : column == CeresDoorVisualRomData.Mode7FrameByteCount - 1
+            ? (byte)(PlatformRightCapPair + frame) : (byte)(left + 1);
+    }
+
+    /// <summary>$A6:AD1B-AD26: six baby row origins remain REQUIRED; adjacent right tiles calculate. Platform glyphs use their shared canonical owner.</summary>
     private static byte TileAt(ushort pointer, int row, int column)
     {
         if (pointer is ElevatorLight or ElevatorDark)
-        {
-            bool dark = pointer == ElevatorDark;
-            return (byte)(column == 0 ? (dark ? 0x8d : 0x68) : column == 3 ? (dark ? 0x79 : 0x78) : (dark ? 0x8e : 0x69));
-        }
+            return PlatformTile(pointer == ElevatorDark ? 1 : 0, column);
         if (pointer is BabyFrame0 or BabyFrame1 or BabyFrame2)
         {
             int origin = (pointer, row) switch

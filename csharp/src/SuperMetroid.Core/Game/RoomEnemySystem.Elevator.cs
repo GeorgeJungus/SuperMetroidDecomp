@@ -7,18 +7,26 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public enum ElevatorActorStatus : ushort
 {
+    /// <summary>Status zero dispatches native <c>ElevatorAI_0_LeavingRoom</c> at <c>$A3:9548</c> when pseudo-door contact is present; waits for the required newly pressed direction.</summary>
     Inactive = 0,
+    /// <summary>Status one dispatches native <c>ElevatorAI_1_LeavingRoom</c> at <c>$A3:9579</c>; moves the departing platform and pins Samus to it at one-and-one-half pixels per actor update.</summary>
     Departing = 1,
+    /// <summary>Status two enters <c>$A3:95B9</c> after a door load; the arriving actor starts at population parameter 2's Y coordinate, then advances to the return state.</summary>
     BeginArrivalReturn = 2,
+    /// <summary>Status three dispatches native <c>ElevatorAI_3_EnteringRoom</c> at <c>$A3:95BC</c>; moves toward the destination actor's saved resting Y, then clears travel globals and unlocks Samus input.</summary>
     ReturningToRest = 3,
 }
 
 /// <summary>Cross-system effects published by elevator AI during the current enemy frame.</summary>
 public enum ElevatorFrameEvent
 {
+    /// <summary>No elevator lifecycle change has been published during the current enemy update; this is the reset value at its beginning.</summary>
     None,
+    /// <summary>The direction edge was accepted, departure sounds and projectile reset were issued, and Samus was pinned; runtime discards pending pose requests and restores the suit palette on this event.</summary>
     DepartureStarted,
+    /// <summary>The arriving actor changed global status from two to three and began its first return movement; completion in the same update may replace this event.</summary>
     ArrivalReturnStarted,
+    /// <summary>The arriving platform reached its saved resting Y, cleared elevator flags/status, queued its stopping sound, and released Samus's input lock.</summary>
     ArrivalCompleted,
 }
 
@@ -61,9 +69,6 @@ public sealed partial class RoomEnemySystem
     private readonly ElevatorEnemyState?[] _elevatorStates =
         new ElevatorEnemyState?[MaximumEnemyCount];
 
-    /// <summary>Typed actor extensions in fixed native slot order.</summary>
-    public IReadOnlyList<ElevatorEnemyState?> ElevatorStates => _elevatorStates;
-
     /// <summary>WRAM $0E16. Collision with an elevator pseudo-door publishes value one.</summary>
     public ushort ElevatorFlags { get; private set; }
 
@@ -88,8 +93,27 @@ public sealed partial class RoomEnemySystem
     /// </summary>
     public bool ElevatorDoorTransitionActive { get; set; }
 
+    /// <summary>Most recent lifecycle event published by elevator AI during this enemy update; reset to <see cref="ElevatorFrameEvent.None"/> before actors run, not retained across updates.</summary>
     public ElevatorFrameEvent LastElevatorEvent { get; private set; }
+
+    // Slot of an arriving elevator whose initializer placed Samus during this room load.
+    // The door loader consumes it within the same update, so it is never captured.
+    [NonSerialized]
+    private int? _arrivalPlacementSlot;
+
+    /// <summary>
+    /// Returns and clears the slot of the arriving elevator whose <c>Elevator_Init</c>
+    /// ($A3:9526) placed Samus during the room load just performed.
+    /// </summary>
+    public int? ConsumeElevatorArrivalPlacementSlot()
+    {
+        int? slot = _arrivalPlacementSlot;
+        _arrivalPlacementSlot = null;
+        return slot;
+    }
+    /// <summary>Library-one sound selector queued by elevator AI this update: <c>$32</c> on departure, otherwise null; a debugger witness, not an additional playback request.</summary>
     public ushort? LastElevatorSoundEffectLibrary1 { get; private set; }
+    /// <summary>Latest library-three sound selector queued by elevator AI this update: <c>$0B</c> on departure or <c>$25</c> when arrival completes, otherwise null; reset before each enemy update.</summary>
     public ushort? LastElevatorSoundEffectLibrary3 { get; private set; }
 
     /// <summary>
@@ -135,6 +159,7 @@ public sealed partial class RoomEnemySystem
         // intentionally survive destruction of the source room and initialization of the
         // destination room. Elevator_Init itself clears stale values unless status is two.
         Array.Clear(_elevatorStates);
+        _arrivalPlacementSlot = null;
         ElevatorDoorTransitionActive = false;
         BeginElevatorFrame();
     }
@@ -145,6 +170,7 @@ public sealed partial class RoomEnemySystem
         LastElevatorSoundEffectLibrary1 = null;
         LastElevatorSoundEffectLibrary3 = null;
         ElevatorClearedProjectileData = false;
+        MotherBrainDeletedHdmaObjects = false;
     }
 
     private ElevatorEnemyState RequireElevatorState(RoomEnemySlot slot) =>
@@ -178,6 +204,7 @@ public sealed partial class RoomEnemySystem
                 throw new InvalidOperationException("Arriving elevator initialization requires Samus state.");
             slot.YPosition = slot.Parameter2;
             PinSamusToElevator(slot, samus);
+            _arrivalPlacementSlot = slot.SlotIndex;
         }
     }
 
@@ -250,17 +277,7 @@ public sealed partial class RoomEnemySystem
         // them as two requests matters because each library owns an independent SPC port.
         QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, ElevatorDepartureSoundLibrary3), maximumQueued: 6);
         QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, ElevatorDepartureSoundLibrary1), maximumQueued: 6);
-        samus.ApplyForwardFacingPoseSetup(_bus!);
-        // Command seven replaces both physical movement/input pointers. An uncrashed
-        // spark keeps its boost counter as the out-of-bounds elevator Blue Suit, while an
-        // admitted Flash keeps only its independent palette timer. Neither movement owner
-        // may resume after elevator travel; the command restores ordinary pose input.
-        samus.Shinespark.RelinquishMovementHandler();
-        samus.ShinesparkPoseInputLocked = false;
-        samus.CrystalFlash.RelinquishMovementHandler();
-        samus.CrystalFlashPoseInputLocked = false;
-        samus.InputLocked = true;
-        samus.PrimeGraphics(_bus!);
+        samus.SetupForElevator(_bus!);
         samusProjectiles?.Reset();
         ElevatorClearedProjectileData = true;
         PinSamusToElevator(slot, samus);

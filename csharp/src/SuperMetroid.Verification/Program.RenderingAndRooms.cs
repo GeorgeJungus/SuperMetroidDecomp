@@ -404,24 +404,6 @@ static void SeedMotherBrainCrouchFastProgram(TestAddressSpace bus)
     WriteTestWords(bus, 0xa99a26, words);
 }
 
-/// <summary>Checks both edges and relative tile-step movement of the temporary host camera.</summary>
-static void VerifyDebugRoomCamera()
-{
-    var camera = new DebugRoomCamera(roomWidth: 1024, roomHeight: 512, viewportWidth: 256, viewportHeight: 192);
-    camera.MoveTo(-50, -20);
-    AssertEqual(0, camera.X, "debug camera clamps negative X");
-    AssertEqual(0, camera.Y, "debug camera clamps negative Y");
-
-    camera.MoveTo(5000, 5000);
-    AssertEqual(768, camera.X, "debug camera clamps right edge");
-    AssertEqual(320, camera.Y, "debug camera clamps bottom edge");
-
-    camera.MoveBy(-16, -16);
-    AssertEqual(752, camera.X, "debug camera relative block X");
-    AssertEqual(304, camera.Y, "debug camera relative block Y");
-    Console.WriteLine("  Camera: host viewport movement and room-edge clamps agree.");
-}
-
 /// <summary>
 /// Exercises the exact 50-byte room loader plus all four directional bank-$80 handlers at
 /// internal red boundaries and physical room edges.
@@ -1042,9 +1024,9 @@ static void VerifyBackgroundTilemapStreamer()
         VramYBlock: 5);
     TilemapStreamUpdate column = streamer.Build(columnRequest)!
         ?? throw new InvalidOperationException("Non-Mode-7 column was incorrectly skipped.");
-    AssertEqual(32, column.FirstHalves.Length, "column left staging words");
-    AssertEqual(0x0001, column.FirstHalves[0], "column top-left tile");
-    AssertEqual(0x0003, column.FirstHalves[1], "column bottom-left tile");
+    AssertEqual(32, column.Segments[0].SourceWords.Length, "column left staging words");
+    AssertEqual(0x0001, column.Segments[0].SourceWords[0], "column top-left tile");
+    AssertEqual(0x0003, column.Segments[0].SourceWords[1], "column bottom-left tile");
     AssertEqual(4, column.Segments.Count, "wrapped column DMA count");
     AssertEqual(22, column.Segments[0].WordCount, "column unwrapped word count");
     AssertEqual(10, column.Segments[2].WordCount, "column wrapped word count");
@@ -1068,9 +1050,9 @@ static void VerifyBackgroundTilemapStreamer()
         VramYBlock: 6);
     TilemapStreamUpdate row = streamer.Build(rowRequest)!
         ?? throw new InvalidOperationException("Non-Mode-7 row was incorrectly skipped.");
-    AssertEqual(34, row.FirstHalves.Length, "row top staging words");
-    AssertEqual(0x0001, row.FirstHalves[0], "row top-left tile");
-    AssertEqual(0x0002, row.FirstHalves[1], "row top-right tile");
+    AssertEqual(34, row.Segments[0].SourceWords.Length, "row top staging words");
+    AssertEqual(0x0001, row.Segments[0].SourceWords[0], "row top-left tile");
+    AssertEqual(0x0002, row.Segments[0].SourceWords[1], "row top-right tile");
     AssertEqual(22, row.Segments[0].WordCount, "row unwrapped word count");
     AssertEqual(12, row.Segments[2].WordCount, "row wrapped word count");
     AssertEqual(0x518a, row.Segments[0].VramWordDestination, "row unwrapped destination");
@@ -1103,9 +1085,9 @@ static void VerifyBackgroundTilemapStreamer()
             VramXBlock: 0,
             VramYBlock: 0))
         ?? throw new InvalidOperationException("Ceres door BG2 column was incorrectly skipped.");
-    AssertEqual(32, ceresDoorColumn.FirstHalves.Length,
+    AssertEqual(32, ceresDoorColumn.Segments[0].SourceWords.Length,
         "$83:AB7C complete off-room BG2 column allocation");
-    AssertEqual((ushort)0x0001, ceresDoorColumn.FirstHalves[^2],
+    AssertEqual((ushort)0x0001, ceresDoorColumn.Segments[0].SourceWords[^2],
         "$83:AB7C bottom overread retains prefilled block definition");
 
     AssertEqual<TilemapStreamUpdate?>(null, streamer.Build(rowRequest, mode7Enabled: true), "$80:AB78 Mode 7 return");
@@ -1342,7 +1324,7 @@ static void VerifyPowerBombColorMathWindow()
     // the explosion Y coordinate; it is not indexed by adding a screen-space midpoint.
     while (explosion.Phase == PowerBombExplosionPhase.PreExplosionWhite)
         explosion.StepFrame(bus);
-    var shapeReference = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+    var shapeReference = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
     explosion.StepFrame(bus);
     AssertEqual(PowerBombExplosionPhase.PreExplosionYellow, explosion.RenderedPhase,
         "first pre-scaled yellow frame is retained for composition");
@@ -1423,8 +1405,6 @@ static void VerifyScrollingSkyState()
     Console.WriteLine("  Sky: HDMA bands, circular uploads, and the Y=0 compiled overread agree.");
 }
 
-/// <summary>
-/// Exercises bank-$90 firing and movement, bank-$93 animation, and bank-$94 solid collision
-/// for an uncharged power beam without sharing implementation code with the production path.
-/// </summary>
+// Exercises bank-$90 firing and movement, bank-$93 animation, and bank-$94 solid collision
+// for an uncharged power beam without sharing implementation code with the production path.
 }

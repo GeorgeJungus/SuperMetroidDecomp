@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Rom;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rooms;
 using System.Text.Json;
@@ -9,6 +10,249 @@ using SuperMetroid.Core.Hardware;
 
 internal static partial class Program
 {
+    private static void VerifyLookupStream4ForegroundCadence(CartridgeImportAddressSpace rom)
+    {
+        Suite(nameof(VerifyZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions(rom));
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        ushort nativeProgram = Word(0x8de1ca);
+        AssertEqual(nativeProgram, ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.ProgramStart, "Native foreground entry");
+        int destination = Word(0x8d0000 | nativeProgram + 2) / 2;
+        var rows = new List<(ushort Duration, ushort[] Colors)>();
+        int cursor = nativeProgram + 4;
+        while (Word(0x8d0000 | cursor) < 0x8000)
+        {
+            ushort duration = Word(0x8d0000 | cursor);
+            AssertEqual(duration, ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.Duration(rows.Count), "Every native foreground duration");
+            cursor += 2;
+            var colors = new List<ushort>();
+            while (Word(0x8d0000 | cursor) < 0x8000)
+            {
+                colors.Add(Word(0x8d0000 | cursor));
+                cursor += 2;
+            }
+            AssertEqual(PaletteFxInstructionCodes.Wait, Word(0x8d0000 | cursor), "Native foreground wait");
+            cursor += 2;
+            rows.Add((duration, colors.ToArray()));
+        }
+        AssertEqual(PaletteFxInstructionCodes.Delete, Word(0x8d0000 | cursor), "Native foreground delete");
+        AssertEqual(cursor, (int)ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.DeleteInstructionPointer, "Derived foreground terminal address");
+        var guarded = new PaletteFxMechanicsForbiddenBus(rom);
+        var fx = new RoomPaletteFxSystem();
+        var cgram = new SnesCgram();
+        fx.SpawnDefinition(guarded, ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.DefinitionPointer, 0);
+        int ticks = 0;
+        foreach (var row in rows)
+        for (int hold = 0; hold < row.Duration; hold++)
+        {
+            fx.Step(guarded, cgram, new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
+            for (int color = 0; color < SnesCgram.ColorCount; color++)
+            {
+                ushort expected = color >= destination && color < destination + row.Colors.Length
+                    ? row.Colors[color - destination] : (ushort)0;
+                AssertEqual(expected, cgram.Colors[color], "Actual foreground color exposure and untouched CGRAM");
+            }
+            AssertTrue(fx.IsDefinitionActive(ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.DefinitionPointer), "Foreground remains active during native exposure");
+            ticks++;
+        }
+        AssertEqual((int)Word(0x8beb71), ticks, "Native stars handoff matches complete foreground exposure");
+        AssertEqual(Word(0x8beb71), EndingExplosionInstructionDefinitions.ReadWord(0xeb71), "Actual actor program retains the shared native handoff");
+        AssertEqual(ticks, ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.CycleFrames, "Derived complete exposure");
+        fx.Step(guarded, cgram, new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
+        AssertTrue(!fx.IsDefinitionActive(ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.DefinitionPointer), "Foreground deletes immediately after final hold");
+        AssertEqual(0, guarded.ForbiddenReadAttempts, "Foreground mechanics avoid live ROM reads");
+        foreach (int invalid in new[] { -1, rows.Count, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => ZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions.Duration(invalid), "Foreground duration domain");
+        Console.WriteLine("Foreground cadence:35 native controls,16 independently decoded durations,144 actual CGRAM exposures plus exact deletion/native star handoff/read guard/bounds pass; color artwork remains required.");
+    }
+    private static void VerifyLookupStream4TitleAmbientColors(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        ushort Pack(PaletteRgb5 color) => (ushort)(color.Red | color.Green << 5 | color.Blue << 10);
+        byte[] json = TitlePaletteExtractor.Extract(rom);
+        TitlePalettePresentation stock = TitlePalettePresentation.Load(new MemoryStream(json));
+        var native = new Dictionary<ushort, ushort>();
+        foreach (var program in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+        for (int frame = 0; frame < program.FrameCount; frame++)
+        for (int index = 0; index < program.ColorsPerFrame; index++)
+        {
+            ushort pointer = (ushort)(program.FramePointer(frame) + 2 + index * 2);
+            native.Add(pointer, Word(0x8d0000 | pointer));
+            AssertTrue(stock.TryReadColor(pointer, out ushort value), "calculated title ambient color resolves");
+            AssertEqual(native[pointer], value, "native title ambient color");
+        }
+        var stored = (Dictionary<ushort, ushort>)typeof(TitlePalettePresentation).GetField("animatedColors",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        AssertEqual(0, stored.Count, "all ambient stock colors calculate from independent initial-palette paint");
+        AssertEqual(36, TitlePalettePresentationTooling.ColorPointers.Count, "title color identity count preserved");
+        AssertEqual(36, TitlePalettePresentationTooling.ColorPointers.Distinct().Count(), "title color identities enumerate once");
+        for (int pointer = 0xc7fa; pointer <= 0xc87a; pointer++)
+            AssertEqual(native.ContainsKey((ushort)pointer), stock.TryReadColor((ushort)pointer, out _),
+                "title ambient color domain excludes controls and unaligned bytes");
+        var document = JsonSerializer.Deserialize<TitlePaletteDocument>(json,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        document.BabyMetroidTubeLight[0][0] = document.BabyMetroidTubeLight[0][0] with { Red = 20 };
+        document.BabyMetroidTubeLight[2][0] = document.BabyMetroidTubeLight[2][0] with { Green = 12 };
+        document.BabyMetroidTubeLight[7][3] = document.BabyMetroidTubeLight[7][3] with { Blue = 9 };
+        document.FlickeringDisplays[1][1] = document.FlickeringDisplays[1][1] with { Red = 17 };
+        using var changedJson = new MemoryStream();
+        TitlePalettePresentation.Write(changedJson, document);
+        changedJson.Position = 0;
+        TitlePalettePresentation changed = TitlePalettePresentation.Load(changedJson);
+        foreach (var program in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+        for (int frame = 0; frame < program.FrameCount; frame++)
+        for (int index = 0; index < program.ColorsPerFrame; index++)
+        {
+            ushort pointer = (ushort)(program.FramePointer(frame) + 2 + index * 2);
+            PaletteRgb5 supplied = program.Owner == TitleScreenAmbientPaletteFxProgramOwner.BabyMetroidTubeLight
+                ? document.BabyMetroidTubeLight[frame][index] : document.FlickeringDisplays[frame][index];
+            AssertTrue(changed.TryReadColor(pointer, out ushort value), "edited ambient color resolves");
+            AssertEqual(Pack(supplied), value, "independent title ambient edit and every unchanged neighbor preserved");
+        }
+        foreach (int invalid in new[] { -1, 2, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => _ = TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All[invalid],
+                "title ambient owner list domain");
+    }
+    private static void VerifyLookupStream4TitleAmbientMechanics(CartridgeImportAddressSpace rom)
+    {
+        Suite(nameof(VerifyTitleScreenAmbientPaletteFxProgramMechanicsDefinitions), () => VerifyTitleScreenAmbientPaletteFxProgramMechanicsDefinitions(rom));
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        int ticks = 0;
+        foreach (var definition in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+        {
+            ushort nativeProgram = Word(0x8d0000 | definition.DefinitionPointer + 2);
+            AssertEqual(nativeProgram, definition.ProgramStart, "Native ambient definition selects calculated program");
+            int destination = Word(0x8d0000 | nativeProgram + 2) / 2;
+            var nativeRows = new List<(ushort Duration, ushort[] Colors)>();
+            int cursor = nativeProgram + 4;
+            while (Word(0x8d0000 | cursor) < 0x8000)
+            {
+                ushort duration = Word(0x8d0000 | cursor);
+                cursor += 2;
+                var colors = new List<ushort>();
+                while (Word(0x8d0000 | cursor) < 0x8000)
+                {
+                    colors.Add(Word(0x8d0000 | cursor));
+                    cursor += 2;
+                }
+                AssertEqual(PaletteFxInstructionCodes.Wait, Word(0x8d0000 | cursor), "Native ambient record wait");
+                cursor += 2;
+                nativeRows.Add((duration, colors.ToArray()));
+            }
+            AssertEqual(PaletteFxInstructionCodes.Goto, Word(0x8d0000 | cursor), "Native ambient terminal loop");
+            AssertEqual((ushort)(nativeProgram + 4), Word(0x8d0000 | cursor + 2), "Native ambient loop target");
+            AssertEqual(nativeRows.Count, definition.FrameCount, "Native ambient selected phase count");
+            AssertEqual(cursor, (int)definition.LoopInstructionPointer, "Calculated terminal layout");
+            var guarded = new PaletteFxMechanicsForbiddenBus(rom);
+            var fx = new RoomPaletteFxSystem();
+            var cgram = new SnesCgram();
+            fx.SpawnDefinition(guarded, definition.DefinitionPointer, 0);
+            for (int cycle = 0; cycle < 2; cycle++)
+            foreach (var row in nativeRows)
+            for (int hold = 0; hold < row.Duration; hold++)
+            {
+                fx.Step(guarded, cgram, new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
+                for (int color = 0; color < SnesCgram.ColorCount; color++)
+                {
+                    ushort expected = color >= destination && color < destination + row.Colors.Length
+                        ? row.Colors[color - destination] : (ushort)0;
+                    AssertEqual(expected, cgram.Colors[color], "Actual ambient shade/dwell/destination and untouched CGRAM");
+                }
+                ticks++;
+            }
+            AssertEqual(0, guarded.ForbiddenReadAttempts, "Ambient mechanics have no live cartridge dependency");
+            AssertTrue(fx.IsDefinitionActive(definition.DefinitionPointer), "Ambient loop stays active");
+        }
+        AssertEqual(164, ticks, "Both exact ambient loops confirmed twice");
+        Console.WriteLine("Title ambient mechanics:28 native controls, independent record decoding,164 actual per-tick CGRAM states, untouched colors and mechanics read guard pass; independent color artwork remains pending.");
+    }
+    private static void VerifyLookupStream4TitleAmbientComplete(CartridgeImportAddressSpace rom)
+    {
+        Suite(nameof(VerifyLookupStream4TitleAmbientColors), () => VerifyLookupStream4TitleAmbientColors(rom));
+        byte[] json = TitlePaletteExtractor.Extract(rom);
+        TitlePaletteDocument Document() => JsonSerializer.Deserialize<TitlePaletteDocument>(json,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        static ushort Pack(PaletteRgb5 value) => (ushort)(value.Red | value.Green << 5 | value.Blue << 10);
+        static PaletteRgb5 Edit(PaletteRgb5 value, int channel) => channel switch
+        {
+            0 => value with { Red = (value.Red + 1) % 32 },
+            1 => value with { Green = (value.Green + 1) % 32 },
+            _ => value with { Blue = (value.Blue + 1) % 32 },
+        };
+        static TitlePalettePresentation Load(TitlePaletteDocument document)
+        {
+            using var output = new MemoryStream();
+            TitlePalettePresentation.Write(output, document);
+            return TitlePalettePresentation.Load(new MemoryStream(output.ToArray()));
+        }
+        void Confirm(TitlePaletteDocument document, TitlePalettePresentation selected)
+        {
+            for (int color = 0; color < 256; color++)
+                AssertEqual(Pack(document.Colors[color]), selected.Colors[color], "Independent initial paint remains exact");
+            foreach (var program in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+            {
+                var rows = program.Owner == TitleScreenAmbientPaletteFxProgramOwner.BabyMetroidTubeLight
+                    ? document.BabyMetroidTubeLight : document.FlickeringDisplays;
+                for (int frame = 0; frame < rows.Length; frame++)
+                for (int index = 0; index < rows[frame].Length; index++)
+                {
+                    AssertTrue(selected.TryReadColor((ushort)(program.FramePointer(frame) + 2 + index * 2), out ushort actual), "Every supplied ambient word resolves");
+                    AssertEqual(Pack(rows[frame][index]), actual, "Independent initial/animated edits preserve every supplied neighbor");
+                }
+            }
+        }
+        int edits = 0;
+        foreach (int slot in new[] { 3, 19, 42, 43, 44, 45, 46, 47 })
+        for (int channel = 0; channel < 3; channel++)
+        {
+            var document = Document();
+            document.Colors[slot] = Edit(document.Colors[slot], channel);
+            Confirm(document, Load(document));
+            edits++;
+        }
+        foreach (var program in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+        for (int frame = 0; frame < program.FrameCount; frame++)
+        for (int index = 0; index < program.ColorsPerFrame; index++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            var document = Document();
+            var rows = program.Owner == TitleScreenAmbientPaletteFxProgramOwner.BabyMetroidTubeLight
+                ? document.BabyMetroidTubeLight : document.FlickeringDisplays;
+            rows[frame][index] = Edit(rows[frame][index], channel);
+            Confirm(document, Load(document));
+            edits++;
+        }
+        AssertEqual(132, edits, "All initial paint and animated channel edits confirmed independently");
+        for (int scenario = 0; scenario < 3; scenario++)
+        {
+            var document = Document();
+            if (scenario == 1) document.Colors[42] = Edit(document.Colors[42], 1);
+            if (scenario == 2) document.BabyMetroidTubeLight[2][0] = Edit(document.BabyMetroidTubeLight[2][0], 1);
+            var selected = Load(document);
+            var guarded = new PaletteFxMechanicsForbiddenBus(rom);
+            var fx = new RoomPaletteFxSystem();
+            var cgram = new SnesCgram();
+            selected.Apply(cgram);
+            foreach (var program in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+                fx.SpawnDefinition(guarded, program.DefinitionPointer, 0);
+            for (int tick = 0; tick <= 80; tick++)
+            {
+                fx.Step(guarded, cgram, selected, 0, 0, false, false);
+                ushort[] expected = document.Colors.Select(Pack).ToArray();
+                foreach (var program in TitleScreenAmbientPaletteFxProgramMechanicsDefinitions.All)
+                {
+                    var rows = program.Owner == TitleScreenAmbientPaletteFxProgramOwner.BabyMetroidTubeLight
+                        ? document.BabyMetroidTubeLight : document.FlickeringDisplays;
+                    int frame = tick / program.FrameDuration % program.FrameCount;
+                    for (int index = 0; index < program.ColorsPerFrame; index++)
+                        expected[program.ColorByteIndex / 2 + index] = Pack(rows[frame][index]);
+                }
+                AssertTrue(expected.AsSpan().SequenceEqual(cgram.Colors), "Actual simultaneous title loops preserve stock/source-edited/frame-edited output and wrap");
+            }
+            AssertEqual(0, guarded.ForbiddenReadAttempts, "Installed title mechanics avoid live reads");
+            AssertEqual(0, guarded.PresentationReadCount, "Installed title colors avoid live reads");
+        }
+        Console.WriteLine("Title ambient complete:36 native words/zero stock overrides,132 independent RGB edits,unchanged256 initial-paint owner,243 actual simultaneous-loop CGRAM states and no live reads pass.");
+    }
     private static void VerifyLookupStream4EndingFontSpaces(ISnesAddressSpace rom)
     {
         byte[] decoded = SuperMetroid.Core.Rom.RomDataReader.Decompress(SuperMetroid.Core.Rom.CartridgeImportSource.Require(rom),
@@ -151,7 +395,7 @@ internal static partial class Program
             AssertEqual(Word(0xE1B2 + owner * 4), all[owner].ProgramStart, "native text definition target");
             AssertEqual(Word(all[owner].ProgramStart + 2), all[owner].ColorByteIndex, "native text color destination");
         }
-        VerifyPlanetZebesTextPaletteFxProgramMechanicsDefinitions(rom);
+        Suite(nameof(VerifyPlanetZebesTextPaletteFxProgramMechanicsDefinitions), () => VerifyPlanetZebesTextPaletteFxProgramMechanicsDefinitions(rom));
         byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
         var stock = RoomPaletteFxPresentation.Load(new MemoryStream(json));
         var stored = (Dictionary<ushort, ushort>)typeof(RoomPaletteFxPresentation)
@@ -229,31 +473,38 @@ internal static partial class Program
                 int address = start + (row * count + color) * 2;
                 return (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
             }
-            bool Required(int row, int color) => eyes
-                ? row == 0 || (row, color) is (1, 0) or (11, 1) or (13, 2) or (14, 1)
-                : row == 15 || (row, color) is (2, 2) or (4, 0) or (4, 5) or (4, 6) or (7, 2)
-                    or (8, 1) or (8, 5) or (11, 4) or (11, 10) or (13, 7) or (13, 8)
-                    or (14, 1) or (14, 3) or (14, 4) or (14, 5) or (14, 8) or (14, 9);
+            if (!eyes)
+                for (int color = 0; color < 8; color++)
+                {
+                    int source = 0x848034 + color * 2;
+                    ushort golden = (ushort)(rom.ReadByte(source) | rom.ReadByte(source + 1) << 8);
+                    AssertEqual(golden, Native(15, color), "Exact native shared armor source identity");
+                    AssertEqual(golden, GoldenTorizoHealthPaintDefinitions.Color(0, color + 1, rear: false), "Shared immutable stock endpoint and clipped armor ramp");
+                }
             var definition = (CeresRidleyFadeColorDefinitions)typeof(CeresRidleyColorCatalog)
                 .GetField(eyes ? "eyeFade" : "bodyFade", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
             Dictionary<int, ushort> Stored(string name) => (Dictionary<int, ushort>)typeof(CeresRidleyFadeColorDefinitions)
                 .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(definition)!;
-            AssertEqual(eyes ? 7 : 28, Stored("basis").Count, "exact fade endpoints and unresolved deviations");
             AssertEqual(0, Stored("overrides").Count, "stock fade never hides residual samples as edit overrides");
             for (int row = 0; row < 16; row++)
             for (int color = 0; color < count; color++)
             {
-                AssertEqual(Required(row, color), definition.RequiresNativeBasis(row, color), "exact native required-site domain");
-                AssertEqual(Required(row, color), Stored("basis").ContainsKey(row * count + color), "exact stored basis membership");
                 AssertEqual(Native(row, color), definition.Resolve(row, color), "direct stock fade calculation matches native word");
             }
+            for (int channel = 0; channel < 3; channel++)
             for (int edit = -1; edit < 16 * count; edit++)
             {
                 var selected = stock;
                 if (edit >= 0)
                 {
                     var rows = (eyes ? document.EyeFade : document.BodyFade).Select(row => row.ToArray()).ToArray();
-                    rows[edit / count][edit % count] = rows[edit / count][edit % count] with { Red = rows[edit / count][edit % count].Red ^ 1 };
+                    PaletteRgb5 original = rows[edit / count][edit % count];
+                    rows[edit / count][edit % count] = channel switch
+                    {
+                        0 => original with { Red = original.Red ^ 1 },
+                        1 => original with { Green = original.Green ^ 1 },
+                        _ => original with { Blue = original.Blue ^ 1 },
+                    };
                     var changed = eyes ? document with { EyeFade = rows } : document with { BodyFade = rows };
                     selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(changed)));
                 }
@@ -263,7 +514,7 @@ internal static partial class Program
                     if (eyes) selected.ApplyEyeFade(cgram, row); else selected.ApplyBodyFade(cgram, row);
                     for (int color = 0; color < count; color++)
                     {
-                        ushort expected = (ushort)(Native(row, color) ^ (row * count + color == edit ? 1 : 0));
+                        ushort expected = (ushort)(Native(row, color) ^ (row * count + color == edit ? 1 << channel * 5 : 0));
                         AssertEqual(expected, eyes ? selected.ResolveEyeFade(row, color) : selected.ResolveBodyFade(row, color), "independent fade edit preserves every other supplied sample");
                         AssertEqual(expected, cgram.Colors[(eyes ? 252 : 145) + color], "actual fade CGRAM destination");
                         if (!eyes) AssertEqual(expected, cgram.Colors[241 + color], "body fade duplicates its BG colors into OBJ palette");
@@ -280,7 +531,7 @@ internal static partial class Program
         }
         AssertThrows<ArgumentNullException>(() => stock.ApplyEyeFade(null!, 0), "eye null CGRAM");
         AssertThrows<ArgumentNullException>(() => stock.ApplyBodyFade(null!, 0), "body null CGRAM");
-        Console.WriteLine("Ceres fades:224 native words,189 exact calculated samples,14 required endpoints and21 required deviations, zero stock overrides, all224 edits and3616 actual row applications pass.");
+        Console.WriteLine("Ceres fades:224 native words,all48 eye samples calculated from four paint magnitudes and the selected warm-shade composition; all176body samples calculate through the same quantizer/shared stock paint, zero stock overrides,144eye/528body channel edits and10848 actual row applications pass.");
     }
     private static void VerifyLookupStream4CeresAlarm(ISnesAddressSpace rom)
     {
@@ -295,23 +546,52 @@ internal static partial class Program
         var definition = (CeresRidleyAlarmColorDefinitions)typeof(CeresRidleyColorCatalog)
             .GetField("alarm", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
         var inputs = (Dictionary<int, ushort>)typeof(CeresRidleyAlarmColorDefinitions)
-            .GetField("inputs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(definition)!;
-        AssertEqual(27, inputs.Count, "alarm stores exactly its required forward basis with zero stock reflected overrides");
+            .GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(definition)!;
+        AssertEqual(0, inputs.Count, "all stock alarm words calculate with zero overrides");
         for (int row = 0; row < 16; row++)
         for (int color = 0; color < 3; color++)
         {
             AssertEqual(Native(row, color), Native(CeresRidleyAlarmColorDefinitions.SourceRow(row), color), "direct reflected/native relationship");
-            AssertEqual(row <= 8, inputs.ContainsKey(row * 3 + color), "exact required source membership");
+
             AssertEqual(Native(row, color), stock.ResolveAlarm(row, color), "installed native alarm color");
         }
-        for (int edit = -1; edit < 48; edit++)
+        for (int edit = -1; edit < 144; edit++)
         {
             var selected = stock;
             if (edit >= 0)
             {
                 var rows = document.Alarm!.Select(row => row.ToArray()).ToArray();
-                rows[edit / 3][edit % 3] = rows[edit / 3][edit % 3] with { Red = rows[edit / 3][edit % 3].Red ^ 1 };
+                int word = edit / 3, channel = edit % 3;
+                var original = rows[word / 3][word % 3];
+                rows[word / 3][word % 3] = channel switch { 0 => original with { Red = original.Red ^ 1 }, 1 => original with { Green = original.Green ^ 1 }, _ => original with { Blue = original.Blue ^ 1 } };
                 selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Alarm = rows })));
+            }
+            if (edit is -1 or 0 or 143)
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var enemies = new RoomEnemySystem { CeresRidleyColors = selected };
+                var cgram = new SnesCgram();
+                for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+                var update = typeof(RoomEnemySystem).GetMethod("UpdateCeresSelfDestructPalette", flags)!
+                    .CreateDelegate<Action<RidleyEnemyState, ushort>>(enemies);
+                var state = new RidleyEnemyState { CeresEscapePaletteFrame = 15 };
+                for (ushort nmi = 0; nmi < 64; nmi++)
+                {
+                    update(state, nmi);
+                    int row = nmi / 4;
+                    AssertEqual((ushort)row, state.CeresEscapePaletteFrame, "actual alarm advances only every fourth NMI and wraps");
+                    for (int color = 0; color < 256; color++)
+                    {
+                        ushort expected = 0x1234;
+                        if (color is >= 97 and <= 99)
+                        {
+                            int word = row * 3 + color - 97;
+                            expected = (ushort)(Native(row, color - 97) ^ (edit >= 0 && word == edit / 3 ? 1 << (edit % 3 * 5) : 0));
+                        }
+                        AssertEqual(expected, cgram.Colors[color], "actual gated producer preserves exact row and other CGRAM colors");
+                    }
+                }
             }
             for (int row = 0; row < 16; row++)
             {
@@ -320,7 +600,7 @@ internal static partial class Program
                 selected.ApplyAlarm(cgram, row);
                 for (int color = 0; color < 3; color++)
                 {
-                    ushort expected = (ushort)(Native(row, color) ^ (row * 3 + color == edit ? 1 : 0));
+                    ushort expected = (ushort)(Native(row, color) ^ (edit >= 0 && row * 3 + color == edit / 3 ? 1 << (edit % 3 * 5) : 0));
                     AssertEqual(expected, selected.ResolveAlarm(row, color), "independent alarm source/derived edit");
                     AssertEqual(expected, cgram.Colors[97 + color], "actual alarm CGRAM write");
                     AssertEqual(Native(row, color), stock.ResolveAlarm(row, color), "stock alarm remains immutable");
@@ -342,7 +622,7 @@ internal static partial class Program
         foreach (int color in new[] { -1, 3, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveAlarm(0, color), "alarm color bounds");
         AssertThrows<ArgumentNullException>(() => stock.ApplyAlarm(null!, 0), "alarm null CGRAM");
-        Console.WriteLine("Ceres alarm:48 native colors, exact27-word required basis, all48 independent edits,784 actual row writes, legacy fallback and bounds pass.");
+        Console.WriteLine("Ceres alarm:48 native colors, zero stock overrides, all144 independent RGB edits,2320 actual row writes, 192 gated producer calls, legacy fallback and bounds pass.");
     }
     private static void VerifyLookupStream4MaridiaPaletteDefinitions(CartridgeImportAddressSpace rom)
     {
@@ -385,7 +665,7 @@ internal static partial class Program
         AssertEqual(112, colors, "native presentation words remain independently owned");
         foreach (int index in new[] { -1, 3, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => _ = all[index], "owner selector bounds");
-        VerifyMaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions(rom);
+        Suite(nameof(VerifyMaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions), () => VerifyMaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions(rom));
         Console.WriteLine("Maridia palette definitions: three native programs,44 mechanics words,112 color identities and actual complete loops pass; timing/destination/group inputs remain required.");
     }
     private static void VerifyLookupStream4EndingShake(ISnesAddressSpace rom)
@@ -402,6 +682,8 @@ internal static partial class Program
             AssertEqual(Native(0x8BDDAD + index * 4), EndingCreditsRomData.Motion.PlanetSlowDelta(index), "native slow shake signed fixed-point value");
         AssertEqual(32768, EndingCreditsRomData.Motion.PlanetFastDelta(9), "native DD26 fast sample9 is positive half-pixel");
         AssertEqual(-32768, EndingCreditsRomData.Motion.PlanetFastDelta(11), "native DD2E fast sample11 is negative half-pixel");
+        AssertEqual(2 << 16, Enumerable.Range(0, 16).Sum(EndingCreditsRomData.Motion.PlanetFastDelta), "fast cycle shares exact two-pixel translation");
+        AssertEqual(2 << 16, Enumerable.Range(0, 8).Sum(EndingCreditsRomData.Motion.PlanetSlowDelta), "slow cycle shares exact two-pixel translation");
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         foreach (bool fast in new[] { true, false })
         {
@@ -416,20 +698,100 @@ internal static partial class Program
                 fast ? EndingCreditsPhase.PlanetEscapeFast : EndingCreditsPhase.PlanetEscapeSlow);
             var step = type.GetMethod(fast ? "StepPlanetEscapeFast" : "StepPlanetEscapeSlow", flags)!.CreateDelegate<Action>(state);
             uint expected = 100u << 16 | 0xC000;
+            int expectedAngle = 0, expectedZoom = 0xC00;
             for (int frame = 0; frame <= count; frame++)
             {
                 expected = unchecked(expected + (uint)Native(address + (frame % count) * 4));
+                if (fast || expectedAngle != 0xe0) expectedAngle = (expectedAngle - (fast ? 4 : 1)) & 0xff;
+                expectedZoom -= fast ? 8 : 2;
                 step();
+                AssertEqual(SnesAngle.FromTableIndex((byte)expectedAngle), (SnesAngle)type.GetField("mode7Angle", flags)!.GetValue(state)!, "rotation context advances independently of selected signs");
+                AssertEqual((ushort)expectedZoom, Get("mode7Zoom"), "zoom context advances independently of selected signs");
                 AssertEqual((ushort)(expected >> 16), Get("mode7X"), "production shake whole position follows native indexed values");
                 AssertEqual((ushort)expected, Get("mode7XSubposition"), "production shake fraction preserves carry/borrow");
                 AssertEqual((ushort)((frame + 1) % count), Get("planetMotionIndex"), "production shake advances after selection and wraps native mask");
+            }
+            Set("mode7Zoom", fast ? EndingCreditsRomData.Motion.PlanetFastEndScale : EndingCreditsRomData.Motion.PlanetSlowEndScale);
+            Set("planetMotionIndex", (ushort)(count - 1));
+            Set("mode7X", (ushort)0); Set("mode7XSubposition", (ushort)0x4000);
+            step();
+            uint finalPosition = unchecked(0x4000u + (uint)Native(address + (count - 1) * 4));
+            AssertEqual((ushort)(finalPosition >> 16), Get("mode7X"), "terminal negative sample wraps whole position before handoff");
+            AssertEqual((ushort)finalPosition, Get("mode7XSubposition"), "terminal fraction is preserved before handoff");
+            AssertEqual(fast ? EndingCreditsPhase.PlanetEscapeSlow : EndingCreditsPhase.PlanetEscapeAccelerating, state.Phase, "native zoom boundary chooses next phase after selected motion");
+            AssertEqual((ushort)0, Get("planetMotionIndex"), "handoff preserves wrapped/reset index");
+            if (!fast)
+            {
+                AssertEqual((short)0, (short)type.GetField("planetVelocityWhole", flags)!.GetValue(state)!, "slow handoff initializes independent acceleration whole");
+                AssertEqual((ushort)0x8000, Get("planetVelocityFraction"), "slow handoff initializes independent acceleration fraction");
             }
         }
         foreach (int index in new[] { -1, 16, int.MinValue, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => EndingCreditsRomData.Motion.PlanetFastDelta(index), "fast shake bounds");
         foreach (int index in new[] { -1, 8, int.MinValue, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => EndingCreditsRomData.Motion.PlanetSlowDelta(index), "slow shake bounds");
-        Console.WriteLine("Ending shake:24 native signed values, corrected samples9/11, both production cycles/index wraps and fixed-point carries pass.");
+        Console.WriteLine("Ending shake:24 native signed values, common two-pixel cycle displacement, both production cycles/index wraps, independent rotation/zoom, both phase handoffs and fixed-point carries pass.");
+    }
+    private static void VerifyLookupStream4SporeHealthRamp(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        ushort[][] native = Enumerable.Range(0, 4)
+            .Select(frame => Enumerable.Range(0, 16).Select(color => Word(0xa5e379 + frame * 32 + color * 2)).ToArray())
+            .ToArray();
+        // Independent oracle: colors 0 and 9..15 of rows 1 and 2 interpolate rows 0 and 3.
+        static bool Calculated(int frame, int color) => frame is 1 or 2 && (color == 0 || color >= 9);
+        static ushort Expected(ushort[][] rows, int frame, int color)
+        {
+            if (!Calculated(frame, color)) return rows[frame][color];
+            if (color == 0) return rows[3][0];
+            int value = 0;
+            for (int shift = 0; shift <= 10; shift += 5)
+                value |= ((rows[0][color] >> shift & 31) * (3 - frame) + (rows[3][color] >> shift & 31) * frame + 1) / 3 << shift;
+            return (ushort)value;
+        }
+        for (int frame = 0; frame < 4; frame++)
+        for (int color = 0; color < 16; color++)
+            AssertEqual(native[frame][color], Expected(native, frame, color), $"Native health row {frame} color {color} follows the interpolation");
+
+        byte[] source = SporeSpawnColorExtractor.Extract(rom);
+        var stock = SporeSpawnColorCatalog.Load(new MemoryStream(source));
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        object rows = typeof(SporeSpawnColorCatalog).GetField("health", fields)!.GetValue(stock)!;
+        var edits = (System.Collections.IDictionary)rows.GetType().GetField("intermediateEdits", fields)!.GetValue(rows)!;
+        AssertEqual(0, edits.Count, "Stock intermediate health colors store nothing beyond the interpolation");
+        Check(stock, native);
+        int stored = 0;
+        for (int frame = 0; frame < 4; frame++)
+        for (int color = 0; color < 16; color++)
+        {
+            var document = JsonSerializer.Deserialize<SporeSpawnColorDocument>(source,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            document.Health[frame][color] = document.Health[frame][color] with { Red = document.Health[frame][color].Red ^ 1 };
+            var edited = SporeSpawnColorCatalog.Load(new MemoryStream(SporeSpawnColorCatalog.Write(document)));
+            ushort[][] expected = native.Select(row => (ushort[])row.Clone()).ToArray();
+            expected[frame][color] ^= 1;
+            // Every supplied cell resolves exactly; cells that no longer follow the (edited)
+            // endpoints are kept as stored deviations rather than recalculated.
+            Check(edited, expected);
+            object editedRows = typeof(SporeSpawnColorCatalog).GetField("health", fields)!.GetValue(edited)!;
+            int deviations = ((System.Collections.IDictionary)editedRows.GetType()
+                .GetField("intermediateEdits", fields)!.GetValue(editedRows)!).Count;
+            int expectedDeviations = 0;
+            for (int step = 1; step <= 2; step++)
+            for (int calculated = 0; calculated < 16; calculated++)
+                if (Calculated(step, calculated) && Expected(expected, step, calculated) != expected[step][calculated])
+                    expectedDeviations++;
+            AssertEqual(expectedDeviations, deviations, $"Edit of row {frame} color {color} stores only non-following cells");
+            stored += deviations;
+        }
+        Console.WriteLine($"Spore health ramp: all64 native colors, 14 calculated intermediate cells with no stored stock values, and all64 single-cell edits ({stored} stored deviations) pass.");
+
+        static void Check(SporeSpawnColorCatalog catalog, ushort[][] expected)
+        {
+            for (int frame = 0; frame < 4; frame++)
+            for (int color = 0; color < 16; color++)
+                AssertEqual(expected[frame][color], catalog.ResolveHealth(frame, color), $"Health row {frame} color {color}");
+        }
     }
     private static void VerifyLookupStream4SporeHealthyAlias(ISnesAddressSpace rom)
     {
@@ -803,7 +1165,7 @@ internal static partial class Program
     private static void VerifyLookupStream4TailRestGeometry(ISnesAddressSpace rom)
     {
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
-        VerifyLookupStream4TailAngles(rom);
+        Suite(nameof(VerifyLookupStream4TailAngles), () => VerifyLookupStream4TailAngles(rom));
         for (int link = 0; link < 7; link++)
             AssertEqual(Word(0xa6d37c + link * 2), RidleyTailDefinitions.RestDistance(link), "Shared tail rest geometry preserves the native initial separation");
         for (int link = 1; link < 7; link++)
@@ -904,6 +1266,186 @@ internal static partial class Program
             AssertEqual((ushort)1, Word(0xa20000 | flyFrames[frame].Pointer), "fly native single OAM object");
         }
     }
+    private static void VerifyLookupStream4HudIcons(ISnesAddressSpace rom)
+    {
+        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
+        static ushort Word(GameplayHudCell cell)=>SnesBgTilemapWord.Create(cell.TileRow*32+cell.TileColumn,cell.Palette,cell.Priority,
+            (cell.FlipX?SnesTileFlipFlags.Horizontal:0)|(cell.FlipY?SnesTileFlipFlags.Vertical:0)).Raw;
+        var stock=GameplayHudPresentation.Load(new MemoryStream(json));
+        foreach(string name in new[]{"missile","superMissile","powerBomb","grapple","xray"})
+        {
+            object icon=typeof(GameplayHudPresentation).GetField(name,BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(stock)!;
+            AssertEqual(0,((Dictionary<int,ushort>)icon.GetType().GetField("edits",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(icon)!).Count,"Stock icon has no stored cell overrides");
+            AssertEqual<object?>(null,icon.GetType().GetField("anchorOverride",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(icon),"Stock icon derives anchor");
+        }
+        for(int edit=-1;edit<132;edit++)
+        {
+            var document=JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit>=0)
+            {
+                int ordinal=edit/6,item=ordinal<6?0:1+(ordinal-6)/4,cellIndex=ordinal<6?ordinal:(ordinal-6)%4;
+                var cells=document.Icons[GameplayHudDefinitions.IconName(item)].Cells;var cell=cells[cellIndex];cells[cellIndex]=(edit%6) switch
+                {0=>cell with{TileColumn=cell.TileColumn^1},1=>cell with{TileRow=cell.TileRow^1},2=>cell with{Palette=cell.Palette^1},3=>cell with{Priority=!cell.Priority},4=>cell with{FlipX=!cell.FlipX},_=>cell with{FlipY=!cell.FlipY}};
+            }
+            using var output=new MemoryStream();GameplayHudPresentation.Write(output,document);byte[] bytes=output.ToArray();var selected=GameplayHudPresentation.Load(new MemoryStream(bytes));
+            AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),selected.ContentIdentity,"Icon exact document hash");
+            ushort[] tiles=Enumerable.Repeat(selected.Blank,96).ToArray();int nativeIndex=0;
+            for(int item=0;item<5;item++)
+            {
+                var icon=document.Icons[GameplayHudDefinitions.IconName(item)];int width=item==0?3:2;
+                selected.TryApplyIcon(tiles,item);
+                for(int cell=0;cell<width*2;cell++,nativeIndex++)
+                {
+                    AssertEqual((ushort)(rom.ReadByte(0x8099a3+nativeIndex*2)|rom.ReadByte(0x8099a4+nativeIndex*2)<<8),GameplayHudDefinitions.IconWord(item,cell),"Native calculated icon glyph/style");
+                    AssertEqual(Word(icon.Cells[cell]),tiles[(icon.Anchor.Y+cell/width)*32+icon.Anchor.X+cell%width],"Every independent icon edit");
+                }
+            }
+            if(edit is -1 or 0 or 131)
+            {
+                var hud=new HudState();hud.BindPresentation(selected);hud.Initialize(new ProjectileCompositionForbiddenBus(),HudSnapshot.CeresDebug with{EquippedItems=(ushort)(SamusEquipmentFlags.XrayScope|SamusEquipmentFlags.GrappleBeam),MaxMissiles=1,MaxSuperMissiles=1,MaxPowerBombs=1});
+                for(int item=0;item<5;item++){var icon=document.Icons[GameplayHudDefinitions.IconName(item)];int width=item==0?3:2;for(int cell=0;cell<width*2;cell++)AssertEqual(Word(icon.Cells[cell]),hud.Tiles[(icon.Anchor.Y+cell/width)*32+icon.Anchor.X+cell%width],"Actual HUD inventory draws installed icon");}
+            }
+            for(int item=0;item<5;item++)selected.TryApplyIcon(tiles,item);
+            for(int item=0;item<5;item++){var icon=document.Icons[GameplayHudDefinitions.IconName(item)];int width=item==0?3:2;for(int cell=0;cell<width*2;cell++)AssertEqual(Word(icon.Cells[cell]),tiles[(icon.Anchor.Y+cell/width)*32+icon.Anchor.X+cell%width],"Occupied icon guard preserves current cells");}
+        }
+        for(int item=0;item<5;item++)
+        {
+            var document=JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,MapPresentationFormat.JsonOptions)!;string name=GameplayHudDefinitions.IconName(item);var icon=document.Icons[name];document.Icons[name]=icon with{Anchor=icon.Anchor with{X=icon.Anchor.X+1}};
+            using var output=new MemoryStream();GameplayHudPresentation.Write(output,document);var selected=GameplayHudPresentation.Load(new MemoryStream(output.ToArray()));ushort[] tiles=Enumerable.Repeat(selected.Blank,96).ToArray();selected.TryApplyIcon(tiles,item);int width=item==0?3:2;
+            for(int cell=0;cell<width*2;cell++)AssertEqual(Word(icon.Cells[cell]),tiles[(icon.Anchor.Y+cell/width)*32+icon.Anchor.X+1+cell%width],"Independent supplied icon anchor");
+        }
+        foreach(int invalid in new[]{-1,5,int.MinValue,int.MaxValue})AssertThrows<ArgumentOutOfRangeException>(()=>GameplayHudDefinitions.IconWord(invalid,0),"Icon item domain");
+        for(int item=0;item<5;item++)foreach(int invalid in new[]{-1,GameplayHudDefinitions.IconWidth(item)*2})AssertThrows<IndexOutOfRangeException>(()=>GameplayHudDefinitions.IconWord(item,invalid),"Icon cell domain");
+        const int scale=6,imageWidth=128*scale,imageHeight=16*scale;byte[] pixels=new byte[imageWidth*imageHeight];int sourceIndex=0,startX=0;
+        for(int item=0;item<5;item++)
+        {
+            int width=item==0?3:2;
+            for(int cell=0;cell<width*2;cell++,sourceIndex++)
+            {
+                int word=rom.ReadByte(0x8099a3+sourceIndex*2)|rom.ReadByte(0x8099a4+sourceIndex*2)<<8;
+                for(int y=0;y<8;y++)for(int x=0;x<8;x++)
+                {
+                    int sx=(word&0x4000)!=0?7-x:x,sy=(word&0x8000)!=0?7-y:y,address=HudTileAtlasFormat.SourceAddress+(word&0x3ff)*16+sy*2;
+                    int ink=(rom.ReadByte(address)>>(7-sx)&1)|(rom.ReadByte(address+1)>>(7-sx)&1)<<1;
+                    for(int dy=0;dy<scale;dy++)for(int dx=0;dx<scale;dx++)pixels[((cell/width*8+y)*scale+dy)*imageWidth+(startX+cell%width*8+x)*scale+dx]=(byte)ink;
+                }
+            }
+            startX+=(width+1)*8;
+        }
+        string directory=Path.GetFullPath("csharp/test-temp/hud-auto-source");Directory.CreateDirectory(directory);
+        using(var image=File.Create(Path.Combine(directory,"native-icons.png")))IndexedPng.Write(image,imageWidth,imageHeight,pixels,[new Rgba32(40,40,40,255),new Rgba32(255,255,255,255),new Rgba32(130,130,130,255),new Rgba32(0,0,0,255)]);
+        Console.WriteLine("HUD icons:22native/zero cell-anchor overrides,132independent edits/hash/guards,five shifted anchors,three actual inventory initializers/readguard/domains pass;source pictograms exported.");
+    }
+    private static void VerifyLookupStream4HudTemplate(ISnesAddressSpace rom)
+    {
+        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
+        var stock=GameplayHudPresentation.Load(new MemoryStream(json));
+        AssertEqual(0,((Dictionary<int,ushort>)typeof(GameplayHudPresentation).GetField("templateOverrides",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(stock)!).Count,"HUD template zero native overrides");
+        for(int edit=-1;edit<576;edit++)
+        {
+            var document=JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit>=0)
+            {
+                int index=edit/6;GameplayHudCell cell=document.Template[index];document.Template[index]=(edit%6) switch
+                {0=>cell with{TileColumn=cell.TileColumn^1},1=>cell with{TileRow=cell.TileRow^1},2=>cell with{Palette=cell.Palette^1},3=>cell with{Priority=!cell.Priority},4=>cell with{FlipX=!cell.FlipX},_=>cell with{FlipY=!cell.FlipY}};
+            }
+            using var output=new MemoryStream();GameplayHudPresentation.Write(output,document);byte[] bytes=output.ToArray();
+            var selected=GameplayHudPresentation.Load(new MemoryStream(bytes));
+            AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),selected.ContentIdentity,"Template exact document hash");
+            ushort[] tiles=new ushort[96];selected.ApplyTemplate(tiles);
+            for(int index=0;index<96;index++)
+            {
+                var cell=document.Template[index];ushort expected=SnesBgTilemapWord.Create(cell.TileRow*32+cell.TileColumn,cell.Palette,cell.Priority,(cell.FlipX?SnesTileFlipFlags.Horizontal:0)|(cell.FlipY?SnesTileFlipFlags.Vertical:0)).Raw;
+                AssertEqual(expected,tiles[index],"Independent template cell and all untouched neighbors");
+                AssertEqual((ushort)(rom.ReadByte(0x8098cb+index*2)|rom.ReadByte(0x8098cc+index*2)<<8),GameplayHudDefinitions.TemplateWord(index),"Exact native template word");
+            }
+            AssertTrue(selected.TopRowTransfer.Span.SequenceEqual(stock.TopRowTransfer.Span),"Template edits leave immutable top row independent");
+            if(edit is -1 or 390 or 570)
+            {
+                var hud=new HudState();hud.BindPresentation(selected);hud.Initialize(new ProjectileCompositionForbiddenBus(),HudSnapshot.CeresDebug);
+                for(int row=0;row<3;row++)for(int x=26;x<32;x++)AssertEqual(tiles[row*32+x],hud.Tiles[row*32+x],"Actual initializer preserves selected initial minimap and border");
+                for(int x=1;x<=4;x++)AssertEqual(tiles[64+x],hud.Tiles[64+x],"Actual initializer preserves selected ENERGY typography");
+            }
+        }
+        foreach(int invalid in new[]{-1,96,int.MinValue,int.MaxValue})AssertThrows<IndexOutOfRangeException>(()=>GameplayHudDefinitions.TemplateWord(invalid),"Template index domain");
+        Console.WriteLine("HUD template:96native words/zero overrides,576independent edits/hash/577full applications,three actual initializers/readguard/top-row independence/bounds pass.");
+    }
+    private static void VerifyLookupStream4HudTopRow(ISnesAddressSpace rom)
+    {
+        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
+        var stock=GameplayHudPresentation.Load(new MemoryStream(json));
+        AssertEqual(0,((Dictionary<int,ushort>)typeof(GameplayHudPresentation).GetField("topRowOverrides",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(stock)!).Count,"HUD top row zero native overrides");
+        for(int edit=-1;edit<192;edit++)
+        {
+            var document=JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit>=0)
+            {
+                int index=edit/6;GameplayHudCell cell=document.TopRow[index];document.TopRow[index]=(edit%6) switch
+                {0=>cell with{TileColumn=cell.TileColumn^1},1=>cell with{TileRow=cell.TileRow^1},2=>cell with{Palette=cell.Palette^1},3=>cell with{Priority=!cell.Priority},4=>cell with{FlipX=!cell.FlipX},_=>cell with{FlipY=!cell.FlipY}};
+            }
+            using var output=new MemoryStream();GameplayHudPresentation.Write(output,document);byte[] bytes=output.ToArray();
+            var selected=GameplayHudPresentation.Load(new MemoryStream(bytes));
+            AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),selected.ContentIdentity,"Top row exact serialized content identity");
+            ReadOnlyMemory<byte> transfer=selected.TopRowTransfer;
+            AssertEqual(64,transfer.Length,"Existing native top-row DMA extent");
+            for(int column=0;column<32;column++)
+            {
+                var cell=document.TopRow[column];ushort expected=SnesBgTilemapWord.Create(cell.TileRow*32+cell.TileColumn,cell.Palette,cell.Priority,(cell.FlipX?SnesTileFlipFlags.Horizontal:0)|(cell.FlipY?SnesTileFlipFlags.Vertical:0)).Raw;
+                AssertEqual(expected,(ushort)(transfer.Span[column*2]|transfer.Span[column*2+1]<<8),"Every supplied top-row cell survives output packing");
+                AssertEqual((ushort)(rom.ReadByte(0x80988b+column*2)|rom.ReadByte(0x80988c+column*2)<<8),GameplayHudDefinitions.TopRowWord(column),"Native calculated top-row word");
+            }
+            var vram=new SnesVram();vram.LoadBytes(0xb000,transfer.Span);
+            for(int index=0;index<64;index++)AssertEqual(transfer.Span[index],vram.Bytes[0xb000+index],"Existing top-row upload byte contract");
+            ushort[] actual=new ushort[96],original=new ushort[96];selected.ApplyTemplate(actual);stock.ApplyTemplate(original);AssertTrue(actual.AsSpan().SequenceEqual(original),"Top-row edits leave mutable template independent");
+        }
+        foreach(int invalid in new[]{-1,32,int.MinValue,int.MaxValue})AssertThrows<IndexOutOfRangeException>(()=>GameplayHudDefinitions.TopRowWord(invalid),"Top-row column domain");
+        const int scale=8,width=256,height=64;byte[] pixels=new byte[width*height];
+        for(int cell=0;cell<4;cell++)for(int y=0;y<8;y++)for(int x=0;x<8;x++)
+        {
+            int tile=cell==0?0x0f:cell==3?0x1c:0x1d,address=HudTileAtlasFormat.SourceAddress+tile*16+y*2;
+            int ink=(rom.ReadByte(address)>>(7-x)&1)|(rom.ReadByte(address+1)>>(7-x)&1)<<1;
+            for(int dy=0;dy<scale;dy++)for(int dx=0;dx<scale;dx++)pixels[(y*scale+dy)*width+(cell*8+x)*scale+dx]=(byte)ink;
+        }
+        string directory=Path.GetFullPath("csharp/test-temp/hud-auto-source");Directory.CreateDirectory(directory);
+        using(var image=File.Create(Path.Combine(directory,"native-top-border.png")))IndexedPng.Write(image,width,height,pixels,[new Rgba32(20,20,20,255),new Rgba32(100,100,100,255),new Rgba32(180,180,180,255),new Rgba32(255,255,255,255)]);
+        Console.WriteLine("HUD top row:32native words/zero overrides,192independent edits/hash/193DMA outputs/template independence/bounds pass; native border source exported.");
+    }
+    private static void VerifyLookupStream4HudAutoComplete(ISnesAddressSpace rom)
+    {
+        Suite(nameof(VerifyLookupStream4HudAutoCells), () => VerifyLookupStream4HudAutoCells(rom));
+        byte[] json=GameplayHudPresentationExtractor.Extract(rom);
+        static ushort Word(GameplayHudCell cell)=>SnesBgTilemapWord.Create(cell.TileRow*32+cell.TileColumn,cell.Palette,cell.Priority,
+            (cell.FlipX?SnesTileFlipFlags.Horizontal:0)|(cell.FlipY?SnesTileFlipFlags.Vertical:0)).Raw;
+        for(int edit=-1;edit<72;edit++)
+        {
+            var document=JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit>=0)
+            {
+                int index=edit/6;var cells=index<6?document.AutoReserve.ContainsEnergy:document.AutoReserve.Empty;index%=6;
+                GameplayHudCell cell=cells[index]; cells[index]=(edit%6) switch
+                {0=>cell with{TileColumn=cell.TileColumn^1},1=>cell with{TileRow=cell.TileRow^1},2=>cell with{Palette=cell.Palette^1},
+                 3=>cell with{Priority=!cell.Priority},4=>cell with{FlipX=!cell.FlipX},_=>cell with{FlipY=!cell.FlipY}};
+            }
+            using var output=new MemoryStream();GameplayHudPresentation.Write(output,document);byte[] bytes=output.ToArray();
+            var selected=GameplayHudPresentation.Load(new MemoryStream(bytes));
+            AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),selected.ContentIdentity,"AUTO preserves document content hash");
+            var hud=new HudState();hud.BindPresentation(selected);
+            hud.Initialize(new ProjectileCompositionForbiddenBus(),HudSnapshot.CeresDebug with{ReserveMode=1,ReserveHealth=1});
+            foreach(bool full in new[]{true,false})
+            {
+                ushort[] tiles=Enumerable.Repeat((ushort)0x1234,96).ToArray();selected.ApplyAutoReserve(tiles,full);
+                var cells=full?document.AutoReserve.ContainsEnergy:document.AutoReserve.Empty;
+                for(int cell=0;cell<6;cell++)AssertEqual(Word(cells[cell]),tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)],"All twelve independently edited AUTO cells");
+                for(int tile=0;tile<96;tile++)if(tile%32 is not(8 or 9))AssertEqual((ushort)0x1234,tiles[tile],"AUTO leaves other HUD cells unchanged");
+                hud.UpdateGameplayCounters(new ProjectileCompositionForbiddenBus(),new SamusState{Health=99,MaxHealth=99,ReserveTankMode=1,ReserveEnergy=(ushort)(full?1:0)});
+                for(int cell=0;cell<6;cell++)AssertEqual(Word(cells[cell]),hud.Tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)],"Actual HUD reserve state chooses exact supplied AUTO cells");
+            }
+            ushort[] before=hud.Tiles.ToArray();hud.UpdateGameplayCounters(new ProjectileCompositionForbiddenBus(),new SamusState{Health=99,MaxHealth=99,ReserveTankMode=0,ReserveEnergy=1});
+            for(int cell=0;cell<6;cell++)AssertEqual(before[GameplayHudDefinitions.AutoReserveCellIndex(cell)],hud.Tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)],"Manual reserve does not select another AUTO state");
+            hud.ClearAutoReserveIndicator();for(int cell=0;cell<6;cell++)AssertEqual(selected.Blank,hud.Tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)],"Explicit manual switch clears AUTO");
+        }
+        Console.WriteLine("HUD AUTO:12native words/zero overrides,72independent glyph-style edits/hash,146 actual state updates,manual nonwrite/clear/readguard/neighbors/domains pass.");
+    }
     private static void VerifyLookupStream4HudAutoCells(ISnesAddressSpace rom)
     {
         byte[] json = GameplayHudPresentationExtractor.Extract(rom);
@@ -911,10 +1453,9 @@ internal static partial class Program
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         GameplayHudPresentation stock = GameplayHudPresentation.Load(new MemoryStream(json));
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        AssertEqual(4, ((ushort[])typeof(GameplayHudPresentation).GetField("autoReserveBasis", flags)!.GetValue(stock)!).Length,
-            "AUTO retains only four independent input cells");
+        AssertEqual<object?>(null, typeof(GameplayHudPresentation).GetField("autoReserveBasis", flags), "AUTO no longer stores whole-word basis cells");
         AssertEqual(0, ((Dictionary<int, ushort>)typeof(GameplayHudPresentation).GetField("autoReserveOverrides", flags)!.GetValue(stock)!).Count,
-            "AUTO eight repeated stock words calculate without stored overrides");
+            "AUTO all twelve stock words calculate without stored overrides");
         ushort[] tiles = new ushort[96];
         for (int state = 0; state < 2; state++)
         {
@@ -948,74 +1489,8 @@ internal static partial class Program
             }
         }
         foreach (int invalid in new[] { -1, 6, int.MinValue, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.AutoReserveWord(new ushort[4], invalid, true),
+            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.AutoReserveWord(invalid, true),
                 "AUTO calculated cell exact domain");
-    }
-    private static void VerifyLookupStream4HudAnchors(ISnesAddressSpace rom)
-    {
-        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
-        byte[] json = GameplayHudPresentationExtractor.Extract(rom);
-        var document = JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        GameplayHudPresentation stock = GameplayHudPresentation.Load(new MemoryStream(json));
-        int Stored(GameplayHudPresentation value, string name) =>
-            ((Dictionary<int, int>)typeof(GameplayHudPresentation).GetField(name,
-                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(value)!).Count;
-        AssertEqual(0, Stored(stock, "energyTankAnchors"), "HUD stock tank positions are calculated");
-        AssertEqual(0, Stored(stock, "autoAnchors"), "HUD stock AUTO positions are calculated");
-        for (int tank = 0; tank < 14; tank++)
-        {
-            int native = Word(0x809cce + tank * 2);
-            AssertEqual((ushort)native, GameplayHudDefinitions.EnergyTankByteOffset(tank), "native HUD tank offset");
-            AssertEqual(native / 2, document.EnergyTanks.Anchors[tank].Y * 32 + document.EnergyTanks.Anchors[tank].X,
-                "extracted native HUD tank anchor");
-        }
-        for (int item = 0; item < 5; item++)
-            AssertEqual(Word(0x809d6e + item * 2), GameplayHudDefinitions.ItemByteOffset(item), "native HUD item offset");
-        for (int cell = 0; cell < 6; cell++)
-        {
-            int native = (Word(0x809b65 + cell * 7) - 0xc608) / 2;
-            AssertEqual(native, GameplayHudDefinitions.AutoReserveCellIndex(cell), "native AUTO store destination");
-        }
-        ushort[] tiles = new ushort[96];
-        stock.ApplyEnergy(tiles, 100, 1400);
-        for (int tank = 0; tank < 14; tank++)
-            AssertEqual(tank == 0 ? stock.FilledEnergyTank : stock.EmptyEnergyTank,
-                tiles[Word(0x809cce + tank * 2) / 2], "native tank draw destination");
-        stock.ApplyAutoReserve(tiles, containsEnergy: true);
-        for (int cell = 0; cell < 6; cell++)
-            AssertEqual(Word(0x80998b + cell * 2), tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "native AUTO draw destination");
-        stock.ClearAutoReserve(tiles);
-        for (int cell = 0; cell < 6; cell++)
-            AssertEqual(stock.Blank, tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "native AUTO clear destination");
-
-        (document.EnergyTanks.Anchors[0], document.EnergyTanks.Anchors[1]) =
-            (document.EnergyTanks.Anchors[1], document.EnergyTanks.Anchors[0]);
-        (document.AutoReserve.Anchors[0], document.AutoReserve.Anchors[1]) =
-            (document.AutoReserve.Anchors[1], document.AutoReserve.Anchors[0]);
-        using var editedJson = new MemoryStream();
-        GameplayHudPresentation.Write(editedJson, document);
-        editedJson.Position = 0;
-        GameplayHudPresentation edited = GameplayHudPresentation.Load(editedJson);
-        AssertEqual(2, Stored(edited, "energyTankAnchors"), "only edited tank positions are stored");
-        AssertEqual(2, Stored(edited, "autoAnchors"), "only edited AUTO positions are stored");
-        edited.ApplyEnergy(tiles, 100, 1400);
-        AssertEqual(edited.FilledEnergyTank, tiles[0x44 / 2], "edited first tank moves to second native anchor");
-        AssertEqual(edited.EmptyEnergyTank, tiles[0x42 / 2], "edited second tank moves to first native anchor");
-        edited.ApplyAutoReserve(tiles, containsEnergy: false);
-        AssertEqual(Word(0x809997), tiles[9], "edited AUTO first cell follows override");
-        AssertEqual(Word(0x809999), tiles[8], "edited AUTO second cell follows override");
-        for (int cell = 2; cell < 6; cell++)
-            AssertEqual(Word(0x809997 + cell * 2), tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "unedited AUTO anchors unchanged");
-        document.AutoReserve.Anchors[0] = document.AutoReserve.Anchors[1];
-        AssertThrows<InvalidDataException>(() => GameplayHudPresentation.Write(new MemoryStream(), document),
-            "sparse HUD anchor compilation preserves overlap rejection");
-        foreach (int invalid in new[] { -1, 14, int.MinValue, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.EnergyTankByteOffset(invalid), "tank exact domain");
-        foreach (int invalid in new[] { -1, 5, int.MinValue, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.ItemByteOffset(invalid), "item exact domain");
-        foreach (int invalid in new[] { -1, 6, int.MinValue, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.AutoReserveCellIndex(invalid), "AUTO exact domain");
     }
     private static void VerifyLookupStream4HudDigits(ISnesAddressSpace rom)
     {
@@ -1133,25 +1608,6 @@ internal static partial class Program
                 "room sprite native kind domain rejects invalid selector");
         Console.WriteLine("Room sprite dispatch: 62 native entries and actual spawns, initial timing/visuals, source-read guards and invalid selectors pass.");
     }
-    private static void VerifyLookupStream4EnemyNameRecords(ISnesAddressSpace rom)
-    {
-        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
-        ushort[] nativeNamePointers = RoomEnemyDefinitionCatalog.Pointers
-            .Select(pointer => ReadNativeEnemyDefinition(rom, pointer).NamePointer)
-            .Where(pointer => pointer != 0).Distinct().Order().ToArray();
-        AssertTrue(nativeNamePointers.SequenceEqual(RoomEnemySpawnNameDefinitions.Pointers),
-            "spawn-name exact native referenced identity order");
-        foreach (ushort pointer in nativeNamePointers)
-        {
-            int address = 0xb40000 | pointer;
-            var native = new RoomEnemySpawnNameWords(Word(address), Word(address + 2), Word(address + 4),
-                Word(address + 6), Word(address + 8), Word(address + 12));
-            AssertEqual(native, RoomEnemySpawnNameDefinitions.Get(pointer), "spawn-name native five text words and debug ordinal");
-        }
-        foreach (ushort invalid in new ushort[] { 0, 0xdd89, 0xdd98, 0xdda5, 0xffff })
-            AssertThrows<InvalidDataException>(() => RoomEnemySpawnNameDefinitions.Get(invalid),
-                "spawn-name unreferenced or unaligned identity rejected");
-    }
     private static void VerifyLookupStream4RidleyFrameDomain(ISnesAddressSpace rom)
     {
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
@@ -1187,50 +1643,48 @@ internal static partial class Program
         byte[] source = BeamPaletteExtractor.Extract(rom);
         var stock = BeamPaletteCatalog.Load(new MemoryStream(source));
         var stored = (Dictionary<int, ushort>)typeof(BeamPaletteCatalog).GetField("palettes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
-        AssertEqual(43, stored.Count, "Beam stock stores exactly the43 independently required colors, with no derived fallback samples");
-        for (int selection = 0; selection < 12; selection++)
-        for (int color = 0; color < 16; color++)
+        AssertEqual(0, stored.Count, "Every stock beam color calculates with zero overrides");
+        var artwork = BeamTileCatalog.Load(BeamTileExtractor.Extract(rom), stock);
+        for (int edit = -1; edit < 576; edit++)
         {
-            bool basis = selection switch
+            var selected = stock;
+            if (edit >= 0)
             {
-                0 => color <= 8 || color == 15,
-                (int)SamusBeamFlags.Ice => color >= 2,
-                (int)SamusBeamFlags.Wave or (int)SamusBeamFlags.Plasma => color is >= 2 and <= 5 or 7 or 8 or 15,
-                (int)SamusBeamFlags.Spazer => color is >= 2 and <= 4 or 8 or 15,
-                _ => false,
-            };
-            AssertEqual(basis, stored.ContainsKey(selection * 16 + color), "Beam stored membership is exactly the documented Power/Ice/Wave/Plasma/Spazer basis");
-        }
-        Verify(stock, -1, -1);
-        foreach ((int selection, int color) in new[] { (0, 0), (2, 1), (3, 3), (1, 9), (8, 2), (4, 15), (8, 5), (8, 6), (4, 6) })
-        {
-            var document = System.Text.Json.Nodes.JsonNode.Parse(source)!;
-            var selected = document["palettes"]![BeamPaletteDefinitions.Key(selection)]![color]!;
-            selected["red"] = selected["red"]!.GetValue<int>() ^ 1;
-            var edited = BeamPaletteCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
-            Verify(edited, selection, color);
-            Verify(stock, -1, -1);
-        }
-        foreach (int invalid in new[] { int.MinValue, -1, 12, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => stock.LoadTo(new SnesCgram(), invalid), "Calculated beam colors preserve selection bounds");
-
-        void Verify(BeamPaletteCatalog catalog, int editedSelection, int editedColor)
-        {
+                var document = System.Text.Json.Nodes.JsonNode.Parse(source)!;
+                int word = edit / 3, channel = edit % 3;
+                var color = document["palettes"]![BeamPaletteDefinitions.Key(word / 16)]![word % 16]!;
+                string component = channel switch { 0 => "red", 1 => "green", _ => "blue" };
+                color[component] = color[component]!.GetValue<int>() ^ 1;
+                selected = BeamPaletteCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
+            }
             for (int selection = 0; selection < 12; selection++)
             {
                 var actual = new SnesCgram();
                 for (int index = 0; index < SnesCgram.ColorCount; index++) actual.SetColor(index, (ushort)(index * 31));
-                catalog.LoadTo(actual, selection);
+                if (edit is -1 or 0 or 575)
+                {
+                    var queue = new VramWriteQueue();
+                    SamusProjectileSystem.QueueBeamTilesAndLoadPalette(new ProjectileCompositionForbiddenBus(), queue, actual,
+                        (ushort)(selection | 0x1000), artwork, selected);
+                    AssertEqual(7, queue.TailInBytes, "Actual beam palette producer preserves seven-byte tile queue");
+                    AssertEqual(BeamTileAtlasDefinitions.ByteCount, (int)queue.Entries[0].SizeInBytes, "actual palette producer preserves tile extent");
+                    AssertEqual(BeamTileAtlasDefinitions.DestinationWord, queue.Entries[0].EncodedVramDestination, "actual palette producer preserves tile destination");
+                }
+                else selected.LoadTo(actual, selection);
                 int pointer = 0x900000 | Word(0x90c3c9 + selection * 2);
                 for (int index = 0; index < SnesCgram.ColorCount; index++)
                 {
                     int color = index - SamusProjectileRomData.Palettes.BeamDestinationIndex;
                     ushort expected = color is >= 0 and < 16 ? Word(pointer + color * 2) : (ushort)(index * 31);
-                    if (selection == editedSelection && color == editedColor) expected ^= 1;
-                    AssertEqual(expected, actual.Colors[index], "Derived beam color relationships preserve native rows, isolated edits and neighboring CGRAM");
+                    if (edit >= 0 && selection * 16 + color == edit / 3 && color is >= 0 and < 16)
+                        expected ^= (ushort)(1 << (edit % 3 * 5));
+                    AssertEqual(expected, actual.Colors[index], "Beam paint preserves native selected rows, independent RGB edits and every CGRAM neighbor");
                 }
             }
         }
+        foreach (int invalid in new[] { int.MinValue, -1, 12, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.LoadTo(new SnesCgram(), invalid), "Calculated beam colors preserve selection bounds");
+        Console.WriteLine("Beam paint:192 native selected words,zero stock overrides,576 independent RGB edits,6924 exact palette copies including36 actual masked-selection/queue producers and read guard pass.");
     }
     private static void VerifyLookupStream4RidleyMovementPolicy(ISnesAddressSpace rom)
     {
@@ -1361,7 +1815,7 @@ internal static partial class Program
             AssertTrue(expected.SequenceEqual(stock.Build(id)), "Derived notice export reproduces every native border/content word");
             var state = new GameplayMessageBoxState();
             state.BindPresentation(null, null, stock);
-            state.Begin(new FrontendCartridgeReadGuard(rom), id);
+            state.Begin(new FrontendCartridgeReadGuard(rom), id, 0);
             if (GameplayMessageNoticeDefinitions.IsSaveConfirmation(id))
                 for (int column = 0; column < 32; column++) expected[128 + column] = Word(0x8595c1 + column * 2);
             AssertTrue(expected.AsSpan().SequenceEqual(state.Tilemap), "Actual notice initial tilemap preserves native YES row and all content");
@@ -1377,7 +1831,7 @@ internal static partial class Program
         var edited = GameplayMessageNoticePresentation.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(editedJson.ToJsonString())));
         var active = new GameplayMessageBoxState();
         active.BindPresentation(null, null, stock);
-        active.Begin(new FrontendCartridgeReadGuard(rom), GameplayMessageId.MapDataAccessCompleted);
+        active.Begin(new FrontendCartridgeReadGuard(rom), GameplayMessageId.MapDataAccessCompleted, 0);
         active.Step(0);
         var phase = active.Phase; int radius = active.RadiusPixels;
         ushort[] original = active.Tilemap.ToArray();
@@ -1401,16 +1855,6 @@ internal static partial class Program
     private static void VerifyLookupStream4MessageDispatch(ISnesAddressSpace rom)
     {
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
-        for (int id = 1; id <= 29; id++)
-        {
-            var definition = GameplayMessageDefinitions.AtNativeIndex(id);
-            int address = 0x85869b + (id - 1) * 6;
-            AssertEqual(Word(address), definition.ModifyFunction, "Native message setup callback case");
-            AssertEqual(Word(address + 2), definition.DrawFunction, "Native message drawing callback case");
-            AssertEqual(Word(address + 4), definition.ContentPointer, "Native message presentation identity case");
-        }
-        foreach (int invalid in new[] { int.MinValue, 0, 30, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => GameplayMessageDefinitions.AtNativeIndex(invalid), "Native message record domain");
         var resolve = typeof(GameplayMessageBoxState).GetMethod("ResolveButtonTilemapWord", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<ushort, ushort>>();
         for (int bits = 0; bits <= ushort.MaxValue; bits++)
@@ -1445,14 +1889,13 @@ internal static partial class Program
     }
     private static void VerifyLookupStream4(ISnesAddressSpace rom)
     {
-        VerifyLookupStream4EnemyNameRecords(rom);
-        VerifyLookupStream4RidleyFrameDomain(rom);
-        VerifyLookupStream4BeamColorRelations(rom);
-        VerifyLookupStream4RidleyMovementPolicy(rom);
-        VerifyLookupStream4TailAngles(rom);
-        VerifyLookupStream4TailTerrain(rom);
-        VerifyLookupStream4MessageDispatch(rom);
-        VerifyLookupStream4NoticeRegions(rom);
+        Suite(nameof(VerifyLookupStream4RidleyFrameDomain), () => VerifyLookupStream4RidleyFrameDomain(rom));
+        Suite(nameof(VerifyLookupStream4BeamColorRelations), () => VerifyLookupStream4BeamColorRelations(rom));
+        Suite(nameof(VerifyLookupStream4RidleyMovementPolicy), () => VerifyLookupStream4RidleyMovementPolicy(rom));
+        Suite(nameof(VerifyLookupStream4TailAngles), () => VerifyLookupStream4TailAngles(rom));
+        Suite(nameof(VerifyLookupStream4TailTerrain), () => VerifyLookupStream4TailTerrain(rom));
+        Suite(nameof(VerifyLookupStream4MessageDispatch), () => VerifyLookupStream4MessageDispatch(rom));
+        Suite(nameof(VerifyLookupStream4NoticeRegions), () => VerifyLookupStream4NoticeRegions(rom));
         for (ushort offset = 0; offset <= 24; offset += 8)
         {
             var hole = BotwoonNavigationDefinitions.HoleForByteOffset(offset);
@@ -1463,25 +1906,24 @@ internal static partial class Program
             AssertEqual((ushort)(Native(0) + 4), hole.TargetX, "Botwoon named hole center X");
             AssertEqual((ushort)(Native(4) + 4), hole.TargetY, "Botwoon named hole center Y");
         }
-        VerifyLookupStream4DarkLightningColors(rom);
-        VerifyLookupStream4LightningColors(rom);
-        VerifyLookupStream4BotwoonColors(rom);
-        VerifyLookupStream4DraygonColors(rom);
-        VerifyLookupStream4KzanCeresPrograms(rom);
-        VerifyLookupStream4GeometryLayout(rom);
-        VerifyLookupStream4PowerBombColors(rom);
-        VerifyLookupStream4SporeAndFly(rom);
-        VerifyLookupStream4Burial(rom);
-        VerifyLookupStream4StatueColors(rom);
-        VerifyLookupStream4Programs(rom);
-        VerifyLookupStream4ProgramConsumers(rom);
+        Suite(nameof(VerifyLookupStream4DarkLightningColors), () => VerifyLookupStream4DarkLightningColors(rom));
+        Suite(nameof(VerifyLookupStream4LightningColors), () => VerifyLookupStream4LightningColors(rom));
+        Suite(nameof(VerifyLookupStream4BotwoonColors), () => VerifyLookupStream4BotwoonColors(rom));
+        Suite(nameof(VerifyLookupStream4DraygonColors), () => VerifyLookupStream4DraygonColors(rom));
+        Suite(nameof(VerifyLookupStream4KzanCeresPrograms), () => VerifyLookupStream4KzanCeresPrograms(rom));
+        Suite(nameof(VerifyLookupStream4GeometryLayout), () => VerifyLookupStream4GeometryLayout(rom));
+        Suite(nameof(VerifyLookupStream4PowerBombColors), () => VerifyLookupStream4PowerBombColors(rom));
+        Suite(nameof(VerifyLookupStream4SporeAndFly), () => VerifyLookupStream4SporeAndFly(rom));
+        Suite(nameof(VerifyLookupStream4Burial), () => VerifyLookupStream4Burial(rom));
+        Suite(nameof(VerifyLookupStream4StatueColors), () => VerifyLookupStream4StatueColors(rom));
+        Suite(nameof(VerifyLookupStream4Programs), () => VerifyLookupStream4Programs(rom));
+        Suite(nameof(VerifyLookupStream4ProgramConsumers), () => VerifyLookupStream4ProgramConsumers(rom));
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
         for (byte theme = 0; theme < RoomTilesetDefinitions.Count; theme++)
         {
             ushort pointer = Word(0x8fe7a7 + 2 * theme);
             int source = 0x8f0000 | pointer;
             TilesetDefinition actual = RoomTilesetDefinitions.Get(theme);
-            AssertEqual(pointer, actual.Pointer, "tileset native contiguous definition identity");
             AssertEqual(Long(source), actual.BlockDefinitionsAddress, "tileset native theme block resource");
             AssertEqual(Long(source + 3), actual.CharacterAddress, "tileset native theme character resource");
             AssertEqual(Long(source + 6), actual.PaletteAddress, "tileset native theme palette resource");
@@ -1525,9 +1967,7 @@ internal static partial class Program
         for (ushort parameter = 0; parameter <= 22; parameter += 2)
         {
             var actual = RidleyExplosionDefinitions.GetPart(parameter);
-            AssertEqual(parameter, actual.Parameter, "stream4 breakup parameter identity");
             AssertEqual(Word(0xa6c6ce + parameter), actual.Lifetime, "stream4 native breakup lifetime");
-            AssertEqual(Word(0xa6c6e6 + parameter), actual.InitializationRoutine, "stream4 native breakup initialization routine");
         }
         for (int orientation = 0; orientation < 16; orientation++)
             AssertEqual(Word(0xa6c7ba + 2 * orientation), RidleyExplosionDefinitions.SelectTailInstructionList(RidleyExplosionParts.TailTip, orientation), "stream4 native tail-tip orientation program");
@@ -1634,21 +2074,21 @@ internal static partial class Program
             bool presentation = address is 0x8abf or 0x8ac7;
             if (presentation)
             {
-                AssertEqual((ushort)address, SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordAddress(particlePresentation++), "stream4 debris presentation ordering");
+                AssertEqual((ushort)address, SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordAddress(particlePresentation++), "stream4 debris presentation ordering");
                 AssertThrows<InvalidDataException>(() => SkreeMetareeParticleInstructionProgramDefinitions.ReadMechanicsWord((ushort)address), "stream4 debris presentation not mechanics");
             }
             else
             {
-                var actual = SkreeMetareeParticleInstructionProgramDefinitions.MechanicsWord(particleMechanics++);
+                var actual = SkreeMetareeParticleInstructionProgramDefinitionsTooling.MechanicsWord(particleMechanics++);
                 AssertEqual((ushort)address, actual.Address, "stream4 debris mechanics ordering");
                 AssertEqual(Word(0x860000 | address), actual.Value, "stream4 native debris mechanics");
                 AssertEqual(actual.Value, SkreeMetareeParticleInstructionProgramDefinitions.ReadMechanicsWord((ushort)address), "stream4 debris direct mechanics");
             }
             for (int half = 0; half < 2; half++)
-                AssertEqual(!presentation, SkreeMetareeParticleInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | (address + half)), "stream4 debris byte ownership");
+                AssertEqual(!presentation, SkreeMetareeParticleInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | (address + half)), "stream4 debris byte ownership");
         }
-        AssertEqual(particleMechanics, SkreeMetareeParticleInstructionProgramDefinitions.MechanicsWordCount, "stream4 debris mechanics count");
-        AssertEqual(particlePresentation, SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordCount, "stream4 debris presentation count");
+        AssertEqual(particleMechanics, SkreeMetareeParticleInstructionProgramDefinitionsTooling.MechanicsWordCount, "stream4 debris mechanics count");
+        AssertEqual(particlePresentation, SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordCount, "stream4 debris presentation count");
         int electricMechanics = 0, electricPresentation = 0;
         for (int address = 0xe683; address < 0xe6ad; address += 2)
         {
@@ -1666,19 +2106,19 @@ internal static partial class Program
                 AssertEqual(actual.Value, SaveStationElectricityInstructionProgramDefinitions.ReadMechanicsWord((ushort)address), "stream4 electricity direct mechanics");
             }
             for (int half = 0; half < 2; half++)
-                AssertEqual(!presentation, SaveStationElectricityInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | (address + half)), "stream4 electricity byte ownership");
+                AssertEqual(!presentation, SaveStationElectricityInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | (address + half)), "stream4 electricity byte ownership");
         }
         AssertEqual(electricMechanics, SaveStationElectricityInstructionProgramDefinitions.MechanicsWordCount, "stream4 electricity mechanics count");
         AssertEqual(electricPresentation, SaveStationElectricityInstructionProgramDefinitions.PresentationWordCount, "stream4 electricity presentation count");
         foreach (int invalid in new[] { -1, int.MaxValue })
         {
-            AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitions.MechanicsWord(invalid), "stream4 debris mechanics bounds");
-            AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordAddress(invalid), "stream4 debris presentation bounds");
+            AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitionsTooling.MechanicsWord(invalid), "stream4 debris mechanics bounds");
+            AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordAddress(invalid), "stream4 debris presentation bounds");
             AssertThrows<IndexOutOfRangeException>(() => SaveStationElectricityInstructionProgramDefinitions.MechanicsWord(invalid), "stream4 electricity mechanics bounds");
             AssertThrows<IndexOutOfRangeException>(() => SaveStationElectricityInstructionProgramDefinitions.PresentationWordAddress(invalid), "stream4 electricity presentation bounds");
         }
-        AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitions.MechanicsWord(particleMechanics), "stream4 debris mechanics end");
-        AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordAddress(particlePresentation), "stream4 debris presentation end");
+        AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitionsTooling.MechanicsWord(particleMechanics), "stream4 debris mechanics end");
+        AssertThrows<IndexOutOfRangeException>(() => SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordAddress(particlePresentation), "stream4 debris presentation end");
         AssertThrows<IndexOutOfRangeException>(() => SaveStationElectricityInstructionProgramDefinitions.MechanicsWord(electricMechanics), "stream4 electricity mechanics end");
         AssertThrows<IndexOutOfRangeException>(() => SaveStationElectricityInstructionProgramDefinitions.PresentationWordAddress(electricPresentation), "stream4 electricity presentation end");
     }
@@ -1813,16 +2253,16 @@ internal static partial class Program
             AssertThrows<ArgumentOutOfRangeException>(() => SporeSpawnProjectileDefinitions.SpawnerX(invalid), "stream4 emitter spawn domain");
         }
         Check(0xa20000, 0xb013, 0xb027, FlyInstructionProgramDefinitions.MechanicsWordCount,
-            FlyInstructionProgramDefinitions.PresentationWordCount,
+            FlyInstructionProgramDefinitionsTooling.PresentationWordCount,
             i => { var word = FlyInstructionProgramDefinitions.MechanicsWord(i); return (word.Address, word.Value); },
-            FlyInstructionProgramDefinitions.PresentationWordAddress, FlyInstructionProgramDefinitions.ReadMechanicsWord,
-            FlyInstructionProgramDefinitions.IsCompiledMechanicsByte,
+            FlyInstructionProgramDefinitionsTooling.PresentationWordAddress, FlyInstructionProgramDefinitions.ReadMechanicsWord,
+            FlyInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte,
             a => a is 0xb015 or 0xb019 or 0xb01d or 0xb021);
         Check(0x860000, 0xb615, 0xb62d, EyeDoorSweatInstructionProgramDefinitions.MechanicsWordCount,
             EyeDoorSweatInstructionProgramDefinitions.PresentationWordCount,
             i => { var word = EyeDoorSweatInstructionProgramDefinitions.MechanicsWord(i); return (word.Address, word.Value); },
             EyeDoorSweatInstructionProgramDefinitions.PresentationWordAddress, EyeDoorSweatInstructionProgramDefinitions.ReadMechanicsWord,
-            EyeDoorSweatInstructionProgramDefinitions.IsCompiledMechanicsByte,
+            EyeDoorSweatInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte,
             a => a is 0xb617 or 0xb621 or 0xb625 or 0xb629);
         for (int address = 0xb012; address <= 0xb027; address++)
             AssertEqual(address is 0xb015 or 0xb019 or 0xb01d or 0xb021,
@@ -1957,36 +2397,319 @@ internal static partial class Program
                 }
                 else
                 {
-                    var word = CeresRidleyProjectileInstructionProgramDefinitions.MechanicsWord(mechanical++);
+                    var word = CeresRidleyProjectileInstructionProgramDefinitionsTooling.MechanicsWord(mechanical++);
                     AssertEqual((ushort)address, word.Address, "Ceres ordered control word");
                     AssertEqual(Word(0x860000 | address), word.Value, "Ceres original control word");
                     AssertEqual(word.Value, CeresRidleyProjectileInstructionProgramDefinitions.ReadMechanicsWord((ushort)address), "Ceres direct control word");
                 }
-                AssertEqual(!presentation, CeresRidleyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | address), "Ceres control low byte");
-                AssertEqual(!presentation, CeresRidleyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | (address + 1)), "Ceres control high byte");
+                AssertEqual(!presentation, CeresRidleyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | address), "Ceres control low byte");
+                AssertEqual(!presentation, CeresRidleyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | (address + 1)), "Ceres control high byte");
                 AssertThrows<InvalidDataException>(() => CeresRidleyProjectileInstructionProgramDefinitions.ReadMechanicsWord((ushort)(address + 1)), "Ceres unaligned control word");
             }
-            AssertTrue(!CeresRidleyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(0x850000 | program.Item1), "Ceres wrong bank rejected");
+            AssertTrue(!CeresRidleyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x850000 | program.Item1), "Ceres wrong bank rejected");
         }
         AssertEqual(42, mechanical, "Ceres total control words");
         AssertEqual(26, visual, "Ceres total presentation words");
         foreach (int address in new[] { 0x9551, 0x958c, 0x959f, 0x95ba, 0x95d2, 0x95ed, 0x9605, 0x9620 })
-            AssertTrue(!CeresRidleyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | address), "Ceres bounded programs exclude adjacent code");
+            AssertTrue(!CeresRidleyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | address), "Ceres bounded programs exclude adjacent code");
         for (int index = 0; index < 2; index++)
         {
-            var word = KzanInstructionProgramDefinitions.MechanicsWord(index);
+            var word = KzanInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual((ushort)(0x8b29 + index * 4), word.Address, "Kzan draw then sleep addresses");
             AssertEqual(Word(0xa60000 | word.Address), word.Value, "Kzan original control word");
             AssertEqual(word.Value, KzanInstructionProgramDefinitions.ReadMechanicsWord(word.Address), "Kzan direct control word");
         }
         for (int offset = -1; offset <= 6; offset++)
-            AssertEqual(offset is 0 or 1 or 4 or 5, KzanInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa68b29 + offset), "Kzan exact byte coverage");
+            AssertEqual(offset is 0 or 1 or 4 or 5, KzanInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa68b29 + offset), "Kzan exact byte coverage");
         foreach (int invalid in new[] { int.MinValue, -1, 42, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => CeresRidleyProjectileInstructionProgramDefinitions.MechanicsWord(invalid), "Ceres control index bounds");
+            AssertThrows<IndexOutOfRangeException>(() => CeresRidleyProjectileInstructionProgramDefinitionsTooling.MechanicsWord(invalid), "Ceres control index bounds");
         foreach (int invalid in new[] { int.MinValue, -1, 26, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => CeresRidleyProjectileInstructionProgramDefinitions.PresentationWordAddress(invalid), "Ceres presentation index bounds");
         foreach (int invalid in new[] { int.MinValue, -1, 2, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => KzanInstructionProgramDefinitions.MechanicsWord(invalid), "Kzan control index bounds");
+            AssertThrows<IndexOutOfRangeException>(() => KzanInstructionProgramDefinitionsTooling.MechanicsWord(invalid), "Kzan control index bounds");
+    }
+    private static void VerifyLookupStream4DraygonPresentationLayout(ISnesAddressSpace rom)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        AssertEqual(250, DraygonInstructionProgramDefinitionsTooling.PresentationWordCount, "Native Draygon timed-record count");
+        byte[] identities = new byte[500];
+        var enemies = new RoomEnemySystem();
+        typeof(RoomEnemySystem).GetField("_bus",flags)!.SetValue(enemies,new ProjectileCompositionForbiddenBus());
+        var slot = new RoomEnemySlot(0) { EnemyDefinitionPointer = DraygonEnemyDefinitionPointers.Body,
+            Definition = default(RoomEnemyDefinition) with { Bank = 0xa5 } };
+        var read = typeof(RoomEnemySystem).GetMethod("ReadEnemyVisualSelector",flags)!.CreateDelegate<Func<RoomEnemySlot,ushort,ushort>>(enemies);
+        for(int index=0;index<250;index++)
+        {
+            ushort address=DraygonInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
+            identities[index*2]=(byte)address; identities[index*2+1]=(byte)(address>>8);
+            ushort duration=(ushort)(rom.ReadByte(0xa50000+address-2)|rom.ReadByte(0xa50000+address-1)<<8);
+            ushort selector=(ushort)(rom.ReadByte(0xa50000+address)|rom.ReadByte(0xa50000+address+1)<<8);
+            AssertTrue(duration<0x8000,"Native timed record uses low-bit duration");
+            AssertEqual(duration,DraygonInstructionProgramDefinitions.ReadMechanicsWord((ushort)(address-2)),"Derived record duration is native");
+            AssertEqual(selector,read(slot,address),"Actual installed native visual selector without cartridge access");
+            AssertThrows<InvalidDataException>(()=>DraygonInstructionProgramDefinitions.ReadMechanicsWord(address),"Selector remains outside mechanics");
+        }
+        AssertEqual("D35407018D9032B43BC27AE2341FDBE7647C7B87D36E21BBDAB88B65C2DEFAF0",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(identities)),"Exact ordered native selector-address identity");
+        foreach(int invalid in new[]{-1,250,int.MinValue,int.MaxValue})AssertThrows<IndexOutOfRangeException>(()=>DraygonInstructionProgramDefinitionsTooling.PresentationWordAddress(invalid),"Original presentation enumeration domain");
+        Suite(nameof(VerifyDraygonInstructionProgramDefinitions), () => VerifyDraygonInstructionProgramDefinitions());
+        Console.WriteLine("Draygon presentation layout:250 exact ordered native operand identities/actual selector reads,mechanics separation/domains and existing four-owner reset/IRQ proof pass.");
+    }
+    private static void VerifyLookupStream4DraygonIntro(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        byte[] json = DraygonColorExtractor.Extract(rom);
+        var stock = DraygonColorCatalog.Load(new MemoryStream(json));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var intro = (DraygonIntroPaintDefinitions)typeof(DraygonColorCatalog).GetField("intro",flags)!.GetValue(stock)!;
+        var primary = (DraygonMaterialPaintDefinitions)typeof(DraygonIntroPaintDefinitions).GetField("primary",flags)!.GetValue(intro)!;
+        var surface = (CeresDoorEscapeSurfacePaintDefinitions)typeof(DraygonIntroPaintDefinitions).GetField("surface",flags)!.GetValue(intro)!;
+        AssertEqual(0,((Dictionary<int,ushort>)typeof(DraygonMaterialPaintDefinitions).GetField("edits",flags)!.GetValue(primary)!).Count,"Intro primary zero native overrides");
+        AssertEqual(0,((Dictionary<int,ushort>)typeof(CeresDoorEscapeSurfacePaintDefinitions).GetField("edits",flags)!.GetValue(surface)!).Count,"Intro surface zero native overrides");
+        AssertEqual<object?>(null,typeof(DraygonIntroPaintDefinitions).GetField("clearEdit",flags)!.GetValue(intro),"Intro clear has no native override");
+        for(int edit=-1;edit<75;edit++)
+        {
+            var document=JsonSerializer.Deserialize<DraygonColorDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit>=0)
+            {
+                var rgb=document.Intro[edit/3]; document.Intro[edit/3]=(edit%3) switch
+                {0=>rgb with{Red=rgb.Red^1},1=>rgb with{Green=rgb.Green^1},_=>rgb with{Blue=rgb.Blue^1}};
+            }
+            var selected=DraygonColorCatalog.Load(new MemoryStream(DraygonColorCatalog.Write(document)));
+            string hash=SelectedPresentationHash.Create("DraygonColorCatalog-v1",content=>
+            {
+                content.AppendWords("intro",document.Intro.Select(Pack).ToArray()); content.AppendWords("background",document.Background.Select(Pack).ToArray());
+                content.AppendWords("sprite",document.Sprite.Select(Pack).ToArray()); content.AppendWords("whiteFlash",document.WhiteFlash.Select(Pack).ToArray());
+                content.AppendWordFrames("healthBands",document.HealthBands.Select(row=>row.Select(Pack).ToArray()).ToArray());
+            });
+            AssertEqual(hash,selected.ContentIdentity,"Independent intro content hash");
+            for(int color=0;color<25;color++)
+            {
+                AssertEqual(Word(0xa5a217+color*2),stock.ResolveIntro(color),"Native intro word");
+                AssertEqual(Pack(document.Intro[color]),selected.ResolveIntro(color),"Independent intro replacement");
+                if(color>=17)AssertEqual(Word(0xa6f50e+(color-17)*2),stock.ResolveIntro(color),"Canonical escape surface identity");
+            }
+            for(int color=0;color<16;color++)
+            {
+                AssertEqual(Word(0xa5a277+color*2),selected.ResolveBackground(color),"Intro edits leave background independent");
+                AssertEqual(Word(0xa5a1f7+color*2),selected.ResolveSprite(color),"Intro edits leave sprite independent");
+            }
+            var cgram=new SnesCgram(); for(int color=0;color<256;color++)cgram.SetColor(color,0x1234);
+            selected.ApplyIntro(cgram);
+            for(int color=0;color<256;color++)AssertEqual(color is >=144 and <169?Pack(document.Intro[color-144]):(ushort)0x1234,cgram.Colors[color],"Full intro target copy");
+            if(edit is -1 or 0 or 48 or 74)
+            {
+                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort,RoomCharacterAtlas>(),new Dictionary<ushort,EnemyPaletteSheet>(),draygonColors:selected);
+                var enemies=new RoomEnemySystem{TileArtwork=artwork}; var actual=new SnesCgram(); var vram=new SnesVram();
+                typeof(RoomEnemySystem).GetField("_cgram",flags)!.SetValue(enemies,actual); typeof(RoomEnemySystem).GetField("_vram",flags)!.SetValue(enemies,vram);
+                typeof(RoomEnemySystem).GetField("_bus",flags)!.SetValue(enemies,new ProjectileCompositionForbiddenBus());
+                typeof(RoomEnemySystem).GetMethod("InitializeDraygonBody",flags)!.CreateDelegate<Action<RoomEnemySlot>>(enemies)(enemies.Slots[0]);
+                for(int color=0;color<256;color++)AssertEqual(color is >=144 and <169?Pack(document.Intro[color-144]):(ushort)0,actual.Colors[color],"Actual initializer full CGRAM copy");
+                AssertEqual(true,enemies.Draygon!.BackgroundTilemapPrepared,"Actual initializer continues BG2 preparation");
+                AssertEqual(DraygonAiFunction.IntroInitialDelay,enemies.Draygon.Function,"Actual initializer phase");
+            }
+        }
+        ushort[] escape=Enumerable.Range(0,15).Select(index=>Word(0xa6f50e+index*2)).ToArray();
+        for(int edit=-1;edit<45;edit++)
+        {
+            ushort[] selected=(ushort[])escape.Clone(); if(edit>=0)selected[edit/3]^=(ushort)(1<<(edit%3*5));
+            var paint=new CeresDoorEscapePaintDefinitions(selected);
+            for(int color=0;color<15;color++)AssertEqual(selected[color],paint.ColorAt(color),"Shared extraction preserves all escape channels and edits");
+            for(int color=0;color<25;color++)AssertEqual(Word(0xa5a217+color*2),stock.ResolveIntro(color),"Escape edits do not couple intro instance");
+        }
+        foreach(int invalid in new[]{-1,25,int.MinValue,int.MaxValue})AssertThrows<ArgumentOutOfRangeException>(()=>stock.ResolveIntro(invalid),"Original intro domain");
+        AssertThrows<ArgumentNullException>(()=>stock.ApplyIntro(null!),"Intro null target");
+        Console.WriteLine("Draygon intro:25native aliases/zero overrides,75RGB edits/hash/76full copies,four actual initializers/readguard,45escape edits/independence/bounds pass.");
+    }
+    private static void VerifyLookupStream4DraygonSprite(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        byte[] json = DraygonColorExtractor.Extract(rom);
+        var stock = DraygonColorCatalog.Load(new MemoryStream(json));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var material = (DraygonMaterialPaintDefinitions)typeof(DraygonColorCatalog).GetField("sprite",flags)!.GetValue(stock)!;
+        AssertEqual(0,((Dictionary<int,ushort>)typeof(DraygonMaterialPaintDefinitions).GetField("edits",flags)!.GetValue(material)!).Count,"Shared native sprite material has zero overrides");
+        for(int edit=-1;edit<48;edit++)
+        {
+            var document=JsonSerializer.Deserialize<DraygonColorDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit>=0)
+            {
+                var rgb=document.Sprite[edit/3]; document.Sprite[edit/3]=(edit%3) switch
+                {0=>rgb with{Red=rgb.Red^1},1=>rgb with{Green=rgb.Green^1},_=>rgb with{Blue=rgb.Blue^1}};
+            }
+            var selected=DraygonColorCatalog.Load(new MemoryStream(DraygonColorCatalog.Write(document)));
+            string hash=SelectedPresentationHash.Create("DraygonColorCatalog-v1",content=>
+            {
+                content.AppendWords("intro",document.Intro.Select(Pack).ToArray()); content.AppendWords("background",document.Background.Select(Pack).ToArray());
+                content.AppendWords("sprite",document.Sprite.Select(Pack).ToArray()); content.AppendWords("whiteFlash",document.WhiteFlash.Select(Pack).ToArray());
+                content.AppendWordFrames("healthBands",document.HealthBands.Select(row=>row.Select(Pack).ToArray()).ToArray());
+            });
+            AssertEqual(hash,selected.ContentIdentity,"Independent sprite channel content hash");
+            for(int color=0;color<16;color++)
+            {
+                AssertEqual(Word(0xa5a1f7+color*2),stock.ResolveSprite(color),"Native sprite source");
+                AssertEqual(Pack(document.Sprite[color]),selected.ResolveSprite(color),"Independent sprite replacement");
+                AssertEqual(Word(0xa5a277+color*2),selected.ResolveBackground(color),"Shared owner does not couple background instance");
+                AssertEqual(Word(0xa5a217+color*2),selected.ResolveIntro(color),"Shared owner does not couple intro instance");
+            }
+            foreach(bool white in new[]{false,true})
+            {
+                var cgram=new SnesCgram(); for(int color=0;color<256;color++)cgram.SetColor(color,0x1234);
+                selected.ApplyHurt(cgram,white,10);
+                for(int color=0;color<256;color++)
+                {
+                    ushort expected=0x1234;
+                    if(color is >=80 and <96) expected=white?Pack(document.WhiteFlash[color-80]):color is >=89 and <93?Pack(document.HealthBands[5][color-89]):Pack(document.Background[color-80]);
+                    if(color>=240)expected=Pack((white?document.WhiteFlash:document.Sprite)[color-240]);
+                    AssertEqual(expected,cgram.Colors[color],"Full sprite/white and independent BG health restore");
+                }
+            }
+            if(edit is -1 or 0 or 47)
+            {
+                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort,RoomCharacterAtlas>(),new Dictionary<ushort,EnemyPaletteSheet>(),draygonColors:selected);
+                var enemies=new RoomEnemySystem{TileArtwork=artwork}; var cgram=new SnesCgram();
+                typeof(RoomEnemySystem).GetField("_cgram",flags)!.SetValue(enemies,cgram); typeof(RoomEnemySystem).GetField("_bus",flags)!.SetValue(enemies,new ProjectileCompositionForbiddenBus());
+                var body=enemies.Slots[0]; var state=new DraygonEnemyState(body){HealthPaletteTableByteIndex=10};
+                var hurt=typeof(RoomEnemySystem).GetMethod("ApplyDraygonHurt",flags)!.CreateDelegate<Action<RoomEnemySlot,DraygonEnemyState,SamusState?>>(enemies);
+                foreach(ushort timer in new ushort[]{2,0})
+                {
+                    body.FlashTimer=timer; hurt(body,state,null);
+                    for(int color=0;color<16;color++)AssertEqual(Pack((timer==2?document.WhiteFlash:document.Sprite)[color]),cgram.Colors[240+color],"Actual sprite hurt phase and independent edited clear/color targets");
+                }
+            }
+        }
+        foreach(int invalid in new[]{-1,16,int.MinValue,int.MaxValue})AssertThrows<ArgumentOutOfRangeException>(()=>stock.ResolveSprite(invalid),"Original sprite domain");
+        Console.WriteLine("Draygon sprite:16native aliases/zero overrides,48RGB edits/hash,98full normal-white copies,six actual hurt producer calls/readguard/independent background+intro/bounds pass.");
+    }
+    private static void VerifyLookupStream4DraygonBackground(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        byte[] json = DraygonColorExtractor.Extract(rom);
+        var stock = DraygonColorCatalog.Load(new MemoryStream(json));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var material = (DraygonMaterialPaintDefinitions)typeof(DraygonColorCatalog).GetField("background",flags)!.GetValue(stock)!;
+        AssertEqual(0,((Dictionary<int,ushort>)typeof(DraygonMaterialPaintDefinitions).GetField("edits",flags)!.GetValue(material)!).Count,"All16 background colors calculate without unexplained stock overrides");
+        for (int edit = -1; edit < 48; edit++)
+        {
+            var document = JsonSerializer.Deserialize<DraygonColorDocument>(json,MapPresentationFormat.JsonOptions)!;
+            if(edit >= 0)
+            {
+                var rgb = document.Background[edit / 3];
+                document.Background[edit / 3] = (edit % 3) switch
+                { 0 => rgb with { Red = rgb.Red ^ 1 }, 1 => rgb with { Green = rgb.Green ^ 1 }, _ => rgb with { Blue = rgb.Blue ^ 1 } };
+            }
+            var selected = DraygonColorCatalog.Load(new MemoryStream(DraygonColorCatalog.Write(document)));
+            string hash = SelectedPresentationHash.Create("DraygonColorCatalog-v1",content =>
+            {
+                content.AppendWords("intro",document.Intro.Select(Pack).ToArray()); content.AppendWords("background",document.Background.Select(Pack).ToArray());
+                content.AppendWords("sprite",document.Sprite.Select(Pack).ToArray()); content.AppendWords("whiteFlash",document.WhiteFlash.Select(Pack).ToArray());
+                content.AppendWordFrames("healthBands",document.HealthBands.Select(row => row.Select(Pack).ToArray()).ToArray());
+            });
+            AssertEqual(hash,selected.ContentIdentity,"Background source edits preserve canonical identity and independent resources");
+            for(int color=0;color<16;color++)
+            {
+                AssertEqual(Pack(document.Background[color]),selected.ResolveBackground(color),"All independent background channels remain installed");
+                AssertEqual(Word(0xa5a277+color*2),stock.ResolveBackground(color),"All16 native material words");
+                AssertEqual(Word(0xa5a1f7+color*2),selected.ResolveSprite(color),"Independent sprite occurrence unaffected");
+                AssertEqual(Word(0xa5a217+color*2),selected.ResolveIntro(color),"Independent intro occurrence unaffected");
+            }
+            foreach(bool white in new[]{false,true})
+            {
+                var cgram=new SnesCgram(); for(int color=0;color<256;color++) cgram.SetColor(color,0x1234);
+                selected.ApplyHurt(cgram,white,6);
+                for(int color=0;color<256;color++)
+                {
+                    ushort expected=(ushort)0x1234;
+                    if(color is >=80 and <96) expected=white?Pack(document.WhiteFlash[color-80]):color is >=89 and <93?Pack(document.HealthBands[3][color-89]):Pack(document.Background[color-80]);
+                    if(color>=240) expected=Pack((white?document.WhiteFlash:document.Sprite)[color-240]);
+                    AssertEqual(expected,cgram.Colors[color],"Full normal/white copy with native belly overwrite order");
+                }
+            }
+            if(edit is -1 or 0 or 47)
+            {
+                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort,RoomCharacterAtlas>(),new Dictionary<ushort,EnemyPaletteSheet>(),draygonColors:selected);
+                var enemies=new RoomEnemySystem{TileArtwork=artwork}; var cgram=new SnesCgram();
+                typeof(RoomEnemySystem).GetField("_cgram",flags)!.SetValue(enemies,cgram);
+                typeof(RoomEnemySystem).GetField("_bus",flags)!.SetValue(enemies,new ProjectileCompositionForbiddenBus());
+                var body=enemies.Slots[0]; var state=new DraygonEnemyState(body){HealthPaletteTableByteIndex=6};
+                var hurt=typeof(RoomEnemySystem).GetMethod("ApplyDraygonHurt",flags)!.CreateDelegate<Action<RoomEnemySlot,DraygonEnemyState,SamusState?>>(enemies);
+                foreach(ushort timer in new ushort[]{2,0})
+                {
+                    body.FlashTimer=timer; hurt(body,state,null);
+                    for(int color=0;color<16;color++) AssertEqual(timer==2?Pack(document.WhiteFlash[color]):color is >=9 and <=12?Pack(document.HealthBands[3][color-9]):Pack(document.Background[color]),cgram.Colors[80+color],"Actual hurt producer preserves edited targets and health overlay");
+                }
+            }
+        }
+        foreach(int invalid in new[]{-1,16,int.MinValue,int.MaxValue}) AssertThrows<ArgumentOutOfRangeException>(()=>stock.ResolveBackground(invalid),"Original background domain");
+        AssertThrows<ArgumentNullException>(()=>stock.ApplyHurt(null!,false,0),"Background null destination");
+        Console.WriteLine("Draygon background:16native/zero overrides,48RGB edits/hash/independent aliases,98full normal-white copies,six actual hurt producer calls/readguard/belly overwrite/bounds pass.");
+    }
+    private static void VerifyLookupStream4DraygonHealth(ISnesAddressSpace rom)
+    {
+        Suite(nameof(VerifyLookupStream4DraygonColors), () => VerifyLookupStream4DraygonColors(rom));
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        byte[] json = DraygonColorExtractor.Extract(rom);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        for (int edit = -1; edit < 96; edit++)
+        {
+            var document = JsonSerializer.Deserialize<DraygonColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+            if (edit >= 0)
+            {
+                int word = edit / 3; var rgb = document.HealthBands[word / 4][word % 4];
+                document.HealthBands[word / 4][word % 4] = (edit % 3) switch
+                { 0 => rgb with { Red = rgb.Red ^ 1 }, 1 => rgb with { Green = rgb.Green ^ 1 }, _ => rgb with { Blue = rgb.Blue ^ 1 } };
+            }
+            var selected = DraygonColorCatalog.Load(new MemoryStream(DraygonColorCatalog.Write(document)));
+            string hash = SelectedPresentationHash.Create("DraygonColorCatalog-v1", content =>
+            {
+                content.AppendWords("intro", document.Intro.Select(Pack).ToArray()); content.AppendWords("background", document.Background.Select(Pack).ToArray());
+                content.AppendWords("sprite", document.Sprite.Select(Pack).ToArray()); content.AppendWords("whiteFlash", document.WhiteFlash.Select(Pack).ToArray());
+                content.AppendWordFrames("healthBands", document.HealthBands.Select(row => row.Select(Pack).ToArray()).ToArray());
+            });
+            AssertEqual(hash, selected.ContentIdentity, "Draygon health independent RGB edits preserve full resource identity");
+            for (int band = 0; band < 8; band++)
+            {
+                var cgram = new SnesCgram(); for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                selected.ApplyHealthBand(cgram, (ushort)(band * 2));
+                for (int color = 0; color < 256; color++)
+                    AssertEqual(color is >= 89 and < 93 ? Pack(document.HealthBands[band][color - 89]) : (ushort)0x1234, cgram.Colors[color], "Exact changed health transfer and neighbors");
+                for (int shade = 0; shade < 4; shade++)
+                    AssertEqual((ushort)(Word(0xa596af + (band * 4 + shade) * 2) ^ (edit >= 0 && edit / 3 == band * 4 + shade ? 1 << (edit % 3 * 5) : 0)),
+                        selected.ResolveHealthBand(band, shade), "All native shades and independent endpoint/intermediate edits");
+            }
+            if (edit is -1 or 0 or 95)
+            {
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort,RoomCharacterAtlas>(), new Dictionary<ushort,EnemyPaletteSheet>(), draygonColors: selected);
+                var enemies = new RoomEnemySystem { TileArtwork = artwork };
+                var cgram = new SnesCgram();
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+                typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, new ProjectileCompositionForbiddenBus());
+                RoomEnemySlot body = enemies.Slots[0]; var state = new DraygonEnemyState(body);
+                var update = typeof(RoomEnemySystem).GetMethod("UpdateDraygonHealthPalette",flags)!.CreateDelegate<Action<DraygonEnemyState>>(enemies);
+                var hurt = typeof(RoomEnemySystem).GetMethod("ApplyDraygonHurt",flags)!.CreateDelegate<Action<RoomEnemySlot,DraygonEnemyState,SamusState?>>(enemies);
+                for (int band = 0; band < 8; band++)
+                {
+                    body.Health = (ushort)((7 - band) * 750); state.HealthPaletteTableByteIndex = ushort.MaxValue;
+                    update(state);
+                    AssertEqual((ushort)(band * 2), state.HealthPaletteTableByteIndex, "Actual health threshold selects native color band");
+                    for (int shade = 0; shade < 4; shade++) AssertEqual(Pack(document.HealthBands[band][shade]), cgram.Colors[89 + shade], "Actual health producer copy");
+                    cgram.SetColor(89, 0x1234); update(state);
+                    AssertEqual((ushort)0x1234, cgram.Colors[89], "Same health band does not spuriously recopy colors");
+                    body.FlashTimer = 2; hurt(body,state,null);
+                    for (int color = 0; color < 16; color++) AssertEqual(Pack(document.WhiteFlash[color]),cgram.Colors[80 + color],"Actual white hurt phase");
+                    body.FlashTimer = 0; hurt(body,state,null);
+                    for (int color = 0; color < 16; color++)
+                    {
+                        AssertEqual(color is >= 9 and <= 12 ? Pack(document.HealthBands[band][color - 9]) : Pack(document.Background[color]), cgram.Colors[80 + color], "Actual normal hurt restores selected belly band");
+                        AssertEqual(Pack(document.Sprite[color]),cgram.Colors[240 + color],"Separate sprite paint remains independent");
+                    }
+                }
+            }
+        }
+        Console.WriteLine("Draygon health:32 native colors/zero overrides,96RGB edits/hash,776full copies,48actual health calls and48actual hurt calls/read guard/held band/restore pass.");
     }
     private static void VerifyLookupStream4DraygonColors(ISnesAddressSpace rom)
     {
@@ -1996,7 +2719,8 @@ internal static partial class Program
         int Stored(string field) => ((System.Collections.IDictionary)typeof(DraygonColorCatalog)
             .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!).Count;
         AssertEqual(0, Stored("whiteFlash"), "Draygon stock flash is calculated without stored colors");
-        AssertEqual(8, Stored("healthBands"), "Draygon health stores only unresolved endpoint colors");
+        var health = (DraygonHealthPaintDefinitions)typeof(DraygonColorCatalog).GetField("healthBands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        AssertEqual(0, ((Dictionary<int, ushort>)typeof(DraygonHealthPaintDefinitions).GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(health)!).Count, "All native Draygon health colors calculate without overrides");
         for (int variation = -1; variation < 4; variation++)
         {
             var document = JsonSerializer.Deserialize<DraygonColorDocument>(original, options)!;
@@ -2043,34 +2767,271 @@ internal static partial class Program
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveHealthBand(0, 4), "Draygon health color bounds");
         AssertThrows<InvalidDataException>(() => stock.ApplyHealthBand(new SnesCgram(), 1), "Draygon odd native health selector rejected");
     }
+    private static void VerifyLookupStream4NorfairReveal(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        byte[] json = NorfairRidleyColorExtractor.Extract(rom);
+        var stock = NorfairRidleyColorCatalog.Load(new MemoryStream(json));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var definition = (NorfairRidleyRevealPaintDefinitions)typeof(NorfairRidleyColorCatalog).GetField("reveal", flags)!.GetValue(stock)!;
+        AssertEqual(0, ((Dictionary<int, ushort>)typeof(NorfairRidleyRevealPaintDefinitions).GetField("edits", flags)!.GetValue(definition)!).Count,
+            "All210 native reveal words calculate without residual samples");
+        byte[] roomPalette = RomDataReader.Decompress(CartridgeImportSource.Require(rom), RoomTilesetDefinitions.Get(9).PaletteAddress);
+        for (int color = 0; color < 14; color++)
+        {
+            ushort expected = Word(0xa6a693 + color * 2);
+            AssertEqual(expected, NorfairRidleyRevealPaintDefinitions.Endpoint(color), "Exact immutable room material endpoint");
+            AssertEqual(expected, (ushort)(roomPalette[(113 + color) * 2] | roomPalette[(113 + color) * 2 + 1] << 8),
+                "Identical room-theme9 occurrence remains separately accounted");
+        }
+        for (int edit = -1; edit < 630; edit++)
+        {
+            var document = JsonSerializer.Deserialize<NorfairRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+            if (edit >= 0)
+            {
+                int word = edit / 3;
+                var rgb = document.Reveal[word / 14][word % 14];
+                document.Reveal[word / 14][word % 14] = (edit % 3) switch
+                { 0 => rgb with { Red = rgb.Red ^ 1 }, 1 => rgb with { Green = rgb.Green ^ 1 }, _ => rgb with { Blue = rgb.Blue ^ 1 } };
+            }
+            var selected = NorfairRidleyColorCatalog.Load(new MemoryStream(NorfairRidleyColorCatalog.Write(document)));
+            string hash = SelectedPresentationHash.Create("NorfairRidleyColorCatalog-v1", content =>
+            {
+                content.AppendWords("initial", document.Initial.Select(Pack).ToArray());
+                content.AppendWordFrames("reveal", document.Reveal.Select(row => row.Select(Pack).ToArray()).ToArray());
+            });
+            AssertEqual(hash, selected.ContentIdentity, "Every reveal edit preserves canonical content hash");
+            for (int row = 0; row < 15; row++)
+            {
+                var cgram = new SnesCgram();
+                for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                selected.ApplyReveal(cgram, row);
+                for (int color = 0; color < 256; color++)
+                    AssertEqual(color is >= 113 and < 127 ? Pack(document.Reveal[row][color - 113]) : (ushort)0x1234,
+                        cgram.Colors[color], "Every independent reveal edit and full CGRAM copy");
+                for (int color = 0; color < 14; color++)
+                {
+                    AssertEqual(Pack(document.Reveal[row][color]), selected.ResolveReveal(row, color), "Direct revealed color equals supplied sample");
+                    AssertEqual(Word(0xa6a50b + (row * 14 + color) * 2), stock.ResolveReveal(row, color), "All native stock rows remain immutable");
+                }
+            }
+            if (edit is -1 or 0 or 629)
+            {
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(
+                    new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), norfairRidleyColors: selected);
+                var enemies = new RoomEnemySystem { TileArtwork = artwork };
+                var cgram = new SnesCgram();
+                for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, new ProjectileCompositionForbiddenBus());
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+                typeof(RoomEnemySystem).GetField("_isAreaBossDefeated", flags)!.SetValue(enemies, (Func<bool>)(() => false));
+                RoomEnemySlot slot = enemies.Slots[0]; slot.EnemyDefinitionPointer = RoomEnemySystem.NorfairRidleyDefinition;
+                typeof(RoomEnemySystem).GetMethod("InitializeNorfairRidley", flags)!.CreateDelegate<Action<RoomEnemySlot>>(enemies)(slot);
+                RidleyEnemyState state = enemies.Ridley!;
+                state.Function = RidleyAiFunction.WaitBeforeLiftoff; state.FunctionTimer = 0;
+                var tick = typeof(RoomEnemySystem).GetMethod("TickNorfairRidleyArenaReveal", flags)!.CreateDelegate<Action<RoomEnemySlot, RidleyEnemyState>>(enemies);
+                for (int call = 0; call < 46; call++)
+                {
+                    tick(slot, state);
+                    int row = Math.Min(call / 3, 14);
+                    AssertEqual((ushort)(2 - call % 3), state.FunctionTimer, "Actual three-call producer cadence preserved");
+                    AssertEqual(call < 45 ? (ushort)(row + 1) : (ushort)0, state.FadePaletteOffset, "Actual row and zero terminator progression");
+                    for (int color = 0; color < 256; color++)
+                        AssertEqual(color is >= 113 and < 127 ? Pack(document.Reveal[row][color - 113])
+                            : color is >= 160 and < 192 ? Pack(document.Initial[color - 160])
+                            : color == 127 || color >= 241 ? (ushort)0 : (ushort)0x1234,
+                            cgram.Colors[color], "Actual producer preserves full CGRAM, held rows and independent source edits");
+                }
+                AssertEqual(RidleyAiFunction.ClearVelocity, state.Function, "Native terminator handoff");
+                AssertEqual(RidleyLiquidRomData.BattleHeight, state.FxTargetYPosition, "Native liquid target handoff");
+                AssertEqual((ushort)8, state.WingAnimationTimer, "Native wing timer handoff");
+                AssertTrue(state.TailSegments.All(segment => segment.Active), "Native tail activation handoff");
+            }
+        }
+        foreach (int row in new[] { -1, 15, int.MinValue, int.MaxValue })
+        {
+            AssertThrows<IndexOutOfRangeException>(() => stock.ResolveReveal(row, 0), "Original reveal row domain");
+            AssertThrows<IndexOutOfRangeException>(() => stock.ApplyReveal(null!, row), "Original row validation precedes null destination");
+        }
+        foreach (int color in new[] { -1, 14, int.MinValue, int.MaxValue })
+            AssertThrows<IndexOutOfRangeException>(() => stock.ResolveReveal(0, color), "Original reveal color domain");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyReveal(null!, 0), "Reveal null destination");
+        Console.WriteLine("Norfair reveal:210 native words/14 shared room endpoints/zero overrides,630 independent RGB edits/hash,9465 full row copies,138 real producer calls/read guard/cadence/terminator and domain checks pass.");
+    }
+    private static void VerifyLookupStream4NorfairInitial(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        ushort[] Read(int address, int count) => Enumerable.Range(0, count).Select(i => Word(address + i * 2)).ToArray();
+        static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        static void NoEdits(object provider)
+        {
+            var edits = (Dictionary<int, ushort>)provider.GetType().GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(provider)!;
+            AssertEqual(0, edits.Count, "Native material has no unexplained output overrides");
+        }
+        byte[] json = NorfairRidleyColorExtractor.Extract(rom);
+        var original = JsonSerializer.Deserialize<NorfairRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+        var stock = NorfairRidleyColorCatalog.Load(new MemoryStream(json));
+        var initial = (NorfairRidleyInitialPaintDefinitions)typeof(NorfairRidleyColorCatalog).GetField("initial", flags)!.GetValue(stock)!;
+        var armor = (CeresDoorEscapePaintDefinitions)typeof(NorfairRidleyInitialPaintDefinitions).GetField("armor", flags)!.GetValue(initial)!;
+        var organ = (CeresBabyPaintDefinitions)typeof(NorfairRidleyInitialPaintDefinitions).GetField("organ", flags)!.GetValue(initial)!;
+        NoEdits(initial); NoEdits(armor); NoEdits(organ);
+        NoEdits(typeof(CeresDoorEscapePaintDefinitions).GetField("warm", flags)!.GetValue(armor)!);
+        for (int color = 0; color < 15; color++)
+        {
+            AssertEqual(Word(0xa6f50e + color * 2), stock.ResolveInitial(color + 1), "Exact escape material occurrence");
+            AssertEqual(Word(0xa6e1f1 + color * 2), stock.ResolveInitial(color + 17), "Exact Baby material occurrence");
+        }
+        for (int edit = -1; edit < 96; edit++)
+        {
+            var document = JsonSerializer.Deserialize<NorfairRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+            if (edit >= 0)
+            {
+                int color = edit / 3;
+                var rgb = document.Initial[color];
+                document.Initial[color] = (edit % 3) switch
+                { 0 => rgb with { Red = rgb.Red ^ 1 }, 1 => rgb with { Green = rgb.Green ^ 1 }, _ => rgb with { Blue = rgb.Blue ^ 1 } };
+            }
+            var selected = NorfairRidleyColorCatalog.Load(new MemoryStream(NorfairRidleyColorCatalog.Write(document)));
+            string hash = SelectedPresentationHash.Create("NorfairRidleyColorCatalog-v1", content =>
+            {
+                content.AppendWords("initial", document.Initial.Select(Pack).ToArray());
+                content.AppendWordFrames("reveal", document.Reveal.Select(row => row.Select(Pack).ToArray()).ToArray());
+            });
+            AssertEqual(hash, selected.ContentIdentity, "Initial hash preserves exact supplied words and separate reveal");
+            var cgram = new SnesCgram();
+            for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+            selected.ApplyInitial(cgram);
+            for (int color = 0; color < 256; color++)
+                AssertEqual(color is >= 160 and < 192 ? Pack(document.Initial[color - 160]) : (ushort)0x1234,
+                    cgram.Colors[color], "Initial full CGRAM copy and independent channel edits");
+            for (int color = 0; color < 32; color++)
+            {
+                AssertEqual(Pack(document.Initial[color]), selected.ResolveInitial(color), "Initial supplied value preserved");
+                AssertEqual(Word(0xa6e1cf + color * 2), stock.ResolveInitial(color), "Stock instance immutable");
+            }
+            for (int row = 0; row < 15; row++) for (int color = 0; color < 14; color++)
+                AssertEqual(Pack(original.Reveal[row][color]), selected.ResolveReveal(row, color), "Independent reveal remains unchanged");
+            if (edit is -1 or 0 or 95)
+            {
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(
+                    new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), norfairRidleyColors: selected);
+                var enemies = new RoomEnemySystem { TileArtwork = artwork };
+                var guard = new ProjectileCompositionForbiddenBus();
+                typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, guard);
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+                typeof(RoomEnemySystem).GetField("_isAreaBossDefeated", flags)!.SetValue(enemies, (Func<bool>)(() => false));
+                RoomEnemySlot slot = enemies.Slots[0];
+                slot.EnemyDefinitionPointer = RoomEnemySystem.NorfairRidleyDefinition;
+                typeof(RoomEnemySystem).GetMethod("InitializeNorfairRidley", flags)!.CreateDelegate<Action<RoomEnemySlot>>(enemies)(slot);
+                for (int color = 0; color < 256; color++)
+                    AssertEqual(color is >= 160 and < 192 ? Pack(document.Initial[color - 160])
+                        : color is >= 113 and <= 127 or >= 241 and <= 255 ? (ushort)0 : (ushort)0x1234,
+                        cgram.Colors[color], "Actual initializer copies both targets then clears separate reveal ranges");
+            }
+        }
+        ushort[] normalWords = Read(0xa6f4ee, 15), escapeWords = Read(0xa6f50e, 15);
+        var normalStock = new CeresDoorNormalPaintDefinitions(normalWords);
+        NoEdits(normalStock); NoEdits(normalStock.WarmTargets);
+        for (int edit = -1; edit < 90; edit++)
+        {
+            ushort[] normal = normalWords.ToArray(), escape = escapeWords.ToArray();
+            if (edit >= 0)
+            {
+                int local = edit % 45;
+                (edit < 45 ? normal : escape)[local / 3] ^= (ushort)(1 << (local % 3 * 5));
+            }
+            var normalProvider = new CeresDoorNormalPaintDefinitions(normal);
+            var dependentEscape = new CeresDoorEscapePaintDefinitions(escape, normalProvider);
+            var standaloneEscape = new CeresDoorEscapePaintDefinitions(escape);
+            for (int color = 0; color < 15; color++)
+            {
+                AssertEqual(normal[color], normalProvider.ColorAt(color), "Normal shared extraction preserves independent edits");
+                AssertEqual(escape[color], dependentEscape.ColorAt(color), "Normal source edits do not leak into escape occurrence");
+                AssertEqual(escape[color], standaloneEscape.ColorAt(color), "Standalone escape operation preserves exact colors");
+            }
+        }
+        foreach (int color in new[] { -1, 32, int.MinValue, int.MaxValue })
+            AssertThrows<IndexOutOfRangeException>(() => stock.ResolveInitial(color), "Initial existing array-domain contract");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyInitial(null!), "Initial null CGRAM");
+        Console.WriteLine("Norfair initial:32 native words,30 shared material identities,zero stock overrides,96 RGB edits/hash,97 full copies,three real initializers/read guard,90 normal/escape source edits and unchanged210 reveal words pass.");
+    }
     private static void VerifyLookupStream4BotwoonColors(ISnesAddressSpace rom)
     {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
         byte[] original = BotwoonColorExtractor.Extract(rom);
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         var stock = BotwoonColorCatalog.Load(new MemoryStream(original));
-        int stored = ((System.Collections.IDictionary)typeof(BotwoonColorCatalog)
-            .GetField("health", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!).Count;
-        AssertEqual(34, stored, "Botwoon only32 endpoint words and2 nonmatching words remain stored");
-        for (int variation = -1; variation < 3; variation++)
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var paint = (BotwoonHealthPaintDefinitions)typeof(BotwoonColorCatalog).GetField("health", flags)!.GetValue(stock)!;
+        int stored = ((System.Collections.IDictionary)typeof(BotwoonHealthPaintDefinitions).GetField("edits", flags)!.GetValue(paint)!).Count;
+        AssertEqual(0, stored, "Botwoon all stock channels calculate with zero overrides");
+        for (int color = 0; color < 16; color++)
+            AssertEqual(Word(0xb39319 + color * 2), stock.HealthColor(0, color), "native initial/header alias remains exact");
+        for (int edit = -1; edit < 384; edit++)
         {
             var document = JsonSerializer.Deserialize<BotwoonColorDocument>(original, options)!;
-            if (variation >= 0)
-                document.Health[variation == 0 ? 0 : variation == 1 ? 3 : 1][variation == 2 ? 0 : 7]
-                    = new PaletteRgb5 { Red = 3, Green = 11, Blue = 21 };
+            if (edit >= 0)
+            {
+                int word = edit / 3, channel = edit % 3;
+                var rgb = document.Health[word / 16][word % 16];
+                document.Health[word / 16][word % 16] = channel switch
+                {
+                    0 => rgb with { Red = rgb.Red ^ 1 },
+                    1 => rgb with { Green = rgb.Green ^ 1 },
+                    _ => rgb with { Blue = rgb.Blue ^ 1 },
+                };
+            }
             var catalog = BotwoonColorCatalog.Load(new MemoryStream(BotwoonColorCatalog.Write(document)));
+            ushort Expected(int band, int color) => (ushort)(Word(0xb3971b + (band * 16 + color) * 2)
+                ^ (edit >= 0 && band * 16 + color == edit / 3 ? 1 << (edit % 3 * 5) : 0));
             ushort Native(PaletteRgb5 color) => (ushort)(color.Red | color.Green << 5 | color.Blue << 10);
             string identity = SelectedPresentationHash.Create("BotwoonColorCatalog-v1", content =>
                 content.AppendWordFrames("health", document.Health.Select(row => row.Select(Native).ToArray()).ToArray()));
-            AssertEqual(identity, catalog.ContentIdentity, "Botwoon calculated palette preserves selected identity");
-            for (int band = 0; band < 8; band++)
-            for (int color = 0; color < 16; color++)
-                AssertEqual(Native(document.Health[band][color]), catalog.HealthColor(band, color),
-                    "Botwoon native/edited colors preserve independent endpoint/middle/exception values");
+            AssertEqual(identity, catalog.ContentIdentity, "Botwoon selected identity preserves every independently edited channel");
+            for (int band = 0; band < 8; band++) for (int color = 0; color < 16; color++)
+            {
+                AssertEqual(Expected(band, color), catalog.HealthColor(band, color), "native/edited endpoint, intermediate and copied metadata channels");
+                AssertEqual(Word(0xb3971b + (band * 16 + color) * 2), stock.HealthColor(band, color), "stock owner remains immutable");
+            }
+            if (edit is -1 or 0 or 383)
+            {
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(
+                    new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), botwoonColors: catalog);
+                var enemies = new RoomEnemySystem { TileArtwork = artwork };
+                var cgram = new SnesCgram();
+                var guard = new BotwoonColorReadGuard(rom);
+                typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, guard);
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+                var update = typeof(RoomEnemySystem).GetMethod("UpdateBotwoonHealthPalette", flags)!
+                    .CreateDelegate<Action<RoomEnemySlot, BotwoonEnemyState>>(enemies);
+                RoomEnemySlot head = enemies.Slots[0];
+                var state = new BotwoonEnemyState(head) { PaletteDestinationByteOffset = 0x1e0 };
+                for (int band = 0; band < 8; band++)
+                {
+                    for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                    state.PalettePhaseByteOffset = (ushort)(band * 2);
+                    head.Health = Word(0xb3981b + band * 2);
+                    update(head, state);
+                    AssertEqual((ushort)(band * 2), state.PalettePhaseByteOffset, "exact threshold does not advance");
+                    for (int color = 0; color < 256; color++) AssertEqual((ushort)0x1234, cgram.Colors[color], "exact threshold preserves CGRAM");
+                    head.Health--;
+                    update(head, state);
+                    AssertEqual((ushort)(band * 2 + 2), state.PalettePhaseByteOffset, "below threshold advances exactly one band");
+                    for (int color = 0; color < 256; color++)
+                        AssertEqual(color < 240 ? (ushort)0x1234 : Expected(band, color - 240), cgram.Colors[color], "actual producer copies all16 including transparent metadata and preserves neighbors");
+                }
+                ushort[] completed = cgram.Colors.ToArray(); update(head, state);
+                for (int color = 0; color < 256; color++) AssertEqual(completed[color], cgram.Colors[color], "completed palette remains unchanged");
+                AssertEqual(0, guard.ForbiddenReadAttempts, "actual palette producer performs no native palette reads");
+            }
         }
-        foreach (int invalid in new[] { -1, 8, int.MaxValue })
+        foreach (int invalid in new[] { -1, 8, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.HealthColor(invalid, 0), "Botwoon health band domain");
-        foreach (int invalid in new[] { -1, 16, int.MaxValue })
+        foreach (int invalid in new[] { -1, 16, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.HealthColor(0, invalid), "Botwoon health color domain");
+        Console.WriteLine("Botwoon complete paint:128 native outputs,16 initial aliases,zero stock overrides,384 RGB edits/hash identities,51 actual threshold/copy/completed calls and native-read guard pass.");
     }
     private static void VerifyLookupStream4OumListLayout(ISnesAddressSpace rom)
     {
@@ -2288,5 +3249,419 @@ internal static partial class Program
                 result |= ((native[tile * 32 + plane / 2 * 16 + y * 2 + plane % 2] >> (7 - x)) & 1) << plane;
             return (byte)result;
         }
+    }
+    private static void VerifyLookupStream4CeresStart(ISnesAddressSpace rom)
+    {
+        byte[] json = CeresRidleyColorExtractor.Extract(rom);
+        var document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+        var stock = CeresRidleyColorCatalog.Load(new MemoryStream(json));
+        ushort Native(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        for (int color = 0; color < 32; color++)
+            AssertEqual(Native(0xA6E16F + color * 2), stock.ResolveStart(color), "Complete native additional palette");
+        for (int color = 0; color < 16; color++)
+            AssertEqual(Native(0xA6F4EC + color * 2), stock.ResolveStart(color), "Native normal door material occurrence");
+        for (int color = 0; color < 15; color++)
+            AssertEqual(Native(0xA6E1F1 + color * 2), stock.ResolveStart(17 + color), "Native Baby initial identity");
+        var definition = (CeresRidleyStartColorDefinitions)typeof(CeresRidleyColorCatalog)
+            .GetField("start", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        var edits = (Dictionary<int, ushort>)typeof(CeresRidleyStartColorDefinitions)
+            .GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(definition)!;
+        AssertEqual(0, edits.Count, "No native start residuals hidden as edits");
+        for (int channel = 0; channel < 3; channel++)
+        for (int edit = -1; edit < 47; edit++)
+        {
+            var starts = document.Start.ToArray();
+            var babies = document.Baby!.Select(row => row.ToArray()).ToArray();
+            if (edit >= 0)
+            {
+                PaletteRgb5 source = edit < 32 ? starts[edit] : babies[0][edit - 32];
+                PaletteRgb5 changed = channel switch
+                {
+                    0 => source with { Red = source.Red ^ 1 },
+                    1 => source with { Green = source.Green ^ 1 },
+                    _ => source with { Blue = source.Blue ^ 1 },
+                };
+                if (edit < 32) starts[edit] = changed; else babies[0][edit - 32] = changed;
+            }
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Start = starts, Baby = babies })));
+            var cgram = new SnesCgram();
+            for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+            selected.ApplyStart(cgram);
+            for (int color = 0; color < 256; color++)
+            {
+                ushort expected = color is >= 160 and < 192
+                    ? (ushort)(Native(0xA6E16F + (color - 160) * 2) ^ (edit == color - 160 ? 1 << (channel * 5) : 0))
+                    : (ushort)0x1234;
+                AssertEqual(expected, cgram.Colors[color], "Exact full start copy and untouched neighbors");
+                if (color is >= 160 and < 192)
+                    AssertEqual(expected, selected.ResolveStart(color - 160), "Independent supplied start word");
+            }
+            selected.ApplyBaby(cgram, 0);
+            for (int color = 0; color < 15; color++)
+                AssertEqual((ushort)(Native(0xA6E1F1 + color * 2) ^ (edit == color + 32 ? 1 << (channel * 5) : 0)),
+                    cgram.Colors[CeresRidleyPaletteRomData.BabyCgramIndex + color], "Baby source edits remain independent from start");
+        }
+        foreach (int color in new[] { -1, 32, int.MinValue, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveStart(color), "Start domain");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyStart(null!), "Start null CGRAM");
+        Console.WriteLine("Ceres start:32 native words,16 door/15 Baby aliases,zero native overrides,141 independent RGB edits,144 full start and Baby copies,bounds/null pass; Baby paint uses its separate reviewed owner.");
+    }
+    private static void VerifyLookupStream4CeresBaby(ISnesAddressSpace rom)
+    {
+        byte[] json = CeresRidleyColorExtractor.Extract(rom);
+        var document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+        var stock = CeresRidleyColorCatalog.Load(new MemoryStream(json));
+        ushort Native(int row, int color)
+        {
+            int a = 0xa6e1f1 + (row * 15 + color) * 2;
+            return (ushort)(rom.ReadByte(a) | rom.ReadByte(a + 1) << 8);
+        }
+        var definition = (CeresBabyPaintDefinitions)typeof(CeresRidleyColorCatalog).GetField("baby", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        var overrides = (Dictionary<int, ushort>)typeof(CeresBabyPaintDefinitions).GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(definition)!;
+        AssertEqual(0, overrides.Count, "No unexplained native Baby residuals");
+        for (int color = 0; color < 3; color++)
+        {
+            int address = 0xa6e464 + color * 2;
+            AssertEqual((ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8), Native(0, color + 4), "Exact native membrane/organ source identities");
+        }
+        foreach (var source in new[] { (Address: 0xa994e6, Color: 9), (Address: 0xa994ea, Color: 11) })
+            AssertEqual((ushort)(rom.ReadByte(source.Address) | rom.ReadByte(source.Address + 1) << 8), Native(0, source.Color), "Exact native shared fang source identities");
+        byte[] legacyJson = JsonSerializer.SerializeToUtf8Bytes(document with { Version = CeresRidleyColorFormat.PreBabyVersion, Baby = null }, MapPresentationFormat.JsonOptions);
+        var legacy = CeresRidleyColorCatalog.Load(new MemoryStream(legacyJson), stock);
+        for (int row = 0; row < 4; row++) for (int color = 0; color < 15; color++)
+            AssertEqual(Native(row, color), legacy.ResolveBaby(row, color), "Legacy document preserves the independently installed Baby owner");
+        for (int row = 0; row < 4; row++) for (int color = 0; color < 15; color++)
+            AssertEqual(Native(row, color), stock.ResolveBaby(row, color), "All60 native Baby colors calculate");
+        for (int channel = 0; channel < 3; channel++) for (int edit = -1; edit < 63; edit++)
+        {
+            var rows = document.Baby!.Select(row => row.ToArray()).ToArray();
+            var body = document.BodyFade.Select(row => row.ToArray()).ToArray();
+            if (edit >= 0)
+            {
+                PaletteRgb5 original = edit < 60 ? rows[edit / 15][edit % 15] : body[15][8 + edit - 60];
+                PaletteRgb5 replacement = channel switch
+                {
+                    0 => original with { Red = original.Red ^ 1 },
+                    1 => original with { Green = original.Green ^ 1 },
+                    _ => original with { Blue = original.Blue ^ 1 },
+                };
+                if (edit < 60) rows[edit / 15][edit % 15] = replacement; else body[15][8 + edit - 60] = replacement;
+            }
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Baby = rows, BodyFade = body })));
+            for (int row = 0; row < 4; row++)
+            {
+                var cgram = new SnesCgram();
+                for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                selected.ApplyBaby(cgram, row);
+                for (int color = 0; color < 256; color++)
+                {
+                    ushort expected = color is >= 177 and < 192
+                        ? (ushort)(Native(row, color - 177) ^ (edit == row * 15 + color - 177 ? 1 << (channel * 5) : 0))
+                        : (ushort)0x1234;
+                    AssertEqual(expected, cgram.Colors[color], "Baby actual copy preserves independent source/row edits and neighbors");
+                }
+                for (int color = 0; color < 32; color++)
+                    AssertEqual(stock.ResolveStart(color), selected.ResolveStart(color), "Body/Baby changes cannot alter supplied startup palette");
+            }
+        }
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (int variation in new[] { -1, 0, 1 })
+        {
+            var bodyRows = document.BodyFade.Select(row => row.ToArray()).ToArray();
+            var babyRows = document.Baby!.Select(row => row.ToArray()).ToArray();
+            if (variation == 0) babyRows[2][0] = babyRows[2][0] with { Red = babyRows[2][0].Red ^ 1 };
+            if (variation == 1) bodyRows[15][9] = bodyRows[15][9] with { Green = bodyRows[15][9].Green ^ 1 };
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Baby = babyRows, BodyFade = bodyRows })));
+            var cgram = new SnesCgram();
+            var enemies = new RoomEnemySystem { CeresRidleyColors = selected };
+            typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+            var advance = typeof(RoomEnemySystem).GetMethod("AdvanceCeresBabyDrawInstruction", flags)!
+                .CreateDelegate<Func<RidleyEnemyState, ushort>>(enemies);
+            for (int phase = 0; phase < 12; phase++)
+            {
+                int cursor = 0xbf5d + phase * 8;
+                ushort Word(int address) => (ushort)(rom.ReadByte(0xa60000 | address) | rom.ReadByte(0xa60000 | address + 1) << 8);
+                int row = (Word(cursor + 2) - 0xe1f1) / 30;
+                var state = new RidleyEnemyState { BabyInstruction = (ushort)cursor, BabyInstructionTimer = 1, BabyVerticalVelocity = 1 };
+                AssertEqual(Word(cursor + 6), advance(state), "Actual palette instruction selects matching native pose");
+                AssertEqual((ushort)(cursor + 4), state.BabyInstruction, "Palette instruction preserves native frame cursor");
+                AssertEqual((ushort)2, state.BabyInstructionTimer, "Paint calculation preserves frame timer");
+                for (int color = 0; color < 15; color++)
+                    AssertEqual((ushort)(Native(row, color) ^ (variation == 0 && row == 2 && color == 0 ? 1 : 0)), cgram.Colors[177 + color], "Actual pose-selected palette preserves independent edits");
+            }
+        }
+        foreach (int row in new[] { -1, 4, int.MinValue, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveBaby(row, 0), "Baby row domain");
+        foreach (int color in new[] { -1, 15, int.MinValue, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveBaby(0, color), "Baby color domain");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyBaby(null!, 0), "Baby null CGRAM");
+        Console.WriteLine("Ceres Baby:60 native colors,zero native overrides,180 independent output RGB edits/9 body-source edits,768 actual15-color copies,36 native interpreter shape selections and startup independence pass.");
+    }
+    private static void VerifyLookupStream4CeresRetreatShared(ISnesAddressSpace rom)
+    {
+        byte[] json = CeresRidleyColorExtractor.Extract(rom);
+        var document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+        var stock = CeresRidleyColorCatalog.Load(new MemoryStream(json));
+        ushort Native(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        var stored = (Dictionary<int, ushort>)typeof(CeresRidleyColorCatalog).GetField("retreatShared", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        AssertEqual(0, stored.Count, "No native retreat shared paints retained");
+        for (int color = 0; color < 8; color++)
+        {
+            AssertEqual(Native(0xa6aa01 + color * 2), stock.ResolveRetreatShared(color), "Native shared retreat colors");
+            AssertEqual(Native(0xa6e171 + color * 2), stock.ResolveRetreatShared(color), "Native startup material identity");
+        }
+        for (int channel = 0; channel < 3; channel++) for (int edit = -1; edit < 16; edit++)
+        {
+            var starts = document.Start.ToArray();
+            var shared = document.RetreatShared.ToArray();
+            if (edit >= 0)
+            {
+                var old = edit < 8 ? shared[edit] : starts[edit - 7];
+                var replacement = channel switch { 0 => old with { Red = old.Red ^ 1 }, 1 => old with { Green = old.Green ^ 1 }, _ => old with { Blue = old.Blue ^ 1 } };
+                if (edit < 8) shared[edit] = replacement; else starts[edit - 7] = replacement;
+            }
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Start = starts, RetreatShared = shared })));
+            var cgram = new SnesCgram();
+            for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+            selected.ApplyRetreat(cgram);
+            for (int color = 0; color < 256; color++)
+            {
+                int sharedColor = color is >= 33 and < 41 ? color - 33 : color is >= 241 and < 249 ? color - 241 : -1;
+                ushort expected = sharedColor >= 0 ? (ushort)(Native(0xa6aa01 + sharedColor * 2) ^ (edit == sharedColor ? 1 << (channel * 5) : 0))
+                    : color is >= 81 and < 96 ? Native(0xa6a9e3 + (color - 81) * 2) : (ushort)0x1234;
+                AssertEqual(expected, cgram.Colors[color], "Exact retreat BG/OBJ copies and independent source edits");
+            }
+        }
+        foreach (int color in new[] { -1, 8, int.MinValue, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveRetreatShared(color), "Retreat shared domain");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyRetreat(null!), "Retreat null CGRAM");
+        Console.WriteLine("Ceres shared retreat:8 native identities,zero stock values,48 independent RGB edits,51 exact dual-domain copies/bounds/null pass.");
+    }
+    private static void VerifyLookupStream4CeresZoomAndRetreat(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        byte[] zoomJson = CeresRidleyMode7ColorExtractor.Extract(rom);
+        var zoomDocument = JsonSerializer.Deserialize<CeresRidleyMode7ColorDocument>(zoomJson, MapPresentationFormat.JsonOptions)!;
+        var zoomStock = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(zoomJson));
+        var zoomDefinition = (CeresRidleyMode7PaintDefinitions)typeof(CeresRidleyMode7ColorCatalog).GetField("rows", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(zoomStock)!;
+        var zoomEdits = (Dictionary<int, ushort>)typeof(CeresRidleyMode7PaintDefinitions).GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(zoomDefinition)!;
+        AssertEqual(0, zoomEdits.Count, "All native zoom words calculate without residuals");
+        AssertEqual(Word(0x848050), Word(0xa6b123), "Native neutral contour identity shared with Golden Torizo");
+        AssertEqual(Word(0xa6b123), GoldenTorizoHealthPaintDefinitions.Color(0, 15, rear: false), "Existing immutable neutral source owner");
+        static PaletteRgb5 Change(PaletteRgb5 original, int channel) => channel switch
+        {
+            0 => original with { Red = original.Red ^ 1 },
+            1 => original with { Green = original.Green ^ 1 },
+            _ => original with { Blue = original.Blue ^ 1 },
+        };
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        for (int channel = 0; channel < 3; channel++) for (int edit = -1; edit < 135; edit++)
+        {
+            var rows = zoomDocument.ZoomRows.Select(row => row.ToArray()).ToArray();
+            if (edit >= 0) rows[edit / 15][edit % 15] = Change(rows[edit / 15][edit % 15], channel);
+            var selected = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(CeresRidleyMode7ColorCatalog.Write(zoomDocument with { ZoomRows = rows })));
+            var cgram = new SnesCgram();
+            var enemies = new RoomEnemySystem { CeresRidleyMode7Colors = selected };
+            typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+            var apply = typeof(RoomEnemySystem).GetMethod("UpdateCeresRidleyMode7Palette", flags)!.CreateDelegate<Action<ushort>>(enemies);
+            for (int row = 0; row < 9; row++)
+            {
+                for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                apply((ushort)(row * 256 + (edit < 0 ? 255 : 0)));
+                for (int color = 0; color < 256; color++)
+                {
+                    ushort expected = color is >= 81 and < 96
+                        ? (ushort)(Word(0xa6b107 + row * 32 + (color - 81) * 2) ^ (edit == row * 15 + color - 81 ? 1 << (channel * 5) : 0))
+                        : (ushort)0x1234;
+                    AssertEqual(expected, cgram.Colors[color], "Actual native high-byte zoom selection and independent edits");
+                    if (color is >= 81 and < 96) AssertEqual(expected, selected.Resolve(row, color - 81), "Calculated zoom resolver matches actual copy");
+                }
+            }
+        }
+        byte[] json = CeresRidleyColorExtractor.Extract(rom);
+        var document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+        var stock = CeresRidleyColorCatalog.Load(new MemoryStream(json));
+        var retreatEdits = (Dictionary<int, ushort>)typeof(CeresRidleyColorCatalog).GetField("retreatBg", flags)!.GetValue(stock)!;
+        AssertEqual(0, retreatEdits.Count, "All native retreat background words calculate");
+        for (int channel = 0; channel < 3; channel++) for (int edit = -1; edit < 29; edit++)
+        {
+            var retreat = document.RetreatBg.ToArray();
+            var body = document.BodyFade.Select(row => row.ToArray()).ToArray();
+            var eyes = document.EyeFade.Select(row => row.ToArray()).ToArray();
+            if (edit is >= 0 and < 15) retreat[edit] = Change(retreat[edit], channel);
+            else if (edit is >= 15 and < 26) body[1][edit - 15] = Change(body[1][edit - 15], channel);
+            else if (edit >= 26) eyes[14][edit - 26] = Change(eyes[14][edit - 26], channel);
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { RetreatBg = retreat, BodyFade = body, EyeFade = eyes })));
+            var cgram = new SnesCgram();
+            for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+            selected.ApplyRetreat(cgram);
+            for (int color = 0; color < 256; color++)
+            {
+                int shared = color is >= 33 and < 41 ? color - 33 : color is >= 241 and < 249 ? color - 241 : -1;
+                ushort expected = color is >= 81 and < 96
+                    ? (ushort)(Word(0xa6a9e3 + (color - 81) * 2) ^ (edit == color - 81 ? 1 << (channel * 5) : 0))
+                    : shared >= 0 ? Word(0xa6aa01 + shared * 2) : (ushort)0x1234;
+                AssertEqual(expected, cgram.Colors[color], "Retreat near-black source independence and exact BG/OBJ destinations");
+            }
+        }
+        foreach (int invalid in new[] { -1, int.MinValue, int.MaxValue })
+        {
+            AssertThrows<ArgumentOutOfRangeException>(() => zoomStock.Resolve(invalid, 0), "Zoom row domain");
+            AssertThrows<ArgumentOutOfRangeException>(() => zoomStock.Resolve(0, invalid), "Zoom color domain");
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveRetreatBg(invalid), "Retreat color domain");
+        }
+        AssertThrows<ArgumentOutOfRangeException>(() => zoomStock.Resolve(9, 0), "Zoom upper row bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => zoomStock.Resolve(0, 15), "Zoom upper color bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveRetreatBg(15), "Retreat upper color bound");
+        AssertThrows<ArgumentNullException>(() => zoomStock.Apply(null!, 0), "Zoom null CGRAM");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyRetreat(null!), "Retreat null CGRAM");
+        Console.WriteLine("Ceres zoom/retreat:150 native words,zero stock overrides,405 zoom/87 retreat-source RGB edits,3672 actual zoom selections/90 retreat copies,domains/null pass.");
+    }
+    private static void VerifyLookupStream4CeresHealth(ISnesAddressSpace rom)
+    {
+        byte[] json = CeresRidleyColorExtractor.Extract(rom);
+        var document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(json, MapPresentationFormat.JsonOptions)!;
+        var stock = CeresRidleyColorCatalog.Load(new MemoryStream(json));
+        ushort Native(int row, int color)
+        {
+            int a = 0xa6e46a + (row * 14 + color) * 2;
+            return (ushort)(rom.ReadByte(a) | rom.ReadByte(a + 1) << 8);
+        }
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var definition = (CeresRidleyHealthPaintDefinitions)typeof(CeresRidleyColorCatalog).GetField("health", flags)!.GetValue(stock)!;
+        var overrides = (Dictionary<int, ushort>)typeof(CeresRidleyHealthPaintDefinitions).GetField("edits", flags)!.GetValue(definition)!;
+        AssertEqual(0, overrides.Count, "All42 native health colors calculate");
+        static PaletteRgb5 Change(PaletteRgb5 value, int channel) => channel switch
+        { 0 => value with { Red = value.Red ^ 1 }, 1 => value with { Green = value.Green ^ 1 }, _ => value with { Blue = value.Blue ^ 1 } };
+        for (int channel = 0; channel < 3; channel++) for (int edit = -1; edit < 56; edit++)
+        {
+            var rows = document.Health.Select(row => row.ToArray()).ToArray();
+            var body = document.BodyFade.Select(row => row.ToArray()).ToArray();
+            var eyes = document.EyeFade.Select(row => row.ToArray()).ToArray();
+            if (edit is >= 0 and < 42) rows[edit / 14][edit % 14] = Change(rows[edit / 14][edit % 14], channel);
+            else if (edit is >= 42 and < 53) body[15][edit - 42] = Change(body[15][edit - 42], channel);
+            else if (edit >= 53) eyes[0][edit - 53] = Change(eyes[0][edit - 53], channel);
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Health = rows, BodyFade = body, EyeFade = eyes })));
+            for (int row = 0; row < 3; row++)
+            {
+                var cgram = new SnesCgram();
+                for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234);
+                selected.ApplyHealth(cgram, row);
+                for (int color = 0; color < 256; color++)
+                {
+                    ushort expected = color is >= 241 and < 255
+                        ? (ushort)(Native(row, color - 241) ^ (edit == row * 14 + color - 241 ? 1 << (channel * 5) : 0)) : (ushort)0x1234;
+                    AssertEqual(expected, cgram.Colors[color], "Health copy preserves every independent source/output edit and neighbor");
+                }
+            }
+        }
+        for (int variation = -1; variation < 2; variation++)
+        {
+            var rows = document.Health.Select(row => row.ToArray()).ToArray();
+            var body = document.BodyFade.Select(row => row.ToArray()).ToArray();
+            if (variation == 0) rows[1][5] = Change(rows[1][5], 2);
+            if (variation == 1) body[15][9] = Change(body[15][9], 1);
+            var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Health = rows, BodyFade = body })));
+            var enemies = new RoomEnemySystem { CeresRidleyColors = selected };
+            var cgram = new SnesCgram();
+            typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+            var norfair = typeof(RoomEnemySystem).GetMethod("UpdateNorfairRidleyHealthPalette", flags)!.CreateDelegate<Action<RoomEnemySlot, RidleyEnemyState>>(enemies);
+            var ceres = typeof(RoomEnemySystem).GetMethod("UpdateCeresRidleyHealthPalette", flags)!.CreateDelegate<Action<RidleyEnemyState>>(enemies);
+            void Fill() { for (int color = 0; color < 256; color++) cgram.SetColor(color, 0x1234); }
+            void Check(int row)
+            {
+                for (int color = 0; color < 256; color++)
+                {
+                    ushort expected = row >= 0 && color is >= 241 and < 255
+                        ? (ushort)(Native(row, color - 241) ^ (variation == 0 && row == 1 && color == 246 ? 1 << 10 : 0)) : (ushort)0x1234;
+                    AssertEqual(expected, cgram.Colors[color], "Actual encounter health/shot selection preserves installed paint and exact copy");
+                }
+            }
+            foreach (ushort health in new ushort[] { 9000, 8999, 5400, 5399, 1800, 1799 })
+            {
+                Fill(); enemies.Slots[0].Health = health;
+                var state = new RidleyEnemyState(); norfair(enemies.Slots[0], state);
+                int row = health >= 9000 ? -1 : health >= 5400 ? 0 : health >= 1800 ? 1 : 2;
+                AssertEqual((ushort)(row + 1), state.HealthStage, "Norfair health stage remains exact"); Check(row);
+            }
+            foreach (ushort fight in new ushort[] { 0, 1 }) foreach (ushort hits in new ushort[] { 49, 50, 69, 70, 89, 90 })
+            {
+                Fill(); ceres(new RidleyEnemyState { FightMode = fight, HitCounter = hits });
+                Check(fight == 0 || hits < 50 ? -1 : hits < 70 ? 0 : 2);
+            }
+        }
+        foreach (int row in new[] { -1, 3, int.MinValue, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveHealth(row, 0), "Health row bounds");
+        foreach (int color in new[] { -1, 14, int.MinValue, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveHealth(0, color), "Health color bounds");
+        AssertThrows<ArgumentNullException>(() => stock.ApplyHealth(null!, 0), "Health null CGRAM");
+        Console.WriteLine("Ridley health:42 native words,zero stock overrides,126 output/42 source RGB edits,513 actual copies,54 actual encounter selections and bounds/null pass.");
+    }
+
+    private static void VerifyLookupStream4HudAnchors(ISnesAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        byte[] json = GameplayHudPresentationExtractor.Extract(rom);
+        var document = JsonSerializer.Deserialize<GameplayHudPresentationDocument>(json,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        GameplayHudPresentation stock = GameplayHudPresentation.Load(new MemoryStream(json));
+        int Stored(GameplayHudPresentation value, string name) =>
+            ((Dictionary<int, int>)typeof(GameplayHudPresentation).GetField(name,
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(value)!).Count;
+        AssertEqual(0, Stored(stock, "energyTankAnchors"), "HUD stock tank positions are calculated");
+        AssertEqual(0, Stored(stock, "autoAnchors"), "HUD stock AUTO positions are calculated");
+        for (int tank = 0; tank < 14; tank++)
+        {
+            int native = Word(0x809cce + tank * 2);
+            AssertEqual((ushort)native, GameplayHudDefinitions.EnergyTankByteOffset(tank), "native HUD tank offset");
+            AssertEqual(native / 2, document.EnergyTanks.Anchors[tank].Y * 32 + document.EnergyTanks.Anchors[tank].X,
+                "extracted native HUD tank anchor");
+        }
+        for (int item = 0; item < 5; item++)
+            AssertEqual(Word(0x809d6e + item * 2), GameplayHudDefinitions.ItemByteOffset(item), "native HUD item offset");
+        for (int cell = 0; cell < 6; cell++)
+        {
+            int native = (Word(0x809b65 + cell * 7) - 0xc608) / 2;
+            AssertEqual(native, GameplayHudDefinitions.AutoReserveCellIndex(cell), "native AUTO store destination");
+        }
+        ushort[] tiles = new ushort[96];
+        stock.ApplyEnergy(tiles, 100, 1400);
+        for (int tank = 0; tank < 14; tank++)
+            AssertEqual(tank == 0 ? stock.FilledEnergyTank : stock.EmptyEnergyTank,
+                tiles[Word(0x809cce + tank * 2) / 2], "native tank draw destination");
+        stock.ApplyAutoReserve(tiles, containsEnergy: true);
+        for (int cell = 0; cell < 6; cell++)
+            AssertEqual(Word(0x80998b + cell * 2), tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "native AUTO draw destination");
+        stock.ClearAutoReserve(tiles);
+        for (int cell = 0; cell < 6; cell++)
+            AssertEqual(stock.Blank, tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "native AUTO clear destination");
+
+        (document.EnergyTanks.Anchors[0], document.EnergyTanks.Anchors[1]) =
+            (document.EnergyTanks.Anchors[1], document.EnergyTanks.Anchors[0]);
+        (document.AutoReserve.Anchors[0], document.AutoReserve.Anchors[1]) =
+            (document.AutoReserve.Anchors[1], document.AutoReserve.Anchors[0]);
+        using var editedJson = new MemoryStream();
+        GameplayHudPresentation.Write(editedJson, document);
+        editedJson.Position = 0;
+        GameplayHudPresentation edited = GameplayHudPresentation.Load(editedJson);
+        AssertEqual(2, Stored(edited, "energyTankAnchors"), "only edited tank positions are stored");
+        AssertEqual(2, Stored(edited, "autoAnchors"), "only edited AUTO positions are stored");
+        edited.ApplyEnergy(tiles, 100, 1400);
+        AssertEqual(edited.FilledEnergyTank, tiles[0x44 / 2], "edited first tank moves to second native anchor");
+        AssertEqual(edited.EmptyEnergyTank, tiles[0x42 / 2], "edited second tank moves to first native anchor");
+        edited.ApplyAutoReserve(tiles, containsEnergy: false);
+        AssertEqual(Word(0x809997), tiles[9], "edited AUTO first cell follows override");
+        AssertEqual(Word(0x809999), tiles[8], "edited AUTO second cell follows override");
+        for (int cell = 2; cell < 6; cell++)
+            AssertEqual(Word(0x809997 + cell * 2), tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "unedited AUTO anchors unchanged");
+        document.AutoReserve.Anchors[0] = document.AutoReserve.Anchors[1];
+        AssertThrows<InvalidDataException>(() => GameplayHudPresentation.Write(new MemoryStream(), document),
+            "sparse HUD anchor compilation preserves overlap rejection");
+        foreach (int invalid in new[] { -1, 14, int.MinValue, int.MaxValue })
+            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.EnergyTankByteOffset(invalid), "tank exact domain");
+        foreach (int invalid in new[] { -1, 5, int.MinValue, int.MaxValue })
+            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.ItemByteOffset(invalid), "item exact domain");
+        foreach (int invalid in new[] { -1, 6, int.MinValue, int.MaxValue })
+            AssertThrows<IndexOutOfRangeException>(() => GameplayHudDefinitions.AutoReserveCellIndex(invalid), "AUTO exact domain");
     }
 }

@@ -11,11 +11,11 @@ internal static class RetailSaveCaptureTests
 {
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var runtime = new SuperMetroidRuntime(bus);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var runtime = RepositoryInstallation.CreateRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug); runtime.RunNmi(0, true);
         runtime.InitializeStartingCeresRoom(); runtime.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderPointers.CrateriaSaveStation, 0, 0);
+        runtime.LoadCartridgeRoomForDebug(RoomHeaderPointersTooling.CrateriaSaveStation, 0, 0);
         var station = runtime.Plms.Stations.Single(s => s.Kind == StationKind.Save);
         var level = runtime.LevelData!;
         var samus = runtime.Samus!;
@@ -25,7 +25,7 @@ internal static class RetailSaveCaptureTests
         samus.XPosition = (ushort)(station.BlockIndex % level.WidthInBlocks * 16 + 13);
         samus.YPosition = (ushort)(station.BlockIndex / level.WidthInBlocks * 16 - samus.Kinematics.YRadius);
         samus.InputLocked = false; samus.PrimeGraphics(bus);
-        if (!runtime.Plms.TryNotifyStationCollision(station.BlockIndex, (byte)StationAccessBehavior.SaveFloor,
+        if (!runtime.Plms.TryNotifyStationCollision(station.BlockIndex, new RoomBlockBehavior((byte)StationAccessBehavior.SaveFloor),
             samus.Pose, horizontal: false, movingPositive: true, roomWidthInBlocks: level.WidthInBlocks))
             throw new InvalidOperationException("Save fixture could not trigger resident station.");
         bool confirmation = false, electricity = false, completion = false, finished = false;

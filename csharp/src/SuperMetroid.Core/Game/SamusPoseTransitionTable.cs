@@ -17,24 +17,6 @@ public static class SamusPoseTransitionTable
     private const ushort StartAndSelectMask = 0x3000;
 
     /// <summary>
-    /// Finds the first matching transition for canonical Super Metroid input bits.
-    /// </summary>
-    /// <param name="bus">CPU address space containing bank-$91 transition data.</param>
-    /// <param name="currentPose">Current pose whose pointer-table entry is selected.</param>
-    /// <param name="canonicalHeldInput">
-    /// Held input after custom bindings have been translated to the table's canonical bits.
-    /// Directional bits already equal their SNES hardware values; canonical action bits are
-    /// jump=$0080, shoot=$0040, aim-down=$0020, aim-up=$0010.
-    /// </param>
-    /// <param name="canonicalNewInput">Rising-edge form of the same canonical input.</param>
-    public static SamusPoseTransition? Find(
-        ISnesAddressSpace bus,
-        byte currentPose,
-        ushort canonicalHeldInput,
-        ushort canonicalNewInput) =>
-        Lookup(bus, currentPose, canonicalHeldInput, canonicalNewInput).Transition;
-
-    /// <summary>
     /// Runs the complete native lookup and preserves whether failure enters
     /// <c>Samus_Pose_Func2</c>'s pose-definition fallback.
     /// </summary>
@@ -81,11 +63,7 @@ public static class SamusPoseTransitionTable
 
         return new SamusPoseTransitionLookup(
             new SamusPoseTransition(
-                CurrentPose: currentPose,
-                ProspectivePose: rule.TargetPose,
-                RequiredNewInput: rule.RequiredNewInput,
-                RequiredHeldInput: rule.RequiredHeldInput,
-                EntryAddress: SamusMovementRomData.Banks.Pose | (tablePointer + match.Index * 6)),
+                ProspectivePose: rule.TargetPose),
             UsesPoseDefinitionFallback: false);
     }
 
@@ -93,11 +71,7 @@ public static class SamusPoseTransitionTable
 
 /// <summary>Debugger-readable winning six-byte transition-table record.</summary>
 public readonly record struct SamusPoseTransition(
-    byte CurrentPose,
-    ushort ProspectivePose,
-    ushort RequiredNewInput,
-    ushort RequiredHeldInput,
-    int EntryAddress);
+    ushort ProspectivePose);
 
 /// <summary>
 /// Full control-flow result from <c>$91:81A9</c>, including its otherwise invisible

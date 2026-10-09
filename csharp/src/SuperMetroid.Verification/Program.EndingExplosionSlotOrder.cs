@@ -9,9 +9,9 @@ internal static partial class Program
 {
     private static void VerifyEndingExplosionSlotOrder()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var audio = new CartridgeAudioState();
-        var ending = new EndingCreditsState(bus, audio, 0, 0);
+        var ending = CreateRetailEndingFixture(bus, audio, 0, 0);
         for (int frame = 0; frame < 20000 && ending.Phase != EndingCreditsPhase.PlanetEscapeFast; frame++)
         {
             ending.Step();
@@ -22,10 +22,10 @@ internal static partial class Program
         var definition = EndingCreditsRomData.Sprites.ExplosionAfterglow;
         var afterglow = new IntroDiscoverySprite(definition.X, definition.Y,
             definition.Attributes.Raw, definition.InstructionPointer);
-        afterglow.Step(bus);
+        afterglow.Step(bus, instructionWord: EndingCartridgeInstructionWord(bus));
         var expected = new OamBuffer();
         expected.BeginFrame();
-        afterglow.Draw(bus, expected);
+        afterglow.Draw(bus, expected, installedArt: RepositoryInstallation.Installation.LoadEndingObjectArt().ExplosionSprites);
         expected.FinalizeFrame();
         // F2FA installs the afterglow at byte slot 6 (index 3); the starfields occupy
         // byte slots 2 and 0. The native descending draw must give the complete
@@ -44,8 +44,8 @@ internal static partial class Program
             snapshot.ObjectSelection, snapshot.Brightness));
         var actualPixels = ending.Render();
         Directory.CreateDirectory("csharp/test-temp/ending-507");
-        PngWriter.WriteRgba("csharp/test-temp/ending-507/actual.png", 256, 224, actualPixels);
-        PngWriter.WriteRgba("csharp/test-temp/ending-507/native-priority.png", 256, 224, nativePixels);
+        PngWriterTooling.WriteRgba("csharp/test-temp/ending-507/actual.png", 256, 224, actualPixels);
+        PngWriterTooling.WriteRgba("csharp/test-temp/ending-507/native-priority.png", 256, 224, nativePixels);
         AssertTrue(actualPixels.AsSpan().SequenceEqual(nativePixels),
             "live getaway ship occludes priority-zero afterglow pixels");
     }

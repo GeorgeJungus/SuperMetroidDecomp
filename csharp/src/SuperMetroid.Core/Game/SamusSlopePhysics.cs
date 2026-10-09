@@ -17,6 +17,7 @@ public static class SamusSlopePhysics
     /// <summary>
     /// Ports <c>BlockColl_Horiz_Slope_NonSquare</c> at <c>$94:84D6</c>.
     /// </summary>
+    /// <param name="bus">Compatibility address space forwarded to the typed overload for null validation; scaling uses compiled multipliers and performs no cartridge reads.</param>
     /// <param name="behavior">
     /// Native BTS byte. Bits 0–4 choose the profile; bit 7 marks a ceiling slope.
     /// </param>
@@ -68,16 +69,6 @@ public static class SamusSlopePhysics
         }
     }
 
-    /// <summary>
-    /// Returns the five-bit height sample selected by BTS shape/mirroring and Samus X.
-    /// Values may be 0–20; masking with $1F is part of every native consumer.
-    /// </summary>
-    public static byte ReadAlignmentHeight(
-        ISnesAddressSpace bus,
-        byte behavior,
-        ushort xPosition)
-        => ReadAlignmentHeight(bus, new RoomBlockBehavior(behavior), xPosition);
-
     /// <summary>Typed BTS overload used by live room collision.</summary>
     public static byte ReadAlignmentHeight(
         ISnesAddressSpace bus,
@@ -115,7 +106,7 @@ public static class SamusSlopePhysics
         ArgumentNullException.ThrowIfNull(level);
 
         if (!horizontalSlopeCollisionEnabled)
-            return new SlopeAlignmentResult(yPosition, Adjusted: false, FloorBlock: null, CeilingBlock: null);
+            return new SlopeAlignmentResult(yPosition, Adjusted: false);
 
         bool adjusted = false;
         RoomCollisionBlock? floorBlock = null;
@@ -163,7 +154,7 @@ public static class SamusSlopePhysics
             }
         }
 
-        return new SlopeAlignmentResult(yPosition, adjusted, floorBlock, ceilingBlock);
+        return new SlopeAlignmentResult(yPosition, adjusted);
     }
 
     private static bool TryGetBlockAtPixel(
@@ -190,6 +181,4 @@ public static class SamusSlopePhysics
 /// <summary>Debugger-visible result of bank-$94's post-horizontal slope correction.</summary>
 public readonly record struct SlopeAlignmentResult(
     ushort YPosition,
-    bool Adjusted,
-    RoomCollisionBlock? FloorBlock,
-    RoomCollisionBlock? CeilingBlock);
+    bool Adjusted);

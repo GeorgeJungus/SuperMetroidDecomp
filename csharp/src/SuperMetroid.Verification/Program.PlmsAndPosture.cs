@@ -293,7 +293,8 @@ static void VerifyBreakableGrapplePlms()
     // branches to Sleep; with Bombs it consumes the target and reaches Delete inline.
     // Exercising both results proves the shared interpreter reads CollectedItems rather
     // than treating this as a room-specific or equipped-item condition.
-    const ushort instructionProbe = 0xf200;
+    // Constructed probes run from low work RAM, where wrapped `$84` pointers execute.
+    const ushort instructionProbe = 0x1200;
     ushort[] branchInstructions = [RoomPlmInstructionCodes.GotoIfSamusHasNoBombs,
         instructionProbe + 8, RoomPlmInstructionCodes.Delete, 0, RoomPlmInstructionCodes.Sleep];
     RoomLevelData noBombsBranchLevel = CreateLevel(1, definitions);
@@ -301,7 +302,7 @@ static void VerifyBreakableGrapplePlms()
     AssertTrue(noBombsBranchPlms.TrySpawnBreakableGrappleBlock(
         noBombsBranchLevel, blockIndex, 1),
         "no-Bombs branch fixture occupies a PLM slot");
-    noBombsBranchPlms.SetSoleInstructionPointerForVerification(instructionProbe, branchInstructions);
+    noBombsBranchPlms.SetSoleWorkRamProgramForVerification(bus, instructionProbe, branchInstructions);
     noBombsBranchPlms.Step(
         bus,
         noBombsBranchLevel,
@@ -322,7 +323,7 @@ static void VerifyBreakableGrapplePlms()
     AssertTrue(bombsBranchPlms.TrySpawnBreakableGrappleBlock(
         bombsBranchLevel, blockIndex, 1),
         "Bombs branch fixture occupies a PLM slot");
-    bombsBranchPlms.SetSoleInstructionPointerForVerification(instructionProbe, branchInstructions);
+    bombsBranchPlms.SetSoleWorkRamProgramForVerification(bus, instructionProbe, branchInstructions);
     bombsBranchPlms.Step(
         bus,
         bombsBranchLevel,
@@ -345,7 +346,7 @@ static void VerifyBreakableGrapplePlms()
     AssertTrue(unknownOpcodePlms.TrySpawnBreakableGrappleBlock(
         unknownOpcodeLevel, blockIndex, 1),
         "uncatalogued-opcode fixture occupies a PLM slot");
-    unknownOpcodePlms.SetSoleInstructionPointerForVerification(instructionProbe, [0x9000]);
+    unknownOpcodePlms.SetSoleWorkRamProgramForVerification(bus, instructionProbe, 0x9000);
     AssertThrows<InvalidDataException>(
         () => unknownOpcodePlms.Step(
             bus,
@@ -460,6 +461,25 @@ static void VerifySamusPostureMovement()
         "standing begins crouch transition");
     AssertEqual(16, samus.Kinematics.YRadius, "crouch transition radius");
     AssertEqual(48, samus.YPosition, "command seven moves crouch center down five");
+
+    // #1269: command seven clips its five-pixel request through $94:96AB with the new
+    // radius. Descending a slope leaves the standing body overlapping the surface, so the
+    // crouch moves center down only to the floor. Model that overlap with a body sunk into
+    // the row-four floor: the radius-16 probe from bottom pixel 60 stops at 63, so center
+    // moves three pixels rather than the unconditional five.
+    var sunkSamus = new SamusState
+    {
+        Pose = SamusPoseIds.FacingRightNormalPose,
+        XPosition = 48,
+        YPosition = 45, // standing bottom pixel 65 overlaps the floor starting at 64
+    };
+    sunkSamus.RefreshCollisionRadii(bus);
+    sunkSamus.InitializeAnimation(bus);
+    AssertTrue(
+        sunkSamus.TryApplyPostureTransition(
+            bus, level, SamusPoseIds.CrouchingTransitionRightPose, nmiFrameCounter: 0),
+        "overlapping stand begins crouch transition");
+    AssertEqual(48, sunkSamus.YPosition, "command seven clips its crouch descent at the floor");
 
     for (int tick = 0; tick < 3; tick++)
         samus.AnimateNoFx(bus);
@@ -702,8 +722,6 @@ static void VerifySamusPostureMovement()
     Console.WriteLine("  Samus posture: animated/direct exits, crouch jumps, radii, movement, FD targets, and low-ceiling fallback agree.");
 }
 
-/// <summary>
-/// Verifies all six stationary aim poses against their literal pose-definition bytes,
-/// movement-type-zero grounding, same-facing transitions, and no-controller fallbacks.
-/// </summary>
+// Verifies all six stationary aim poses against their literal pose-definition bytes,
+// movement-type-zero grounding, same-facing transitions, and no-controller fallbacks.
 }

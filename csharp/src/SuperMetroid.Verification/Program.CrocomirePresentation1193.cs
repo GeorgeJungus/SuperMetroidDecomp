@@ -15,17 +15,15 @@ internal static partial class Program
     private static int VerifyCrocomirePresentation(bool spikes)
     {
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
-        string fixtureRoot = Path.GetFullPath("out/workbook-investigation/crocomire-install");
-        var installation = GameAssetInstaller.EnsureInstalled(fixtureRoot) ??
-            GameAssetInstaller.Install(Path.GetFullPath("Super Metroid.smc"), fixtureRoot);
+        var installation = RepositoryInstallation.Installation;
         var bus=installation.OpenRuntimeAddressSpace();
         var game=new SuperMetroidGame(bus);
-        var maps = installation.LoadMaps();
+        var maps = RepositoryInstallation.Maps;
         game.BindMapPresentation(maps);
         game.BindGameplayBasePalettes(installation.LoadGameplayBasePalettes());
         game.BindStandardObjectArt(installation.LoadStandardObjects());
-        game.BindIntroCinematicArt(installation.LoadIntroCinematicArt());
-        game.BindSamusBodyArt(installation.LoadSamusBodyArt());
+        game.BindIntroCinematicArt(RepositoryInstallation.IntroArtwork);
+        game.BindSamusBodyArt(RepositoryInstallation.SamusBody);
         game.BindEndingMode7Art(installation.LoadEndingMode7Art());
         game.BindEndingObjectArt(installation.LoadEndingObjectArt());
         game.BindEndingPaletteArt(installation.LoadEndingPalettes());
@@ -63,11 +61,11 @@ internal static partial class Program
         game.BindXrayRevealVisuals(installation.LoadXrayRevealVisuals());
         game.BindRoomBackgroundTilemapArt(installation.LoadRoomBackgroundTilemaps());
         game.BindRoomSkyTilemapArt(installation.LoadRoomSkyTilemaps());
-        var projectiles=installation.LoadProjectiles();
+        var projectiles=RepositoryInstallation.Projectiles;
         game.BindProjectileCompositions(projectiles.Catalog);
         game.BindProjectileFrameBindings(projectiles.FrameBindings);
         game.BindBeamArtwork(projectiles.BeamTiles);
-        game.BindEnemyTileArtwork(installation.LoadEnemyTiles());
+        game.BindEnemyTileArtwork(RepositoryInstallation.EnemyTiles);
         game.BindTrailArtwork(projectiles.Trails);
         game.BindChargeFlarePlacement(projectiles.FlarePlacement);
         game.BindChargeFlareCompositions(projectiles.FlareCompositions);
@@ -198,7 +196,7 @@ internal static partial class Program
     private static void VerifyCrocomireSpikeCompatibility(SuperMetroidRuntime runtime,
         ISnesAddressSpace bus, RoomFxAnimatedTileAtlas stock)
     {
-        var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         using var png = new MemoryStream(RoomFxAnimatedTileAtlasExtractor.Extract(rom));
         var image = IndexedPng.Read(png, RoomFxAnimatedTileAtlasFormat.Width, 8);
         int oldWidth = RoomFxAnimatedTileAtlasFormat.PreSpikesWidth;
@@ -235,8 +233,13 @@ internal static partial class Program
         }
         var fields = (FieldInfo[])typeof(DebuggerObjectGraphSerializer).GetMethod("GetSerializableFields",
             BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [typeof(SuperMetroidRuntime)])!;
-        AssertTrue(DebuggerStateFieldMigrations.SelectSerializedFields(typeof(SuperMetroidRuntime), fields, fields.Length - 1)
-            .SequenceEqual(fields.Where(field => field.Name != "_roomSpikes")),
+        // Runtime fields published after the spike owner are absent from that layout too.
+        string[] laterRuntimeFields = ["<RoomMainScratch>k__BackingField", "_pendingLoaderSamusPlacement", "_suspendedFrameTail"];
+        FieldInfo[] preSpikeFields = fields
+            .Where(field => !laterRuntimeFields.Contains(field.Name))
+            .ToArray();
+        AssertTrue(LegacyLayout(typeof(SuperMetroidRuntime), fields, preSpikeFields.Where(field => field.Name != "_roomSpikes"))
+            .SequenceEqual(preSpikeFields.Where(field => field.Name != "_roomSpikes")),
             "Legacy runtime layout omits only the new spike owner");
         typeof(SuperMetroidRuntime).GetField("_roomSpikes", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(runtime, null);

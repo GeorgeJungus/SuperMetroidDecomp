@@ -3,7 +3,9 @@ namespace SuperMetroid.Core.Game;
 /// <summary>The mutually exclusive late Crateria escape palette program.</summary>
 public enum CrateriaEscapeLightningPaletteOwner
 {
+    /// <summary>PalFxDef_Crateria4 ($8D:FFE9), running the eleven-color yellow-lightning loop from $FE01 at CGRAM byte $A2.</summary>
     YellowLightning,
+    /// <summary>PalFxDef_Crateria40 ($8D:FFED), running the five-color CRE-block pixel tail from $FF27 at CGRAM byte $AE with the lightning cadence.</summary>
     CreBlockPixel,
 }
 
@@ -42,8 +44,6 @@ public static class CrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions
     public const ushort CreBlockPixelProgramStart = 0xff27;
     /// <summary>Both loops contain eleven timed records.</summary>
     public const int FrameCount = 11;
-    /// <summary>Both complete loops last 98 frames.</summary>
-    public const int CycleFrames = 98;
 
     /// <summary>$8D:FFE9 yellow-lightning program targets eleven colors from CGRAM byte $A2.</summary>
     private static readonly CrateriaEscapeLightningPaletteFxProgramDefinition YellowLightning = new(

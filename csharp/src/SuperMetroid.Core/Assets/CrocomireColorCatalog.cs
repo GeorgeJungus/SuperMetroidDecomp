@@ -11,32 +11,55 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 public sealed class CrocomireColorCatalog
 {
-    /// <summary>Canonical selected RGB5 colors and ordered rows, independent of JSON encoding.</summary>
+    /// <summary>Canonical selected colors preserve the five native transfer labels/order.</summary>
     public string ContentIdentity => SelectedPresentationHash.Create("CrocomireColorCatalog-v1", content =>
-        {
-            content.AppendWords("fightBody", fightBody);
-            content.AppendWords("initialWall", initialWall);
-            content.AppendWords("initialProjectile", initialProjectile);
-            content.AppendWords("skeletonArm", skeletonArm);
-            content.AppendWords("wallSpikes", wallSpikes);
-        });
+    {
+        Append(content, Band.FightBody, "fightBody");
+        Append(content, Band.InitialWall, "initialWall");
+        Append(content, Band.InitialProjectile, "initialProjectile");
+        Append(content, Band.SkeletonArm, "skeletonArm");
+        Append(content, Band.WallSpikes, "wallSpikes");
+    });
 
-    private readonly ushort[] fightBody;
-    private readonly ushort[] initialWall;
-    private readonly ushort[] initialProjectile;
-    private readonly ushort[] skeletonArm;
-    private readonly ushort[] wallSpikes;
+    private enum Band { FightBody, InitialWall, InitialProjectile, SkeletonArm, WallSpikes }
+    // Only independently supplied differences are stored; every stock ink calculates.
+    private readonly Dictionary<(Band Band, int Color), ushort> edits = [];
 
     private CrocomireColorCatalog(ushort[] fightBody, ushort[] initialWall,
         ushort[] initialProjectile, ushort[] skeletonArm, ushort[] wallSpikes)
     {
-        this.fightBody = fightBody;
-        this.initialWall = initialWall;
-        this.initialProjectile = initialProjectile;
-        this.skeletonArm = skeletonArm;
-        this.wallSpikes = wallSpikes;
+        ushort[][] supplied = [fightBody, initialWall, initialProjectile, skeletonArm, wallSpikes];
+        for (int band = 0; band < supplied.Length; band++)
+            for (int color = 0; color < supplied[band].Length; color++)
+                if (supplied[band][color] != Stock((Band)band, color))
+                    edits.Add(((Band)band, color), supplied[band][color]);
     }
 
+    /// <summary>Each named material calculates its native paint and transfer overlaps; supplied edits never alias across fields.</summary>
+    private static ushort Stock(Band band, int color) => band switch
+    {
+        Band.FightBody => CrocomirePaintDefinitions.FightBody(color),
+        Band.InitialWall => CrocomirePaintDefinitions.InitialWall(color),
+        Band.InitialProjectile => CrocomirePaintDefinitions.InitialProjectile(color),
+        Band.SkeletonArm => CrocomirePaintDefinitions.SkeletonArm(color),
+        Band.WallSpikes => CrocomirePaintDefinitions.WallSpikes(color),
+        _ => throw new ArgumentOutOfRangeException(nameof(band)),
+    };
+    private static int Count(Band band) => band switch
+    {
+        Band.FightBody => CrocomirePaletteRomData.FightBodyCount,
+        Band.InitialWall => CrocomirePaletteRomData.InitialWallCount,
+        Band.InitialProjectile => CrocomirePaletteRomData.InitialProjectileCount,
+        Band.SkeletonArm => CrocomirePaletteRomData.SkeletonArmCount,
+        _ => CrocomirePaletteRomData.WallSpikesCount,
+    };
+
+    private void Append(SelectedPresentationHash content, Band band, string label)
+    {
+        Span<ushort> transfer = stackalloc ushort[Count(band)];
+        for (int color = 0; color < transfer.Length; color++) transfer[color] = Get(band, color);
+        content.AppendWords(label, transfer);
+    }
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -44,28 +67,29 @@ public sealed class CrocomireColorCatalog
         WriteIndented = true,
     };
 
-    public ushort ResolveFightBody(int color) => Get(fightBody, color);
-    public ushort ResolveInitialWall(int color) => Get(initialWall, color);
-    public ushort ResolveInitialProjectile(int color) => Get(initialProjectile, color);
-    public ushort ResolveSkeletonArm(int color) => Get(skeletonArm, color);
-    public ushort ResolveWallSpikes(int color) => Get(wallSpikes, color);
-
+    /// <summary>Installs the native initialization transfers in order: seventeen wall words at CGRAM 160–176, then seventeen projectile words at 208–224, retaining each source overlap word.</summary>
     public void ApplyInitial(SnesCgram cgram)
     {
-        Apply(cgram, initialWall, CrocomirePaletteRomData.InitialWallDestination);
-        Apply(cgram, initialProjectile,
+        Apply(cgram, Band.InitialWall, CrocomirePaletteRomData.InitialWallDestination);
+        Apply(cgram, Band.InitialProjectile,
             CrocomirePaletteRomData.InitialProjectileDestination);
     }
 
+    /// <summary>Restores the eight selected body/head BG inks from the $A4:B89D role at CGRAM 112–119; the actor separately decides whether a hurt update should show white instead.</summary>
     public void ApplyFightBody(SnesCgram cgram) =>
-        Apply(cgram, fightBody, CrocomirePaletteRomData.FightBodyDestination);
+        Apply(cgram, Band.FightBody, CrocomirePaletteRomData.FightBodyDestination);
 
+    /// <summary>Installs the sixteen skeleton-arm OBJ inks corresponding to $A4:B8FD at CGRAM 144–159 when the wall-break sequence begins.</summary>
     public void ApplySkeletonArm(SnesCgram cgram) =>
-        Apply(cgram, skeletonArm, CrocomirePaletteRomData.SkeletonArmDestination);
+        Apply(cgram, Band.SkeletonArm, CrocomirePaletteRomData.SkeletonArmDestination);
 
+    /// <summary>Installs the sixteen wall-spike OBJ inks corresponding to $A4:B91D at CGRAM 176–191 when the rumble script reaches its terminator.</summary>
     public void ApplyWallSpikes(SnesCgram cgram) =>
-        Apply(cgram, wallSpikes, CrocomirePaletteRomData.WallSpikesDestination);
+        Apply(cgram, Band.WallSpikes, CrocomirePaletteRomData.WallSpikesDestination);
 
+    /// <summary>Loads version-1 <c>crocomire-colors.json</c>, validating the five native transfer lengths and RGB5 channel bounds while keeping hurt-flash and death transitions in actor code.</summary>
+    /// <param name="json">Caller-owned JSON stream consumed from its current position and left open; unknown and duplicate properties are rejected.</param>
+    /// <returns>Selected compiled inks, preserving independent supplied edits even where stock source transfers overlap.</returns>
     public static CrocomireColorCatalog Load(Stream json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -95,6 +119,7 @@ public sealed class CrocomireColorCatalog
                 "wall spikes"));
     }
 
+    /// <summary>Serializes the five editable color bands as indented camel-case UTF-8 JSON, validating version, transfer lengths, and RGB5 channels before returning the bytes.</summary>
     public static byte[] Write(CrocomireColorDocument document)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
@@ -102,20 +127,18 @@ public sealed class CrocomireColorCatalog
         return bytes;
     }
 
-    private static ushort Get(ushort[] colors, int index)
+    private ushort Get(Band band, int index)
     {
-        if ((uint)index >= colors.Length)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        return colors[index];
+        if ((uint)index >= Count(band)) throw new ArgumentOutOfRangeException(nameof(index));
+        return edits.TryGetValue((band, index), out ushort edited) ? edited : Stock(band, index);
     }
 
-    private static void Apply(SnesCgram cgram, ushort[] colors, int destination)
+    private void Apply(SnesCgram cgram, Band band, int destination)
     {
         ArgumentNullException.ThrowIfNull(cgram);
-        for (int color = 0; color < colors.Length; color++)
-            cgram.SetColor(destination + color, colors[color]);
+        for (int color = 0; color < Count(band); color++)
+            cgram.SetColor(destination + color, Get(band, color));
     }
-
     private static ushort[] Compile(PaletteRgb5[]? source, int count, string name)
     {
         if (source is null || source.Length != count)
@@ -133,36 +156,33 @@ public sealed class CrocomireColorCatalog
         return compiled;
     }
 
-    private static void RejectDuplicates(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonProperty property in value.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                    throw new InvalidDataException(
-                        $"Duplicate Crocomire color property {property.Name}.");
-                RejectDuplicates(property.Value);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement child in value.EnumerateArray()) RejectDuplicates(child);
-    }
+    private static void RejectDuplicates(JsonElement value) =>
+        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
+            name => new InvalidDataException($"Duplicate Crocomire color property {name}."));
 }
 
+/// <summary>Editable RGB5 payloads for Crocomire's five palette transfers; each channel must be 0–31, and the native seventeen-word initialization overlaps remain explicit inputs.</summary>
 public sealed record CrocomireColorDocument
 {
+    /// <summary>Color schema revision; loading currently requires version 1.</summary>
     public required int Version { get; init; }
+    /// <summary>Eight body/head BG inks corresponding to $A4:B89D, restored at CGRAM 112–119 on nonwhite hurt-flash updates.</summary>
     public required PaletteRgb5[] FightBody { get; init; }
+    /// <summary>Seventeen ordered wall initialization words corresponding to $A4:B8BD; word 16 overlaps the stock projectile source's first word but remains independently editable here.</summary>
     public required PaletteRgb5[] InitialWall { get; init; }
+    /// <summary>Seventeen ordered projectile initialization words corresponding to $A4:B8DD; word 16 overlaps the stock skeleton-arm source's first word but remains independently editable here.</summary>
     public required PaletteRgb5[] InitialProjectile { get; init; }
+    /// <summary>Sixteen skeleton-arm OBJ inks corresponding to $A4:B8FD, installed in OBJ palette 1 during wall break.</summary>
     public required PaletteRgb5[] SkeletonArm { get; init; }
+    /// <summary>Sixteen wall-spike OBJ inks corresponding to $A4:B91D, installed in OBJ palette 3 at the rumble terminator.</summary>
     public required PaletteRgb5[] WallSpikes { get; init; }
 }
 
+/// <summary>Installed filename and supported schema revision for Crocomire's bounded editable palette-transfer payloads.</summary>
 public static class CrocomireColorFormat
 {
+    /// <summary>Installed editable JSON filename for fight-body, initial-wall/projectile, skeleton-arm, and wall-spike colors.</summary>
     public const string FileName = "crocomire-colors.json";
+    /// <summary>Supported color schema revision, requiring transfer lengths of 8, 17, 17, 16, and 16 RGB5 words.</summary>
     public const int Version = 1;
 }

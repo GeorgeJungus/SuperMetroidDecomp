@@ -11,10 +11,8 @@ internal static partial class Program
     private static int VerifyFrozenMetroidShell()
     {
         const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
-        string root = Path.GetFullPath("out/workbook-investigation/crocomire-install");
-        var installation = GameAssetInstaller.EnsureInstalled(root) ??
-            GameAssetInstaller.Install(Path.GetFullPath("Super Metroid.smc"), root);
-        var enemies = new RoomEnemySystem { TileArtwork = installation.LoadEnemyTiles() };
+        var installation = RepositoryInstallation.Installation;
+        var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
         var slot = enemies.Slots[0];
         slot.XPosition = 120;
         slot.YPosition = 100;

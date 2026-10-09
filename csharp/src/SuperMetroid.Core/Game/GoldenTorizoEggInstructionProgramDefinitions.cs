@@ -1,19 +1,13 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct GoldenTorizoEggInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control for Golden Torizo's egg programs at $86:B104-$B1C0. Their twenty-six
 /// interleaved spritemap operands are extracted presentation data; two packed sound IDs
 /// remain live cartridge audio data. The shot path reuses the compiled Torizo-orb
 /// wall-break list.
 /// </summary>
-internal static class GoldenTorizoEggInstructionProgramDefinitions
+internal abstract class GoldenTorizoEggInstructionProgramDefinitions
 {
-    /// <summary><c>InitAI_EnemyProjectile_GoldenTorizoEgg</c> at $86:B001.</summary>
-    internal const ushort InitializationAi = 0xb001;
     /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_BouncingLeft</c> at $86:B104.</summary>
     internal const ushort BouncingLeft = 0xb104;
     /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_BouncingRight</c> at $86:B11C.</summary>
@@ -22,21 +16,17 @@ internal static class GoldenTorizoEggInstructionProgramDefinitions
     internal const ushort Hatch = 0xb134;
     /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_Hatched_Left_0</c> at $86:B14B.</summary>
     internal const ushort HatchedLeft = 0xb14b;
-    /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_Hatched_Left_1</c> at $86:B152.</summary>
-    internal const ushort HatchedLeftLoop = 0xb152;
     /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_Hatched_Right_0</c> at $86:B166.</summary>
     internal const ushort HatchedRight = 0xb166;
-    /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_Hatched_Right_1</c> at $86:B16D.</summary>
-    internal const ushort HatchedRightLoop = 0xb16d;
     /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_Break_FacingLeft</c> at $86:B190.</summary>
     internal const ushort BreakLeft = 0xb190;
     /// <summary><c>InstList_EnemyProjectile_GoldenTorizoEgg_Break_FacingRight</c> at $86:B1A8.</summary>
     internal const ushort BreakRight = 0xb1a8;
 
-    internal static int MechanicsWordCount => 53;
-    internal static int PresentationWordCount => 26;
+    public static int MechanicsWordCount => 53;
+    public static int PresentationWordCount => 26;
 
-    internal static GoldenTorizoEggInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
         if (index < 16)
@@ -92,7 +82,7 @@ internal static class GoldenTorizoEggInstructionProgramDefinitions
             breakWord == 5 ? (ushort)(facing == 0 ? 10 : 8) : (ushort)4);
     }
 
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         if (index < 8)
@@ -118,7 +108,7 @@ internal static class GoldenTorizoEggInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            GoldenTorizoEggInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (candidate.Address == address) return candidate.Value;
             if (candidate.Address < address) low = middle + 1;
             else high = middle - 1;
@@ -126,23 +116,5 @@ internal static class GoldenTorizoEggInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Golden Torizo egg mechanics pointer $86:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if (TorizoChozoOrbInstructionProgramDefinitions.IsCompiledMechanicsByte(address) &&
-            unchecked((ushort)address) is >= TorizoChozoOrbInstructionProgramDefinitions.WallImpact and <= 0xab40)
-        {
-            return true;
-        }
-        if ((address & 0xff0000) != EnemyProjectileCodePointers.BankBase) return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            var word = MechanicsWord(index);
-            if (bankAddress == word.Address || bankAddress == unchecked((ushort)(word.Address + 1)))
-                return true;
-        }
-        return false;
     }
 }

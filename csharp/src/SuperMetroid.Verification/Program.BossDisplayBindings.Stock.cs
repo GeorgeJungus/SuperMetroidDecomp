@@ -12,8 +12,8 @@ internal static partial class Program
     /// </summary>
     private static void VerifyBossDisplayStock()
     {
-        var source = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        using var temporary = new MapCatalogTestDirectory();
+        var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        using var temporary = new TestTempDirectory("map-catalog");
         string path = Path.Combine(temporary.Root, "stock"), overrides = Path.Combine(temporary.Root, "overrides");
         EnemyTileArtworkFiles.Extract(source, path, SupportedCartridge.Sha256);
         EnemyTileArtworkFiles.ValidateStock(path);
@@ -35,9 +35,9 @@ internal static partial class Program
                     EnemyExtendedDrawComponent original = native.Oam[index], imported = actual.Span[index];
                     AssertEqual(original.OffsetX, imported.OffsetX, frame.Name + " native component X");
                     AssertEqual(original.OffsetY, imported.OffsetY, frame.Name + " native component Y");
-                    AssertTrue(original.Parts.Span.SequenceEqual(imported.Parts.Span), frame.Name + " exact native sprite records");
+                    AssertTrue(original.Parts.SequenceEqual(imported.Parts), frame.Name + " exact native sprite records");
                     parts += original.Parts.Length;
-                    expectedOam.AddEnemySpritemap(original.Parts.Span,
+                    expectedOam.AddEnemySpritemap(original.Parts,
                         unchecked((ushort)(fixture.Actor.XPosition + original.OffsetX)),
                         unchecked((ushort)(fixture.Actor.YPosition + original.OffsetY)), 0, 0,
                         clipVerticalWrap: true, originYIsOnScreen: ((fixture.Actor.YPosition + original.OffsetY) >> 8) == 0);
@@ -60,7 +60,7 @@ internal static partial class Program
                     Tiles = write.Tiles.ToArray().Select(value => (int)value).ToArray() }).ToArray());
             }
         }
-        VerifyBossDisplayInstallation(path, overrides, installed);
+        Suite(nameof(VerifyBossDisplayInstallation), () => VerifyBossDisplayInstallation(path, overrides, installed));
         Console.WriteLine($"PASS stock boss import: {frames} native roots, {parts} sprites, {runs} BG2 runs/{tiles} words, " +
             $"{nativeLists.Count} compiled collision lists; exact RAM-only packed drawing and installation acceptance.");
     }

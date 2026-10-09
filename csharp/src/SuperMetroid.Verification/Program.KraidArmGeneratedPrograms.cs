@@ -5,10 +5,10 @@ internal static partial class Program
 {
     // Independent decoder of the pinned four arm instruction regions: duration/frame
     // pairs, no-operand callbacks, and the terminal $80ED goto with one operand.
-    private static (List<KraidArmInstructionMechanicsWord> Mechanics, List<ushort> Presentation)
+    private static (List<InstructionMechanicsWord> Mechanics, List<ushort> Presentation)
         ReadOriginalKraidArmPrograms(SuperMetroidAddressSpace rom)
     {
-        var mechanics = new List<KraidArmInstructionMechanicsWord>();
+        var mechanics = new List<InstructionMechanicsWord>();
         var presentation = new List<ushort>();
         foreach (var (start, end) in new[] { (0x89f3, 0x8a41), (0x8a41, 0x8a8f), (0x8aa4, 0x8af0), (0x8af0, 0x8afe) })
         for (int address = start; address < end;)
@@ -47,9 +47,9 @@ internal static partial class Program
                 "high mechanics byte is not a word address");
         }
         for (int address = 0; address <= ushort.MaxValue; address++)
-            AssertEqual(bytes.Contains(address), KraidArmInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa70000 | address),
+            AssertEqual(bytes.Contains(address), KraidArmInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa70000 | address),
                 "complete native mechanics byte domain");
-        AssertTrue(!KraidArmInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa689f3), "wrong mechanics bank");
+        AssertTrue(!KraidArmInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa689f3), "wrong mechanics bank");
         AssertThrows<InvalidDataException>(() => KraidArmInstructionProgramDefinitions.ReadMechanicsWord(0x8a8f), "native callback body is not list data");
         AssertThrows<InvalidDataException>(() => KraidArmInstructionProgramDefinitions.ReadMechanicsWord(0x8afe), "adjacent lint program");
         AssertThrows<IndexOutOfRangeException>(() => KraidArmInstructionProgramDefinitions.MechanicsWord(-1), "negative mechanics index");

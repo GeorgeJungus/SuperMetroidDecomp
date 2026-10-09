@@ -10,10 +10,10 @@ internal static partial class Program
     private static void VerifyMotherBrainGlassPlmDrawDefinitions(
         SuperMetroidAddressSpace rom)
     {
-        VerifyMotherBrainGlassPlmProgram(rom);
-        VerifyGlassLayoutGeometry(rom);
-        VerifyGlassLayoutCollision(rom);
-        VerifyGlassLayoutVisuals(rom);
+        Suite(nameof(VerifyMotherBrainGlassPlmProgram), () => VerifyMotherBrainGlassPlmProgram(rom));
+        Suite(nameof(VerifyGlassLayoutGeometry), () => VerifyGlassLayoutGeometry(rom));
+        Suite(nameof(VerifyGlassLayoutCollision), () => VerifyGlassLayoutCollision(rom));
+        Suite(nameof(VerifyGlassLayoutVisuals), () => VerifyGlassLayoutVisuals(rom));
 
         RoomPlmShotBlockDrawDefinitions.DrawList[] lists =
             MotherBrainGlassPlmDrawDefinitions.All.OrderBy(list => list.Pointer).ToArray();
@@ -43,7 +43,7 @@ internal static partial class Program
         foreach (RoomPlmShotBlockDrawDefinitions.DrawList list in lists)
             VerifyMotherBrainGlassNativeDrawPath(bank84, lists, list,
                 list.Pointer == 0x978f ? edited : null);
-        VerifyMotherBrainGlassVisualInstallation(rom);
+        Suite(nameof(VerifyMotherBrainGlassVisualInstallation), () => VerifyMotherBrainGlassVisualInstallation(rom));
         Console.WriteLine(
             "  Mother Brain glass PLM: 11 guarded native layouts and editable stock/override appearance preserve physical blocks.");
     }
@@ -66,12 +66,8 @@ internal static partial class Program
             unchecked((byte)(RoomPlmHeaders.MotherBrainGlass >> 8)),
             originX, originY, 0x00, 0x80, 0x00, 0x00,
         ]);
-        // The production control list is compiled and immutable. Redirect the
-        // loaded glass slot to an isolated one-frame draw probe instead of
-        // mutating a cartridge operand that execution no longer reads.
-        const ushort probeList = 0xf100;
-        WriteWord(bus, 0x840000 | probeList, 1);
-        WriteWord(bus, 0x840000 | (probeList + 2), selected.Pointer);
+        // The production control list is compiled and immutable. Draw each layout through the
+        // production timed-frame draw instead of mutating a cartridge operand execution no longer reads.
         var guarded = new MotherBrainGlassDrawReadGuard(bus, lists);
         byte[] blockDefinitions = new byte[0x400 * 8];
         blockDefinitions[0x57 * 8] = 0x57;
@@ -89,8 +85,7 @@ internal static partial class Program
             $"Mother Brain glass loads for draw ${selected.Pointer:X4}");
         AssertTrue(plms.MotherBrainGlassWasLoaded,
             $"glass header retains its PLM owner for draw ${selected.Pointer:X4}");
-        plms.SetSoleInstructionPointerForVerification(probeList, [1, selected.Pointer]);
-        plms.Step(guarded, level, streamer, 0, 0, 0);
+        plms.DrawSolePlmFrameForVerification(guarded, level, streamer, selected.Pointer);
 
         int entryX = originX;
         int entryY = originY;

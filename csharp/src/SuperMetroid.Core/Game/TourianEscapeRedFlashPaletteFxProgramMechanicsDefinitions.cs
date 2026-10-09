@@ -3,7 +3,9 @@ namespace SuperMetroid.Core.Game;
 /// <summary>The mutually exclusive early Tourian escape red-flash program.</summary>
 public enum TourianEscapeRedFlashPaletteOwner
 {
+    /// <summary>PalFxDef_Tourian8 ($8D:FFC9), flashing six shutter colors from CGRAM byte $0132 through the fourteen two-tick records at $F7A9.</summary>
     Shutter,
+    /// <summary>PalFxDef_Tourian10 ($8D:FFCD), flashing four background colors from CGRAM byte $0070 through the fourteen four-tick records at $F891.</summary>
     Background,
 }
 
@@ -106,10 +108,6 @@ public sealed class TourianEscapeRedFlashPaletteFxProgramDefinition
         FirstFramePointer +
         TourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions.FrameCount *
         FrameByteCount));
-
-    /// <summary>Frames from the first record through the next first record.</summary>
-    public int CycleFrames =>
-        TourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions.FrameCount * Duration;
 
     /// <summary>Returns one timed-record pointer.</summary>
     public ushort FramePointer(int frame)

@@ -1,8 +1,5 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct GoldenTorizoAwakeningMechanicsWord(
-    ushort Address, ushort Value);
-
 /// <summary>
 /// The bounded continuation of <c>InstList_GoldenTorizo_Initial_0</c> at
 /// $AA:C9E2-CACD: fall, sitting-down tile swaps, standing-up animation,
@@ -10,32 +7,22 @@ internal readonly record struct GoldenTorizoAwakeningMechanicsWord(
 /// interleaved extended-spritemap selectors are presentation data; the eight
 /// $814B upload descriptors and their pixels have separate installed owners.
 /// </summary>
-internal static class GoldenTorizoAwakeningInstructionProgramDefinitions
+internal abstract class GoldenTorizoAwakeningInstructionProgramDefinitions
 {
     /// <summary>First instruction after the Samus-position sleep at $AA:C9E2.</summary>
     internal const ushort Start = 0xc9e2;
-
-    /// <summary>First word after the awakening handoff at $AA:CACE.</summary>
-    internal const ushort End = 0xcace;
 
     /// <summary>$AA:C6BF, Function_Torizo_SimpleMovement, active during the initial fall.</summary>
     private const ushort FallingFunction = 0xc6bf;
     /// <summary>$AA:C6AB, RTS_AAC6AB, disables movement during the seated upload sequence.</summary>
     private const ushort IdleFunction = 0xc6ab;
-    /// <summary>Independent native hold scales and loop counts remain required under #1165.</summary>
+    /// <summary>Awakening holds and the upload loop count. Reviewed under #1165 as authored animation cadence: the interpreter loads each value into the instruction timer and no simulation quantity derives it. The loop count only repeats the authored upload pose.</summary>
     private const ushort FallingHold = 1, SittingInitialHold = 3, SeatedHold = 48,
         UploadInitialHold = 32, UploadLoopHold = 4, UploadLoopCount = 2,
         StandFirstHold = 32, StandSecondHold = 12, StandRemainingHold = 8,
         ColorHold = 4, ColorIterations = 16, HandoffHold = 16;
-
-    internal static int MechanicsWordCount => 69;
-    internal static int PresentationWordCount => 21;
-    internal static GoldenTorizoAwakeningMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        return Select(index, visual: false);
-    }
-    internal static ushort PresentationWordAddress(int index)
+    public static int PresentationWordCount => 21;
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         return Select(index, visual: true).Address;
@@ -46,7 +33,7 @@ internal static class GoldenTorizoAwakeningInstructionProgramDefinitions
     /// two, and each DMA opcode plus its separately owned descriptor occupies nine.
     /// Sitting movement traverses word offsets4,2,0; standing traverses0..10.
     /// </summary>
-    private static GoldenTorizoAwakeningMechanicsWord Select(int index, bool visual)
+    internal static InstructionMechanicsWord Select(int index, bool visual)
     {
         var layout = new Layout(index, visual);
         layout.Function(FallingFunction);
@@ -97,7 +84,7 @@ internal static class GoldenTorizoAwakeningInstructionProgramDefinitions
     {
         internal ushort Cursor { get; private set; } = Start;
         private int mechanics, presentation;
-        internal GoldenTorizoAwakeningMechanicsWord Result { get; private set; }
+        internal InstructionMechanicsWord Result { get; private set; }
         internal void Word(ushort value)
         {
             if (!visual && mechanics == requested) Result = new(Cursor, value);
@@ -118,32 +105,5 @@ internal static class GoldenTorizoAwakeningInstructionProgramDefinitions
             Word(CommonEnemyInstructionCodes.CopyToVram);
             Cursor += sizeof(ushort) + 3 + sizeof(ushort);
         }
-    }
-    internal static bool TryReadMechanicsWord(ushort address, out ushort value)
-    {
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            var word = MechanicsWord(index);
-            if (word.Address != address) continue;
-            value = word.Value;
-            return true;
-        }
-        value = 0;
-        return false;
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xaa0000)
-            return false;
-        ushort offset = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            var word = MechanicsWord(index);
-            if (offset == word.Address ||
-                offset == unchecked((ushort)(word.Address + 1)))
-                return true;
-        }
-        return false;
     }
 }

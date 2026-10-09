@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Botwoon head mechanics word at its bank-$B3 address.</summary>
-internal readonly record struct BotwoonInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for Botwoon's selector-reachable head movement,
 /// hiding, and spit programs. Interleaved spritemap operands select installed presentation art.
 /// </summary>
-internal static class BotwoonInstructionProgramDefinitions
+internal abstract class BotwoonInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Botwoon_MouthClosed_AimingUpLeft</c> at $B3:9341.</summary>
     internal const ushort MovingUpLeft = 0x9341;
@@ -36,57 +31,9 @@ internal static class BotwoonInstructionProgramDefinitions
 
     /// <summary><c>InstList_Botwoon_Spit_AimingUpLeft</c> at $B3:939F.</summary>
     internal const ushort SpittingUpLeft = 0x939f;
-    /// <summary><c>InstList_Botwoon_Spit_AimingLeft</c> at $B3:93AF.</summary>
-    internal const ushort SpittingLeft = 0x93af;
-    /// <summary><c>InstList_Botwoon_Spit_AimingDownLeft</c> at $B3:93BF.</summary>
-    internal const ushort SpittingDownLeft = 0x93bf;
-    /// <summary><c>InstList_Botwoon_Spit_AimingDown_FacingRight</c> at $B3:93DF.</summary>
-    internal const ushort SpittingDown = 0x93df;
-    /// <summary><c>InstList_Botwoon_Spit_AimingDownRight</c> at $B3:93EF.</summary>
-    internal const ushort SpittingDownRight = 0x93ef;
-    /// <summary><c>InstList_Botwoon_Spit_AimingRight</c> at $B3:93FF.</summary>
-    internal const ushort SpittingRight = 0x93ff;
-    /// <summary><c>InstList_Botwoon_Spit_AimingUpRight</c> at $B3:940F.</summary>
-    internal const ushort SpittingUpRight = 0x940f;
-    /// <summary><c>InstList_Botwoon_Spit_AimingUp_FacingRight</c> at $B3:941F.</summary>
-    internal const ushort SpittingUp = 0x941f;
-
-    /// <summary>
-    /// <c>UNSUED_InstList_Botwoon_MouthClosed_AimDown_FaceLeft_B39359</c> at $B3:9359.
-    /// </summary>
-    internal const ushort UnusedMovingHorizontal = 0x9359;
-    /// <summary>
-    /// <c>UNUSED_InstList_Botwoon_Spit_AimingDown_FacingLeft_B393CF</c> at $B3:93CF.
-    /// </summary>
-    internal const ushort UnusedSpittingHorizontal = 0x93cf;
-    /// <summary>
-    /// <c>UNUSED_InstList_Botwoon_Hidden_AimingUp_FacingLeft_B3942F</c> at $B3:942F.
-    /// </summary>
-    internal const ushort FirstAdjacentProgram = 0x942f;
-
-    internal static int MechanicsWordCount => 74;
-    internal static int PresentationWordCount => 25;
-    private static int PhysicalDirection(int index) => index < 3 ? index : index + 1;
-
-    internal static BotwoonInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        ushort address;
-        if (index < 24)
-        {
-            int word = index % 3;
-            address = (ushort)(MovingUpLeft + 8 * PhysicalDirection(index / 3) + (word == 0 ? 0 : word == 1 ? 2 : 6));
-        }
-        else if (index < 26) address = (ushort)(Hidden + 4 * (index - 24));
-        else
-        {
-            int word = (index - 26) % 6;
-            int offset = word == 0 ? 0 : word == 5 ? 14 : 2 + 2 * word;
-            address = (ushort)(SpittingUpLeft + 16 * PhysicalDirection((index - 26) / 6) + offset);
-        }
-        return new(address, ReadMechanicsWord(address));
-    }
-    internal static ushort PresentationWordAddress(int index)
+    public static int PresentationWordCount => 25;
+    internal static int PhysicalDirection(int index) => index < 3 ? index : index + 1;
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         if (index < 8) return (ushort)(MovingUpLeft + 8 * PhysicalDirection(index) + 4);
@@ -137,7 +84,7 @@ internal static class BotwoonInstructionProgramDefinitions
         MovingUp => BotwoonCodePointers.Instruction_Botwoon_EnemyRadius_8x10_duplicate_again2,
         _ => throw new InvalidDataException("Unknown Botwoon movement program."),
     };
-    private static bool TryDecodeDirectional(ushort address, out bool spitting, out ushort movement, out int offset)
+    internal static bool TryDecodeDirectional(ushort address, out bool spitting, out ushort movement, out int offset)
     {
         spitting = address >= SpittingUpLeft;
         int relative = address - (spitting ? SpittingUpLeft : MovingUpLeft);
@@ -151,10 +98,4 @@ internal static class BotwoonInstructionProgramDefinitions
         offset = relative % stride;
         return true;
     }
-    private static bool IsMechanicsWord(ushort address) => address == Hidden || address == Hidden + 4 ||
-        (TryDecodeDirectional(address, out bool spitting, out _, out int offset) &&
-            (spitting ? offset is 0 or 4 or 6 or 8 or 10 or 14 : offset is 0 or 2 or 6));
-    internal static bool IsCompiledMechanicsByte(int address) =>
-        (address & 0xff0000) == 0xb30000 &&
-        (IsMechanicsWord(unchecked((ushort)address)) || IsMechanicsWord(unchecked((ushort)(address - 1))));
 }

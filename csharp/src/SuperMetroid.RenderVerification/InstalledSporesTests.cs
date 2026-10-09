@@ -8,11 +8,11 @@ using SuperMetroid.Rendering.Direct3D11;
 /// <summary>Source-selected spores FX acceptance, not a gameplay or read-discovery probe.</summary>
 internal static partial class InstalledSporesTests
 {
-    internal static void Run(string installationRoot, string previousRoot, string nativeArtworkDirectory)
+    internal static void Run(string installationRoot, string romPath, string nativeArtworkDirectory)
     {
         string maps = Path.Combine(Path.GetFullPath(installationRoot), "game", "maps");
         AreaMapPresentationCatalog stock = AreaMapPresentationCatalog.Load(maps, null);
-        CheckArtwork(stock.RoomFxAnimatedTiles, maps, previousRoot, nativeArtworkDirectory);
+        CheckArtwork(stock.RoomFxAnimatedTiles, maps, romPath, nativeArtworkDirectory);
         var packets = new List<RenderFrameSnapshot>();
         string overrides = Path.GetFullPath(Path.Combine("csharp", "test-temp",
             "installed-spores-" + Guid.NewGuid().ToString("N")));
@@ -62,7 +62,7 @@ internal static partial class InstalledSporesTests
             mechanics.Frames.Count == 3 && mechanics.Frames.All(frame => frame.Duration == 10),
             "Compiled spores controls differ from pinned $87:82ED-$8302.");
         int records = 0, comparisons = 0, alteredTransfers = 0;
-        foreach (var definition in RoomFxRecordDefinitions.All.Where(record => record.Type == (byte)RoomFxType.Spores))
+        foreach (var definition in CoreAccess.AllRoomFxRecords().Where(record => record.Type == (byte)RoomFxType.Spores))
         {
             records++;
             var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
@@ -85,8 +85,8 @@ internal static partial class InstalledSporesTests
                 bool frozen = frame is >= 37 and < 45;
                 ushort cameraX = unchecked((ushort)(frame * 79)), cameraY = unchecked((ushort)(65520 + frame * 3));
                 RoomLayer3FxRenderSnapshot before = baseline.CaptureForDisplay()!.Value;
-                baseline.Step(memory, baselineVram, cameraX, cameraY, frozen);
-                replacement.Step(memory, editedVram, cameraX, cameraY, frozen);
+                baseline.Step(memory, baselineVram, cameraX, cameraY, frozen, mainGameLoopCarry: false);
+                replacement.Step(memory, editedVram, cameraX, cameraY, frozen, mainGameLoopCarry: false);
                 var capture = baseline.CaptureForDisplay()!.Value;
                 if (frozen) Require(capture == before, "Frozen spores changed scroll or phase.");
                 else

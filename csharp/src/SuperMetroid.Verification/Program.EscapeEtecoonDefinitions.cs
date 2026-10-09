@@ -86,8 +86,8 @@ internal static partial class Program
 
     private static void VerifyEscapeEtecoonInstructionProgramDefinitions()
     {
-        VerifyEscapeEtecoonInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyEscapeEtecoonInstructionProgramDefinitions), () => VerifyEscapeEtecoonInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyEscapeEtecoonInstructionProgramDefinitions(
@@ -98,7 +98,7 @@ internal static partial class Program
              index < EscapeEtecoonInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            EscapeEtecoonInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 EscapeEtecoonInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadEscapeEtecoonInstructionWord(rom, 0xb30000 | definition.Address),
@@ -236,7 +236,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (EscapeEtecoonInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (EscapeEtecoonInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

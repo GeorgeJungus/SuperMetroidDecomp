@@ -36,6 +36,11 @@ public static class AudioInputReplaySmokeTest
 {
     private const int NeutralTailFrames = 360;
 
+    /// <summary>Replays a ROM-validated journal through managed gameplay/audio until its first door completes, checking projectile firing and the power-beam acknowledgement.</summary>
+    /// <param name="recordingPath">Controller journal supplying initial SRAM, game options, and controller words.</param>
+    /// <param name="romPath">Retail cartridge whose SHA-256 must match the recording.</param>
+    /// <param name="captureDirectory">Optional directory for diagnostic source-room and completed-door PNGs; null or blank disables capture.</param>
+    /// <remarks>Allows up to 360 neutral-input updates after the journal ends to finish the door transition; this is not a complete-recording replay.</remarks>
     public static AudioInputReplaySmokeTestResult Run(
         string recordingPath,
         string romPath,
@@ -49,10 +54,10 @@ public static class AudioInputReplaySmokeTest
         if (!CryptographicOperations.FixedTimeEquals(actualRomDigest, recording.RomSha256))
             throw new InvalidDataException("Replay ROM SHA-256 does not match the recording.");
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(fullRomPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
         recording.InitialSaveRam.CopyTo(bus.SaveRam);
         var game = new SuperMetroidGame(bus, recording.GameOptions);
-        using var audio = new SpcAudioEngine();
+        using var audio = DesktopAccess.CreateAudioEngine();
 
         int framesExecuted = 0;
         bool projectileFired = false;
@@ -170,10 +175,10 @@ public static class AudioInputReplaySmokeTest
         if (!CryptographicOperations.FixedTimeEquals(actualRomDigest, recording.RomSha256))
             throw new InvalidDataException("Replay ROM SHA-256 does not match the recording.");
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(fullRomPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
         recording.InitialSaveRam.CopyTo(bus.SaveRam);
         var game = new SuperMetroidGame(bus, recording.GameOptions);
-        using var audio = new SpcAudioEngine();
+        using var audio = DesktopAccess.CreateAudioEngine();
         for (int frameIndex = 0; frameIndex < recording.ControllerInputs.Length; frameIndex++)
         {
             FrontendFrame frame = game.Step(recording.ControllerInputs[frameIndex]);
@@ -214,10 +219,10 @@ public static class AudioInputReplaySmokeTest
         if (!CryptographicOperations.FixedTimeEquals(actualRomDigest, recording.RomSha256))
             throw new InvalidDataException("Replay ROM SHA-256 does not match the recording.");
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(fullRomPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
         recording.InitialSaveRam.CopyTo(bus.SaveRam);
         var game = new SuperMetroidGame(bus, recording.GameOptions);
-        using var audio = new SpcAudioEngine();
+        using var audio = DesktopAccess.CreateAudioEngine();
         var completed = new List<RecordedPauseAudioResult>();
         PauseAccumulator? active = null;
 
@@ -327,7 +332,7 @@ public static class AudioInputReplaySmokeTest
     {
         if (pixels is null)
             throw new InvalidDataException($"Replay did not produce capture '{fileName}'.");
-        PngWriter.WriteRgba(
+        PngWriterTooling.WriteRgba(
             Path.Combine(directory, fileName),
             FrontendFrame.Width,
             FrontendFrame.Height,

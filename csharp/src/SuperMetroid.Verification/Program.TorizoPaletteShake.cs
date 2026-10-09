@@ -33,8 +33,10 @@ internal static partial class Program
         {
             if (frame < 64 && frame % 4 == 0)
                 Execute(TorizoInstructionCodes.Instruction_Torizo_AdvanceGradualColorChange);
+            ushort timerBeforeShake = enemies.EarthquakeTimer;
             var shake = enemies.HandleRoomShaking(false);
-            AssertEqual(frame < 32, shake.Applied, $"Palette instruction cannot extend landing shake at frame {frame}");
+            // An accepted shake frame is exactly one that consumes an earthquake-timer tick.
+            AssertEqual(frame < 32, enemies.EarthquakeTimer != timerBeforeShake, $"Palette instruction cannot extend landing shake at frame {frame}");
             if (frame < 32)
             {
                 AssertEqual((short)0, shake.Bg1X, "Landing BG1 X");
@@ -69,7 +71,7 @@ internal static partial class Program
             restored.PaletteTransition!.Step(restoredColors, TorizoPaletteDefinitions.BodyPaletteMask);
             AssertTrue(cgram.Colors.SequenceEqual(restoredColors.Colors), "Mid-fade save preserves each color step");
         }
-        var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         for (int i = 0; i < 32; i++)
         {
             int address = 0xaa8707 + i * 2;
@@ -78,9 +80,20 @@ internal static partial class Program
             address = 0xaa8787 + i * 2;
             native = (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
             AssertEqual(native, TorizoPaletteDefinitions.Golden[i], "Shared Golden fade target matches cartridge");
+            foreach ((int source, string name, ushort catalog) in new[]
+            {
+                (0xaa8687, "shared rows eleven/fifteen", TorizoPaletteDefinitions.SharedRows[i]),
+                (0xaa86c7, "Bomb Torizo initial body", TorizoPaletteDefinitions.BombInitial[i]),
+                (0xaa8747, "Golden Torizo initial body", TorizoPaletteDefinitions.GoldenInitial[i]),
+            })
+            {
+                address = source + i * 2;
+                native = (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+                AssertEqual(native, catalog, $"Torizo {name} color {i} matches cartridge");
+            }
         }
-        VerifyTorizoLandingLifetime();
-        Console.WriteLine("Torizo palette opcode: repeated calls preserve 32-frame landing shake, defer target writes, fade only sprite palettes 1/2, and create no quake.");
+        Suite(nameof(VerifyTorizoLandingLifetime), () => VerifyTorizoLandingLifetime());
+        Console.WriteLine("Torizo palette opcode: repeated calls preserve 32-frame landing shake, defer target writes, fade only sprite palettes 1/2, and create no quake; all five cataloged Torizo palette pairs match the cartridge.");
         return 0;
     }
 }

@@ -3,8 +3,6 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>Fixed cinematic-object definitions for egg shell fragments and slime drops.</summary>
 internal static class IntroEggEffectDefinitions
 {
-    /// <summary>Bank containing the seven native cinematic-object definitions.</summary>
-    public const int NativeDefinitionBank = 0x8b0000;
 
     /// <summary>Number of shell-fragment definitions at <c>$8B:CECD-$8B:CEEF</c>.</summary>
     public const int ParticleCount = 6;
@@ -50,8 +48,6 @@ internal static class IntroEggEffectDefinitions
         if ((uint)index >= ParticleCount)
             throw new ArgumentOutOfRangeException(nameof(index));
         return new(
-            unchecked((ushort)(0xcecd + index * 6)),
-            0xa958,
             0xa994,
             unchecked((ushort)(0xcd39 + index * 8)));
     }
@@ -69,12 +65,10 @@ internal static class IntroEggEffectDefinitions
     /// identities and do not infer a sixth frame from adjacent ROM data.
     /// </remarks>
     public static IntroEggEffectActorDefinition SlimeDrop =>
-        new(0xcef1, 0xaa9a, 0xaab3, 0xcd69);
+        new(0xaab3, 0xcd69);
 }
 
 /// <summary>One native six-byte shell/slime cinematic-object definition.</summary>
 internal readonly record struct IntroEggEffectActorDefinition(
-    ushort Pointer,
-    ushort Initialization,
     ushort PreInstruction,
     ushort InstructionList);

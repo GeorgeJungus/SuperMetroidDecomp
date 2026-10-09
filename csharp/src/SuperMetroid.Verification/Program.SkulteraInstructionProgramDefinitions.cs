@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifySkulteraInstructionProgramDefinitions()
     {
-        VerifySkulteraInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifySkulteraInstructionProgramDefinitions), () => VerifySkulteraInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifySkulteraInstructionProgramDefinitions(
@@ -20,7 +20,7 @@ internal static partial class Program
              index < SkulteraInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            SkulteraInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 SkulteraInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
@@ -168,7 +168,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (SkulteraInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (SkulteraInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

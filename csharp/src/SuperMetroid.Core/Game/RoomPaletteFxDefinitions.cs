@@ -14,36 +14,8 @@ internal readonly record struct RoomPaletteFxDefinition(
 /// </summary>
 internal static class RoomPaletteFxDefinitions
 {
-    /// <summary>$8D:E194, first definition in the contiguous cinematic/Samus group.</summary>
-    internal const ushort CinematicDefinitionsBegin = 0xe194;
-    /// <summary>$8D:E200, final definition in the contiguous cinematic/Samus group.</summary>
-    internal const ushort CinematicDefinitionsEnd = 0xe200;
-    /// <summary>$8D:F745, first definition in the contiguous room-effect group.</summary>
-    internal const ushort RoomDefinitionsBegin = 0xf745;
-    /// <summary>$8D:F7A5, final definition in the contiguous room-effect group.</summary>
-    internal const ushort RoomDefinitionsEnd = 0xf7a5;
-    /// <summary>$8D:F761, Norfair Samus-in-heat palette-FX owner selected by area lists.</summary>
-    internal const ushort SamusInHeat = 0xf761;
-    /// <summary>$8D:FFC9, first definition in the contiguous Tourian escape group.</summary>
-    internal const ushort TourianDefinitionsBegin = 0xffc9;
-    /// <summary>$8D:FFED, final definition in the contiguous Tourian escape group.</summary>
-    internal const ushort TourianDefinitionsEnd = 0xffed;
-
-    internal const int DefinitionByteCount = 4;
     internal const int AreaCount = 8;
     internal const int DefinitionsPerArea = 8;
-
-    /// <summary>Calculates a native palette-FX area-list identity for index0..7.</summary>
-    /// <remarks>$83:AC46 has eight pointers to AC66+20h*area. Each area owns an
-    /// eight-word palette list followed by an eight-word animated-tile list.
-    /// Includes the debug area; invalid indices retain the former span rejection.
-    /// Independently verified against NTSC J/U v1.0 and pinned bank_83.asm
-    /// (362be646929cf8e483f692b73a6561cfc2dc1d0d).</remarks>
-    internal static ushort NativeAreaListPointer(int areaIndex)
-    {
-        if ((uint)areaIndex >= AreaCount) throw new IndexOutOfRangeException();
-        return (ushort)(0xac66 + areaIndex * 0x20);
-    }
 
     /// <summary>Selects setup callback and initial program by native palette-FX object identity.</summary>
     /// <remarks>The 63 aligned objects occupy E194..E200, F745..F7A5 and FFC9..FFED

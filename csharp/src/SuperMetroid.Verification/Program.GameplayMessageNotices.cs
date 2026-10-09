@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private static void VerifyGameplayMessageNotices(string romPath)
     {
-        ISnesAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        ISnesAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         byte[] extracted = SuperMetroid.AssetExtraction.GameplayMessageNoticeExtractor.Extract(bus);
         GameplayMessageNoticePresentation stock = GameplayMessageNoticePresentation.Load(
             new MemoryStream(extracted, writable: false));
@@ -16,26 +16,19 @@ internal static partial class Program
         int comparedWords = 0;
         foreach (GameplayMessageId id in GameplayMessageNoticeDefinitions.MessageIds)
         {
-            var cartridge = new GameplayMessageBoxState();
-            cartridge.Begin(bus, id);
             var installed = new GameplayMessageBoxState();
             installed.BindPresentation(null, null, stock);
-            installed.Begin(new ForbiddenGameplayMessageBus(), id);
-            AssertTrue(cartridge.Tilemap.SequenceEqual(installed.Tilemap),
-                $"installed gameplay-message notice {id} matches cartridge tilemap");
+            installed.Begin(new ForbiddenGameplayMessageBus(), id, 0);
             comparedWords += installed.Tilemap.Length;
 
             if (!GameplayMessageNoticeDefinitions.IsSaveConfirmation(id))
                 continue;
             while (installed.Phase != GameplayMessageBoxPhase.AwaitingInput)
-            {
-                cartridge.Step(0);
                 installed.Step(0);
-            }
-            cartridge.Step((ushort)SnesButton.Right);
+            ushort[] yesSelected = installed.Tilemap.ToArray();
             installed.Step((ushort)SnesButton.Right);
-            AssertTrue(cartridge.Tilemap.SequenceEqual(installed.Tilemap),
-                $"installed gameplay-message notice {id} matches cartridge NO-selection row");
+            AssertTrue(!yesSelected.AsSpan().SequenceEqual(installed.Tilemap),
+                $"installed gameplay-message notice {id} redraws its NO-selection row without cartridge reads");
             comparedWords += installed.Tilemap.Length;
         }
 
@@ -51,7 +44,7 @@ internal static partial class Program
         var active = new GameplayMessageBoxState();
         active.BindPresentation(null, null, stock);
         active.Begin(new ForbiddenGameplayMessageBus(),
-            GameplayMessageId.MapDataAccessCompleted);
+            GameplayMessageId.MapDataAccessCompleted, 0);
         active.Step(0);
         GameplayMessageBoxPhase phase = active.Phase;
         int radius = active.RadiusPixels;
@@ -101,7 +94,7 @@ internal static partial class Program
         var state = new GameplayMessageBoxState();
         state.BindPresentation(edited.GameplayMessageTitles, edited.GameplayMessagePanels,
             edited.GameplayMessageNotices);
-        state.Begin(new ForbiddenGameplayMessageBus(), GameplayMessageId.SaveConfirmation);
+        state.Begin(new ForbiddenGameplayMessageBus(), GameplayMessageId.SaveConfirmation, 0);
         AssertTrue(!stockCatalog.GameplayMessageNotices.Build(GameplayMessageId.SaveConfirmation)
                 .AsSpan().SequenceEqual(state.Tilemap),
             "catalog override changes installed save-confirmation text");

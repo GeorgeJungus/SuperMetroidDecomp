@@ -14,16 +14,14 @@ internal static partial class Program
     private static void VerifyWaterfallRooms()
     {
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
-        string fixtureRoot = Path.GetFullPath("out/verification/WaterfallRooms-install");
-        var installation = GameAssetInstaller.EnsureInstalled(fixtureRoot)
-            ?? GameAssetInstaller.Install(Path.GetFullPath("Super Metroid.smc"), fixtureRoot);
+        var installation = RepositoryInstallation.Installation;
         var bus=installation.OpenRuntimeAddressSpace();
         var game=new SuperMetroidGame(bus);
-        game.BindMapPresentation(installation.LoadMaps());
+        game.BindMapPresentation(RepositoryInstallation.Maps);
         game.BindGameplayBasePalettes(installation.LoadGameplayBasePalettes());
         game.BindStandardObjectArt(installation.LoadStandardObjects());
-        game.BindIntroCinematicArt(installation.LoadIntroCinematicArt());
-        game.BindSamusBodyArt(installation.LoadSamusBodyArt());
+        game.BindIntroCinematicArt(RepositoryInstallation.IntroArtwork);
+        game.BindSamusBodyArt(RepositoryInstallation.SamusBody);
         game.BindEndingMode7Art(installation.LoadEndingMode7Art());
         game.BindEndingObjectArt(installation.LoadEndingObjectArt());
         game.BindEndingPaletteArt(installation.LoadEndingPalettes());
@@ -61,11 +59,11 @@ internal static partial class Program
         game.BindXrayRevealVisuals(installation.LoadXrayRevealVisuals());
         game.BindRoomBackgroundTilemapArt(installation.LoadRoomBackgroundTilemaps());
         game.BindRoomSkyTilemapArt(installation.LoadRoomSkyTilemaps());
-        var projectiles=installation.LoadProjectiles();
+        var projectiles=RepositoryInstallation.Projectiles;
         game.BindProjectileCompositions(projectiles.Catalog);
         game.BindProjectileFrameBindings(projectiles.FrameBindings);
         game.BindBeamArtwork(projectiles.BeamTiles);
-        game.BindEnemyTileArtwork(installation.LoadEnemyTiles());
+        game.BindEnemyTileArtwork(RepositoryInstallation.EnemyTiles);
         game.BindTrailArtwork(projectiles.Trails);
         game.BindChargeFlarePlacement(projectiles.FlarePlacement);
         game.BindChargeFlareCompositions(projectiles.FlareCompositions);
@@ -82,11 +80,11 @@ internal static partial class Program
                 throw new InvalidDataException($"Reported waterfall room {room:X4} lost configuration $16.");
             typeof(SuperMetroidRuntime).GetMethod("PrepareGameplayWindowRegisters", flags)!.Invoke(runtime, null);
             runtime.RoomLayer3Fx.Step(bus, runtime.Vram, runtime.Camera!.XPosition,
-                runtime.Camera.YPosition, timeIsFrozen: false);
+                runtime.Camera.YPosition, timeIsFrozen: false, mainGameLoopCarry: true);
             runtime.RunNmi(0, mainLoopRequestedNmi: true);
             var registers = runtime.DisplayedGameplayWindowRegisters;
             AssertEqual((byte)0x11, registers.MainScreen, "waterfall native TM");
-            AssertEqual((byte)0x06, registers.Subscreen, "waterfall native TS");
+            AssertEqual((byte)0x06, runtime.CachedGameplaySubscreen, "waterfall native TS");
             var snapshot = GameplayDisplayCapture.TryCaptureFrame(runtime)
                 ?? throw new InvalidDataException("Waterfall room capture is absent.");
             var math = snapshot.Layers[0] as GameplayColorMathRenderLayer

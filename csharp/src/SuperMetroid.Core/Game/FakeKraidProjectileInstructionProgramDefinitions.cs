@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Fake Kraid projectile mechanics word at its bank-$86 address.</summary>
-internal readonly record struct FakeKraidProjectileInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control for Fake Kraid's spit and left/right spike projectile poses.
 /// Their interleaved spritemap operands remain live cartridge presentation data.
 /// </summary>
-internal static class FakeKraidProjectileInstructionProgramDefinitions
+internal abstract class FakeKraidProjectileInstructionProgramDefinitions
 {
     /// <summary><c>InstList_EnemyProjectile_MiniKraidSpit</c> at $86:9DDA.</summary>
     internal const ushort Spit = 0x9dda;
@@ -32,20 +27,9 @@ internal static class FakeKraidProjectileInstructionProgramDefinitions
     /// <c>Instruction_EnemyProjectile_Sleep</c> in the right-spike list at $86:9DEA.
     /// </summary>
     internal const ushort SpikeRightSleep = 0x9dea;
+    public static int PresentationWordCount => 3;
 
-    // Each pose occupies six bytes: duration, visual operand, terminal sleep.
-    internal static int MechanicsWordCount => 6;
-    internal static int PresentationWordCount => 3;
-
-    internal static FakeKraidProjectileInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount)
-            throw new IndexOutOfRangeException();
-        ushort address = (ushort)(Spit + 6 * (index / 2) + 4 * (index % 2));
-        return new(address, ReadMechanicsWord(address));
-    }
-
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount)
             throw new IndexOutOfRangeException();
@@ -66,12 +50,4 @@ internal static class FakeKraidProjectileInstructionProgramDefinitions
             $"Fake Kraid projectile instruction mechanics pointer $86:{address:X4} " +
             "is not compiled."),
     };
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != EnemyProjectileCodePointers.BankBase)
-            return false;
-        int offset = (ushort)address - Spit;
-        return (uint)offset < 18 && offset % 6 is 0 or 1 or 4 or 5;
-    }
 }

@@ -8,13 +8,13 @@ internal static partial class Program
 {
     private static void VerifyElevatorPlatformPlmDefinitions(SuperMetroidAddressSpace rom)
     {
-        VerifyElevatorPlatformControls(rom);
-        VerifyElevatorPlatformDrawSelection(rom);
-        VerifyElevatorPlatformLoopTarget(rom);
+        Suite(nameof(VerifyElevatorPlatformControls), () => VerifyElevatorPlatformControls(rom));
+        Suite(nameof(VerifyElevatorPlatformDrawSelection), () => VerifyElevatorPlatformDrawSelection(rom));
+        Suite(nameof(VerifyElevatorPlatformLoopTarget), () => VerifyElevatorPlatformLoopTarget(rom));
 
-        VerifyElevatorPlatformLayoutGeometry(rom);
-        VerifyElevatorPlatformLayoutCollision(rom);
-        VerifyElevatorPlatformLayoutVisuals(rom);
+        Suite(nameof(VerifyElevatorPlatformLayoutGeometry), () => VerifyElevatorPlatformLayoutGeometry(rom));
+        Suite(nameof(VerifyElevatorPlatformLayoutCollision), () => VerifyElevatorPlatformLayoutCollision(rom));
+        Suite(nameof(VerifyElevatorPlatformLayoutVisuals), () => VerifyElevatorPlatformLayoutVisuals(rom));
         Console.WriteLine("Elevator platform PLM: native instruction loop and three complete draw lists match cartridge.");
     }
 
@@ -50,8 +50,8 @@ internal static partial class Program
         static ushort ReadWord(ISnesAddressSpace source, int address) =>
             (ushort)(source.ReadByte(address) | source.ReadByte(address + 1) << 8);
 
-        VerifyFallbackDoorHeaders(rom);
-        VerifyFallbackDoorLists(rom);
+        Suite(nameof(VerifyFallbackDoorHeaders), () => VerifyFallbackDoorHeaders(rom));
+        Suite(nameof(VerifyFallbackDoorLists), () => VerifyFallbackDoorLists(rom));
         for (byte direction = 0; direction < DoorClosingPlmRomData.DirectionCount; direction++)
         {
             ushort expectedHeader = ReadWord(
@@ -70,7 +70,6 @@ internal static partial class Program
             var door = new CartridgeDoorHeader(
                 Pointer: 0,
                 DestinationRoomPointer: 0,
-                BitFlags: 0,
                 Orientation: direction,
                 PlmX: 1,
                 PlmY: 1,
@@ -95,10 +94,10 @@ internal static partial class Program
             () => DoorClosingPlmRomData.GetDefinition(DoorClosingPlmRomData.DirectionCount),
             "out-of-range door-closing direction fails loudly");
         if (fallbackOnly) return;
-        VerifyResidentDoorClosingDefinitions(rom);
-        VerifyMotherBrainEscapeGateCompiledDefinitions(rom);
-        VerifyEscapeGateVisuals(rom);
-        VerifySequentialRoomPlmPopulationLoader();
+        Suite(nameof(VerifyResidentDoorClosingDefinitions), () => VerifyResidentDoorClosingDefinitions(rom));
+        Suite(nameof(VerifyMotherBrainEscapeGateCompiledDefinitions), () => VerifyMotherBrainEscapeGateCompiledDefinitions(rom));
+        Suite(nameof(VerifyEscapeGateVisuals), () => VerifyEscapeGateVisuals(rom));
+        Suite(nameof(VerifySequentialRoomPlmPopulationLoader), () => VerifySequentialRoomPlmPopulationLoader());
         Console.WriteLine(
             "Door-closing definitions: all twelve fallback and eighteen resident selections match.");
     }
@@ -118,7 +117,7 @@ internal static partial class Program
             "resident-door definition count");
 
         ushort[] headers = [0xbaf4,0xc842,0xc848,0xc84e,0xc854,0xc85a,0xc860,0xc866,0xc86c,
-            0xc872,0xc878,0xc87e,0xc884,0xc88a,0xc890,0xc896,0xc89c,0xc8ca];
+            0xc872,0xc878,0xc87e,0xc884,0xc88a,0xc890,0xc896,0xc89c,0xc8ca,0xdb4c,0xdb5a];
         AssertTrue(ResidentDoorClosingDefinitions.All.Select(entry => entry.Header).SequenceEqual(headers),
             "Resident closing exact native header set and enumeration order");
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
@@ -180,7 +179,6 @@ internal static partial class Program
             var enteringDoor = new CartridgeDoorHeader(
                 Pointer: 0,
                 DestinationRoomPointer: 0,
-                BitFlags: 0,
                 Orientation: 5,
                 PlmX: blockX,
                 PlmY: blockY,
@@ -203,15 +201,15 @@ internal static partial class Program
     private static void VerifySpeedBoosterEscapeStageDefinitions(
         SuperMetroidAddressSpace rom)
     {
-        VerifySpeedEscapeProgramControls(rom);
-        VerifySpeedEscapeProgramCallbacks(rom);
-        VerifySpeedEscapeStageTargets(rom);
-        VerifySpeedEscapeStageHeights(rom);
-        VerifySpeedEscapeStageVelocities(rom);
+        Suite(nameof(VerifySpeedEscapeProgramControls), () => VerifySpeedEscapeProgramControls(rom));
+        Suite(nameof(VerifySpeedEscapeProgramCallbacks), () => VerifySpeedEscapeProgramCallbacks(rom));
+        Suite(nameof(VerifySpeedEscapeStageTargets), () => VerifySpeedEscapeStageTargets(rom));
+        Suite(nameof(VerifySpeedEscapeStageHeights), () => VerifySpeedEscapeStageHeights(rom));
+        Suite(nameof(VerifySpeedEscapeStageVelocities), () => VerifySpeedEscapeStageVelocities(rom));
 
         // This fresh bus contains the PLM program and FX fixture, but deliberately omits
         // $84:B876-$B889. The production controller must finish all three physical stages.
-        VerifySpeedBoosterEscapePlm(new TestAddressSpace());
+        Suite(nameof(VerifySpeedBoosterEscapePlm), () => VerifySpeedBoosterEscapePlm(new TestAddressSpace()));
         Console.WriteLine(
             "Speed Booster escape definitions: three physical stages and the terminal event match.");
     }
@@ -297,8 +295,12 @@ internal static partial class Program
             "station access command locks Samus during six-plus-$60 insertion");
         AssertTrue(plms.SoundRequests.Contains(new PlmSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x37), 6)),
             "station access begins with cartridge extension sound $37");
+        // The triggering pass installs the six-frame timer without decrementing it, so the
+        // activation opcode runs on pass 1 + 6 + $60 = 103.
         for (int frame = 1; frame < 102; frame++)
             plms.Step(bus, level, streamer, 0, 0, 0);
+        AssertEqual(25, samus.Health, "energy station has not activated before its 103rd pass");
+        plms.Step(bus, level, streamer, 0, 0, 0);
         AssertEqual(199, samus.Health, "energy station restores health to cartridge maximum");
         AssertEqual(1, plms.StationActivationEvents.Count,
             "energy station publishes one shared message request");
@@ -306,17 +308,17 @@ internal static partial class Program
             plms.StationActivationEvents[0].MessageBoxIndex,
             "energy station uses cartridge message $15");
 
-        VerifyOtherStationFamilies(bus);
-        VerifySaveStationConfirmation(bus);
-        VerifyNativeOutOfBoundsPopulationSetupOrder(bus);
-        VerifyMetroidsClearedStatePlm(bus);
-        VerifyShaktoolRoomPlm();
-        VerifyMotherBrainEscapeRoomGate(bus);
-        VerifyBombTorizoGreyDoorClosingReentry(bus);
-        VerifyStandardGreyDoorClosingFallthrough(bus);
-        VerifySpeedBoosterEscapePlm(bus);
-        VerifyWreckedShipAtticPlm(bus);
-        VerifyUnsupportedPopulationContext(bus);
+        Suite(nameof(VerifyOtherStationFamilies), () => VerifyOtherStationFamilies(bus));
+        Suite(nameof(VerifySaveStationConfirmation), () => VerifySaveStationConfirmation(bus));
+        Suite(nameof(VerifyNativeOutOfBoundsPopulationSetupOrder), () => VerifyNativeOutOfBoundsPopulationSetupOrder(bus));
+        Suite(nameof(VerifyMetroidsClearedStatePlm), () => VerifyMetroidsClearedStatePlm(bus));
+        Suite(nameof(VerifyShaktoolRoomPlm), () => VerifyShaktoolRoomPlm());
+        Suite(nameof(VerifyMotherBrainEscapeRoomGate), () => VerifyMotherBrainEscapeRoomGate(bus));
+        Suite(nameof(VerifyBombTorizoGreyDoorClosingReentry), () => VerifyBombTorizoGreyDoorClosingReentry(bus));
+        Suite(nameof(VerifyStandardGreyDoorClosingFallthrough), () => VerifyStandardGreyDoorClosingFallthrough(bus));
+        Suite(nameof(VerifySpeedBoosterEscapePlm), () => VerifySpeedBoosterEscapePlm(bus));
+        Suite(nameof(VerifyWreckedShipAtticPlm), () => VerifyWreckedShipAtticPlm(bus));
+        Suite(nameof(VerifyUnsupportedPopulationContext), () => VerifyUnsupportedPopulationContext(bus));
         Console.WriteLine(
             "  Room PLM population: one-pass native slots, synchronous reuse, elevator, and station families agree.");
     }
@@ -383,7 +385,6 @@ internal static partial class Program
         var enteringDoor = new CartridgeDoorHeader(
             Pointer: 0x8bc2,
             DestinationRoomPointer: RoomHeaderPointers.BombTorizoRoom,
-            BitFlags: 0,
             Orientation: 5,
             PlmX: doorX,
             PlmY: doorY,
@@ -518,7 +519,6 @@ internal static partial class Program
         var enteringDoor = new CartridgeDoorHeader(
             Pointer: 0x8cb2,
             DestinationRoomPointer: 0x9b9d,
-            BitFlags: 0,
             Orientation: 5,
             PlmX: doorX,
             PlmY: doorY,
@@ -565,7 +565,7 @@ internal static partial class Program
             0x840000 | unchecked((ushort)(RoomPlmHeaders.WreckedShipAttic + 2)),
             RoomPlmInstructionLists.WreckedShipAttic);
         SuperMetroidAddressSpace? rom = File.Exists("Super Metroid.smc")
-            ? SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc")
+            ? SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc")
             : null;
         for (int index = 0; index < 3; index++)
         {
@@ -920,7 +920,7 @@ internal static partial class Program
         const ushort closedGateMiddleWord = 0x8ae8;
 
         WriteWord(bus, 0x84c8ca, 0xb3c1);
-        WriteWord(bus, 0x84c8cc, RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosed);
+        WriteWord(bus, 0x84c8cc, RoomPlmInstructionListsTooling.MotherBrainEscapeRoomGateClosed);
         WriteWord(bus, 0x84c8ce, RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosing);
         WriteWord(bus, 0x84c8d0, 0xb3c1);
         bus.WriteBytes(0x8f0000 | population,
@@ -970,7 +970,7 @@ internal static partial class Program
             "C8CA setup clears collision class bits without deleting its resident slot");
         AssertEqual(39, ordinary.PopulationSlots.Single().NativeSlotIndex,
             "escape gate retains the highest native population slot");
-        AssertEqual(RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosed,
+        AssertEqual(RoomPlmInstructionListsTooling.MotherBrainEscapeRoomGateClosed,
             ordinary.PopulationSlots.Single().InstructionPointer,
             "ordinary entry retains C8CA's first closed-gate list");
         ordinary.Step(guarded, ordinaryLevel, ordinaryStreamer, 0, 0, 0);
@@ -1004,7 +1004,6 @@ internal static partial class Program
         var motherBrainExit = new CartridgeDoorHeader(
             Pointer: 0xaa8c,
             DestinationRoomPointer: 0xde4d,
-            BitFlags: 0,
             Orientation: 9,
             PlmX: gateX,
             PlmY: gateY,
@@ -1091,11 +1090,11 @@ internal static partial class Program
     private static void VerifyMotherBrainEscapeGateCompiledDefinitions(
         SuperMetroidAddressSpace rom)
     {
-        VerifyEscapeGateProgramControls(rom);
-        VerifyEscapeGateProgramDraws(rom);
-        VerifyEscapeGateDrawGeometry(rom);
-        VerifyEscapeGateDrawCollision(rom);
-        VerifyEscapeGateDrawVisuals(rom);
+        Suite(nameof(VerifyEscapeGateProgramControls), () => VerifyEscapeGateProgramControls(rom));
+        Suite(nameof(VerifyEscapeGateProgramDraws), () => VerifyEscapeGateProgramDraws(rom));
+        Suite(nameof(VerifyEscapeGateDrawGeometry), () => VerifyEscapeGateDrawGeometry(rom));
+        Suite(nameof(VerifyEscapeGateDrawCollision), () => VerifyEscapeGateDrawCollision(rom));
+        Suite(nameof(VerifyEscapeGateDrawVisuals), () => VerifyEscapeGateDrawVisuals(rom));
     }
 
     private static void WriteVerticalPlmDraw(
@@ -1130,7 +1129,7 @@ internal static partial class Program
             "Metroids-cleared instruction owner excludes adjacent PLM header");
         if (File.Exists("Super Metroid.smc"))
         {
-            SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+            SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
                 "Super Metroid.smc");
             int source = 0x840000 | RoomPlmInstructionLists.SetMetroidsClearedStatesWhenRequired;
             ushort nativeInstruction = (ushort)(rom.ReadByte(source) |
@@ -1231,7 +1230,7 @@ internal static partial class Program
     {
         var bus = new TestAddressSpace();
         SuperMetroidAddressSpace? rom = File.Exists("Super Metroid.smc")
-            ? SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc")
+            ? SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc")
             : null;
         for (int index = 0; index < 3; index++)
         {
@@ -1352,8 +1351,11 @@ internal static partial class Program
             "map access setup locks Samus before the resident PLM advances");
         AssertTrue(plms.TryNotifyStationTouch(level.GetBlockIndex(13, 6), 0x4b),
             "missile access resolves parent");
+        // Activation runs on the triggering pass plus 6 + $60 later passes.
         for (int frame = 0; frame < 102; frame++)
             plms.Step(bus, level, streamer, 0, 0, 0);
+        AssertTrue(!system.HasAreaMap(2), "map station has not activated before its 103rd pass");
+        plms.Step(bus, level, streamer, 0, 0, 0);
         AssertEqual(0xb859, level.GetCollisionBlock(18, 6).LevelWord,
             "compiled save-pod idle draw installs its physical floor word");
         AssertEqual(0x005b, level.GetCollisionBlock(18, 2).LevelWord,
@@ -1364,13 +1366,14 @@ internal static partial class Program
         AssertEqual(10, samus.Missiles, "missile station restores missiles");
         AssertEqual(2, plms.StationActivationEvents.Count,
             "two station parents publish two explicit activations");
-        AssertTrue(samus.InputLocked,
-            "station access remains locked while bank-$85 owns the completion message");
+        // $84:8CE7 runs Samus command one as soon as the missile message returns; the map
+        // activation never unlocks, but both fixtures share this Samus owner.
+        AssertTrue(!samus.InputLocked,
+            "missile activation releases Samus after its completion message");
 
         // The runtime freezes this PLM while the message is open. Once bank $85 returns,
         // the original instruction lists execute three six-frame phases: post-message
-        // hold, retract, and final hold. Both simultaneously active fixtures must release
-        // their shared Samus owner at the native endpoint instead of looping access sound.
+        // hold, retract, and final hold, without looping the access sound.
         for (int frame = 0; frame < 18; frame++)
             plms.Step(bus, level, streamer, 0, 0, 0);
         AssertEqual(0x8128, level.GetCollisionBlock(7, 6).LevelWord,
@@ -1380,7 +1383,7 @@ internal static partial class Program
         AssertEqual(0xb4c3, level.GetCollisionBlock(13, 6).LevelWord,
             "missile access retracts to its compiled resource word");
         AssertTrue(!samus.InputLocked,
-            "map/resource stations unlock Samus after post-message retraction");
+            "Samus stays released through the post-message retraction");
 
         AssertTrue(plms.TryNotifyStationTouch(level.GetBlockIndex(18, 6), 0x4d),
             "save trigger resolves its same-block parent");
@@ -1392,8 +1395,18 @@ internal static partial class Program
 
         StationActivationEvent saveRequest = plms.StationActivationEvents.Single();
         samus.XPosition = 0x0127;
-        AssertTrue(plms.ResolveSaveStationConfirmation(bus, saveRequest, accepted: true),
-            "accepted save resumes the sleeping cartridge PLM");
+        ushort[] levelBeforeSave = Enumerable.Range(0, level.WidthInBlocks * level.HeightInBlocks)
+            .Select(block => level.GetCollisionBlock(block % level.WidthInBlocks, block / level.WidthInBlocks).LevelWord)
+            .ToArray();
+        SaveStationConfirmationResult confirmation =
+            plms.ResolveSaveStationConfirmation(bus, saveRequest, accepted: true, level, streamer, 0, 0, 0);
+        AssertTrue(confirmation.Saving, "accepted save resumes the sleeping cartridge PLM");
+        // #1269: $84:AFF4-$AFFA run in the PLM pass the message returned into.
+        AssertTrue(plms.SoundRequests.Contains(new PlmSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x2e), 6)),
+            "the confirming pass queues cartridge library-one sound $2E");
+        AssertTrue(Enumerable.Range(0, levelBeforeSave.Length).Any(block => levelBeforeSave[block] !=
+                level.GetCollisionBlock(block % level.WidthInBlocks, block / level.WidthInBlocks).LevelWord),
+            "the confirming pass draws the first electricity frame");
         AssertEqual(0x0120, samus.XPosition,
             "save animation centers Samus on the station's 16-pixel boundary");
         AssertTrue(SamusState.IsForwardFacingPose(samus.Pose),
@@ -1401,7 +1414,7 @@ internal static partial class Program
         AssertTrue(samus.InputLocked, "save animation owns Samus input");
         AssertEqual(level.GetBlockIndex(18, 6), saveRequest.BlockIndex,
             "save activation retains the executing PLM block for bank-$86 electricity");
-        VerifySaveStationElectricity(bus, level, saveRequest.BlockIndex);
+        Suite(nameof(VerifySaveStationElectricity), () => VerifySaveStationElectricity(bus, level, saveRequest.BlockIndex));
 
         StationActivationEvent completion = default;
         bool completionPublished = false;
@@ -1411,11 +1424,6 @@ internal static partial class Program
         for (int frame = 0; frame < maximumSaveAnimationFrames && !completionPublished; frame++)
         {
             plms.Step(bus, level, streamer, 0, 0, 0);
-            if (frame == 0)
-            {
-                AssertTrue(plms.SoundRequests.Contains(new PlmSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x2e), 6)),
-                    "save animation queues cartridge library-one sound $2E");
-            }
             if (plms.StationActivationEvents.Count != 0)
             {
                 completion = plms.StationActivationEvents.Single();
@@ -1424,7 +1432,9 @@ internal static partial class Program
             }
         }
         AssertTrue(completionPublished, "save animation reaches completion message");
-        AssertEqual(SaveStationAnimationDefinitions.SaveAnimationLoops * 8 - 4,
+        // The 21st loop's second frame holds its four frames; $84:B002 then falls through
+        // to the message 168 frames after the confirming pass, as in the 100% movie.
+        AssertEqual(SaveStationAnimationDefinitions.SaveAnimationLoops * 8 - 1,
             completionFrame,
             "save animation publishes completion after all 21 alternating native loops");
         AssertEqual(GameplayMessageIds.SaveCompleted, completion.MessageBoxIndex,
@@ -1621,7 +1631,7 @@ internal static partial class Program
 
         var message = new GameplayMessageBoxState();
         message.BindPresentation(null, notices: presentation);
-        message.Begin(bus, GameplayMessageIds.SaveConfirmation);
+        message.Begin(bus, GameplayMessageIds.SaveConfirmation, 0);
         for (int guard = 0;
              message.Phase != GameplayMessageBoxPhase.AwaitingInput && guard < 32;
              guard++)
@@ -1632,27 +1642,41 @@ internal static partial class Program
             "save message enters shared yes/no selection phase");
         AssertEqual(0x5100, message.Tilemap[128],
             "save message begins with native selected-YES row");
+        // $85:84BA waits two lag frames before its first ReadControllerInput.
+        message.Step(0);
+        message.Step((ushort)SuperMetroid.Core.Input.SnesButton.Left);
+        AssertTrue(message.ConfirmationSelectionYes, "save selector does not read during its lag waits");
         message.Step((ushort)SuperMetroid.Core.Input.SnesButton.Left);
         AssertTrue(!message.ConfirmationSelectionYes,
             "save cursor changes the shared confirmation selection");
         AssertEqual(0x5200, message.Tilemap[128],
             "save cursor redraws the native selected-NO row");
+        // Later reads come every second frame: the read's frame holds the next first wait.
+        // A toggle's redraw wait precedes that cycle once (#1269), so the first read after
+        // it comes three frames later.
+        message.Step((ushort)SuperMetroid.Core.Input.SnesButton.Left);
+        message.Step((ushort)SuperMetroid.Core.Input.SnesButton.Left);
         message.Step((ushort)SuperMetroid.Core.Input.SnesButton.Left);
         AssertTrue(!message.ConfirmationSelectionYes,
             "holding a direction does not toggle the newly-pressed save cursor repeatedly");
         message.Step((ushort)SuperMetroid.Core.Input.SnesButton.A);
+        AssertEqual(GameplayMessageBoxPhase.AwaitingInput, message.Phase, "A is read on the next read frame");
+        message.Step((ushort)SuperMetroid.Core.Input.SnesButton.A);
+        AssertEqual(GameplayMessageBoxPhase.Closing, message.Phase, "A confirms on a read frame");
         for (int guard = 0; message.IsActive && guard < 32; guard++)
             message.Step(0);
         AssertEqual(false, message.ConsumeConfirmationResult(),
             "save confirmation publishes selected no result after close");
 
-        message.Begin(bus, GameplayMessageIds.SaveConfirmation);
+        message.Begin(bus, GameplayMessageIds.SaveConfirmation, 0);
         for (int guard = 0;
              message.Phase != GameplayMessageBoxPhase.AwaitingInput && guard < 32;
              guard++)
         {
             message.Step(0);
         }
+        message.Step(0);
+        message.Step(0);
         message.Step((ushort)SuperMetroid.Core.Input.SnesButton.A);
         for (int guard = 0; message.IsActive && guard < 32; guard++)
             message.Step(0);

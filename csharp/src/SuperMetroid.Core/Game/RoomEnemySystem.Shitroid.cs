@@ -9,28 +9,51 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public enum ShitroidAiFunction : ushort
 {
+    /// <summary>$A9:EFDF, keeps the encounter actor inactive in the alternate camera state.</summary>
     Dormant = 0xefdf,
+    /// <summary>$A9:EFE6, waits for the camera before starting the scripted entrance.</summary>
     WaitForCamera = 0xefe6,
+    /// <summary>$A9:F02B, initializes the Shitroid entrance delay.</summary>
     BeginEntranceDelay = 0xf02b,
+    /// <summary>$A9:F037, counts down before Shitroid enters the room.</summary>
     EntranceDelay = 0xf037,
+    /// <summary>$A9:F049, flies toward the living Sidehopper victim.</summary>
     FlyToSidehopper = 0xf049,
+    /// <summary>$A9:F06D, tracks the Sidehopper until attachment.</summary>
     ChaseSidehopper = 0xf06d,
+    /// <summary>$A9:F094, attaches to the Sidehopper and begins the feeding pose.</summary>
     AttachToSidehopper = 0xf094,
+    /// <summary>$A9:F0E6, drains the Sidehopper while advancing its palette.</summary>
     DrainSidehopper = 0xf0e6,
+    /// <summary>$A9:F125, activates the dead Sidehopper corpse actor.</summary>
     ActivateSidehopperCorpse = 0xf125,
+    /// <summary>$A9:F138, rises away from the victim after feeding.</summary>
     RiseAfterFeeding = 0xf138,
+    /// <summary>$A9:F180, hovers near Samus before beginning pursuit.</summary>
     HoverNearSamus = 0xf180,
+    /// <summary>$A9:F1FA, chases Samus for the scripted drain.</summary>
     ChaseSamus = 0xf1fa,
+    /// <summary>$A9:F20E, installs the Samus-draining attachment state.</summary>
     BeginDrainingSamus = 0xf20e,
+    /// <summary>$A9:F21B, drains Samus while controlling her attached position.</summary>
     DrainSamus = 0xf21b,
+    /// <summary>$A9:F2A2, initializes the pause after draining Samus.</summary>
     BeginPostDrainPause = 0xf2a2,
+    /// <summary>$A9:F2AE, holds the completed drain pose.</summary>
     PostDrainPause = 0xf2ae,
+    /// <summary>$A9:F2C0, rises after releasing the drained Samus.</summary>
     RiseAfterDrainingSamus = 0xf2c0,
+    /// <summary>$A9:F2FB, flies left during the scripted departure.</summary>
     FlyLeft = 0xf2fb,
+    /// <summary>$A9:F324, flies right during the scripted departure.</summary>
     FlyRight = 0xf324,
+    /// <summary>$A9:F360, initializes the final room exit.</summary>
     BeginExit = 0xf360,
+    /// <summary>$A9:F36D, flies out of the encounter room.</summary>
     Exit = 0xf36d,
+    /// <summary>$A9:F3A3, holds Samus briefly before the scripted release.</summary>
     HoldSamusBeforeRelease = 0xf3a3,
+    /// <summary>$A9:F3BE, follows the released-Samus sequence to its handoff.</summary>
     ReleasedFollow = 0xf3be,
 }
 
@@ -47,8 +70,10 @@ public sealed class ShitroidEnemyState
 
     internal ShitroidEnemyState(RoomEnemySlot slot) => Slot = slot;
 
+    /// <summary>Gets the physical enemy slot that owns the projected common words.</summary>
     public RoomEnemySlot Slot { get; }
 
+    /// <summary>Gets the current bank-$A9 Shitroid AI function pointer.</summary>
     public ShitroidAiFunction Function
     {
         get => (ShitroidAiFunction)Slot.VariableA;
@@ -76,12 +101,14 @@ public sealed class ShitroidEnemyState
         internal set => Slot.VariableD = value;
     }
 
+    /// <summary>Gets the phase reload controlling Shitroid's palette-cycle cadence.</summary>
     public ushort PaletteDelay
     {
         get => Slot.VariableE;
         internal set => Slot.VariableE = value;
     }
 
+    /// <summary>Gets the current AI state's general-purpose countdown.</summary>
     public ushort StateTimer
     {
         get => Slot.VariableF;
@@ -106,15 +133,13 @@ public sealed class ShitroidEnemyState
     /// this value on the boss state makes that cross-slot side effect directly auditable.
     /// </summary>
     public ushort VictimActivationFlag { get; internal set; }
-
-    /// <summary>The independent 256-color target palette written during initialization.</summary>
-    public ReadOnlyMemory<ushort> TargetPalette => _targetPalette;
     internal Span<ushort> MutableTargetPalette => _targetPalette;
 }
 
 /// <summary>Retail Shitroid actor at $A9:EED1-$F99A.</summary>
 public sealed partial class RoomEnemySystem
 {
+    /// <summary>Bank-$A9 enemy-definition pointer identifying the retail Shitroid actor.</summary>
     public const ushort ShitroidDefinition = 0xeebf;
 
     private const int ShitroidWorkBufferAddress = 0x7e2000;
@@ -127,8 +152,6 @@ public sealed partial class RoomEnemySystem
     private ShitroidEnemyState? _shitroid;
     private ushort _shitroidCameraX;
     private ushort _shitroidCameraY;
-
-    public ShitroidEnemyState? Shitroid => _shitroid;
 
     /// <summary>Frame-local wall mutations requested by the current Shitroid state.</summary>
     public IReadOnlyList<ShitroidPlmRequest> ShitroidPlmRequests => _shitroidPlmRequests;
@@ -609,11 +632,16 @@ public sealed partial class RoomEnemySystem
         sharedProjectiles?.SetSharedCooldown(8);
         sharedProjectiles?.SetSharedBombCounter(5);
         samus.XSpeedDivisor = 2;
-        if (unchecked((short)(samus.Kinematics.YSpeed - 4)) >= 0)
+        // CMP #4 ($A9:F238) leaves carry = (Y speed >= 4, unsigned) through the clamp and
+        // the shake-table loads; $A9:F24D adds Samus's X with no CLC, so that carry is one
+        // extra pixel. BMI reads only the sign of the difference.
+        ushort ySpeed = samus.Kinematics.YSpeed;
+        int xCarry = ySpeed >= 4 ? 1 : 0;
+        if ((unchecked((ushort)(ySpeed - 4)) & 0x8000) == 0)
             samus.Kinematics.YSpeed = 2;
 
         int shakeIndex = (slot.FrameCounter & 6) >> 1;
-        slot.XPosition = unchecked((ushort)(samus.XPosition + ShitroidShakeX[shakeIndex]));
+        slot.XPosition = unchecked((ushort)(samus.XPosition + ShitroidShakeX[shakeIndex] + xCarry));
         slot.YPosition = unchecked((ushort)(samus.YPosition + ShitroidShakeY[shakeIndex] - 20));
 
         // `$A9:C560-$C57C` subtracts four without Varia and two with it. The native
@@ -675,54 +703,13 @@ public sealed partial class RoomEnemySystem
     {
         if ((uint)divisorTableIndex >= 16)
             throw new ArgumentOutOfRangeException(nameof(divisorTableIndex));
-        int divisor = 16 - divisorTableIndex;
-
-        int deltaX = unchecked((short)(slot.XPosition - targetX));
-        if (deltaX != 0)
-        {
-            int step = Math.Max(1, Math.Abs(deltaX) / divisor);
-            int velocity = unchecked((short)state.XVelocity);
-            if (deltaX > 0)
-            {
-                if (velocity >= 0)
-                {
-                    if (ShitroidIsOffScreen(slot))
-                        velocity -= offscreenReversalKick;
-                    velocity -= 8 + step;
-                }
-                velocity -= step;
-            }
-            else
-            {
-                if (velocity < 0)
-                {
-                    if (ShitroidIsOffScreen(slot))
-                        velocity += offscreenReversalKick;
-                    velocity += 8 + step;
-                }
-                velocity += step;
-            }
-            state.XVelocity = unchecked((ushort)Math.Clamp(velocity, -2048, 2048));
-        }
-
-        int deltaY = unchecked((short)(slot.YPosition - targetY));
-        if (deltaY == 0)
-            return;
-        int verticalStep = Math.Max(1, Math.Abs(deltaY) / divisor);
-        int verticalVelocity = unchecked((short)state.YVelocity);
-        if (deltaY > 0)
-        {
-            if (verticalVelocity >= 0)
-                verticalVelocity -= 8 + verticalStep;
-            verticalVelocity -= verticalStep;
-        }
-        else
-        {
-            if (verticalVelocity < 0)
-                verticalVelocity += 8 + verticalStep;
-            verticalVelocity += verticalStep;
-        }
-        state.YVelocity = unchecked((ushort)Math.Clamp(verticalVelocity, -1280, 1280));
+        // GradualAccelerationDivisorTable ($A9:F56A) holds $10 down to $01.
+        byte divisor = (byte)(16 - divisorTableIndex);
+        state.XVelocity = BabyMetroidGradualAcceleration.AccelerateHorizontally(
+            slot.XPosition, targetX, state.XVelocity, divisor, offscreenReversalKick,
+            () => ShitroidIsOffScreen(slot));
+        state.YVelocity = BabyMetroidGradualAcceleration.AccelerateVertically(
+            slot.YPosition, targetY, state.YVelocity, divisor);
     }
 
     private bool ShitroidIsOffScreen(RoomEnemySlot slot)

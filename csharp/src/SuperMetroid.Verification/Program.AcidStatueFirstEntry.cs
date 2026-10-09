@@ -17,8 +17,8 @@ internal static partial class Program
         const string output = "csharp/test-temp/issue-612-acid-entry";
         Directory.CreateDirectory(output);
 
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var runtime = new SuperMetroidRuntime(bus, playerInvincibilityEnabled: true);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var runtime = CreateRetailRuntimeFixture(bus, playerInvincibilityEnabled: true);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
@@ -69,10 +69,11 @@ internal static partial class Program
         int destinationFrames = 0;
         bool sawDestinationFade = false;
         Rgba32[]? lastDestinationFadePixels = null;
+        int lastDestinationFadeSurfaceRow = 0;
         for (int frame = 0; transition.IsActive && frame < 500; frame++)
         {
             DoorTransitionPhase phase = transition.Phase;
-            transition.Step(runtime, audio, 0);
+            transition.Step(runtime, audio, 0, SuperMetroid.Core.Runtime.LagFreeDoorLoaderProgress.Instance);
             ushort activeRoom = runtime.ActiveRoom!.Pointer;
             RoomLayer3FxRenderSnapshot? displayed = runtime.DisplayedRoomLayer3Fx;
             trace.WriteLine($"{frame},{phase},{activeRoom:X4},{runtime.System.HasEvent(EventNumber.LowerNorfairChozoLoweredAcid)},{runtime.RoomLayer3Fx.Type},{runtime.RoomLayer3Fx.CurrentYPosition:X4},{displayed?.Type},{displayed?.CurrentYPosition:X4}");
@@ -90,8 +91,9 @@ internal static partial class Program
                 AssertEqual(drainedAcidY, displayed.Value.CurrentYPosition,
                     "destination fade presents the event-restored acid height");
                 lastDestinationFadePixels = pixels;
+                lastDestinationFadeSurfaceRow = displayed.Value.WaterSurfaceScreenY;
             }
-            PngWriter.WriteRgba(
+            PngWriterTooling.WriteRgba(
                 Path.Combine(output, $"destination-{destinationFrames:D3}-{phase}.png"),
                 256,
                 224,
@@ -102,8 +104,14 @@ internal static partial class Program
         AssertTrue(!transition.IsActive, "Acid Statue room transition completes");
         AssertEqual(destinationRoom, runtime.ActiveRoom!.Pointer, "transition reaches the reported room");
         AssertTrue(sawDestinationFade, "transition captures the presented destination fade");
-        AssertEqual(new Rgba32(66, 0, 24), lastDestinationFadePixels![216 * 256 + 16],
-            "first-entry bottom edge contains the drained dark surface, not the bright high-acid flash");
+        // High acid ($00C8) would cover this whole screen. Just above the drained surface
+        // the room's dark background must show; just below it the drained acid is drawn.
+        AssertTrue(lastDestinationFadeSurfaceRow is > 8 and < 216, $"drained acid surface lies on the captured screen (row {lastDestinationFadeSurfaceRow})");
+        Rgba32 background = new(66, 0, 24);
+        AssertEqual(background, lastDestinationFadePixels![(lastDestinationFadeSurfaceRow - 8) * 256 + 16],
+            "first-entry fade shows the dark room above the drained surface, not the high-acid flash");
+        AssertTrue(lastDestinationFadePixels[(lastDestinationFadeSurfaceRow + 8) * 256 + 16] != background,
+            "first-entry fade draws the drained acid below its surface");
         ushort transitionEndY = runtime.RoomLayer3Fx.CurrentYPosition;
         for (int frame = 0; frame < 8; frame++)
         {
@@ -111,7 +119,7 @@ internal static partial class Program
             trace.WriteLine($"{500 + frame},Gameplay,{runtime.ActiveRoom!.Pointer:X4},{runtime.System.HasEvent(EventNumber.LowerNorfairChozoLoweredAcid)},{runtime.RoomLayer3Fx.Type},{runtime.RoomLayer3Fx.CurrentYPosition:X4},{runtime.DisplayedRoomLayer3Fx?.Type},{runtime.DisplayedRoomLayer3Fx?.CurrentYPosition:X4}");
             Rgba32[] pixels = SoftwareLayeredSnapshotRenderer.Render(
                 GameplayDisplayCapture.TryCaptureFrame(runtime)!);
-            PngWriter.WriteRgba(Path.Combine(output, $"gameplay-{frame:D3}.png"), 256, 224, pixels);
+            PngWriterTooling.WriteRgba(Path.Combine(output, $"gameplay-{frame:D3}.png"), 256, 224, pixels);
         }
         AssertEqual(drainedAcidY, runtime.RoomLayer3Fx.CurrentYPosition,
             $"completed Chozo event restores the drained acid height (transition ended at ${transitionEndY:X4})");

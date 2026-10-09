@@ -25,6 +25,9 @@ public sealed partial class SuperMetroidGame
     public SuperMetroidGameOptions ConfiguredOptions => gameOptions;
     private readonly bool renderGameplayFrames;
     private readonly SuperMetroidSaveRam saveRam;
+
+    /// <summary>Boot-time <see cref="Bank80SystemState.MainGameLoopCarry"/>; fixed for the session.</summary>
+    private readonly bool bootMainLoopCarry;
     private readonly CartridgeAudioState audio = new();
     private TitleSequenceState? title;
     private FileSelectMenuState? fileSelect;
@@ -40,15 +43,17 @@ public sealed partial class SuperMetroidGame
     private readonly SamusReserveAutoRecoveryState reserveRecovery = new();
     private readonly DoorTransitionState doorTransition = new();
     private Rgba32[] legacyPixels = CreateBlackFrame();
+    // Software raster of a captured display, reused by every read of the frame below.
+    [NonSerialized] private Rgba32[]? capturedDisplayRaster;
     private Rgba32[] lastPixels
     {
-        get => capturedDisplay is null ? legacyPixels : SoftwareFrameSnapshotRenderer.Render(capturedDisplay);
+        get => capturedDisplay is null ? legacyPixels : SoftwareFrameSnapshotRenderer.Render(capturedDisplay,
+            capturedDisplayRaster ??= new Rgba32[FrontendFrame.Width * FrontendFrame.Height]);
         set { legacyPixels = value; capturedDisplay = null; }
     }
     private int selectedSaveSlot;
     private bool loadingExistingSave;
     private SuperMetroidSaveSlot? spacetimeIntroRestartSlot;
-    private int postCeresLoadFramesRemaining = -1;
     private byte postCeresFadeBrightness;
     private int postCeresFadeCounter = 1;
     private bool gameplayFadeLeadsToCeresArrival;
@@ -64,6 +69,11 @@ public sealed partial class SuperMetroidGame
     private ulong? lastAudioRuntimeGameplayPublication;
     private ushort? lastAudioRoomStatePointer;
 
+    /// <summary>Creates a reset-state session, reading the selected SRAM slot and capturing the native boot carry before any dispatcher frame runs.</summary>
+    /// <param name="bus">Retained cartridge address space with <see cref="ISnesMutableMemory"/> support for WRAM and SRAM changes throughout the session.</param>
+    /// <param name="gameOptions">Retained host options, or <see langword="null"/> to use a new default options record.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="bus"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="bus"/> does not implement <see cref="ISnesMutableMemory"/>.</exception>
     public SuperMetroidGame(
         ISnesAddressSpace bus,
         SuperMetroidGameOptions? gameOptions = null)
@@ -90,6 +100,8 @@ public sealed partial class SuperMetroidGame
         this.renderGameplayFrames = renderGameplayFrames;
         saveRam = new SuperMetroidSaveRam(bus, mapPresentation);
         selectedSaveSlot = saveRam.ReadSelectedSlot();
+        // Construction is power-on: boot evaluates SRAM once before entering MainGameLoop.
+        bootMainLoopCarry = saveRam.DetermineBootMainLoopCarry();
     }
 
     /// <summary>
@@ -115,59 +127,6 @@ public sealed partial class SuperMetroidGame
     /// <summary>Wrapping frame counter corresponding to the game's 16-bit NMI counter.</summary>
     public ushort FrameNumber { get; private set; }
 
-    /// <summary>
-    /// Debugger-visible hit counter owned by the live intro actor, or zero outside that
-    /// sequence. Exposing the actor's real counter keeps capture assertions out of gameplay.
-    /// </summary>
-    public ushort IntroMotherBrainHitCount => intro?.MotherBrainHitCount ?? 0;
-
-    /// <summary>Live ordinary projectiles in the active intro flashback.</summary>
-    public ushort IntroActiveProjectileCount => intro?.ActiveFlashbackProjectileCount ?? 0;
-
-    /// <summary>Live fourth-hit cinematic explosion actors, or zero outside the intro.</summary>
-    public int IntroMotherBrainExplosionCount => intro?.ActiveMotherBrainExplosionCount ?? 0;
-
-    /// <summary>World X from the active SR388 intro demo, or zero before it is created.</summary>
-    public ushort IntroBabyDiscoverySamusX => intro?.BabyDiscoverySamusX ?? 0;
-
-    /// <summary>Live result of the SR388 egg actor's Samus-X proximity test.</summary>
-    public bool IntroBabyDiscoveryEggHatchingStarted =>
-        intro?.BabyDiscoveryEggHatchingStarted ?? false;
-
-    /// <summary>Live shell fragments from the SR388 egg's native particle burst.</summary>
-    public int IntroBabyDiscoveryEggParticleCount =>
-        intro?.ActiveBabyDiscoveryEggParticleCount ?? 0;
-
-    /// <summary>The bank-$8B Ceres-flight subphase while game state remains $1E.</summary>
-    public string IntroCeresFlightPhaseName => intro?.CeresFlightPhaseName ?? string.Empty;
-
-    /// <summary>World X owned by the live gameplay Samus, or zero before state $1F.</summary>
-    public ushort GameplaySamusX => runtime?.Samus?.XPosition ?? 0;
-
-    /// <summary>World Y owned by the live gameplay Samus, or zero before state $1F.</summary>
-    public ushort GameplaySamusY => runtime?.Samus?.YPosition ?? 0;
-
-    /// <summary>Live layer-1 camera Y, exposed for debugger watches and ROM smoke captures.</summary>
-    public ushort GameplayCameraY => runtime?.Camera?.YPosition ?? 0;
-
-    /// <summary>The BG1/M7 vertical-scroll mirror published from the gameplay camera.</summary>
-    public ushort GameplayBg1VerticalScroll => runtime?.BackgroundScroll.Bg1VerticalScroll ?? 0;
-
-    /// <summary>Ordinary tilemap uploads produced by the most recent gameplay scroll pass.</summary>
-    public int GameplayBackgroundUpdateCount => runtime?.LastBackgroundUpdateCount ?? 0;
-
-    /// <summary>Live ordinary beam/missile slots in the gameplay projectile owner.</summary>
-    public ushort GameplayProjectileCount => runtime?.Projectiles.ProjectileCounter ?? 0;
-
-    /// <summary>Most recent projectile slot allocated by the gameplay alpha handler.</summary>
-    public int? GameplayLastFiredProjectileSlot => runtime?.Projectiles.LastFrameResult.FiredSlot;
-
-    /// <summary>The live cartridge pose byte, or zero before the gameplay runtime exists.</summary>
-    public byte GameplaySamusPose => runtime?.Samus?.Pose ?? 0;
-
-    /// <summary>Whether the Ceres elevator has restored ordinary player movement.</summary>
-    public bool GameplayMovementEnabled => runtime?.GroundedSamusMovementEnabled ?? false;
-
     /// <summary>Current bank-$8F room header pointer, exposed for door-transition watches.</summary>
     public ushort? GameplayActiveRoomPointer => runtime?.ActiveRoom?.Pointer;
 
@@ -186,61 +145,11 @@ public sealed partial class SuperMetroidGame
     /// <summary>Current bank-$83 entry door pointer, exposed for door-transition watches.</summary>
     public ushort? GameplayActiveDoorPointer => runtime?.ActiveDoor?.Pointer;
 
-    /// <summary>
-    /// Read-only access point for friend verification assemblies that need to observe the
-    /// complete cartridge-owned room graph while sending input through <see cref="Step"/>.
-    /// Production hosts never use this reference, and route audits must not invoke runtime
-    /// mutators through it; its purpose is to avoid manufacturing hundreds of writable
-    /// frontend proxy properties merely for collision-aware controller planning.
-    /// </summary>
-    internal SuperMetroidRuntime? RuntimeForVerification => runtime;
+    /// <summary>Accepted NMIs taken while a door transition's music upload blocks the main loop.</summary>
+    public IDoorMusicUploadNmiSource DoorMusicUploadNmis { get; set; } = LagFreeDoorMusicUploadNmis.Instance;
 
-    /// <summary>
-    /// Exposes the cartridge coroutine phase only to the friend verification/debug hosts.
-    /// Production UI code continues to consume the coarser public game state.
-    /// </summary>
-    internal DoorTransitionPhase DoorTransitionPhaseForVerification => doorTransition.Phase;
-
-    /// <summary>Live equipped-item word, including Morph Ball and Bomb bits.</summary>
-    public ushort GameplayEquippedItems => runtime?.Samus?.EquippedItems ?? 0;
-
-    /// <summary>Live collected-item word displayed by the pause equipment screen.</summary>
-    public ushort GameplayCollectedItems => runtime?.Samus?.CollectedItems ?? 0;
-
-    /// <summary>Live energy restored from SRAM and consumed by gameplay damage.</summary>
-    public ushort GameplayHealth => runtime?.Samus?.Health ?? 0;
-
-    /// <summary>Saved maximum-energy word restored alongside current energy.</summary>
-    public ushort GameplayMaxHealth => runtime?.Samus?.MaxHealth ?? 0;
-
-    /// <summary>Saved gameplay minutes, exposed for frontend reload regression watches.</summary>
-    public ushort GameplayTimeMinutes => runtime?.GameTime.Minutes ?? 0;
-
-    /// <summary>Saved gameplay hours, exposed for frontend reload regression watches.</summary>
-    public ushort GameplayTimeHours => runtime?.GameTime.Hours ?? 0;
-
-    /// <summary>Saved gameplay seconds, exposed for frontend reload regression watches.</summary>
-    public ushort GameplayTimeSeconds => runtime?.GameTime.Seconds ?? 0;
-
-    /// <summary>Saved subsecond gameplay frame word.</summary>
-    public ushort GameplayTimeFrames => runtime?.GameTime.Frames ?? 0;
-
-    /// <summary>Queries one live area-boss mask without exposing writable system arrays.</summary>
-    public bool GameplayHasBossBits(AreaId areaIndex, BossBits bits) =>
-        runtime?.System.HasAnyBossBits(areaIndex, bits) ?? false;
-
-    /// <summary>Queries a restored explored-map cell through the native 64-by-32 layout.</summary>
-    public bool GameplayIsMapTileExplored(AreaId areaIndex, int mapX, int mapY) =>
-        runtime?.System.IsMapTileExplored(areaIndex, mapX, mapY) ?? false;
-
-    /// <summary>Current pause page: zero for map, one for equipment, or -1 outside pause.</summary>
-    public int PauseScreenMode => pauseMenu?.ScreenMode ?? -1;
-
-    /// <summary>Equipment selector category, matching the low byte of native word $0754.</summary>
-    public int PauseSelectedEquipmentCategory => pauseMenu?.SelectedCategory ?? -1;
-
-    /// <summary>Equipment selector item, matching the high byte of native word $0754.</summary>
-    public int PauseSelectedEquipmentItem => pauseMenu?.SelectedItem ?? -1;
+    /// <summary>How far the cartridge's door loader has progressed; see <see cref="IDoorLoaderProgressSource"/>.</summary>
+    public IDoorLoaderProgressSource DoorLoaderProgress { get; set; } = LagFreeDoorLoaderProgress.Instance;
 
     /// <summary>Runs one dispatcher frame and returns the PPU-visible result.</summary>
     public FrontendFrame Step(ushort controllerInput)
@@ -249,10 +158,33 @@ public sealed partial class SuperMetroidGame
         // audio. This also restores its meaning for legacy snapshots without adding
         // another serialized flag that could disagree with the coroutine phase.
         audio.DoorTransitionSoundsDisabled = GameState == SuperMetroidGameState.LoadingNextRoomB;
+        bool pauseInputEpilogue = GameState is SuperMetroidGameState.Pausing or
+            SuperMetroidGameState.PausedA or SuperMetroidGameState.PausedB or
+            SuperMetroidGameState.UnpausingA or SuperMetroidGameState.UnpausingB;
         bool messageWasActive = runtime?.MessageBox.IsActive == true;
+        bool doorAudioDispatch = GameState is SuperMetroidGameState.HitDoorBlock or
+            SuperMetroidGameState.LoadingNextRoomA or SuperMetroidGameState.LoadingNextRoomB;
+        DoorTransitionPhase startingDoorPhase = doorTransition.Phase;
+        // An update that resumes a dispatch after its NMI wait never reaches the main loop's
+        // music prologue ($88:84B9) or its sound handler ($82:89EF).
+        bool resumesNmiWait = NextUpdateResumesNmiWait;
+        // Music runs in the outer loop prologue; sound handlers run after its
+        // coroutine returns. An accepted IRQ/NMI alone runs neither handler.
+        bool doorMusicDispatch = doorAudioDispatch &&
+            (GameState != SuperMetroidGameState.LoadingNextRoomB ||
+             startingDoorPhase is not (DoorTransitionPhase.WaitForDoorOpeningScroll or DoorTransitionPhase.FinishDoorLoading));
+        IReadOnlyList<CartridgeAudioCommand> doorMusicCommands = doorMusicDispatch
+            ? audio.AdvanceMusicDispatch() : Array.Empty<CartridgeAudioCommand>();
+        // SendAPUData stalls this dispatch while door IRQs keep NMIs accepted; nothing between
+        // this update's own NMI and the upload reads the counters.
+        if (doorMusicCommands.Any(command => command.Kind == CartridgeAudioCommandKind.Upload))
+            runtime!.AcceptHardwareWaitNmis(DoorMusicUploadNmis.AcceptedNmisDuringUpload(audio.MusicDataIndex));
         var gameplayAudio = new GameplayAudioFramePublication(audio);
         FrameNumber++;
+        AdvanceMenuNmiFrameCounters();
         AdvanceMenuRandom();
+        if (runtime is not null)
+            runtime.DispatchGameState = (ushort)GameState;
         switch (GameState)
         {
             case SuperMetroidGameState.Reset:
@@ -439,17 +371,16 @@ public sealed partial class SuperMetroidGame
                 break;
 
             case SuperMetroidGameState.SetUpNewGame:
+                if (ResumesGameLoadingWait)
+                {
+                    StepGameLoadingWait(controllerInput);
+                    break;
+                }
+                // $82:8000 performs the whole load in one dispatch, then waits for NMIs.
                 bool usesCeresArrival = SetupSelectedGame();
-                if (usesCeresArrival)
-                {
-                    BeginGameplayFadeIn(leadsToCeresArrival: true);
-                    PublishBlack();
-                }
-                else
-                {
-                    GameState = SuperMetroidGameState.MainGameplay;
-                    PublishGameplay(runtime!);
-                }
+                BeginGameLoadingWaits(GameLoadingDefinitions.OrdinaryLoadWaits, usesCeresArrival
+                    ? GameLoadingCompletion.CeresArrivalFadeIn
+                    : GameLoadingCompletion.MainGameplay);
                 break;
 
             case SuperMetroidGameState.MadeItToCeresElevator:
@@ -458,17 +389,12 @@ public sealed partial class SuperMetroidGame
                     allowCeresElevatorDeparture: false,
                     queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
-                if (ceresDeparture.Phase == CeresDeparturePhase.HoldingOnElevator)
-                {
-                    if (ceresDeparture.StepHoldAfterGameplay())
-                        GameState = SuperMetroidGameState.BlackoutFromCeres;
-                }
-                else if (runtime.GroundedSamusMovementEnabled)
-                {
-                    // The bank-$86 elevator objects restore Samus's ordinary frame
-                    // handler only after the native 60-frame wait and 72-pixel descent.
-                    GameState = SuperMetroidGameState.MainGameplay;
-                }
+                // State $20 is only the departure hold. The arrival descent runs in
+                // ordinary state eight while the bank-$86 elevator objects lock Samus.
+                if (ceresDeparture.Phase != CeresDeparturePhase.HoldingOnElevator)
+                    throw new InvalidOperationException("State $20 requires the Ceres departure hold.");
+                if (ceresDeparture.StepHoldAfterGameplay())
+                    GameState = SuperMetroidGameState.BlackoutFromCeres;
                 break;
 
             case SuperMetroidGameState.MainGameplay:
@@ -497,20 +423,19 @@ public sealed partial class SuperMetroidGame
                 }
                 else if (runtime.Enemies.LastGunshipEvent == GunshipFrameEvent.EscapeTakeoffCompleted)
                 {
-                    // Gunship function $A2:AD0E writes game state $26 only after the top
-                    // hull has crossed Y=$0100. State eight has already completed on this
-                    // publication frame; the following call owns the gameplay fade.
-                    endingFadeBrightness = 15;
-                    endingFadeCounter = 0;
-                    runtime.GameplayTimeFrozen = true;
-                    GameState = SuperMetroidGameState.SamusEscapesFromZebes;
+                    BeginZebesEscapeFade();
                 }
-                else if ((mapStationMessageOwnedFrame && !runtime.MessageBox.IsActive) ||
-                    CanEnterPause(messageBoxOwnedFrame, samusInputLockedAtFrameStart))
+                else if (mapStationMessageOwnedFrame && !runtime.MessageBox.IsActive)
                 {
                     // Bank $85's message-close return explicitly selects state $0C
                     // for map acquisition, independently of Start or station input lock.
                     // Keep this separate from admission of a manual pause request.
+                    BeginMapStationPauseFade();
+                    pauseMenu = null;
+                    GameState = SuperMetroidGameState.PausingDarkening;
+                }
+                else if (CanEnterPause(messageBoxOwnedFrame, samusInputLockedAtFrameStart))
+                {
                     // Samus_PauseCheck at `$90:EA45` executes during the already-completed
                     // state-eight frame. It initializes both fade counters and publishes
                     // state $0C; the following dispatcher call consumes the first delay.
@@ -740,7 +665,7 @@ public sealed partial class SuperMetroidGame
                 {
                     // $82:8CEA increments the state written by gameplay, including a
                     // door hit on this final fade frame ($09 becomes $0A).
-                    pauseFadeCounter = 0;
+                    ClearScreenFadeTiming();
                     GameState++;
                 }
                 break;
@@ -779,7 +704,7 @@ public sealed partial class SuperMetroidGame
             case SuperMetroidGameState.PausedA:
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
                 AdvancePauseFade(brightening: true);
-                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8);
+                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8, advancePalette: false);
                 PublishMenu(pauseMenu!);
                 ApplyDisplayBrightness(pauseBrightness);
                 if (pauseBrightness == PauseFadeTiming.FullyLit)
@@ -814,7 +739,7 @@ public sealed partial class SuperMetroidGame
             case SuperMetroidGameState.UnpausingA:
                 runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
                 pauseMenu!.SynchronizeAcceptedHud(runtime.Vram);
-                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8, fadingOut: true);
+                pauseMenu!.AdvanceAnimations(runtime.NmiFrameCounter8, fadingOut: true, advancePalette: false);
                 PublishMenu(pauseMenu!);
                 AdvancePauseFade(brightening: false);
                 ApplyDisplayBrightness(pauseBrightness);
@@ -863,7 +788,7 @@ public sealed partial class SuperMetroidGame
                 if (pauseBrightness == PauseFadeTiming.FullyLit)
                 {
                     // $82:93BB explicitly restores state eight on the terminal frame.
-                    pauseFadeCounter = 0;
+                    ClearScreenFadeTiming();
                     GameState = SuperMetroidGameState.MainGameplay;
                 }
                 break;
@@ -885,6 +810,11 @@ public sealed partial class SuperMetroidGame
                     SaveRamChanged?.Invoke();
                     runtime.Enemies.CeresStatus = 0;
                     runtime.EscapeTimer.Clear();
+                    // $82:83F3-$840B: stop music and silence all three sound libraries.
+                    audio.QueueMusicDelayed8(MusicCommand.Stop);
+                    audio.QueueSound(SoundEffectLibrary1Sounds.CancelAll, maximumQueued: 15);
+                    audio.QueueSound(SoundEffectLibrary2Sounds.CancelAll, maximumQueued: 15);
+                    audio.QueueSound(SoundEffectLibrary3Sounds.CancelAll, maximumQueued: 15);
                     ceresDestruction = new CeresDestructionCinematicState(
                         bus, audio, mapPresentation?.PowerBombFixedColors,
                         introCinematicArt, mapPresentation?.RoomPaletteFx);
@@ -894,6 +824,9 @@ public sealed partial class SuperMetroidGame
                 break;
 
             case SuperMetroidGameState.CeresGoesBoom:
+                // Each update begins with an accepted NMI. A gameplay owner kept from Ceres
+                // counts $05B5/$05B6 and latches input; without one the frontend counted it.
+                runtime?.RunNmi(controllerInput, mainLoopRequestedNmi: true);
                 ceresDestruction ??= new CeresDestructionCinematicState(
                     bus, audio, mapPresentation?.PowerBombFixedColors,
                     introCinematicArt, mapPresentation?.RoomPaletteFx);
@@ -904,24 +837,22 @@ public sealed partial class SuperMetroidGame
                     // CADF forces blank and publishes state six. The loader's special
                     // `$22` branch—not cinematic code—selects area zero/station eighteen.
                     GameState = SuperMetroidGameState.LoadingGameData;
-                    postCeresLoadFramesRemaining = -1;
                     PublishBlack();
                 }
                 break;
 
             case SuperMetroidGameState.LoadingGameData:
-                if (postCeresLoadFramesRemaining < 0)
+                if (ResumesGameLoadingWait)
                 {
-                    runtime!.InitializePostCeresZebesRoom();
-                    // `$82:80FB` performs fifteen enemy-tile transfer/NMI waits for this
-                    // branch, versus six for an ordinary saved-game load.
-                    postCeresLoadFramesRemaining = 15;
+                    StepGameLoadingWait(controllerInput);
+                    break;
                 }
-                else if (--postCeresLoadFramesRemaining <= 0)
-                {
-                    BeginGameplayFadeIn(leadsToCeresArrival: false);
-                }
-                PublishBlack();
+                // The `$22` Zebes-landing branch of $82:8000, followed by its NMI waits. The
+                // dispatch's own accepted NMI counts in the gameplay owner kept from Ceres.
+                runtime!.RunNmi(controllerInput, mainLoopRequestedNmi: true);
+                runtime.InitializePostCeresZebesRoom();
+                BeginGameLoadingWaits(GameLoadingDefinitions.ZebesLandingLoadWaits,
+                    GameLoadingCompletion.GameplayFadeIn);
                 break;
 
             case SuperMetroidGameState.MainGameplayFadeIn:
@@ -937,21 +868,35 @@ public sealed partial class SuperMetroidGame
                         postCeresFadeBrightness + 1);
                     if (postCeresFadeBrightness == 15)
                     {
-                        GameState = gameplayFadeLeadsToCeresArrival
-                            ? SuperMetroidGameState.MadeItToCeresElevator
-                            : SuperMetroidGameState.MainGameplay;
+                        // $82:8106 always selects state seven, which then enters state
+                        // eight; the Ceres arrival is ordinary gameplay with Samus locked.
+                        GameState = SuperMetroidGameState.MainGameplay;
                         gameplayFadeLeadsToCeresArrival = false;
+                        ClearScreenFadeTiming();
                     }
                 }
                 break;
 
             case SuperMetroidGameState.HitDoorBlock:
             case SuperMetroidGameState.LoadingNextRoomA:
-                // A non-elevator type-$9 door enters `$82:E17D`, which immediately advances
-                // through state $0A into the state-$0B transition coroutine. Before that
-                // transition, $84:8250 calls Samus code $1D and queues library-two $71 so
-                // movement/charge loops terminate rather than leaking into the next room.
-                SamusState doorSamus = runtime!.Samus
+                if (GameState == SuperMetroidGameState.HitDoorBlock &&
+                    !StepHitDoorBlockFunction(controllerInput))
+                    break;
+                // State $0A ($82:E1B7) follows in the same dispatch and publishes state $0B.
+                // MainGameLoop's HDMA pass ($88:84B9) runs before this state handler. A rising
+                // liquid's rumble or ambient sound it requests is admitted ahead of the cancels.
+                runtime!.RunDoorSoundWaitPrologue(controllerInput);
+                PublishDoorEntryRoomFxSounds(runtime);
+                // $82:E1BB sets the door/enemy pause flags, then $82:E1CA-E1D6 run the source
+                // enemy/draw owners while sounds are still admitted, so an enemy instruction's
+                // sound on this frame is queued before the door's cancels.
+                doorTransition.Begin(runtime);
+                runtime.DrawDoorTransitionActors(runEnemyProjectiles: false);
+                CollectDoorSoundWaitAudioRequests(runtime);
+                // $82:E26B calls $84:8250, which runs Samus code $1D, then $82:E272 queues
+                // library-two $71 so movement/charge loops terminate rather than leaking
+                // into the next room.
+                SamusState doorSamus = runtime.Samus
                     ?? throw new InvalidOperationException("Door transition requires live Samus state.");
                 SamusMovementType doorMovementType = doorSamus.ReadMovementType(bus);
                 if (doorMovementType is
@@ -967,7 +912,6 @@ public sealed partial class SuperMetroidGame
                 audio.QueueSound(SoundEffectLibrary2Sounds.CancelAll, maximumQueued: 15);
                 // $82:E279 follows both entry cancellation commands, not precedes them.
                 audio.DoorTransitionSoundsDisabled = true;
-                doorTransition.Begin(runtime);
                 // State $09 calls state $0A synchronously for ordinary doors; state $0A
                 // publishes state $0B before returning. Consequently neither intermediate
                 // numeric value owns a separately displayed frame.
@@ -975,7 +919,7 @@ public sealed partial class SuperMetroidGame
                 break;
 
             case SuperMetroidGameState.LoadingNextRoomB:
-                doorTransition.Step(runtime!, audio, controllerInput,
+                doorTransition.Step(runtime!, audio, controllerInput, DoorLoaderProgress,
                     queueEchoSound: () => gameplayAudio.QueueEcho(runtime!),
                     publishSoundWaitAudio: () => CollectDoorSoundWaitAudioRequests(runtime!));
                 PublishGameplay(runtime!);
@@ -998,9 +942,11 @@ public sealed partial class SuperMetroidGame
                 runtime!.StepFrame(controllerInput, advanceGameTime: false,
                     queueEchoSound: () => gameplayAudio.QueueEcho(runtime), checkLowHealth: () => gameplayAudio.CheckLowHealth(runtime));
                 PublishGameplay(runtime);
+                // HandleFadingOut ($80:8924) reloads the counter from ScreenFadeDelay, which
+                // $A2:AD26 zeroed, so the brightness falls one step on every call.
                 if (endingFadeCounter-- <= 0)
                 {
-                    endingFadeCounter = 1;
+                    endingFadeCounter = 0;
                     endingFadeBrightness = (byte)Math.Max(0, endingFadeBrightness - 1);
                 }
                 ApplyDisplayBrightness(endingFadeBrightness);
@@ -1082,15 +1028,45 @@ public sealed partial class SuperMetroidGame
         // entry and must not inject a new command merely because the host resumed.
         if (!messageWasActive && runtime?.MessageBox.IsActive == true)
             audio.QueueCancelSoundEffects();
-        lastAudioCommands = audio.AdvanceFrame(bus, audioAcknowledgements);
+        bool musicHandler = !doorAudioDispatch && !resumesNmiWait;
+        int soundHandlers = !resumesNmiWait && (!doorAudioDispatch ||
+            startingDoorPhase is not (DoorTransitionPhase.LoadMoreThingsAndOpenDoor or DoorTransitionPhase.WaitForDoorOpeningScroll))
+            ? 1 : 0;
+        if (messageWasActive)
+        {
+            // A message-box lag frame runs exactly the routine's own audio calls.
+            MessageBoxFrameAudio boxAudio = runtime!.MessageBox.LastFrameAudio;
+            musicHandler = boxAudio.MusicHandlerCalls != 0;
+            soundHandlers = boxAudio.SoundHandlerCalls;
+        }
+        else if (runtime?.MessageBox.IsActive == true)
+        {
+            // The opening dispatch's HandleSounds runs only once the routine returns.
+            soundHandlers = 0;
+        }
+        IReadOnlyList<CartridgeAudioCommand> trailingAudioCommands = audio.AdvanceFrame(
+            bus, audioAcknowledgements,
+            advanceMusicQueue: musicHandler,
+            soundEffectHandlerCalls: soundHandlers);
+        lastAudioCommands = doorMusicCommands.Count == 0 ? trailingAudioCommands
+            : [.. doorMusicCommands, .. trailingAudioCommands];
+        // $82:8AB0 runs after the pause dispatcher returns, even though Samus's
+        // draw-time epilogue did not run. Preserve its held-only publication;
+        // updating the press edge or auto-jump timer here would invent gameplay.
+        if (pauseInputEpilogue)
+            runtime!.Samus!.PublishMainLoopHeldInput(runtime.Controller1.Current);
         return CurrentFrame;
     }
 
-    /// <summary>Last completed frame, useful for repainting without advancing emulation.</summary>
     /// <summary>Reads frontend status and audio commands without materializing a retained display.</summary>
     public FrontendFrame CurrentFrameMetadata =>
         new(GameState, PhaseName, FrameNumber, Array.Empty<Rgba32>(), lastAudioCommands);
 
+    /// <summary>Reads the current status, last audio commands, and display without advancing the dispatcher.</summary>
+    /// <remarks>
+    /// Pixels are the producer's reusable 256-by-224 buffer, not a copy; a host retaining them across another frame must copy them.
+    /// When a display capture already owns the current image, the pixel array is empty and the host presents that capture instead.
+    /// </remarks>
     public FrontendFrame CurrentFrame =>
         new(GameState, PhaseName, FrameNumber,
             captureIdentity is not null && capturedDisplay is not null ? Array.Empty<Rgba32>() : lastPixels,
@@ -1122,6 +1098,10 @@ public sealed partial class SuperMetroidGame
                 audio.QueueRoomMusic(roomState.MusicDataIndex, roomState.MusicTrackIndex);
             lastAudioRoomStatePointer = roomState.Pointer;
         }
+        // Enemy initialization follows the room's music-data queueing in native loading.
+        if (runtime is not null)
+            foreach (MusicCommand command in runtime.Enemies.ConsumeInitializationMusicDelayed8())
+                audio.QueueMusicDelayed8(command);
 
         // The message-box selector is an NMI-only owner, not part of the gameplay
         // publication generation below. It has explicit consume semantics so its one-shot
@@ -1231,6 +1211,16 @@ public sealed partial class SuperMetroidGame
             audio.QueueMusicDelayed(request.Command, request.Delay);
     }
 
+    /// <summary>Queues the entry frame's HDMA-pass room-FX sounds while sounds are still enabled.</summary>
+    private void PublishDoorEntryRoomFxSounds(SuperMetroidRuntime source)
+    {
+        if (source.IsAttractDemo)
+            return;
+        foreach (var request in source.RoomLayer3Fx.SoundRequests)
+            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
+                soundSuppressed: request.SoundSuppressed);
+    }
+
     private void CollectDoorSoundWaitAudioRequests(SuperMetroidRuntime source)
     {
         // This coroutine completes no ordinary gameplay publication. Only the
@@ -1267,7 +1257,7 @@ public sealed partial class SuperMetroidGame
         SuperMetroidGameState.CeresGoesBoom =>
             $"Ceres destruction: {ceresDestruction?.Phase}",
         SuperMetroidGameState.LoadingGameData =>
-            $"Loading Landing Site ({Math.Max(0, postCeresLoadFramesRemaining)} transfers)",
+            $"Loading Landing Site ({gameLoadingWaitsRemaining} NMI waits)",
         SuperMetroidGameState.MainGameplayFadeIn =>
             gameplayFadeLeadsToCeresArrival
                 ? $"Ceres elevator fade-in (brightness {postCeresFadeBrightness})"
@@ -1319,6 +1309,19 @@ public sealed partial class SuperMetroidGame
     /// Ports the state-publication half of <c>HandleSamusOutOfHealthAndGameTile</c>. Runtime
     /// state eight has already completed its room-main and clock work when this is called.
     /// </summary>
+    /// <summary>
+    /// Gunship function $A2:AD0E writes game state $26 only after the top hull has crossed
+    /// Y=$0100, zeroing ScreenFadeDelay/Counter. It does not freeze time: state $26 keeps
+    /// running full gameplay, so Samus and the RNG advance behind the fade. State eight has
+    /// already completed on this publication frame; the following call owns the fade.
+    /// </summary>
+    private void BeginZebesEscapeFade()
+    {
+        endingFadeBrightness = 15;
+        endingFadeCounter = 0;
+        GameState = SuperMetroidGameState.SamusEscapesFromZebes;
+    }
+
     private bool RouteOutOfHealth()
     {
         if (runtime?.Samus is not SamusState samus || unchecked((short)samus.Health) > 0)
@@ -1352,7 +1355,7 @@ public sealed partial class SuperMetroidGame
         // `$82:DCA3-$DCB3` restores only palette-buffer colors $C0-$CF into the otherwise
         // black target. Suitless row $F0 and all room/OBJ rows therefore fade away.
         current.Slice(0xc0, 0x10).CopyTo(target.AsSpan(0xc0, 0x10));
-        deathPaletteFade = new CartridgePaletteTransition(target, denominator: 6);
+        deathPaletteFade = new CartridgePaletteTransition(target, denominator: 6, runtime.Enemies.GradualColorChange);
     }
 
     /// <summary>
@@ -1373,6 +1376,8 @@ public sealed partial class SuperMetroidGame
     private void CreateGameplayRuntime(bool forAttractDemo = false)
     {
         ushort incomingRandom = FrontendRandomOwner.RandomNumber;
+        if (runtime is not null)
+            RetainRuntimeNmiFrameCounters();
         runtime = new SuperMetroidRuntime(
             bus,
             playerInvincibilityEnabled: !forAttractDemo && gameOptions.Invincibility,
@@ -1385,6 +1390,8 @@ public sealed partial class SuperMetroidGame
         // Runtime allocation is a managed ownership change, not Vector_RESET.
         // Publish before room initialization so random-consuming enemies see it too.
         runtime.System.SetRandomNumber(incomingRandom);
+        runtime.System.MainGameLoopCarry = bootMainLoopCarry;
+        PublishMenuNmiFrameCounters();
         runtime.MapPresentation = mapPresentation;
         runtime.StandardObjectArt = standardObjectArt;
         runtime.SamusBodyArt = samusBodyArt;
@@ -1452,7 +1459,7 @@ public sealed partial class SuperMetroidGame
         // owner. Construct its ordinary HUD now so the cinematic's later room
         // handoff retains initialized HUD state and standard graphics transfers.
         InitializeSelectedGameHud(slot);
-        runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
+        runtime.PublishForcedBlankTransfers();
         ApplySelectedGameOptions();
         ceresDestruction = new CeresDestructionCinematicState(
             bus, audio, mapPresentation?.PowerBombFixedColors,
@@ -1513,7 +1520,7 @@ public sealed partial class SuperMetroidGame
                 SelectedItem: 0,
                 ReserveHealth: restartSlot.ReserveEnergy,
                 ReserveMode: restartSlot.ReserveMode));
-            runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
+            runtime.PublishForcedBlankTransfers();
             runtime.InitializeStartingCeresRoom();
             runtime.InitializeCeresStartSamus();
             SamusState restartedSamus = runtime.Samus
@@ -1538,7 +1545,7 @@ public sealed partial class SuperMetroidGame
             InitializeSelectedGameHud(slot);
             runtime.GameTime.Load(slot.GameTimeFrames, slot.GameTimeSeconds,
                 slot.GameTimeMinutes, slot.GameTimeHours);
-            runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
+            runtime.PublishForcedBlankTransfers();
 
             // Preserve the already-translated Ceres elevator entrance for its checkpoint.
             // Every other station uses the general cartridge-backed loader below.
@@ -1588,7 +1595,7 @@ public sealed partial class SuperMetroidGame
         // same cartridge-backed sequence used by the room diagnostic; there is no host
         // terrain image, hand-placed Samus, or alternate playable-only initialization.
         runtime!.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.RunNmi(controller1Input: 0, mainLoopRequestedNmi: true);
+        runtime.PublishForcedBlankTransfers();
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
         // CinematicFunction_Intro_Func73 at `$8B:C100` publishes area six/station zero

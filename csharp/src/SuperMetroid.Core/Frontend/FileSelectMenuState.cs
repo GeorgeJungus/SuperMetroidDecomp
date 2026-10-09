@@ -20,6 +20,11 @@ namespace SuperMetroid.Core.Frontend;
 /// </remarks>
 public sealed partial class FileSelectMenuState
 {
+    // OBJ layer reused across renders; the span overload clears it first. Never saved state.
+    [NonSerialized] private Rgba32[]? objectLayerScratch;
+    // Final frame, reused by every render: a returned frame is valid until this scene renders again.
+    [NonSerialized] private Rgba32[]? frameBuffer;
+
     private readonly ISnesAddressSpace bus;
     private readonly CartridgeAudioState? audio;
     private readonly SuperMetroidSaveRam saveRam;
@@ -33,7 +38,9 @@ public sealed partial class FileSelectMenuState
     private int missileAnimationFrame;
     private int helmetAnimationTimer;
     private int helmetAnimationFrame;
+    /// <summary>$51 INIDISP byte: forced-blank bit plus brightness nibble.</summary>
     private int brightness;
+    private readonly ScreenFade screenFade = new();
     private string currentPresentationPage = FileSelectPresentationDefinitions.MainEmptyPage;
 
     /// <summary>Performs menu indices zero through two, including every native ROM transfer.</summary>
@@ -57,10 +64,10 @@ public sealed partial class FileSelectMenuState
         BuildSaveTilemap();
         ppu.Vram.ExecuteWordTransfer(bg1Tilemap, MenuPpuState.Bg1TilemapWord, 1);
 
-        // Menu index two turns the screen on and index three fades to brightness fifteen.
-        // Begin at zero so the first frames remain observable instead of appearing instantly.
-        Phase = FileSelectPhase.FadeIn;
-        brightness = 0;
+        // Host-side loading above is atomic, but the native dispatches are not: indices
+        // zero and two each wait for an NMI inside their dispatch before returning.
+        Phase = FileSelectPhase.EnterBlankScreen;
+        brightness = ScreenFade.ForcedBlank;
     }
 
     /// <summary>Native main-menu selection: slots A-C, Copy, Clear, or Exit.</summary>
@@ -69,7 +76,7 @@ public sealed partial class FileSelectMenuState
     /// <summary>Current translated native menu phase.</summary>
     public FileSelectPhase Phase { get; private set; }
 
-    /// <summary>True once a fresh slot finishes its helmet turn and fade-out.</summary>
+    /// <summary>True once a selected slot, empty or occupied, finishes its helmet turn and fade-out, requesting the game-options screen.</summary>
     public bool NewGameRequested { get; private set; }
 
     /// <summary>Selected physical SRAM slot, restricted to A-C once a game is requested.</summary>
@@ -86,17 +93,14 @@ public sealed partial class FileSelectMenuState
     public bool SaveRamChangedThisFrame { get; private set; }
 
     /// <summary>Current INIDISP brightness nibble.</summary>
-    public byte Brightness => (byte)brightness;
+    public byte Brightness => ScreenFade.Displayed(brightness);
 
     /// <summary>
-    /// Read-only access for cartridge-layout verification. Gameplay code uploads this same
-    /// buffer to BG1; exposing a span avoids adding a second, test-only tilemap builder.
+    /// True when the next update resumes a native dispatch after its internal NMI wait
+    /// rather than entering a new main-loop dispatch, so the main loop's RNG call is absent.
     /// </summary>
-    internal ReadOnlySpan<ushort> BackgroundTilemap => bg1Tilemap;
-
-    /// <summary>Selected helmet frame retained through the fade into loading/options.</summary>
-    internal int SelectedHelmetFrame => helmetAnimationFrame;
-
+    internal bool ResumesAfterNmiWait => Phase is
+        FileSelectPhase.EnterBlankScreenAfterNmi or FileSelectPhase.InitializeMainAfterNmi;
     /// <summary>Advances one native menu frame from a raw SNES controller word.</summary>
     public void Step(ushort controllerInput)
     {
@@ -104,12 +108,43 @@ public sealed partial class FileSelectMenuState
         controller.Latch(controllerInput);
         SnesButton pressed = controller.NewlyPressedButtons;
 
-        StepMissileAnimation();
+        if (!IsEntryPhase)
+            StepMissileAnimation();
         switch (Phase)
         {
+            case FileSelectPhase.EnterBlankScreen:
+                // $81:944E: finish any fade-out, then SetForceBlankAndWaitForNMI.
+                screenFade.FadeOut(ref brightness);
+                if ((brightness & ScreenFade.FullyLit) != 0)
+                    break;
+                brightness = ScreenFade.ForcedBlank;
+                Phase = FileSelectPhase.EnterBlankScreenAfterNmi;
+                break;
+
+            case FileSelectPhase.EnterBlankScreenAfterNmi:
+                Phase = FileSelectPhase.LoadBackground;
+                break;
+
+            case FileSelectPhase.LoadBackground:
+                // $81:9E93 queues the Zebes/stars BG2 tilemap.
+                Phase = FileSelectPhase.InitializeMain;
+                break;
+
+            case FileSelectPhase.InitializeMain:
+                // $81:9ED6 sets both fade words to one, then ClearForceBlankAndWaitForNMI.
+                screenFade.SetTiming(1, 1);
+                brightness &= ~ScreenFade.ForcedBlank;
+                Phase = FileSelectPhase.InitializeMainAfterNmi;
+                break;
+
+            case FileSelectPhase.InitializeMainAfterNmi:
+                Phase = FileSelectPhase.FadeIn;
+                break;
+
             case FileSelectPhase.FadeIn:
-                brightness = Math.Min(15, brightness + 1);
-                if (brightness == 15)
+                // $81:A058 index three.
+                screenFade.FadeIn(ref brightness);
+                if (brightness == ScreenFade.FullyLit)
                     Phase = FileSelectPhase.Main;
                 break;
 
@@ -134,27 +169,23 @@ public sealed partial class FileSelectMenuState
                 break;
 
             case FileSelectPhase.TurnSelectedHelmet:
-                if (--helmetAnimationTimer <= 0)
-                {
-                    helmetAnimationTimer = mapPresentation?.FileSelect.HelmetFrameDuration ?? FileSelectHelmetAnimation.FrameDuration;
-                    helmetAnimationFrame++;
-                    if (helmetAnimationFrame >= FileSelectHelmetAnimation.FrameCount - 1)
-                        Phase = FileSelectPhase.FadeOutToOptions;
-                }
-                // The native routine also permits Start/A to end the turn early.
-                if ((pressed & (SnesButton.Start | SnesButton.A)) != 0)
+                StepSelectedHelmet();
+                // $81:9D91: Start/A ends the turn early; otherwise it ends once the
+                // final frame has also used up its own timer, which then reads zero.
+                if ((pressed & (SnesButton.Start | SnesButton.A)) != 0 ||
+                    (helmetAnimationFrame == FileSelectHelmetAnimation.FrameCount - 1 && helmetAnimationTimer == 0))
                     Phase = FileSelectPhase.FadeOutToOptions;
                 break;
 
             case FileSelectPhase.FadeOutToOptions:
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
+                screenFade.FadeOut(ref brightness);
+                if (ScreenFade.IsForcedBlank(brightness))
                     NewGameRequested = true;
                 break;
 
             case FileSelectPhase.FadeOutToTitle:
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
+                screenFade.FadeOut(ref brightness);
+                if (ScreenFade.IsForcedBlank(brightness))
                     TitleRequested = true;
                 break;
         }
@@ -163,16 +194,17 @@ public sealed partial class FileSelectMenuState
     /// <summary>Composes the menu's BG2, BG1, and OBJ main-screen layers.</summary>
     public Rgba32[] Render()
     {
-        Rgba32[] background = SnesLayerCompositor.CreateBackdrop(ppu.Cgram, 256 * 224);
-        Rgba32[] backgroundLayer = SnesBgTilemapRenderer.Render4BppViewport(
+        Rgba32[] background = SnesLayerCompositor.CreateBackdrop(ppu.Cgram, 256 * 224, frameBuffer ??= new Rgba32[256 * 224]);
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            background,
             ppu.Vram, ppu.Cgram, MenuPpuState.Bg2TilemapWord, 0, 0, 0, 256, 224, 32, 32);
-        Rgba32[] foreground = SnesBgTilemapRenderer.Render4BppViewport(
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            background,
             ppu.Vram, ppu.Cgram, MenuPpuState.Bg1TilemapWord, 0, 0, 0, 256, 224, 32, 32);
-        SnesLayerCompositor.Composite(background, backgroundLayer);
-        SnesLayerCompositor.Composite(background, foreground);
 
         PrepareRenderOam();
-        Rgba32[] objects = SnesObjRenderer.Render(oam, ppu.Vram, ppu.Cgram, obsel: MenuRenderDefinitions.ObjectSelection);
+        Rgba32[] objects = objectLayerScratch ??= new Rgba32[SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels];
+        SnesObjRenderer.Render(objects, oam, ppu.Vram, ppu.Cgram, obsel: MenuRenderDefinitions.ObjectSelection);
         SnesLayerCompositor.Composite(background, objects);
         ApplyBrightness(background);
         return background;
@@ -182,7 +214,7 @@ public sealed partial class FileSelectMenuState
     public LayeredRenderSnapshot CaptureRenderSnapshot()
     {
         PrepareRenderOam();
-        return MenuRenderSnapshotCapture.Capture(ppu, oam, 0, checked((byte)brightness));
+        return MenuRenderSnapshotCapture.Capture(ppu, oam, 0, Brightness);
     }
 
     private void PrepareRenderOam()
@@ -357,6 +389,24 @@ public sealed partial class FileSelectMenuState
             "File-select sprites require installed menu presentation assets.");
     }
 
+    /// <summary>
+    /// $81:9DE4 timer step for the selected helmet: each frame lasts the reload duration,
+    /// and advancing past the last frame stops the timer at zero on that frame instead.
+    /// </summary>
+    private void StepSelectedHelmet()
+    {
+        if (helmetAnimationTimer == 0 || --helmetAnimationTimer != 0)
+            return;
+        helmetAnimationTimer = mapPresentation?.FileSelect.HelmetFrameDuration ?? FileSelectHelmetAnimation.FrameDuration;
+        int next = helmetAnimationFrame + 1;
+        if (next >= FileSelectHelmetAnimation.FrameCount)
+        {
+            helmetAnimationTimer = 0;
+            next = FileSelectHelmetAnimation.FrameCount - 1;
+        }
+        helmetAnimationFrame = next;
+    }
+
     private void StepMissileAnimation()
     {
         if (--missileAnimationTimer != 0)
@@ -367,39 +417,66 @@ public sealed partial class FileSelectMenuState
 
     private void ApplyBrightness(Span<Rgba32> pixels)
     {
+        int displayed = Brightness;
         for (int pixel = 0; pixel < pixels.Length; pixel++)
         {
             Rgba32 color = pixels[pixel];
-            pixels[pixel] = brightness switch
+            pixels[pixel] = displayed switch
             {
                 >= 15 => color,
                 <= 0 => new Rgba32(0, 0, 0, color.A),
                 _ => new Rgba32(
-                    (byte)(color.R * brightness / 15),
-                    (byte)(color.G * brightness / 15),
-                    (byte)(color.B * brightness / 15),
+                    (byte)(color.R * displayed / 15),
+                    (byte)(color.G * displayed / 15),
+                    (byte)(color.B * displayed / 15),
                     color.A),
             };
         }
     }
 }
 
-/// <summary>Debugger-facing names for native file-select menu indices 3, 4, 31-33.</summary>
+/// <summary>Debugger-facing file-select phases, including combined native data-management steps and explicit NMI-wait continuations; enum ordinals are not native menu indices.</summary>
 public enum FileSelectPhase
 {
+    /// <summary>$81:A058, native index $03: brighten the initialized main screen until its brightness reaches 15.</summary>
     FadeIn,
+    /// <summary>$81:A1C2, native index $04: accept slot, Copy, Clear and Exit navigation; data-management items are skipped when all slots are empty.</summary>
     Main,
+    /// <summary>$81:94EE, native indices $05/$13: fade the main screen to forced blank, then initialize the selected Copy or Clear page.</summary>
     FadeOutToDataManagement,
+    /// <summary>Brighten the newly built Copy, Clear or main page; combines native submenu fade-ins at $81:9532 and return-to-main fade-ins at $81:951E.</summary>
     FadeInFromDataManagement,
+    /// <summary>$81:96C2, native index $08: choose a checksummed, occupied source slot for copying, or leave through Exit/B.</summary>
     CopySelectSource,
+    /// <summary>$81:9813, native index $0A: choose any destination slot other than the source, including an occupied slot that will be overwritten.</summary>
     CopySelectDestination,
+    /// <summary>$81:9984, native index $0C: animate the copy arrow and accept Yes/No; accepting Yes also performs the native $0D copy operation in this phase.</summary>
     CopyConfirm,
+    /// <summary>$81:9AFA, native index $0E: display the completed copy without a selection missile and wait for a newly pressed button before returning to main.</summary>
     CopyCompleted,
+    /// <summary>$81:9B64, native index $16: choose a checksummed, occupied slot to clear, or leave through Exit/B.</summary>
     ClearSelectSlot,
+    /// <summary>$81:9C36, native index $18: accept Yes/No for the chosen slot; accepting Yes also performs the native $19 SRAM clear operation in this phase.</summary>
     ClearConfirm,
+    /// <summary>$81:9D26, native index $1A: display the completed clear without a selection missile and wait for a newly pressed button before returning to main.</summary>
     ClearCompleted,
+    /// <summary>$81:94F4, native indices $0F/$1B: fade the data-management page to forced blank, then rebuild main from the updated slot contents.</summary>
     FadeOutToMain,
+    /// <summary>$81:9D77, native index $1F: turn only the selected slot's helmet; a new Start/A press can end the animation early.</summary>
     TurnSelectedHelmet,
+    /// <summary>$81:94A3, native index $20: fade the selected helmet and main page to forced blank, then signal the game-options handoff.</summary>
     FadeOutToOptions,
+    /// <summary>$81:94D5, native index $21: fade to forced blank after Exit/B, then request the host's reset path corresponding to native SoftReset.</summary>
     FadeOutToTitle,
+    // Appended to keep legacy debugger snapshot ordinals stable.
+    /// <summary>$81:944E, native index $00: finish entry fade-out and establish forced blank before the dispatch's internal NMI wait.</summary>
+    EnterBlankScreen,
+    /// <summary>Continuation of native index $00 after its internal NMI wait; the next update advances to background loading without another main-loop RNG call.</summary>
+    EnterBlankScreenAfterNmi,
+    /// <summary>$81:9E93, native index $01: represent the Zebes/starfield BG2 transfer stage; installed graphics were loaded atomically by construction.</summary>
+    LoadBackground,
+    /// <summary>$81:9ED6, native index $02: set both fade timing words to one and release forced blank before its internal NMI wait.</summary>
+    InitializeMain,
+    /// <summary>Continuation of native index $02 after its internal NMI wait; advance to main-screen fade-in without another main-loop RNG call.</summary>
+    InitializeMainAfterNmi,
 }

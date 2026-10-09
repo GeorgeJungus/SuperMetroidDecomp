@@ -168,6 +168,52 @@ public sealed partial class SamusState
         SamusPoseIds.ForwardFacingPowerSuitPose or SamusPoseIds.ForwardFacingSuitedPose;
 
     /// <summary>
+    /// Selects the suit's front-view pose as <c>$91:E3FD-$91:E415</c> and
+    /// <c>$90:F23C-$90:F271</c> do. Gravity bit <c>$0020</c> and Varia bit <c>$0001</c>
+    /// have equal precedence: either selects the shared suited pose <c>$9B</c>.
+    /// </summary>
+    private void SelectForwardFacingPose()
+    {
+        Pose = EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit)
+            ? SamusPoseIds.ForwardFacingSuitedPose
+            : SamusPoseIds.ForwardFacingPowerSuitPose;
+        AnimationFrame = 0;
+    }
+
+    /// <summary>
+    /// Applies the pose part of Samus command 9, <c>SetupSamusForZebesStart</c> at
+    /// <c>$90:F23C</c>: the suit's front-view pose and its initialization. Unlike
+    /// <see cref="ApplyForwardFacingPoseSetup"/> it neither shifts pose history, lifts
+    /// Samus nor clears motion. Callers own the palette object and the special frame.
+    /// </summary>
+    public void ApplyZebesStartPoseSetup(ISnesAddressSpace bus)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        SelectForwardFacingPose();
+        InitializeAnimation(bus, initialFrame: 0);
+    }
+
+    /// <summary>
+    /// Samus command 7, <c>SetupSamusForElevator</c> ($90:F1C8): MakeSamusFaceForward, then
+    /// the riding-elevator handlers. Used on boarding ($A3:9548) and on a downward
+    /// arrival's door finish ($82:E721).
+    /// </summary>
+    public void SetupForElevator(ISnesAddressSpace bus)
+    {
+        ApplyForwardFacingPoseSetup(bus);
+        // Command seven replaces both physical movement/input pointers. An uncrashed
+        // spark keeps its boost counter as the out-of-bounds elevator Blue Suit, while an
+        // admitted Flash keeps only its independent palette timer. Neither movement owner
+        // may resume after elevator travel; the command restores ordinary pose input.
+        Shinespark.RelinquishMovementHandler();
+        ShinesparkPoseInputLocked = false;
+        CrystalFlash.RelinquishMovementHandler();
+        CrystalFlashPoseInputLocked = false;
+        InputLocked = true;
+        PrimeGraphics(bus);
+    }
+
+    /// <summary>
     /// Applies the movement/animation subset of <c>MakeSamusFaceForward</c> at
     /// `$91:E3F6-$91:E4A5`.
     /// </summary>
@@ -175,33 +221,29 @@ public sealed partial class SamusState
     /// The native routine also locks the global current/new-state handlers, kills grapple,
     /// clears beam-flare presentation words, and reloads the suit palette. Those owners do
     /// not live in this state object. This method deliberately covers only the state it can
-    /// own exactly: equipment-selected pose, ROM collision radius/delay list, and all motion
-    /// words cleared by the routine. Runtime/debug callers remain responsible for input lock,
-    /// palette, grapple, and priming the first graphics DMA before their first visible NMI.
+    /// own exactly: equipment-selected pose, its delay list, the radius-dependent lift and
+    /// all motion words cleared by the routine. It does not write the collision radius;
+    /// the next alpha's SetSamusRadius does. Runtime/debug callers remain responsible for
+    /// input lock, palette, grapple, and priming the first graphics DMA before their first
+    /// visible NMI.
     /// </remarks>
     public void ApplyForwardFacingPoseSetup(ISnesAddressSpace bus)
     {
         ArgumentNullException.ThrowIfNull(bus);
-
-        // `$91:E3FD-$91:E415` gives Gravity bit `$0020` and Varia bit `$0001` equal
-        // precedence: either selects the shared suited front-view pose `$9B`; neither
-        // selects power-suit pose `$00`.
-        Pose = EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit)
-            ? SamusPoseIds.ForwardFacingSuitedPose
-            : SamusPoseIds.ForwardFacingPowerSuitPose;
-        AnimationFrame = 0;
-        RefreshCollisionRadii(bus);
+        SelectForwardFacingPose();
         InitializeAnimation(bus, initialFrame: 0);
 
         // This forced owner shifts history even when already facing forward.
         // It does not pass through the ordinary input-transition epilogue.
         CommitPoseHistory(bus);
 
-        // `$91:E438-$91:E44A` adjusts center Y upward three only if the initialized pose
-        // did not produce radius 24. Retail `$00/$9B` both do, but retaining the branch
-        // makes a corrupt/modified pose table observable rather than silently normalizing it.
+        // `$91:E438-$91:E44A` compares the live radius, still the previous pose's, and
+        // lifts both Y words by three unless it is already the front view's 24.
         if (Kinematics.YRadius != 0x18)
+        {
             Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition - 3));
+            WritePreviousYPosition(Kinematics.YPosition);
+        }
 
         HorizontalSpeed.ExtraRunSpeed = 0;
         HorizontalSpeed.ExtraRunSubspeed = 0;
@@ -253,6 +295,9 @@ public sealed partial class SamusState
     public static bool IsMoonwalkingFacingRightPose(byte pose) => pose is
         SamusPoseIds.MoonwalkFacingRightPose or SamusPoseIds.MoonwalkAimUpRightPose or SamusPoseIds.MoonwalkAimDownRightPose;
 
+    /// <summary>True for the six neutral or aimed moonwalk records in movement type $10, whose artwork faces opposite their travel direction.</summary>
+    /// <param name="pose">Current or prospective native pose byte; no pose metadata or live state is changed.</param>
+    /// <returns>Whether the pose belongs to either visual-facing moonwalk family.</returns>
     public static bool IsMoonwalkingPose(byte pose) =>
         IsMoonwalkingFacingLeftPose(pose) || IsMoonwalkingFacingRightPose(pose);
 
@@ -336,9 +381,15 @@ public sealed partial class SamusState
     public static bool IsLeftFacingRanIntoWallPose(byte pose) => pose is
         SamusPoseIds.RanIntoWallLeftPose or SamusPoseIds.RanIntoWallAimUpLeftPose or SamusPoseIds.RanIntoWallAimDownLeftPose;
 
+    /// <summary>True for the six movement-type-$15 wall-contact records: neutral and the two aimed variants for each facing.</summary>
+    /// <param name="pose">Current or prospective native pose byte.</param>
+    /// <returns>Whether the pose is a supported standing body pressed against a wall, rather than a wall-jump body.</returns>
     public static bool IsRanIntoWallPose(byte pose) =>
         IsRightFacingRanIntoWallPose(pose) || IsLeftFacingRanIntoWallPose(pose);
 
+    /// <summary>True for the four aimed wall-contact records $CF..$D2; neutral wall-contact poses $89/$8A are excluded.</summary>
+    /// <param name="pose">Current or prospective native pose byte.</param>
+    /// <returns>Whether the movement-type-$15 body uses an aimed wall-contact variant.</returns>
     public static bool IsAimedRanIntoWallPose(byte pose) => pose is
         SamusPoseIds.RanIntoWallAimUpRightPose or SamusPoseIds.RanIntoWallAimUpLeftPose or
         SamusPoseIds.RanIntoWallAimDownRightPose or SamusPoseIds.RanIntoWallAimDownLeftPose;
@@ -498,15 +549,24 @@ public sealed partial class SamusState
         SamusPoseIds.TurningRightToLeftFallingAimDownPose or SamusPoseIds.TurningLeftToRightFallingAimDownPose or
         SamusPoseIds.TurningRightToLeftFallingAimDiagonalUpPose or SamusPoseIds.TurningLeftToRightFallingAimDiagonalUpPose;
 
+    /// <summary>True for the sixteen normal-jump or falling turn records in movement types $17/$18, excluding grounded and aimed crouching turns.</summary>
+    /// <param name="pose">Current or prospective native pose byte.</param>
+    /// <returns>Whether either jumping-turn or falling-turn family contains the pose.</returns>
     public static bool IsAerialTurnPose(byte pose) =>
         IsJumpingTurnPose(pose) || IsFallingTurnPose(pose);
 
+    /// <summary>True for the eight jumping/falling turn records that change from right to left, including their up, down, and diagonal-up aim variants.</summary>
+    /// <param name="pose">Prospective or active turn pose; direction describes the facing change, not horizontal velocity.</param>
+    /// <returns>Whether the pose is a right-to-left aerial turn admitted by the transition selector.</returns>
     public static bool IsRightToLeftAerialTurnPose(byte pose) => pose is
         SamusPoseIds.TurningRightToLeftJumpPose or SamusPoseIds.TurningRightToLeftJumpAimUpPose or
         SamusPoseIds.TurningRightToLeftJumpAimDownPose or SamusPoseIds.TurningRightToLeftJumpAimDiagonalUpPose or
         SamusPoseIds.TurningRightToLeftFallingPose or SamusPoseIds.TurningRightToLeftFallingAimUpPose or
         SamusPoseIds.TurningRightToLeftFallingAimDownPose or SamusPoseIds.TurningRightToLeftFallingAimDiagonalUpPose;
 
+    /// <summary>True for the eight jumping/falling turn records that change from left to right, including their up, down, and diagonal-up aim variants.</summary>
+    /// <param name="pose">Prospective or active turn pose; direction describes the facing change, not horizontal velocity.</param>
+    /// <returns>Whether the pose is a left-to-right aerial turn admitted by the transition selector.</returns>
     public static bool IsLeftToRightAerialTurnPose(byte pose) => pose is
         SamusPoseIds.TurningLeftToRightJumpPose or SamusPoseIds.TurningLeftToRightJumpAimUpPose or
         SamusPoseIds.TurningLeftToRightJumpAimDownPose or SamusPoseIds.TurningLeftToRightJumpAimDiagonalUpPose or
@@ -529,6 +589,16 @@ public sealed partial class SamusState
     /// <summary>True only for the two Screw Attack animation records `$81/$82`.</summary>
     public static bool IsScrewAttackPose(byte pose) => pose is
         SamusPoseIds.ScrewAttackRightPose or SamusPoseIds.ScrewAttackLeftPose;
+
+    /// <summary>
+    /// <c>Setup_Collision_RespawningBombBlock</c> ($84:CE83) breaks the block when the boost
+    /// stage is active or Samus is screw attacking ($81/$82) or shinesparking ($C9-$CE).
+    /// </summary>
+    public bool BreaksCollisionBombBlocks =>
+        HorizontalSpeed.IsActivelySpeedBoosting ||
+        IsScrewAttackPose(Pose) ||
+        Pose is >= (byte)SamusPoseId.ShinesparkHorizontalRightPose
+            and <= (byte)SamusPoseId.ShinesparkDiagonalLeftPose;
 
     /// <summary>True only for the two Space Jump animation records `$1B/$1C`.</summary>
     public static bool IsSpaceJumpPose(byte pose) => pose is
@@ -576,25 +646,6 @@ public sealed partial class SamusState
     public static bool IsMorphTransitionPose(byte pose) => pose is
         SamusPoseIds.MorphingTransitionRightPose or SamusPoseIds.MorphingTransitionLeftPose or
         SamusPoseIds.UnmorphingTransitionRightPose or SamusPoseIds.UnmorphingTransitionLeftPose;
-
-    /// <summary>
-    /// Convenience debugger/test entry that performs both native phases: publishing the
-    /// bank-$A0 timer-eight overlap direction, then consuming it through $90:DF99 and
-    /// special command three $91:EE80. Live runtime code calls those phases on either
-    /// side of movement through <see cref="PublishBombJumpDirection"/> and
-    /// <see cref="TrySetupPublishedBombJump"/>.
-    /// </summary>
-    public void RequestMorphedBombJump(byte direction)
-    {
-        if (!IsStableBallPose(Pose))
-        {
-            throw new InvalidOperationException(
-                $"The morphed bomb-jump fixture requires a stable ball pose, not ${Pose:X2}.");
-        }
-
-        PublishBombJumpDirection(direction);
-        ArmPublishedBombJump();
-    }
 
     /// <summary>
     /// Stores only bank-$A0's low-byte bomb direction. The gameplay loop does this after

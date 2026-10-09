@@ -8,7 +8,7 @@ internal static partial class Program
     private static void VerifyCrocomireMeltingDefinitions(SuperMetroidAddressSpace rom)
     {
         const int columnTable = 0xa49697;
-        VerifyCrocomireMaskAlgorithm(rom);
+        Suite(nameof(VerifyCrocomireMaskAlgorithm), () => VerifyCrocomireMaskAlgorithm(rom));
         for (int cursor = 0; cursor < CrocomireMeltingDefinitions.ColumnCount; cursor++)
         {
             AssertEqual(rom.ReadByte(columnTable + cursor),
@@ -23,8 +23,8 @@ internal static partial class Program
             () => CrocomireMeltingDefinitions.SelectColumn(49),
             "Crocomire melt cursor after authored table");
 
-        VerifyCrocomireMeltingTransferCatalog(rom);
-        VerifyCrocomireMeltingProductionSequence(rom);
+        Suite(nameof(VerifyCrocomireMeltingTransferCatalog), () => VerifyCrocomireMeltingTransferCatalog(rom));
+        Suite(nameof(VerifyCrocomireMeltingProductionSequence), () => VerifyCrocomireMeltingProductionSequence(rom));
         Console.WriteLine(
             "Crocomire melting definitions: all 49 column selectors, eight masks, " +
             "both native transfer passes, the complete production erase sequence, " +
@@ -45,15 +45,14 @@ internal static partial class Program
 
     private static void VerifyCrocomireMeltingTransferCatalog(SuperMetroidAddressSpace rom)
     {
-        VerifyCrocomireMeltHeaders(rom);
-        VerifyCrocomireMeltCopies(rom);
-        VerifyCrocomireMeltUploads(rom);
-        VerifyCrocomireMeltingGraphicsProduction(rom);
+        Suite(nameof(VerifyCrocomireMeltHeaders), () => VerifyCrocomireMeltHeaders(rom));
+        Suite(nameof(VerifyCrocomireMeltCopies), () => VerifyCrocomireMeltCopies(rom));
+        Suite(nameof(VerifyCrocomireMeltUploads), () => VerifyCrocomireMeltUploads(rom));
+        Suite(nameof(VerifyCrocomireMeltingGraphicsProduction), () => VerifyCrocomireMeltingGraphicsProduction(rom));
     }
 
     private static void VerifyCrocomireMeltHeaders(SuperMetroidAddressSpace rom)
     {
-        AssertEqual(2, CrocomireMeltingTransferDefinitions.Passes.Length, "two native melt passes");
         int index = 0;
         foreach (CrocomireMeltingPass pass in CrocomireMeltingTransferDefinitions.Passes)
         {
@@ -162,7 +161,7 @@ internal static partial class Program
     private static void VerifyCrocomireMeltingGraphicsProduction(SuperMetroidAddressSpace rom)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var artwork = runtimeFixtureInstallation.Value.LoadEnemyTiles();
+        var artwork = RepositoryInstallation.EnemyTiles;
         foreach (CrocomireMeltingPass pass in CrocomireMeltingTransferDefinitions.Passes)
         {
             var enemies = new RoomEnemySystem { TileArtwork = artwork };
@@ -380,9 +379,9 @@ internal static partial class Program
             if (address is
                 >= 0xa49697 and < 0xa496c8 or
                 >= 0xa49bbd and < 0xa49bc5 or
-                >= CrocomireMeltingTransferDefinitions.NativeSourceAddress and
-                    < CrocomireMeltingTransferDefinitions.NativeSourceAddress +
-                        CrocomireMeltingTransferDefinitions.NativeByteCount)
+                >= CrocomireMeltingTransferDefinitionsConstants.NativeSourceAddress and
+                    < CrocomireMeltingTransferDefinitionsConstants.NativeSourceAddress +
+                        CrocomireMeltingTransferDefinitionsConstants.NativeByteCount)
                 throw new InvalidOperationException(
                     $"Crocomire melting attempted migrated definition read ${address:X6}.");
             if (blockGraphics)

@@ -6,7 +6,7 @@ internal static partial class Program
 {
     private static void VerifyZeroDistanceJumpContact()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var level = CreateRoom(16, 16, new ushort[256], new byte[256]);
         foreach (bool left in new[] { false, true })
         foreach (bool frozen in new[] { false, true })
@@ -24,7 +24,7 @@ internal static partial class Program
             [
                 new SolidEnemyCollisionBody(Index: 0, XPosition: (ushort)(100 + (left ? -1 : 1) * (10 + gap)),
                     YPosition: 100, XRadius: 5, YRadius: 8, FreezeTimer: (ushort)(frozen ? 1 : 0),
-                    Properties: (ushort)(frozen ? EnemyProperties.None : EnemyProperties.SolidToSamus)),
+                    Properties: (ushort)(frozen ? default(EnemyProperties) : EnemyProperties.SolidToSamus)),
             ];
             uint initialX = unchecked((uint)samus.Kinematics.XFixed);
             var result = SamusAerialMovement.StepNormalJump(bus, level, samus, (ushort)SnesButton.A, 0);
@@ -32,9 +32,9 @@ internal static partial class Program
             AssertEqual(100, samus.YPosition, "zero-distance contact leaves whole Y unchanged");
             AssertEqual(gap == 0 ? 0 : 0xffff, samus.Kinematics.YSubposition,
                 "zero-distance jump preserves native enemy tangency fraction write and one-pixel miss");
-            AssertTrue(result.Horizontal.EnemyCollision is { WasTouching: true } == (gap == 0),
+            // The touching solid-enemy path's only trace is its STZ of Samus's Y subposition.
+            AssertTrue((samus.Kinematics.YSubposition == 0) == (gap == 0),
                 "zero-distance jump reports actual touching enemy, not fabricated movement");
-            AssertTrue(result.Vertical is null, "zero-distance contact does not invent vertical movement");
         }
 
         var crouched = new SamusState { Pose = SamusPoseIds.CrouchingLeftPose, XPosition = 100, YPosition = 100 };

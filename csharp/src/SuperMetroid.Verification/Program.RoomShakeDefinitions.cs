@@ -6,9 +6,9 @@ internal static partial class Program
 {
     private static void VerifyRoomShakeDefinitions(SuperMetroidAddressSpace rom)
     {
-        VerifyRoomShakeBg1Algorithm(rom);
-        VerifyRoomShakeBg2Algorithm(rom);
-        VerifyRoomShakeProjectileAlgorithm(rom);
+        Suite(nameof(VerifyRoomShakeBg1Algorithm), () => VerifyRoomShakeBg1Algorithm(rom));
+        Suite(nameof(VerifyRoomShakeBg2Algorithm), () => VerifyRoomShakeBg2Algorithm(rom));
+        Suite(nameof(VerifyRoomShakeProjectileAlgorithm), () => VerifyRoomShakeProjectileAlgorithm(rom));
         const ushort renderedTypeCount = 36;
 
         var guarded = new RoomShakeReadGuard(rom);
@@ -26,12 +26,10 @@ internal static partial class Program
             enemies.EarthquakeTimer = 1;
             RoomShakeFrameResult positive = enemies.HandleRoomShaking(timeIsFrozen: false);
             AssertEqual(new RoomShakeFrameResult(
-                    Applied: true,
                     definition.Bg1X,
                     definition.Bg1Y,
                     definition.Bg2X,
-                    definition.Bg2Y,
-                    ShakesEnemies: type >= RoomFxRomData.Earthquake.FirstEnemyShakingType),
+                    definition.Bg2Y),
                 positive,
                 $"room shake type {type} positive production frame");
             AssertEqual((ushort)0, enemies.EarthquakeTimer,
@@ -40,12 +38,10 @@ internal static partial class Program
             enemies.EarthquakeTimer = 2;
             RoomShakeFrameResult negative = enemies.HandleRoomShaking(timeIsFrozen: false);
             AssertEqual(new RoomShakeFrameResult(
-                    Applied: true,
                     unchecked((short)-definition.Bg1X),
                     unchecked((short)-definition.Bg1Y),
                     unchecked((short)-definition.Bg2X),
-                    unchecked((short)-definition.Bg2Y),
-                    ShakesEnemies: type >= RoomFxRomData.Earthquake.FirstEnemyShakingType),
+                    unchecked((short)-definition.Bg2Y)),
                 negative,
                 $"room shake type {type} alternating production frame");
 
@@ -93,16 +89,16 @@ internal static partial class Program
     }
 
     private static void VerifyRoomShakeBg1Algorithm(SuperMetroidAddressSpace rom) =>
-        VerifyRoomShakeVector(rom, RoomShakeDefinitions.Bg1ReferenceAddress, 8,
-            definition => (definition.Bg1X, definition.Bg1Y), "BG1");
+        Suite(nameof(VerifyRoomShakeVector), () => VerifyRoomShakeVector(rom, RoomShakeDefinitions.Bg1ReferenceAddress, 8,
+            definition => (definition.Bg1X, definition.Bg1Y), "BG1"));
 
     private static void VerifyRoomShakeBg2Algorithm(SuperMetroidAddressSpace rom) =>
-        VerifyRoomShakeVector(rom, RoomShakeDefinitions.Bg2ReferenceAddress, 8,
-            definition => (definition.Bg2X, definition.Bg2Y), "BG2");
+        Suite(nameof(VerifyRoomShakeVector), () => VerifyRoomShakeVector(rom, RoomShakeDefinitions.Bg2ReferenceAddress, 8,
+            definition => (definition.Bg2X, definition.Bg2Y), "BG2"));
 
     private static void VerifyRoomShakeProjectileAlgorithm(SuperMetroidAddressSpace rom) =>
-        VerifyRoomShakeVector(rom, RoomShakeDefinitions.ProjectileReferenceAddress, 4,
-            definition => (definition.ProjectileX, definition.ProjectileY), "projectile");
+        Suite(nameof(VerifyRoomShakeVector), () => VerifyRoomShakeVector(rom, RoomShakeDefinitions.ProjectileReferenceAddress, 4,
+            definition => (definition.ProjectileX, definition.ProjectileY), "projectile"));
 
     private static void VerifyRoomShakeVector(SuperMetroidAddressSpace rom, int source, int stride,
         Func<RoomShakeDefinition, (short X, short Y)> select, string label)

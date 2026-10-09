@@ -13,20 +13,32 @@ public sealed class ScrollBoundaryCamera
 {
     private readonly RoomScrollGrid _scrolls;
 
+    /// <summary>Creates a camera constrained by the supplied mutable room scroll grid.</summary>
+    /// <param name="scrolls">Room-sized grid of native directional scroll states.</param>
     public ScrollBoundaryCamera(RoomScrollGrid scrolls)
     {
         _scrolls = scrolls ?? throw new ArgumentNullException(nameof(scrolls));
     }
 
+    /// <summary>Gets the integer pixel word of the layer-one horizontal position.</summary>
     public ushort XPosition { get; private set; }
+    /// <summary>Gets the fractional word of the layer-one horizontal 16.16 position.</summary>
     public ushort XSubposition { get; private set; }
+    /// <summary>Gets the integer pixel word of the layer-one vertical position.</summary>
     public ushort YPosition { get; private set; }
+    /// <summary>Gets the fractional word of the layer-one vertical 16.16 position.</summary>
     public ushort YSubposition { get; private set; }
+    /// <summary>Gets the horizontal camera target calculated from Samus's position and facing context.</summary>
     public ushort IdealXPosition { get; private set; }
+    /// <summary>Gets the vertical camera target calculated from Samus's position and scroller offsets.</summary>
     public ushort IdealYPosition { get; private set; }
+    /// <summary>Gets the integer word of the most recently calculated horizontal camera speed.</summary>
     public ushort CameraXSpeed { get; private set; }
+    /// <summary>Gets the fractional word of the most recently calculated horizontal 16.16 camera speed.</summary>
     public ushort CameraXSubspeed { get; private set; }
+    /// <summary>Gets the integer word of the most recently calculated vertical camera speed.</summary>
     public ushort CameraYSpeed { get; private set; }
+    /// <summary>Gets the fractional word of the most recently calculated vertical 16.16 camera speed.</summary>
     public ushort CameraYSubspeed { get; private set; }
 
     /// <summary>
@@ -38,6 +50,29 @@ public sealed class ScrollBoundaryCamera
 
     /// <summary>Publishes the native previous-position checkpoint after both axes and the scrolling hook.</summary>
     public void FinishSamusScrolling(SamusCameraPoint current) => PreviousSamusPoint = current;
+
+    /// <summary>Door room replacement retains the global scrolling history and targets.</summary>
+    internal void InheritTrackingState(ScrollBoundaryCamera previous)
+    {
+        IdealXPosition = previous.IdealXPosition;
+        IdealYPosition = previous.IdealYPosition;
+        CameraXSpeed = previous.CameraXSpeed;
+        CameraXSubspeed = previous.CameraXSubspeed;
+        CameraYSpeed = previous.CameraYSpeed;
+        CameraYSubspeed = previous.CameraYSubspeed;
+        PreviousSamusPoint = previous.PreviousSamusPoint;
+    }
+
+    /// <summary>Door placement/IRQ writes whole previous-position words, retaining fractions.</summary>
+    internal void PublishDoorSamusPosition(ushort? x, ushort? y)
+    {
+        SamusCameraPoint previous = PreviousSamusPoint ?? default;
+        PreviousSamusPoint = previous with
+        {
+            XPosition = x ?? previous.XPosition,
+            YPosition = y ?? previous.YPosition,
+        };
+    }
 
     /// <summary>The mutable 50-byte scroll table consulted by this camera.</summary>
     public RoomScrollGrid Scrolls => _scrolls;
@@ -64,6 +99,17 @@ public sealed class ScrollBoundaryCamera
     }
 
     /// <summary>
+    /// Keeps the layer-one fraction words ($090F/$0913) of the camera this one replaces.
+    /// Room and game loads write only the integer positions (e.g. <c>$80:C470</c>), so the
+    /// previous room's fractions remain in RAM.
+    /// </summary>
+    public void RetainSubpositions(ScrollBoundaryCamera previous)
+    {
+        XSubposition = previous.XSubposition;
+        YSubposition = previous.YSubposition;
+    }
+
+    /// <summary>
     /// Publishes the raw modular layer-one words owned by the door-opening IRQ.
     /// </summary>
     /// <remarks>
@@ -73,15 +119,17 @@ public sealed class ScrollBoundaryCamera
     /// positions to clamp. Keeping this operation separate from <see cref="SetPosition"/>
     /// prevents ordinary loaders and debug callers from bypassing room-edge validation.
     /// </remarks>
-    public void SetDoorTransitionPosition(ushort x, ushort y)
+    public void SetDoorTransitionPosition(ushort x, ushort y) =>
+        SetDoorTransitionPosition(x, y, XSubposition, YSubposition);
+
+    /// <summary>Transfers the retained native camera fractions when loading a door's new scroll grid.</summary>
+    public void SetDoorTransitionPosition(ushort x, ushort y, ushort xSubposition, ushort ySubposition)
     {
-        PreviousSamusPoint = null;
         XPosition = x;
         YPosition = y;
-        XSubposition = 0;
-        YSubposition = 0;
-        IdealXPosition = x;
-        IdealYPosition = y;
+        // Door IRQ/setup writes integer layer-one positions, leaving both fractions intact.
+        XSubposition = xSubposition;
+        YSubposition = ySubposition;
     }
 
     /// <summary>
@@ -98,46 +146,6 @@ public sealed class ScrollBoundaryCamera
     /// </summary>
     public void SetLayerOneYFromScrollingFinishedHook(ushort yPosition) =>
         YPosition = yPosition;
-
-    /// <summary>Applies a debug rightward stimulus, then runs <c>$80:A641</c>.</summary>
-    public void MoveRight(ushort pixelDistance)
-    {
-        RequireDistance(pixelDistance);
-        CameraXSpeed = pixelDistance;
-        IdealXPosition = unchecked((ushort)(XPosition + pixelDistance));
-        XPosition = IdealXPosition;
-        HandleScrollingRight();
-    }
-
-    /// <summary>Applies a debug leftward stimulus, then runs <c>$80:A6BB</c>.</summary>
-    public void MoveLeft(ushort pixelDistance)
-    {
-        RequireDistance(pixelDistance);
-        CameraXSpeed = pixelDistance;
-        IdealXPosition = unchecked((ushort)(XPosition - pixelDistance));
-        XPosition = IdealXPosition;
-        HandleScrollingLeft();
-    }
-
-    /// <summary>Applies a debug downward stimulus, then runs <c>$80:A893</c>.</summary>
-    public void MoveDown(ushort pixelDistance)
-    {
-        RequireDistance(pixelDistance);
-        CameraYSpeed = pixelDistance;
-        IdealYPosition = unchecked((ushort)(YPosition + pixelDistance));
-        YPosition = IdealYPosition;
-        HandleScrollingDown();
-    }
-
-    /// <summary>Applies a debug upward stimulus, then runs <c>$80:A936</c>.</summary>
-    public void MoveUp(ushort pixelDistance)
-    {
-        RequireDistance(pixelDistance);
-        CameraYSpeed = pixelDistance;
-        IdealYPosition = unchecked((ushort)(YPosition - pixelDistance));
-        YPosition = IdealYPosition;
-        HandleScrollingUp();
-    }
 
     /// <summary>
     /// Ports horizontal Samus tracking at <c>$90:95A0</c> plus camera-speed calculation
@@ -192,6 +200,41 @@ public sealed class ScrollBoundaryCamera
             AddToX(CameraXSpeed, CameraXSubspeed);
             HandleScrollingRight();
         }
+    }
+
+    /// <summary>
+    /// The fast-swing branch of <c>Main_Scrolling_Routine</c> ($90:94F7-$9555): layer 1
+    /// steps three pixels toward a dead zone around Samus, then both autoscrollers run.
+    /// The camera speed words are not recalculated. A negative Samus X skips both axes.
+    /// </summary>
+    public void TrackGrappleSlowScrolling(ushort samusX, ushort samusY, bool timeIsFrozen = false)
+    {
+        if (unchecked((short)samusX) >= 0)
+        {
+            XPosition = StepTowardDeadZone(XPosition, samusX,
+                GrappleSlowScrollDefinitions.LeftEdgeX, GrappleSlowScrollDefinitions.RightEdgeX);
+            if (unchecked((short)samusY) >= 0)
+            {
+                YPosition = StepTowardDeadZone(YPosition, samusY,
+                    GrappleSlowScrollDefinitions.TopEdgeY, GrappleSlowScrollDefinitions.BottomEdgeY);
+            }
+        }
+        HandleHorizontalAutoscrolling(timeIsFrozen);
+        HandleVerticalAutoscrolling(timeIsFrozen);
+    }
+
+    // The subtraction is unsigned: Samus left of or above the camera borrows and scrolls
+    // back, as do screen offsets below the near edge; offsets at the far edge advance.
+    private static ushort StepTowardDeadZone(ushort camera, ushort samus, ushort nearEdge, ushort farEdge)
+    {
+        if (samus < camera)
+            return unchecked((ushort)(camera - GrappleSlowScrollDefinitions.Step));
+        ushort onScreen = unchecked((ushort)(samus - camera));
+        if (onScreen >= farEdge)
+            return unchecked((ushort)(camera + GrappleSlowScrollDefinitions.Step));
+        if (onScreen < nearEdge)
+            return unchecked((ushort)(camera - GrappleSlowScrollDefinitions.Step));
+        return camera;
     }
 
     /// <summary>
@@ -572,12 +615,6 @@ public sealed class ScrollBoundaryCamera
         fixedPosition = unchecked(fixedPosition - fixedSpeed);
         YPosition = (ushort)(fixedPosition >> 16);
         YSubposition = (ushort)fixedPosition;
-    }
-
-    private static void RequireDistance(ushort pixelDistance)
-    {
-        if (pixelDistance == 0 || pixelDistance >= 0x8000)
-            throw new ArgumentOutOfRangeException(nameof(pixelDistance));
     }
 }
 

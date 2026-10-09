@@ -67,11 +67,7 @@ public sealed class FakeKraidEnemyState
 /// retaining the exact origin and table pointer prevents the enemy-specific event from being
 /// silently lost while that shared system is translated.
 /// </summary>
-public readonly record struct FakeKraidDropRequest(
-    ushort X,
-    ushort Y,
-    ushort ItemDropChancesPointer,
-    ushort DeathExplosionVariant);
+public readonly record struct FakeKraidDropRequest();
 
 /// <summary>
 /// Literal translation of Fake Kraid/Mini-Kraid definition <c>$E0FF</c>, its five bank-$A6
@@ -86,8 +82,6 @@ public sealed partial class RoomEnemySystem
 
     private readonly FakeKraidEnemyState?[] _fakeKraidStates =
         new FakeKraidEnemyState?[MaximumEnemyCount];
-
-    public IReadOnlyList<FakeKraidEnemyState?> FakeKraidStates => _fakeKraidStates;
 
     /// <summary>Last library-two sound requested by Fake Kraid during this enemy frame.</summary>
     public ushort? LastFakeKraidSoundEffect { get; private set; }
@@ -355,16 +349,24 @@ public sealed partial class RoomEnemySystem
         _fakeKraidStates[slot.SlotIndex] ?? throw new InvalidOperationException(
             $"Enemy slot {slot.SlotIndex} has no initialized Fake Kraid state.");
 
-    private void RequestFakeKraidDeathDrop(RoomEnemySlot slot)
+    /// <summary>
+    /// Ports <c>Reaction_MiniKraid_Common</c> ($A6:9C50): <c>EnemyDeath</c> spawns death
+    /// explosion three and clears the slot, then <c>MiniKraidDeathItemDropRoutine</c>
+    /// ($A0:B8EE) scatters four pickups from the coordinates saved before the shot AI.
+    /// The explosion therefore takes the first free projectile slot.
+    /// </summary>
+    private void KillFakeKraid(RoomEnemySlot slot)
     {
         ushort originX = slot.XPosition;
         ushort originY = slot.YPosition;
         ushort chancePointer = slot.Definition.ItemDropChancesPointer;
-        LastFakeKraidDropRequest = new FakeKraidDropRequest(
-            originX,
-            originY,
-            chancePointer,
-            DeathExplosionVariant: 3);
+        StartGenericEnemyDeath(slot, deathAnimation: 3);
+        SpawnFakeKraidDeathDrops(originX, originY, chancePointer);
+    }
+
+    private void SpawnFakeKraidDeathDrops(ushort originX, ushort originY, ushort chancePointer)
+    {
+        LastFakeKraidDropRequest = new FakeKraidDropRequest();
         SpawnEnemyDropScatterAround(
             FakeKraidDefinition,
             count: 4,

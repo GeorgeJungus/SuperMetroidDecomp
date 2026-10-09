@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Crocomire projectile mechanics word at its bank-$86 address.</summary>
-internal readonly record struct CrocomireProjectileInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control for Crocomire's mouth projectile, bridge fragments, and spike-wall
 /// pieces. Their interleaved spritemap operands remain live cartridge presentation data.
 /// </summary>
-internal static class CrocomireProjectileInstructionProgramDefinitions
+internal abstract class CrocomireProjectileInstructionProgramDefinitions
 {
     /// <summary>
     /// <c>InstList_EnemyProjectile_CrocomiresProjectile</c> at $86:8FCF.
@@ -48,30 +43,12 @@ internal static class CrocomireProjectileInstructionProgramDefinitions
     /// compiled word. Interleaved explosion spritemaps remain live reads.
     /// </summary>
     internal const ushort MouthProjectileShot = 0x9007;
-
-    internal static int MechanicsWordCount => 22;
-    internal static int PresentationWordCount => 13;
-
-    /// <summary>Enumerates each program's timed frames followed by its control
-    /// trailer: a self-loop, or the shot program's drop/goto/delete sequence.</summary>
-    internal static CrocomireProjectileInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        ushort start = index < 8 ? MouthProjectile : index < 11 ? BridgeFragment
-            : index < 14 ? SpikeWallPiece : MouthProjectileShot;
-        int field = index < 8 ? index : index < 11 ? index - 8
-            : index < 14 ? index - 11 : index - 14;
-        var layout = Layout(start);
-        int offset = field < layout.Frames ? 4 * field
-            : 4 * layout.Frames + 2 * (field - layout.Frames);
-        ushort address = (ushort)(start + offset);
-        return new(address, ReadMechanicsWord(address));
-    }
+    public static int PresentationWordCount => 13;
 
     /// <summary>Spritemap operands are two bytes after each frame duration.
     /// Enumerate six mouth frames, one bridge frame, one spike frame and five
     /// shot frames. These are operand positions, not stored artwork identities.</summary>
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         return (ushort)(index < 6 ? MouthProjectile + 2 + 4 * index
@@ -106,19 +83,8 @@ internal static class CrocomireProjectileInstructionProgramDefinitions
             $"Crocomire projectile mechanics pointer $86:{address:X4} is not compiled.");
     }
 
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != EnemyProjectileCodePointers.BankBase) return false;
-        ushort bankAddress = unchecked((ushort)address);
-        var layout = Layout(bankAddress);
-        int offset = bankAddress - layout.Start;
-        int trailer = 4 * layout.Frames;
-        int length = trailer + (layout.Start == MouthProjectileShot ? 6 : 4);
-        return offset >= 0 && offset < length && (offset >= trailer || offset % 4 < 2);
-    }
-
     // Select the preceding program; the caller validates its exact field domain.
-    private static (ushort Start, int Frames, ushort Duration) Layout(ushort address) =>
+    internal static (ushort Start, int Frames, ushort Duration) Layout(ushort address) =>
         address < BridgeFragment ? (MouthProjectile, 6, (ushort)3)
         : address < SpikeWallPiece ? (BridgeFragment, 1, (ushort)0x7fff)
         : address < MouthProjectileShot ? (SpikeWallPiece, 1, (ushort)0x7fff)

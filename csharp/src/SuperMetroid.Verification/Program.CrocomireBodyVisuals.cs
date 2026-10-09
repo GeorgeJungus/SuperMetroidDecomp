@@ -10,9 +10,9 @@ internal static partial class Program
     private static void VerifyCrocomireBodyFrameGeometry(SuperMetroidAddressSpace rom)
     {
         var original = new SortedSet<ushort>();
-        for (int index = 0; index < CrocomireInstructionProgramDefinitions.PresentationWordCount; index++)
+        for (int index = 0; index < CrocomireInstructionProgramDefinitionsTooling.PresentationWordCount; index++)
         {
-            int operand = CrocomireInstructionProgramDefinitions.PresentationWordAddress(index);
+            int operand = CrocomireInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
             ushort frame = (ushort)(rom.ReadByte(0xa40000 | operand) | rom.ReadByte(0xa40000 | (operand + 1)) << 8);
             if (frame < 0xe1fe) original.Add(frame);
         }
@@ -41,9 +41,9 @@ internal static partial class Program
     private static void VerifyCrocomireBg2GeneratedCatalog(SuperMetroidAddressSpace rom)
     {
         var pointers = new SortedSet<ushort>();
-        for (int i = 0; i < CrocomireInstructionProgramDefinitions.PresentationWordCount; i++)
+        for (int i = 0; i < CrocomireInstructionProgramDefinitionsTooling.PresentationWordCount; i++)
         {
-            int operand = CrocomireInstructionProgramDefinitions.PresentationWordAddress(i);
+            int operand = CrocomireInstructionProgramDefinitionsTooling.PresentationWordAddress(i);
             ushort pointer = (ushort)(rom.ReadByte(0xa40000 | operand) | rom.ReadByte(0xa40000 | (operand + 1)) << 8);
             if (pointer < 0xca7e) pointers.Add(pointer);
         }
@@ -61,7 +61,7 @@ internal static partial class Program
 
         // Confirm the changed generator boundary through the real extractor and
         // loader, using original-ROM-derived definitions through the span path.
-        byte[] expectedJson = EnemyBg2FrameFiles.Extract(rom, 0xa4, expected, 1,
+        byte[] expectedJson = EnemyBg2FrameFiles.Extract(rom, 0xa4, new EnemyBg2FrameDefinitionSequence(expected.Length, index => expected[index]), 1,
             EnemyBg2FrameLayout.MaximumComponents, "Crocomire", allowMixedOam: true);
         byte[] generatedJson = CrocomireBg2FrameFiles.Extract(rom);
         AssertTrue(expectedJson.SequenceEqual(generatedJson), "generated catalog preserves exact extracted JSON");
@@ -78,12 +78,12 @@ internal static partial class Program
     {
         AssertTrue(stock.ExtendedFrames is not null && stock.CrocomireBg2Frames is not null,
             "installed Crocomire body has both OAM and BG2 presentations");
-        VerifyCrocomireBodyFrameGeometry(rom);
+        Suite(nameof(VerifyCrocomireBodyFrameGeometry), () => VerifyCrocomireBodyFrameGeometry(rom));
         for (int index = 0;
-             index < CrocomireInstructionProgramDefinitions.PresentationWordCount;
+             index < CrocomireInstructionProgramDefinitionsTooling.PresentationWordCount;
              index++)
         {
-            ushort operand = CrocomireInstructionProgramDefinitions
+            ushort operand = CrocomireInstructionProgramDefinitionsTooling
                 .PresentationWordAddress(index);
             ushort native = ReadWord(0xa40000 | operand);
             AssertTrue(CompiledEnemyVisualSelectors.TryGet(

@@ -34,7 +34,7 @@ internal static class CrocomireSkeletonResourceChecks
         {
             var component = components.Span[index];
             ExtendedEnemyCompositionResourceChecks.Require(component.OffsetX == index && component.OffsetY == -index &&
-                component.Parts.Length == 1 && component.Parts.Span[0].X.SignedOffset == 3 && component.Parts.Span[0].Y == 4,
+                component.Parts.Length == 1 && component.Parts[0].X.SignedOffset == 3 && component.Parts[0].Y == 4,
                 "the importer/loader must preserve component order, signed offsets and OAM pieces");
         }
         Reject(() => EnemyExtendedFrameFiles.ExtractComponents(new ConstructedComponentSource(frame, count + 1), frame),
@@ -42,7 +42,7 @@ internal static class CrocomireSkeletonResourceChecks
         document.Frames[frame.Name] = [.. extracted, extracted[0]];
         Reject(() => ExtendedEnemyCompositionResourceChecks.Load(document),
             "the skeleton loader must still reject a fourteenth component");
-        var ordinary = EnemyExtendedFrameDefinitions.Frames[0];
+        var ordinary = EnemyExtendedFrameDefinitions.Frames.First();
         int ordinaryCount = EnemyExtendedFrameDefinitions.MaximumComponents + 1;
         Reject(() => EnemyExtendedFrameFiles.ExtractComponents(new ConstructedComponentSource(ordinary, ordinaryCount), ordinary),
             "other native OAM families must retain their existing component bound");

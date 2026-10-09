@@ -11,8 +11,8 @@ internal static partial class Program
     private static void VerifyInstalledKraidColors(
         SuperMetroid.AssetExtraction.CartridgeImportAddressSpace rom, string directory, EnemyTileArtworkCatalog stock)
     {
-        VerifyKraidPaletteSourceAddresses(rom);
-        VerifyKraidPaletteSourceLengths();
+        Suite(nameof(VerifyKraidPaletteSourceAddresses), () => VerifyKraidPaletteSourceAddresses(rom));
+        Suite(nameof(VerifyKraidPaletteSourceLengths), () => VerifyKraidPaletteSourceLengths());
         KraidColorCatalog catalog = stock.KraidColors
             ?? throw new InvalidDataException("Installed enemy artwork lacks Kraid colors.");
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -192,7 +192,7 @@ internal static partial class Program
                         consumer == KraidPaletteConsumer.BackdropLoad ? 96 : 176);
                 break;
             case KraidPaletteConsumer.BackdropFade:
-                state.RoomBackgroundFadeStep = 13;
+                enemies.GradualColorChange.Numerator = 13;
                 _ = typeof(RoomEnemySystem).GetMethod("AdvanceKraidRoomBackgroundFade", flags)!
                     .CreateDelegate<Func<KraidEnemyState, bool, bool>>(enemies)(state, false);
                 break;

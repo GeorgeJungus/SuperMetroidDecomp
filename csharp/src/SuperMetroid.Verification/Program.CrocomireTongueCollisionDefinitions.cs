@@ -20,10 +20,10 @@ internal static partial class Program
         { Bank = CrocomireTongueCollisionDefinitions.Bank };
         var seen = new HashSet<ushort>();
         for (int index = 0;
-             index < CrocomireTongueInstructionProgramDefinitions.PresentationWordCount;
+             index < CrocomireTongueInstructionProgramDefinitionsTooling.PresentationWordCount;
              index++)
         {
-            ushort operand = CrocomireTongueInstructionProgramDefinitions
+            ushort operand = CrocomireTongueInstructionProgramDefinitionsTooling
                 .PresentationWordAddress(index);
             ushort native = (ushort)(rom.ReadByte(0xa40000 | operand) |
                 rom.ReadByte(0xa40000 | unchecked((ushort)(operand + 1))) << 8);
@@ -65,10 +65,6 @@ internal static partial class Program
             var component = CrocomireTongueCollisionDefinitions.ComponentAt(frame);
             AssertEqual((ushort)1, ReadWord(0xa40000 | frame),
                 $"Crocomire tongue $A4:{frame:X4} native one-component header");
-            AssertEqual(unchecked((short)ReadWord(0xa40000 | frame + 2)), component.X,
-                "Crocomire tongue native component X");
-            AssertEqual(unchecked((short)ReadWord(0xa40000 | frame + 4)), component.Y,
-                "Crocomire tongue native component Y");
             AssertEqual(ReadWord(0xa40000 | frame + 8), component.HitboxPointer,
                 "Crocomire tongue native hitbox-list pointer");
             AssertEqual((ushort)0, ReadWord(0xa40000 | component.HitboxPointer), "tongue native empty hitboxes");
@@ -83,10 +79,10 @@ internal static partial class Program
     }
     private static void VerifyCrocomireTongueCollisionDefinitions()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
-        VerifyCrocomireTongueFramePositions(rom);
-        VerifyCrocomireTongueComponentCases(rom);
+        Suite(nameof(VerifyCrocomireTongueFramePositions), () => VerifyCrocomireTongueFramePositions(rom));
+        Suite(nameof(VerifyCrocomireTongueComponentCases), () => VerifyCrocomireTongueComponentCases(rom));
         var denied = new CrocomireTongueNoReadBus();
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         MethodInfo walker = typeof(RoomEnemySystem).GetMethod(

@@ -7,7 +7,9 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public enum BoyonBounceMovement : ushort
 {
+    /// <summary>Native table index zero: advance down the speed curve until the stored spawn-height baseline is reached.</summary>
     Falling = 0,
+    /// <summary>Native table index one: retreat up the speed curve until the wrapped index selects falling.</summary>
     Rising = 1,
 }
 
@@ -99,9 +101,6 @@ public sealed partial class RoomEnemySystem
 
     private readonly BoyonEnemyState?[] _boyonStates =
         new BoyonEnemyState?[MaximumEnemyCount];
-
-    /// <summary>Typed state for all 32 physical Boyon-capable enemy slots.</summary>
-    public IReadOnlyList<BoyonEnemyState?> BoyonStates => _boyonStates;
 
     /// <summary>Last library-two bounce sound requested during the current enemy frame.</summary>
     public ushort? LastBoyonSoundEffect { get; private set; }

@@ -15,18 +15,19 @@ internal static partial class Program
     /// <summary>Exercises installed opening-scene art and tilemaps through the real VRAM loader.</summary>
     private static void VerifyIntroCinematicArtwork(string sourceRom, bool samusBodyOnly = false, bool presentationOnly = false)
     {
-        string root = Path.GetFullPath(Path.Combine("csharp", "test-temp",
-            "intro-artwork-" + Guid.NewGuid().ToString("N")));
-        try
+        // Edits, corruption and repairs run on a private copy of the repository installation;
+        // ROM import itself is covered by the asset-import verification.
+        using PrivateInstallationCopy copy = RepositoryInstallation.CreatePrivateCopy();
+        string root = copy.Root;
         {
-            GameInstallation installation = GameAssetInstaller.Install(sourceRom, root);
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+            GameInstallation installation = copy.Installation;
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
             if (samusBodyOnly)
             {
-                VerifySamusBodyArtwork(bus, installation);
+                Suite(nameof(VerifySamusBodyArtwork), () => VerifySamusBodyArtwork(bus, installation));
                 return;
             }
-            VerifySamusAnimationDelayDefinitions(bus, sourceRom);
+            Suite(nameof(VerifySamusAnimationDelayDefinitions), () => VerifySamusAnimationDelayDefinitions(bus, sourceRom));
             IntroCinematicArtworkCatalog stock = installation.LoadIntroCinematicArt();
             // The body-art override verifier intentionally edits this installation's
             // pose-$09 PNG. Compare the guarded frontend with retail *before* those
@@ -34,9 +35,9 @@ internal static partial class Program
             // the edit and falsely fails stock pixel parity.
             if (!presentationOnly)
             {
-                VerifyFrontendRomFreeStartup(installation, sourceRom);
-                VerifyGoldenTorizoCartridgeCombatFallback(sourceRom, installation);
-                VerifySamusBodyArtwork(bus, installation);
+                Suite(nameof(VerifyFrontendRomFreeStartup), () => VerifyFrontendRomFreeStartup(installation, sourceRom));
+                Suite(nameof(VerifyGoldenTorizoCartridgeCombatFallback), () => VerifyGoldenTorizoCartridgeCombatFallback(sourceRom, installation));
+                Suite(nameof(VerifySamusBodyArtwork), () => VerifySamusBodyArtwork(bus, installation));
             }
             AssertTrue(stock.BackgroundCharacters.Transfer.Span.SequenceEqual(
                     RomDataReader.Decompress(bus, IntroCinematicRomData.Assets.BackgroundCharacters,
@@ -69,7 +70,7 @@ internal static partial class Program
                 AssertEqual(nativeWord, stock.FinalLine.Words.Span[index],
                     $"opening divider tile {index} matches cartridge source");
             }
-            VerifyIntroEyeInstructions(bus);
+            Suite(nameof(VerifyIntroEyeInstructions), () => VerifyIntroEyeInstructions(bus));
             for (int frame = 0; frame < IntroEyeTilemapFormat.FrameCount; frame++)
             {
                 int source = (int)new SnesAddress(IntroCinematicRomData.Banks.Spritemaps,
@@ -84,16 +85,16 @@ internal static partial class Program
                         $"opening eye frame {frame} cell {cell} matches cartridge");
                 }
             }
-            VerifyIntroEyeArtwork(bus, stock, installation);
-            VerifyIntroCaretSpriteArtwork(bus, stock, installation);
-            VerifyIntroMotherBrainCollision(bus, stock);
-            VerifyIntroMotherBrainSpriteArtwork(bus, stock, installation);
-            VerifyIntroMotherBrainExplosionSpriteArtwork(bus, stock, installation);
-            VerifyIntroRinkaSpriteArtwork(bus, stock, installation);
-            VerifyIntroEggEffectSpriteArtwork(bus, stock, installation);
-            VerifyIntroDiscoveryActorSpriteArtwork(bus, stock, installation);
-            VerifyIntroScientistSpriteArtwork(bus, stock, installation);
-            VerifyIntroMotherBrainDemoInput(bus, stock);
+            Suite(nameof(VerifyIntroEyeArtwork), () => VerifyIntroEyeArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroCaretSpriteArtwork), () => VerifyIntroCaretSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroMotherBrainCollision), () => VerifyIntroMotherBrainCollision(bus, stock));
+            Suite(nameof(VerifyIntroMotherBrainSpriteArtwork), () => VerifyIntroMotherBrainSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroMotherBrainExplosionSpriteArtwork), () => VerifyIntroMotherBrainExplosionSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroRinkaSpriteArtwork), () => VerifyIntroRinkaSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroEggEffectSpriteArtwork), () => VerifyIntroEggEffectSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroDiscoveryActorSpriteArtwork), () => VerifyIntroDiscoveryActorSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroScientistSpriteArtwork), () => VerifyIntroScientistSpriteArtwork(bus, stock, installation));
+            Suite(nameof(VerifyIntroMotherBrainDemoInput), () => VerifyIntroMotherBrainDemoInput(bus, stock));
             AssertTrue(stock.Palette.Transfer.Span.SequenceEqual(
                     RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), IntroCinematicRomData.Assets.Palette,
                         SnesCgram.ByteCount)),
@@ -288,8 +289,8 @@ internal static partial class Program
             {
                 typeof(IntroCinematicState).GetMethod("SetupFirstIllustratedPage", dividerSetupFlags)!
                     .Invoke(scene, null);
-                typeof(IntroCinematicState).GetField("brightness", dividerSetupFlags)!
-                    .SetValue(scene, 15);
+                typeof(IntroCinematicState).GetField("inidisp", dividerSetupFlags)!
+                    .SetValue(scene, ScreenFade.FullyLit);
             }
             AssertEqual(stockDividerVisual.Phase, editedDividerVisual.Phase,
                 "visual divider override leaves page phase unchanged");
@@ -314,12 +315,12 @@ internal static partial class Program
             File.Delete(dividerOverridePath);
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "installed opening divider never rereads its cartridge source");
-            VerifyCeresFlightArtwork(installation, bus);
-            VerifyCeresDestructionArtwork(installation, bus);
-            VerifyEndingFlyawayArtwork(installation);
-            VerifyEndingMode7Artwork(installation);
-            VerifyEndingObjectArtwork(installation);
-            VerifyEndingPaletteArtwork(installation);
+            Suite(nameof(VerifyCeresFlightArtwork), () => VerifyCeresFlightArtwork(installation, bus));
+            Suite(nameof(VerifyCeresDestructionArtwork), () => VerifyCeresDestructionArtwork(installation, bus));
+            Suite(nameof(VerifyEndingFlyawayArtwork), () => VerifyEndingFlyawayArtwork(installation));
+            Suite(nameof(VerifyEndingMode7Artwork), () => VerifyEndingMode7Artwork(installation));
+            Suite(nameof(VerifyEndingObjectArtwork), () => VerifyEndingObjectArtwork(installation));
+            Suite(nameof(VerifyEndingPaletteArtwork), () => VerifyEndingPaletteArtwork(installation));
 
             string[] names =
             [
@@ -435,12 +436,12 @@ internal static partial class Program
                     }
                     // The full game owns INIDISP during this synthetic setup; force
                     // the already-composed layer to visible brightness for this probe.
-                    typeof(IntroCinematicState).GetField("brightness", flags)!
-                        .SetValue(stockScene, 15);
-                    typeof(IntroCinematicState).GetField("brightness", flags)!
-                        .SetValue(editedScene, 15);
+                    typeof(IntroCinematicState).GetField("inidisp", flags)!
+                        .SetValue(stockScene, ScreenFade.FullyLit);
+                    typeof(IntroCinematicState).GetField("inidisp", flags)!
+                        .SetValue(editedScene, ScreenFade.FullyLit);
                     AssertTrue(!SoftwareLayeredSnapshotRenderer.Render(stockScene.CaptureTranslatedRenderSnapshot())
-                            .AsSpan().SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(
+                            .AsSpan().SequenceEqual(RenderForComparison(
                                 editedScene.CaptureTranslatedRenderSnapshot())),
                         "edited opening BG page produces visible flashback pixels");
                 }
@@ -582,14 +583,6 @@ internal static partial class Program
             Console.WriteLine(
                 "Intro art: three indexed PNGs, seven full tilemaps, eye/caret/Mother Brain/explosion/Rinka/egg-effect/discovery/scientist compositions and full RGB5 palette; native parity, edits, rebind, repair and strict failures pass.");
         }
-        finally
-        {
-            string workspaceTemp = Path.GetFullPath(Path.Combine("csharp", "test-temp")) +
-                Path.DirectorySeparatorChar;
-            if (!root.StartsWith(workspaceTemp, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Intro artwork test cleanup escaped the workspace temp directory.");
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
-        }
     }
 
     private static void VerifyIntroEyeArtwork(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus,
@@ -669,7 +662,7 @@ internal static partial class Program
     private static void VerifyIntroCaretSpriteArtwork(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus,
         IntroCinematicArtworkCatalog stock, GameInstallation installation)
     {
-        VerifyIntroCaretInstructions(bus);
+        Suite(nameof(VerifyIntroCaretInstructions), () => VerifyIntroCaretInstructions(bus));
         const ushort originX = 8;
         const ushort originY = 24;
         ushort paletteBits = IntroCinematicRomData.Objects.ScientistPalette.Raw;
@@ -1052,7 +1045,7 @@ internal static partial class Program
                 CeresFlightRomData.Assets.ObjectCharacters or
                 CeresDestructionRomData.Assets.ZebesTilemap or
                 CeresDestructionRomData.Assets.ZebesCharacters or
-                CeresDestructionRomData.Assets.SharedObjectCharacters)
+                CeresDestructionRomDataAssetsConstants.SharedObjectCharacters)
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(
@@ -1091,7 +1084,7 @@ internal static partial class Program
             int eyeScriptStart = (int)new SnesAddress(IntroCinematicRomData.Banks.Spritemaps,
                 IntroEyeAnimationDefinitions.StartPointer);
             int caretScriptStart = (int)new SnesAddress(
-                IntroCinematicRomData.Banks.CinematicCode >> 16,
+                IntroCinematicRomDataBanksConstants.CinematicCode >> 16,
                 IntroCaretInstructionDefinitions.StartPointer);
             if (address >= caretScriptStart &&
                 address < caretScriptStart + IntroCaretInstructionDefinitions.EndPointer -

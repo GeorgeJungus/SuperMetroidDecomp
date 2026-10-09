@@ -7,7 +7,7 @@ internal static partial class Program
 {
     private static void VerifyXraySetupBuffers()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(bus);
         // Change only the installed art for air reveals; the runtime still executes
         // the cartridge's compiled collision lookup and X-ray setup stages.
@@ -27,7 +27,7 @@ internal static partial class Program
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(ShutterRidingRomData.XrayScopeRoom);
+        runtime.LoadCartridgeRoomForDebug(RoomHeaderPointersTooling.BrinstarShutterRoom);
         var samus = runtime.Samus!;
         var support = runtime.Enemies.Slots[1];
         samus.InputLocked = false;
@@ -45,14 +45,14 @@ internal static partial class Program
         runtime.Vram.ExecuteWordTransfer(second,
             SnesPpuLayout.GameplayBg1TilemapWord + XrayTilemapLayout.ScreenWords, 1);
         runtime.StepFrame(held);
-        VerifySaved(XraySetupMemory.SavedBg1SecondScreen, new ushort[second.Length], "stage two only queues the second page read");
+        Suite(nameof(VerifySaved), () => VerifySaved(XraySetupMemory.SavedBg1SecondScreen, new ushort[second.Length], "stage two only queues the second page read"));
         // The source is sampled at the NEXT NMI, not when the request is issued.
         Array.Fill(second, (ushort)0x0789);
         runtime.Vram.ExecuteWordTransfer(second,
             SnesPpuLayout.GameplayBg1TilemapWord + XrayTilemapLayout.ScreenWords, 1);
         runtime.Vram.ExecuteWordTransfer(first, SnesPpuLayout.GameplayBg1TilemapWord, 1);
         runtime.StepFrame(held);
-        VerifySaved(XraySetupMemory.SavedBg1SecondScreen, second, "stage-two read completes at the next NMI");
+        Suite(nameof(VerifySaved), () => VerifySaved(XraySetupMemory.SavedBg1SecondScreen, second, "stage-two read completes at the next NMI"));
 
         // Deliberately destroy the live source before stage four. A render-time rebuild
         // or a single late VRAM snapshot cannot pass this page-ownership assertion.
@@ -81,7 +81,7 @@ internal static partial class Program
         XrayRevealOverlays.Apply(bus, runtime.LevelData!, expected, runtime.Plms.Collectibles, runtime.System,
             room.State.XrayPointer, scroll.Layer1XPosition, scroll.Layer1YPosition, runtime.XrayRevealVisuals);
         runtime.StepFrame(held);
-        VerifySaved(XraySetupMemory.SavedBg1, first, "stage-three read completes before stage-four build");
+        Suite(nameof(VerifySaved), () => VerifySaved(XraySetupMemory.SavedBg1, first, "stage-three read completes before stage-four build"));
         AssertTrue(expected.SequenceEqual(XraySetupMemory.ReadReveal(bus)), "stage four builds from the separately captured pages and overlays");
         AssertTrue(expected.Any(word => word == first[1] || word == second[0]), "fixture observes captured BG1 content, not only reveal replacements");
         runtime.Vram.ExecuteWordTransfer(new ushort[XrayTilemapLayout.BufferWords], SnesPpuLayout.GameplayBg1TilemapWord, 1);

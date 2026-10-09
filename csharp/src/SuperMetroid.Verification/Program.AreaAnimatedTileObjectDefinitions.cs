@@ -1,6 +1,7 @@
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rom;
+using SuperMetroid.AssetExtraction;
 
 internal static partial class Program
 {
@@ -12,15 +13,15 @@ internal static partial class Program
     private static void VerifyAreaAnimatedTileObjectDefinitions()
     {
         string romPath = Path.GetFullPath("Super Metroid.smc");
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         AssertEqual(SuperMetroid.AssetExtraction.SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Animated area oracle revision");
-        VerifyAnimatedAreaListPointers(rom);
-        VerifyAnimatedAreaObjectSelection(rom);
-        VerifyCompiledAreaSelection(rom, AreaId.Maridia, 0x0c, expectedSand: 2,
-            expectedTreadmills: 0);
-        VerifyCompiledAreaSelection(rom, AreaId.WreckedShip, 0x0c, expectedSand: 0,
-            expectedTreadmills: 2);
+        Suite(nameof(VerifyAnimatedAreaListPointers), () => VerifyAnimatedAreaListPointers(rom));
+        Suite(nameof(VerifyAnimatedAreaObjectSelection), () => VerifyAnimatedAreaObjectSelection(rom));
+        Suite(nameof(VerifyCompiledAreaSelection), () => VerifyCompiledAreaSelection(rom, AreaId.Maridia, 0x0c, expectedSand: 2,
+            expectedTreadmills: 0));
+        Suite(nameof(VerifyCompiledAreaSelection), () => VerifyCompiledAreaSelection(rom, AreaId.WreckedShip, 0x0c, expectedSand: 0,
+            expectedTreadmills: 2));
 
         Console.WriteLine(
             "  Area animated-tile definitions: 8 list pointers and 64 object " +
@@ -85,7 +86,7 @@ internal static partial class Program
             }
 
             SnesAddress source = SnesAddress.FromBusAddress(address);
-            if (source.Bank != (byte)(RoomFxRomData.Banks.RoomDefinitions >> 16))
+            if (source.Bank != (byte)(RoomFxRomDataBanksTooling.RoomDefinitions >> 16))
                 return false;
 
             for (int areaIndex = 0;

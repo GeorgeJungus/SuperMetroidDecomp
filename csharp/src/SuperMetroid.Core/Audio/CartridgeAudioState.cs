@@ -36,6 +36,7 @@ public sealed class CartridgeAudioState
     private MusicCommand _musicEntry;
     private byte _soundHandlerDowntime;
 
+    /// <summary>Creates empty native music/SFX queues and zeroed acknowledgement state, scheduling the common audio-bank upload and reset port writes for the next <see cref="AdvanceFrame"/> rather than executing them immediately.</summary>
     public CartridgeAudioState() => Reset();
 
     /// <summary>
@@ -217,6 +218,8 @@ public sealed class CartridgeAudioState
     /// is suppressed. Speed Booster animation consumes this otherwise incidental
     /// register result after the library-three call at $90:85A6.
     /// </summary>
+    /// <param name="soundEffect">Native sound ID and library selecting one of the three independent SFX rings.</param>
+    /// <param name="maximumQueued">Admission threshold from 1 through 15 unread requests; an occupancy at or above this value rejects the request before suppression is tested.</param>
     /// <param name="soundSuppressed">
     /// The native disable-sounds, demo-state, or active Power Bomb guard, evaluated
     /// after the occupancy threshold. Suppression leaves the queue unchanged.
@@ -257,16 +260,31 @@ public sealed class CartridgeAudioState
         return accumulator;
     }
 
-    /// <summary>Runs one NMI's music/SFX handlers and returns only this frame's APU writes.</summary>
+    /// <summary>Runs selected audio dispatch owners and returns their pending APU writes.</summary>
     public IReadOnlyList<CartridgeAudioCommand> AdvanceFrame(
         ISnesAddressSpace bus,
-        CartridgeAudioAcknowledgements acknowledgements)
+        CartridgeAudioAcknowledgements acknowledgements,
+        bool advanceMusicQueue = true,
+        int soundEffectHandlerCalls = 1)
     {
         ArgumentNullException.ThrowIfNull(bus);
+        ArgumentOutOfRangeException.ThrowIfNegative(soundEffectHandlerCalls);
         List<CartridgeAudioCommand> commands = [.. _pendingImmediateCommands];
         _pendingImmediateCommands.Clear();
+        if (advanceMusicQueue) HandleMusicQueue(commands);
+        for (int call = 0; call < soundEffectHandlerCalls; call++)
+            HandleSoundEffects(acknowledgements, commands);
+        return commands.Count == 0 ? Array.Empty<CartridgeAudioCommand>() : commands.ToArray();
+    }
+
+    /// <summary>
+    /// Runs <c>$88:84BD</c>'s music call before a new outer door dispatch.
+    /// IRQ-only continuations do not invoke this owner.
+    /// </summary>
+    internal IReadOnlyList<CartridgeAudioCommand> AdvanceMusicDispatch()
+    {
+        var commands = new List<CartridgeAudioCommand>();
         HandleMusicQueue(commands);
-        HandleSoundEffects(acknowledgements, commands);
         return commands.Count == 0 ? Array.Empty<CartridgeAudioCommand>() : commands.ToArray();
     }
 
@@ -307,6 +325,11 @@ public sealed class CartridgeAudioState
                     AudioAssetCatalogData.ResolveDataIndex(_musicEntry.DataIndex);
                 commands.Add(CartridgeAudioCommand.Upload(upload.SnesAddress));
                 MusicTrackIndex = 0;
+                // `$80:8F89-$8FA2` retires the data entry and returns. The timer stays zero,
+                // so the next entry is fetched only on the following call when it underflows.
+                ClearAndAdvanceMusicEntry();
+                _soundHandlerDowntime = AudioRomData.Queues.MusicAndSfxDowntimeFrames;
+                return;
             }
             else
             {

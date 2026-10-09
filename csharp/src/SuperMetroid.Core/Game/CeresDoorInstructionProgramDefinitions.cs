@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled mechanics-owned word at its native bank-$A6 address.</summary>
-internal readonly record struct CeresDoorInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control and visual-selector words for all seven Ceres
 /// door/control-actor variants. Spritemap payloads remain separate artwork.
 /// </summary>
-internal static class CeresDoorInstructionProgramDefinitions
+internal abstract class CeresDoorInstructionProgramDefinitions
 {
     /// <summary>Native Ceres door instruction and visual bank $A6.</summary>
     internal const byte Bank = 0xa6;
@@ -78,30 +73,6 @@ internal static class CeresDoorInstructionProgramDefinitions
     /// </summary>
     internal const ushort NormalFacingLeft = 0xf5be;
     /// <summary>
-    /// <c>InstList_CeresDoor_Normal_FacingLeft_1</c> at $A6:F5CA holds a
-    /// $0002 open frame while Samus is near; the distance branch targets
-    /// <see cref="CloseFacingLeft"/>.
-    /// </summary>
-    internal const ushort OpenFacingLeft = 0xf5ca;
-    /// <summary>
-    /// <c>InstList_CeresDoor_Normal_FacingLeft_2</c> at $A6:F5D6.
-    /// The four closing duration words at $F5DA + 4*i are exactly
-    /// $0005 for i = 0..3, then fall through to the closed state.
-    /// </summary>
-    internal const ushort CloseFacingLeft = 0xf5d6;
-    /// <summary>
-    /// <c>InstList_CeresDoor_Normal_FacingLeft_3</c> at $A6:F5EA
-    /// makes the door tangible and visible before its closed wait.
-    /// </summary>
-    internal const ushort ClosedFacingLeft = 0xf5ea;
-    /// <summary>
-    /// <c>InstList_CeresDoor_Normal_FacingLeft_4</c> at $A6:F5EE
-    /// holds a $0002 closed frame while Samus is distant. On approach it
-    /// queues opening sound, runs four $0005 durations at $F5F8 + 4*i
-    /// for i = 0..3, then returns to <see cref="OpenFacingLeft"/>.
-    /// </summary>
-    internal const ushort ClosedFacingLeftWait = 0xf5ee;
-    /// <summary>
     /// <c>InstList_CeresDoor_RotatingElevRoom_PreExploDoorOverlay_0</c>
     /// at $A6:F610-$A6:F619. Variant two executes $F68B once to make
     /// the overlay intangible before its one-tick frame loop.
@@ -153,7 +124,7 @@ internal static class CeresDoorInstructionProgramDefinitions
     internal const ushort RidleyEscapeMode7RightWallLoop = 0xf636;
 
     /// <summary>Mechanics follow the Ridley handoff, two relocated normal doors, and four wall actors.</summary>
-    internal static CeresDoorInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount)
             throw new IndexOutOfRangeException();
@@ -180,7 +151,7 @@ internal static class CeresDoorInstructionProgramDefinitions
         return WallLoopWord((ushort)(RidleyEscapeMode7LeftWall + 10 * (index / 4)), index % 4);
     }
 
-    private static CeresDoorInstructionMechanicsWord WallLoopWord(ushort start, int index) => index switch
+    private static InstructionMechanicsWord WallLoopWord(ushort start, int index) => index switch
     {
         0 => new(start, CeresEnemyCodePointers.MakeCeresDoorIntangible),
         1 => new((ushort)(start + 2), 1),
@@ -188,7 +159,7 @@ internal static class CeresDoorInstructionProgramDefinitions
         _ => new((ushort)(start + 8), (ushort)(start + 2)),
     };
 
-    private static CeresDoorInstructionMechanicsWord NormalDoorWord(int index, int facing)
+    private static InstructionMechanicsWord NormalDoorWord(int index, int facing)
     {
         int start = NormalFacingRight + facing * (NormalFacingLeft - NormalFacingRight);
         if (index is >= 12 and < 16)
@@ -223,7 +194,7 @@ internal static class CeresDoorInstructionProgramDefinitions
         return new((ushort)(start + offset), value);
     }
 
-    private static CeresDoorInstructionMechanicsWord RidleyWord(int index)
+    private static InstructionMechanicsWord RidleyWord(int index)
     {
         if (index is >= 5 and < 9)
             return new((ushort)(RidleyRoomFacingRight + 12 + 4 * (index - 5)), 2);
@@ -255,11 +226,8 @@ internal static class CeresDoorInstructionProgramDefinitions
     /// <summary>Spritemap_CeresDoor_RidleyEscapeMode7RightWall at $A6:FB2F.</summary>
     private const ushort RightWallSpritemap = 0xfb2f;
 
-    internal static int MechanicsWordCount => 97;
-    internal static int PresentationWordCount => 33;
-
-    internal static ushort PresentationWordAddress(int index) => PresentationWord(index).Address;
-    internal static ushort PresentationWordFrame(int index) => PresentationWord(index).Frame;
+    public static int MechanicsWordCount => 97;
+    public static int PresentationWordCount => 33;
 
     /// <summary>
     /// $A6:F95F-FAC6 contains five opening poses per facing. Four inner OAM parts
@@ -277,7 +245,7 @@ internal static class CeresDoorInstructionProgramDefinitions
             Math.Min(openingPhase, 2) * wideRecord + Math.Max(openingPhase - 2, 0) * narrowRecord);
     }
 
-    private static (ushort Address, ushort Frame) PresentationWord(int index)
+    internal static (ushort Address, ushort Frame) PresentationWord(int index)
     {
         if ((uint)index >= PresentationWordCount)
             throw new IndexOutOfRangeException();
@@ -347,7 +315,7 @@ internal static class CeresDoorInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            CeresDoorInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (candidate.Address == address)
                 return candidate.Value;
             if (candidate.Address < address)
@@ -358,22 +326,5 @@ internal static class CeresDoorInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Ceres door instruction mechanics pointer $A6:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa60000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress ||
-                bankAddress == unchecked((ushort)(wordAddress + 1)))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 }

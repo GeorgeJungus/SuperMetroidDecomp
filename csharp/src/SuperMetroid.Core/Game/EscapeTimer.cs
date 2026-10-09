@@ -14,22 +14,6 @@ namespace SuperMetroid.Core.Game;
 public sealed class EscapeTimer
 {
     /// <summary>
-    /// NTSC centisecond corrections copied from ROM <c>$80:9EEC-$80:9F6B</c>. Over 128
-    /// video frames the timer removes 213 centiseconds: 43 table entries are 1 and 85 are
-    /// 2. This compensates for the NTSC frame rate without using floating-point time.
-    /// </summary>
-    private static ReadOnlySpan<byte> CentisecondDecrements => [
-        1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2, 1, 2, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 1, 2, 2, 1, 2, 2, 1, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2, 1, 2, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 1, 2, 2, 1, 2, 2, 1, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2, 1, 2, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 1, 2, 2, 1, 2, 2, 1, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2, 1, 2, 2,
-        1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2,
-    ];
-
-    /// <summary>
     /// Raw state word at WRAM <c>$0943</c>. The dispatch index is only its low byte;
     /// active timers conventionally retain flag bit 15, producing values <c>$8003-$8006</c>.
     /// </summary>
@@ -82,7 +66,7 @@ public sealed class EscapeTimer
     /// fields have reached zero.
     /// </summary>
     /// <param name="nmiFrameCounter">
-    /// Global NMI frame counter. Only its low seven bits index the correction table.
+    /// Global NMI frame counter. Only its low seven bits select the periodic correction schedule.
     /// </param>
     /// <param name="preventEscapeTimeout">Host-only override: countdown continues normally until one second remains.</param>
     public bool Process(ushort nmiFrameCounter, bool preventEscapeTimeout = false)
@@ -243,7 +227,7 @@ public sealed class EscapeTimer
 
     private bool Decrement(ushort nmiFrameCounter)
     {
-        byte correction = CentisecondDecrements[nmiFrameCounter & 0x7f];
+        byte correction = EscapeTimerCadenceDefinitions.Centiseconds(nmiFrameCounter);
         CentisecondsBcd = SubtractPackedBcd(CentisecondsBcd, correction, out bool borrowedCentiseconds);
 
         if (borrowedCentiseconds)
@@ -296,11 +280,18 @@ public sealed class EscapeTimer
 /// <summary>Low-byte entries in the dispatch table at <c>$80:9DFB</c>.</summary>
 public enum EscapeTimerState : byte
 {
+    /// <summary>Dispatch state 0, native <c>ProcessTimer_Inactive</c> at <c>$80:9E1A</c>: leaves timer fields unchanged and reports no expiration.</summary>
     Inactive = 0,
+    /// <summary>Dispatch state 1, native <c>ProcessTimer_CeresStart</c> at <c>$80:9E09</c>: clears timer-owned state, installs 01:00.00 in packed BCD, and activates the initial delay as raw status <c>$8003</c>.</summary>
     CeresStart = 1,
+    /// <summary>Dispatch state 2, native <c>ProcessTimer_MotherBrainStart</c> at <c>$80:9E1C</c>: clears timer-owned state, installs 03:00.00 in packed BCD, and activates the initial delay as raw status <c>$8003</c>.</summary>
     MotherBrainStart = 2,
+    /// <summary>Dispatch state 3, native <c>ProcessTimer_InitialDelay</c> at <c>$80:9E2F</c>: increments the aliased X low-byte counter to <c>$10</c> without decrementing time, then selects the running movement delay.</summary>
     InitialDelay = 3,
+    /// <summary>Dispatch state 4, native <c>ProcessTimer_RunningMovementDelayed</c> at <c>$80:9E41</c>: counts down time at the original center position while the X low-byte counter advances to <c>$60</c>, then clears that fraction and starts movement.</summary>
     RunningMovementDelayed = 4,
+    /// <summary>Dispatch state 5, native <c>ProcessTimer_RunningMovingIntoPlace</c> at <c>$80:9E58</c>: decrements time while moving the 8.8 display origin toward screen pixel (220, 48), selecting state 6 after both axes clamp.</summary>
     RunningMovingIntoPlace = 5,
+    /// <summary>Dispatch state 6, native <c>ProcessTimer_RunningMovingIntoPlace_return</c> at <c>$80:9E89</c>: decrements packed-BCD time at the settled display origin without further movement.</summary>
     RunningInPlace = 6,
 }

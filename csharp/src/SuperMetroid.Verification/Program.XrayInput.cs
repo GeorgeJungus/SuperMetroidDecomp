@@ -10,12 +10,12 @@ internal static partial class Program
 {
     private static void VerifyXrayInput()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
         runtime.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(ShutterRidingRomData.XrayScopeRoom);
+        runtime.LoadCartridgeRoomForDebug(RoomHeaderPointersTooling.BrinstarShutterRoom);
         var samus = runtime.Samus!;
         samus.InputLocked = false;
         samus.Pose = SamusPoseIds.FacingRightNormalPose;
@@ -50,7 +50,7 @@ internal static partial class Program
                         "only setup stage eight installs the X-ray backdrop");
                 }
             }
-            VerifyXrayWindowGeometry(bus, samus);
+            VerifyXrayWindowGeometry(bus, samus, xrayGeometryReference);
         }
         AssertEqual(XrayBeamPhase.Full, samus.Xray.BeamPhase, "held Run widens the X-ray beam fully");
         var horizontal = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
@@ -66,14 +66,14 @@ internal static partial class Program
         if (Environment.GetCommandLineArgs().Contains("--xray-input"))
         {
             Directory.CreateDirectory("csharp/test-temp/issue-348-xray");
-            PngWriter.WriteRgba("csharp/test-temp/issue-348-xray/horizontal.png", 256, 224, horizontalPixels);
+            PngWriterTooling.WriteRgba("csharp/test-temp/issue-348-xray/horizontal.png", 256, 224, horizontalPixels);
             File.WriteAllBytes("csharp/test-temp/issue-348-xray/horizontal.smframe",
                 RenderFrameSnapshotCodec.Serialize(new(new(1, 1, 0), horizontal)));
         }
         for (int frame = 0; frame < 240; frame++)
         {
             runtime.StepFrame((ushort)(runtime.ControllerBindings.Dash | (ushort)(frame < 80 ? SnesButton.Up : SnesButton.Down)));
-            VerifyXrayWindowGeometry(bus, samus);
+            VerifyXrayWindowGeometry(bus, samus, xrayGeometryReference);
         }
         var captured = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
         var reveal = captured.Layers.ToArray().OfType<GameplayColorMathRenderLayer>().Single();
@@ -90,7 +90,7 @@ internal static partial class Program
             AssertEqual(frozenMap[i], (ushort)(captured.Memory.Vram[offset] | captured.Memory.Vram[offset + 1] << 8), "captured BG2 is the setup-owned reveal map");
         }
         if (Environment.GetCommandLineArgs().Contains("--xray-input"))
-            PngWriter.WriteRgba("csharp/test-temp/issue-348-xray/aimed.png", 256, 224, pixels);
+            PngWriterTooling.WriteRgba("csharp/test-temp/issue-348-xray/aimed.png", 256, 224, pixels);
         var beforeRelease = RenderFrameSnapshotCodec.Serialize(new(new(1, 1, 0), captured));
         runtime.StepFrame(0);
         var releaseEdge = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
@@ -118,7 +118,7 @@ internal static partial class Program
         AssertTrue(!samus.Xray.IsActive && !runtime.TimeIsFrozen, "releasing Run restores ordinary gameplay");
         AssertTrue(!GameplayDisplayCapture.TryCaptureFrame(runtime)!.Layers.ToArray().Any(layer => layer is GameplayColorMathRenderLayer),
             "release removes the X-ray display window");
-        AssertTrue(pixels.SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(captured)),
+        AssertTrue(pixels.SequenceEqual(RenderForComparison(captured)),
             "a queued X-ray frame remains immutable after gameplay resumes");
         AssertTrue(beforeRelease.SequenceEqual(RenderFrameSnapshotCodec.Serialize(new(new(1, 1, 0), captured))),
             "a queued X-ray packet retains its reveal memory after gameplay resumes");

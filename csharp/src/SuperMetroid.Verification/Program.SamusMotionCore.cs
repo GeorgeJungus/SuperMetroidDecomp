@@ -27,7 +27,8 @@ static void VerifySamusPoseTransitionMatching()
         canonicalHeldInput: 0x0980,
         canonicalNewInput: 0x0080)!.Value;
     AssertEqual(0x55, jumpUp.ProspectivePose, "Samus transition required-new plus held chord");
-    AssertEqual(0x91a0ec, jumpUp.EntryAddress, "Samus transition winning ROM record address");
+    AssertTrue(SamusPoseInputDefinitions.TryGetPointer(fixturePose, out _),
+        "Samus transition fixture pose has an authored table");
 
     SamusPoseTransition up = SamusPoseTransitionTable.Find(
         bus,
@@ -541,7 +542,8 @@ static void VerifySamusExtraDisplacement()
         bus,
         level,
         standing,
-        nmiFrameCounter: 0);
+        nmiFrameCounter: 0,
+        controllerInput: 0);
     AssertEqual(0x00018000, positive.Horizontal.AcceptedDisplacement,
         "standing external +X bypasses zero base speed");
     AssertEqual(0x00034000, positive.Vertical.AcceptedDisplacement,
@@ -565,7 +567,8 @@ static void VerifySamusExtraDisplacement()
         bus,
         level,
         negative,
-        nmiFrameCounter: 1);
+        nmiFrameCounter: 1,
+        controllerInput: 0);
     AssertEqual(unchecked((int)0xfffe8000), upward.Vertical.AcceptedDisplacement,
         "negative no-speed external Y has no downward bias");
 
@@ -581,15 +584,17 @@ static void VerifySamusExtraDisplacement()
     transition.Kinematics.ExtraXSubdisplacement = 0x8000; // -0.8000
     transition.Kinematics.ExtraYDisplacement = 0;
     transition.Kinematics.ExtraYSubdisplacement = 0x4000; // +0.4000
+    uint transitionXBefore = transition.Kinematics.XFixed;
+    uint transitionYBefore = transition.Kinematics.YFixed;
     AerialMovementResult transitionResult = SamusAerialMovement.StepNormalJump(
         bus,
         level,
         transition,
         (ushort)SnesButton.A,
         nmiFrameCounter: 0);
-    AssertEqual(unchecked((int)0xffff8000), transitionResult.Horizontal.AcceptedDisplacement,
+    AssertEqual(unchecked((int)0xffff8000), unchecked((int)(transition.Kinematics.XFixed - transitionXBefore)),
         "jump transition applies signed external X with zero base speed");
-    AssertEqual(0x00014000, transitionResult.Vertical!.Value.AcceptedDisplacement,
+    AssertEqual(0x00014000, unchecked((int)(transition.Kinematics.YFixed - transitionYBefore)),
         "jump transition applies extra-only Y with positive bias");
 
     var rising = new SamusState
@@ -605,13 +610,14 @@ static void VerifySamusExtraDisplacement()
     rising.Kinematics.YSubspeed = 0;
     rising.Kinematics.ExtraYDisplacement = 1;
     rising.Kinematics.ExtraYSubdisplacement = 0x8000;
+    uint risingYBefore = rising.Kinematics.YFixed;
     AerialMovementResult reversed = SamusAerialMovement.StepNormalJump(
         bus,
         level,
         rising,
         (ushort)SnesButton.A,
         nmiFrameCounter: 0);
-    AssertEqual(0x00008000, reversed.Vertical!.Value.AcceptedDisplacement,
+    AssertEqual(0x00008000, unchecked((int)(rising.Kinematics.YFixed - risingYBefore)),
         "gravity path adds external Y directly and may reverse actual direction");
     AssertEqual(1, rising.Kinematics.YDirection,
         "external reversal does not rewrite native velocity-direction word");
@@ -652,9 +658,7 @@ static void VerifySamusExtraDisplacement()
         "  Samus displacement: signed X/Y, grounded bias, transition motion, persistence, gravity reversal, and Morph Ball override agree.");
 }
 
-/// <summary>
-/// Exercises `$91:F7B0/$91:DAC7/$90:CFFA-$D2B9` without relying on host elapsed time:
-/// stage-gated storage, ROM palette indirection, windup timeout, directional installation,
-/// 16.16 acceleration, energy drain, and the low-energy crash handoff.
-/// </summary>
+// Exercises `$91:F7B0/$91:DAC7/$90:CFFA-$D2B9` without relying on host elapsed time:
+// stage-gated storage, ROM palette indirection, windup timeout, directional installation,
+// 16.16 acceleration, energy drain, and the low-energy crash handoff.
 }

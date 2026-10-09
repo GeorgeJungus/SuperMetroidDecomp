@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyWreckedShipGhostInstructionProgramDefinitions()
     {
-        VerifyWreckedShipGhostInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyWreckedShipGhostInstructionProgramDefinitions), () => VerifyWreckedShipGhostInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyWreckedShipGhostInstructionProgramDefinitions(
@@ -18,7 +18,7 @@ internal static partial class Program
              index < WreckedShipGhostInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            WreckedShipGhostInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 WreckedShipGhostInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadWreckedShipGhostInstructionWord(rom, definition.Address),
@@ -120,7 +120,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (WreckedShipGhostInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (WreckedShipGhostInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

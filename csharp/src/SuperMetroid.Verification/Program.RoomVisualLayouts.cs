@@ -85,7 +85,7 @@ internal static partial class Program
                 int blockCount = layerBytes / 2;
                 int bg2Offset = 2 + layerBytes + blockCount;
                 int availableBg2 = Math.Min(layerBytes, native.Length - bg2Offset);
-                RoomLevelData loaded = CartridgeRoomAssets.Load(
+                RoomLevelData loaded = LoadFixtureRoomAssets(
                     new RoomLevelCorpusReadGuard(bus, source), room,
                     characterArt: characters, paletteArt: palettes,
                     metatileArt: metatiles, visualLayouts: stock).LevelData;
@@ -132,11 +132,11 @@ internal static partial class Program
         string overridePath = Path.Combine(installed.RoomVisualLayoutOverrideDirectory, name);
         File.WriteAllText(overridePath, document.ToJsonString());
 
-        CartridgeRoomAssets nativeRoom = CartridgeRoomAssets.Load(bus, landing);
-        CartridgeRoomAssets stockRoom = CartridgeRoomAssets.Load(
+        CartridgeRoomAssets nativeRoom = LoadFixtureRoomAssets(bus, landing);
+        CartridgeRoomAssets stockRoom = LoadFixtureRoomAssets(
             new RoomLevelCorpusReadGuard(bus, landingSource), landing,
             visualLayouts: stock);
-        CartridgeRoomAssets editedRoom = CartridgeRoomAssets.Load(
+        CartridgeRoomAssets editedRoom = LoadFixtureRoomAssets(
             new RoomLevelCorpusReadGuard(bus, landingSource), landing,
             visualLayouts: installed.LoadRoomVisualLayouts());
         AssertTrue(nativeRoom.LevelData.ForegroundEntries.Span.SequenceEqual(
@@ -169,9 +169,10 @@ internal static partial class Program
             ?? throw new InvalidOperationException("Stock BG2 row was suppressed.");
         TilemapStreamUpdate editedBg2 = editedStream.Build(bg2Request)!
             ?? throw new InvalidOperationException("Edited BG2 row was suppressed.");
-        AssertTrue(nativeBg2.FirstHalves.AsSpan().SequenceEqual(stockBg2.FirstHalves),
+        // A row update's first DMA segment sources the complete staged top-half tile row.
+        AssertTrue(nativeBg2.Segments[0].SourceWords.AsSpan().SequenceEqual(stockBg2.Segments[0].SourceWords),
             "stock installed BG2 layout retains native rendered tile words");
-        AssertTrue(!nativeBg2.FirstHalves.AsSpan().SequenceEqual(editedBg2.FirstHalves),
+        AssertTrue(!nativeBg2.Segments[0].SourceWords.AsSpan().SequenceEqual(editedBg2.Segments[0].SourceWords),
             "edited BG2 layout changes the live renderer's first row");
 
         // Ceres has no authored BG2 tail, while the Wrecked Ship allocation includes
@@ -179,8 +180,8 @@ internal static partial class Program
         foreach (ushort pointer in new ushort[] { 0xdf8d, 0xc98e })
         {
             CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, pointer);
-            CartridgeRoomAssets nativeOther = CartridgeRoomAssets.Load(bus, room);
-            CartridgeRoomAssets compiledOther = CartridgeRoomAssets.Load(
+            CartridgeRoomAssets nativeOther = LoadFixtureRoomAssets(bus, room);
+            CartridgeRoomAssets compiledOther = LoadFixtureRoomAssets(
                 new RoomLevelCorpusReadGuard(bus, room.State.CompressedLevelDataAddress), room,
                 visualLayouts: stock);
             AssertTrue(nativeOther.LevelData.ForegroundEntries.Span.SequenceEqual(

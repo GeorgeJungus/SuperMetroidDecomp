@@ -10,7 +10,7 @@ internal static partial class Program
     private static void VerifyEndingRenderSnapshots()
     {
         byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
-        var rewardArt = runtimeFixtureInstallation.Value.LoadEndingObjectArt().RewardSprites;
+        var rewardArt = RepositoryInstallation.Installation.LoadEndingObjectArt().RewardSprites;
         int samples = 0;
         foreach (ushort hours in new ushort[] { 2, 3, 10 })
         {
@@ -36,7 +36,7 @@ internal static partial class Program
             {
                 legacy.Step(); captured.Step();
                 if (previousPacket is not null)
-                    AssertTrue(previousPixels.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(previousPacket)),
+                    AssertTrue(previousPixels.AsSpan().SequenceEqual(RenderForComparison(previousPacket)),
                         "ending packet survives subsequent palette/tile/sprite updates");
                 bool firstPhaseFrame = phases.Add(legacy.Phase);
                 if (firstPhaseFrame) phaseEntryFrames.Add(legacy.Phase, tick);
@@ -117,7 +117,7 @@ internal static partial class Program
                     {
                         File.WriteAllBytes("csharp/test-temp/ending-504/explosion-finale.smframe",
                             RenderFrameSnapshotCodec.Serialize(new(new(tick, 1, legacy.CinematicFrame), finale)));
-                        PngWriter.WriteRgba("csharp/test-temp/ending-504/explosion-finale.png", 256, 224, legacy.Render());
+                        PngWriterTooling.WriteRgba("csharp/test-temp/ending-504/explosion-finale.png", 256, 224, legacy.Render());
                     }
                     finaleDisplayFrames++;
                 }
@@ -203,7 +203,7 @@ internal static partial class Program
                     {
                         File.WriteAllBytes("csharp/test-temp/ending-504/live-shot.smframe",
                             RenderFrameSnapshotCodec.Serialize(new(new(tick, 1, legacy.CinematicFrame), shotFrame)));
-                        PngWriter.WriteRgba("csharp/test-temp/ending-504/live-shot.png", 256, 224, legacy.Render());
+                        PngWriterTooling.WriteRgba("csharp/test-temp/ending-504/live-shot.png", 256, 224, legacy.Render());
                     }
                 }
                 if (hours < 10 && phaseEntryFrames.TryGetValue(EndingCreditsPhase.PostCreditsReward, out int rewardStart)
@@ -338,13 +338,13 @@ internal static partial class Program
                     if (legacy.Brightness == 15)
                     {
                         Directory.CreateDirectory("csharp/test-temp/ending-504");
-                        PngWriter.WriteRgba($"csharp/test-temp/ending-504/{hours}-{legacy.Phase}.png", 256, 224, expected);
+                        PngWriterTooling.WriteRgba($"csharp/test-temp/ending-504/{hours}-{legacy.Phase}.png", 256, 224, expected);
                         if (legacy.Phase == EndingCreditsPhase.PostCreditsReward)
                             File.WriteAllBytes($"csharp/test-temp/ending-504/{hours}-reward.smframe",
                                 RenderFrameSnapshotCodec.Serialize(new(new(tick, 1, legacy.CinematicFrame), legacy.CaptureRenderSnapshot())));
                     }
                     packet = RoundTripRenderPacket(new(new(++samples, 1, (ushort)tick), captured.CaptureRenderSnapshot()));
-                    AssertTrue(expected.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(packet)),
+                    AssertTrue(expected.AsSpan().SequenceEqual(RenderForComparison(packet)),
                         $"ending reward {hours}, phase {legacy.Phase}, tick {tick} pixel parity");
                 }
                 audio.AdvanceFrame(bus, default); otherAudio.AdvanceFrame(otherBus, default);
@@ -352,7 +352,7 @@ internal static partial class Program
                 AssertEqual(legacy.CinematicFrame, captured.CinematicFrame, "ending capture preserves timer");
                 AssertEqual(legacy.CreditsVerticalScroll, captured.CreditsVerticalScroll, "ending capture preserves half-pixel scroll result");
                 if (packet is not null)
-                    AssertTrue(expected.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(packet)), "ending packet repeat rendering is observational");
+                    AssertTrue(expected.AsSpan().SequenceEqual(RenderForComparison(packet)), "ending packet repeat rendering is observational");
                 previousPacket = packet;
                 previousPixels = expected;
                 if (legacy.Phase == EndingCreditsPhase.SeeYouNextMission) break;
@@ -366,8 +366,8 @@ internal static partial class Program
             Rgba32[] final = legacy.Render();
             LayeredRenderSnapshot retained = captured.CaptureRenderSnapshot();
             for (int i = 0; i < 600; i++) captured.Step();
-            PngWriter.WriteRgba($"csharp/test-temp/ending-504/{hours}-Final.png", 256, 224, captured.Render());
-            AssertTrue(final.AsSpan().SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(retained)), "ending final packet survives simulation advance");
+            PngWriterTooling.WriteRgba($"csharp/test-temp/ending-504/{hours}-Final.png", 256, 224, captured.Render());
+            AssertTrue(final.AsSpan().SequenceEqual(RenderForComparison(retained)), "ending final packet survives simulation advance");
         }
         Console.WriteLine($"  Ending snapshots: {samples} sampled frames cover escape, credits and all three reward branches.");
     }

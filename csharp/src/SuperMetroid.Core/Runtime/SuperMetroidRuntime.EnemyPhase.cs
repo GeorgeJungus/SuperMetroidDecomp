@@ -5,15 +5,11 @@ namespace SuperMetroid.Core.Runtime;
 
 public sealed partial class SuperMetroidRuntime
 {
-    // Only the remaining dedicated Ceres/Kraid adapters publish here. Ordinary
-    // shots, Phantoon beams and bombs dispatch per enemy before AI, never again here.
+    // Only the remaining dedicated Ceres adapter publishes here. Ordinary shots, Phantoon
+    // beams and bombs dispatch per enemy before AI, and Kraid's passes run inside its AI.
     private void ResolveUpdatedBeamHits()
     {
         Enemies.ResolveCeresRidleyProjectileHits(
-            _addressSpace,
-            Projectiles,
-            BombProjectiles);
-        Enemies.ResolveKraidProjectileHits(
             _addressSpace,
             Projectiles,
             BombProjectiles);
@@ -40,33 +36,17 @@ public sealed partial class SuperMetroidRuntime
                 Samus.Kinematics.ExtraXDisplacement = 0;
                 Samus.Kinematics.ExtraYSubdisplacement = 0;
                 Samus.Kinematics.ExtraYDisplacement = 0;
-
-                if (LevelData is null || ActiveRoom is null)
-                {
-                    throw new InvalidOperationException(
-                        "Live Samus terrain reactions require an active cartridge room.");
-                }
-                // Samus command zero replaces the ordinary alpha handler with
-                // `$90:E713`. That handler updates projectiles but never dispatches
-                // `$94:9B44` block-inside detection. Automatic Reserve recovery uses
-                // this exact lock; re-sampling spikes while it owns Samus changes the
-                // post-recovery knockback window used by Shinespark Suit.
-                if (!Samus.StationaryScriptControlLocked)
-                {
-                    SamusTerrainHazardCollision.PrepareFrame(
-                        _addressSpace,
-                        LevelData,
-                        Samus,
-                        ActiveRoom.AreaIndex,
-                        System.HasAnyBossBits(ActiveRoom.AreaIndex, BossBits.AreaBoss));
-                }
             }
         }
     }
 
     // GameState_8 runs this after Samus alpha/projectile update and before beta
     // movement. Keep actor side effects together at that shared frame boundary.
-    private void RunEnemyMainPhase()
+    /// <param name="processingListPrepared">
+    /// True in game state eight, whose frame start already ran $A0:8EB6. Door-transition
+    /// enemy passes build the list immediately before EnemyMain instead.
+    /// </param>
+    private void RunEnemyMainPhase(bool processingListPrepared)
     {
         if (Camera is not null && Enemies.IsLoaded)
         {
@@ -84,7 +64,9 @@ public sealed partial class SuperMetroidRuntime
                 BombProjectiles,
                 VramWrites,
                 resolveSamusContactBeforeAi: true,
-                collisionPlms: Plms);
+                collisionPlms: Plms,
+                nmiFrameCounter: NmiFrameCounter,
+                processingListPrepared: processingListPrepared);
             if (Enemies.LastElevatorEvent == ElevatorFrameEvent.DepartureStarted)
             {
                 // MakeSamusFaceForward clears all pending pose requests after alpha
@@ -116,13 +98,9 @@ public sealed partial class SuperMetroidRuntime
             }
             if (Enemies.CeresEscapeStartedThisFrame)
             {
-                // $A6:C117 publishes these global side effects on the same EnemyMain call
-                // that changes ceres_status from one to two. Keep the actor as producer,
-                // but apply timer and boss state in their existing runtime-owned systems.
+                // $A6:C117 starts the escape timer on the same EnemyMain call that changes
+                // ceres_status from one to two; the actor sets the boss bit itself.
                 EscapeTimer.RequestCeresStart();
-                if (ActiveRoom is null)
-                    throw new InvalidOperationException("Ceres escape started without an active room.");
-                System.SetBossBits(ActiveRoom.AreaIndex, BossBits.AreaBoss);
             }
             if (Enemies.RequestedShitroidCameraX is ushort shitroidCameraX)
             {
@@ -132,6 +110,9 @@ public sealed partial class SuperMetroidRuntime
                 Camera.SetLayerOneXFromEnemyAi(shitroidCameraX);
                 BackgroundScroll.Layer1XPosition = shitroidCameraX;
             }
+            // `$A9:8C0C` deletes HDMA objects 0-3; the next frame's HDMA pass runs none of them.
+            if (Enemies.MotherBrainDeletedHdmaObjects)
+                RoomLayer3Fx.DeleteLiquidHdmaObjects();
             if (Enemies.ElevatorClearedProjectileData)
             {
                 // `$90:ADB7` clears all ten projectile slots and their counters. Ordinary
@@ -146,12 +127,6 @@ public sealed partial class SuperMetroidRuntime
                 Oam,
                 Camera.XPosition,
                 Camera.YPosition);
-            if (Samus is not null && !TimeIsFrozen)
-            {
-                Enemies.ResolveRidleySamusContact(
-                    Samus,
-                    Controller1.Current);
-            }
             if (Samus is not null)
             {
                 Samus.Kinematics.InteractiveEnemies = Enemies.InteractiveCollisionBodies;

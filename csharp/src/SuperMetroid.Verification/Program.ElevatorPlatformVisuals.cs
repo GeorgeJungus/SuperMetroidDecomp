@@ -67,7 +67,7 @@ internal static partial class Program
         AssertEqual((ushort)0x0053, changed.rendered,
             "edited elevator art survives camera streaming");
 
-        VerifyElevatorPlatformVisualInstallation();
+        Suite(nameof(VerifyElevatorPlatformVisualInstallation), () => VerifyElevatorPlatformVisualInstallation());
     }
 
     private static void VerifyElevatorPlatformVisualInstallation()
@@ -81,7 +81,7 @@ internal static partial class Program
         try
         {
             var installation = new GameInstallation(testRoot);
-            SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+            SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
                 Path.GetFullPath("Super Metroid.smc"));
             RoomPlmElevatorPlatformVisualFiles.Extract(rom,
                 installation.RoomPlmElevatorPlatformVisualDirectory,

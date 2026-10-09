@@ -30,8 +30,7 @@ internal static partial class Program
         var edited = ChargeFlarePlacementCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
         var refresh = typeof(SamusGrappleMovement).GetMethod("RefreshFiringDrawOrigins", BindingFlags.NonPublic | BindingFlags.Static)!
             .CreateDelegate<Action<ISnesAddressSpace, SamusState, SamusGrappleState>>();
-        var connect = typeof(SamusGrappleMovement).GetMethod("ConnectAcceptedFiring", BindingFlags.NonPublic | BindingFlags.Static)!
-            .CreateDelegate<Func<ISnesAddressSpace, SamusState, SamusGrappleState, ushort, ushort, bool, bool, GrappleMovementResult>>();
+        Func<ISnesAddressSpace, SamusState, SamusGrappleState, ushort, ushort, bool, bool, GrappleMovementResult> connect = SamusGrappleMovement.ConnectAcceptedFiring;
         var empty = CreateRoom(64, 64, new ushort[4096], new byte[4096]);
         int locked = 0;
         var authoredPoses = Enumerable.Range(0, 253)
@@ -54,7 +53,7 @@ internal static partial class Program
             var nativeBus = new GrappleFiringReadGuard(rom) { SourcePose = pose, Direction = direction };
             var guarded = new GrappleFlareReadGuard(nativeBus);
             var native = Seed(stock);
-            var selected = Seed(projectileFixtureArt.Value.GrappleTiles.FlarePlacement);
+            var selected = Seed(RepositoryInstallation.Projectiles.GrappleTiles.FlarePlacement);
             var changed = Seed(edited);
             SamusGrappleMovement.BeginFiring(nativeBus, native);
             SamusGrappleMovement.BeginFiring(guarded, selected);
@@ -74,8 +73,10 @@ internal static partial class Program
             var editedConnection = connect(guarded, changed, changed.Grapple, 512, 512, true, false);
             AssertEqual(expectedConnection, selectedConnection, "Stock placement retains connection result");
             AssertEqual(expectedConnection, editedConnection, "Edited placement retains connection result");
-            Compare(expectedConnection.LockedInPlace);
-            if (expectedConnection.LockedInPlace) locked++;
+            // A non-swinging connection installs the locked-in-place grapple function.
+            bool lockedInPlace = native.Grapple.Phase == GrapplePhase.ConnectedLocked;
+            Compare(lockedInPlace);
+            if (lockedInPlace) locked++;
 
             SamusState Seed(ChargeFlarePlacementCatalog? placement)
             {
@@ -86,7 +87,7 @@ internal static partial class Program
             }
             void Compare(bool checkVisibleOffset = true)
             {
-                AssertTrue(SaveGrappleFixture(native).SequenceEqual(SaveGrappleFixture(selected)), "Stock extracted flare preserves complete Samus graph");
+                AssertTrue(GraphDigest(native).SequenceEqual(GraphDigest(selected)), "Stock extracted flare preserves complete Samus graph");
                 var a = native.Grapple; var b = changed.Grapple;
                 if (checkVisibleOffset)
                 {
@@ -96,7 +97,7 @@ internal static partial class Program
                 var saved = (b.FlareXOffset, b.FlareYOffset, b.BeamStartX, b.BeamStartY);
                 b.FlareXOffset = a.FlareXOffset; b.FlareYOffset = a.FlareYOffset;
                 b.BeamStartX = a.BeamStartX; b.BeamStartY = a.BeamStartY;
-                AssertTrue(SaveGrappleFixture(native).SequenceEqual(SaveGrappleFixture(changed)), "Edited flare changes only four presentation words, not full-body/anchor/trajectory state");
+                AssertTrue(GraphDigest(native).SequenceEqual(GraphDigest(changed)), "Edited flare changes only four presentation words, not full-body/anchor/trajectory state");
                 (b.FlareXOffset, b.FlareYOffset, b.BeamStartX, b.BeamStartY) = saved;
             }
         }
@@ -104,12 +105,12 @@ internal static partial class Program
         var runtime = CreateRetailRuntimeFixture(rom);
         runtime.InitializeHud(HudSnapshot.CeresDebug); runtime.InitializeStartingCeresRoom(); runtime.InitializeCeresStartSamus();
         runtime.RunNmi(0, true);
-        byte[] beforeBinding = SaveGrappleFixture(runtime.Samus!);
+        byte[] beforeBinding = GraphDigest(runtime.Samus!);
         var swingFrames = GrappleSwingFrameCatalog.Load(new MemoryStream(GrappleSwingFrameExtractor.Extract(rom)));
         runtime.GrappleArtwork = GrappleTileAtlas.Load(new MemoryStream(GrappleTileExtractor.Extract(rom)), flarePlacement: edited, swingFrames: swingFrames);
         AssertTrue(ReferenceEquals(edited, runtime.Samus!.Grapple.FlarePlacement), "Artwork rebinding reaches current Samus immediately");
         AssertTrue(ReferenceEquals(swingFrames, runtime.Samus.Grapple.SwingFrames), "Artwork rebinding reaches current swing-frame selection");
-        AssertTrue(beforeBinding.SequenceEqual(SaveGrappleFixture(runtime.Samus)), "Presentation binding is excluded from Samus saved graph");
+        AssertTrue(beforeBinding.SequenceEqual(GraphDigest(runtime.Samus)), "Presentation binding is excluded from Samus saved graph");
         runtime.Samus.Grapple.FlarePlacement = null;
         runtime.Samus.Grapple.SwingFrames = null;
         runtime.StepFrame(0);

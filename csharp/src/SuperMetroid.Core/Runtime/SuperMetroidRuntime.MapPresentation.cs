@@ -7,6 +7,8 @@ public sealed partial class SuperMetroidRuntime
     /// <summary>External map content supplied by the host; never serialized into a debugger snapshot.</summary>
     [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
     [NonSerialized] private bool hudArtworkRefreshPending;
+    /// <summary>Gets or binds the host-owned presentation catalog used by maps, HUD, messages, room effects, Samus/enemy colors, and named VRAM assets.</summary>
+    /// <remarks>Binding nonnull artwork schedules an initialized HUD refresh and rebinds compiled bus-source identities; assigning null removes presentation owners without rewriting already published VRAM.</remarks>
     public AreaMapPresentationCatalog? MapPresentation
     {
         get => mapPresentation;
@@ -21,14 +23,7 @@ public sealed partial class SuperMetroidRuntime
             RoomLayer3Fx.PaletteBlendColors = value?.RoomFxPaletteBlends;
             BombProjectiles.PowerBombExplosion.PresentationColors = value?.PowerBombFixedColors;
             BindSamusPalettePresentation();
-            Enemies.MotherBrainHealthColors = value?.MotherBrainHealthPalette;
-            Enemies.MotherBrainRainbowColors = value?.MotherBrainRainbowPalette;
-            Enemies.MotherBrainRoomColors = value?.MotherBrainRoomColors;
-            Enemies.CeresRidleyColors = value?.CeresRidleyColors;
-            Enemies.CeresRidleyMode7Colors = value?.CeresRidleyMode7Colors;
-            Enemies.EscapeTimerArtwork = value?.EscapeTimerTiles;
-            Enemies.EscapeTypewriterPresentation = value?.EscapeTypewriter;
-            Enemies.HudTileArtwork = value?.HudTiles;
+            Enemies.BindMapPresentation(value);
             hudArtworkRefreshPending = value is not null && Hud.IsInitialized;
             if (value is not null)
                 VramWrites.RebindBusSource(HudTileAtlasFormat.SourceAddress, HudTileAtlasFormat.TransferByteCount,

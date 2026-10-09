@@ -9,6 +9,16 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class SamusState
 {
+    /// <summary>Applies the crouch input tables' direct same-facing exits ($27/$71/$73/$85 to $01, or $28/$72/$74/$86 to $02) after larger-pose collision admits the standing body.</summary>
+    /// <param name="bus">Address space passed to native pose metadata, collision, and animation helpers.</param>
+    /// <param name="level">Live room block geometry used by the shared pose-expansion resolver.</param>
+    /// <param name="targetPose">Final standing-right $01 or standing-left $02 pose matching the current crouch facing; animated stand-up and cross-facing routes are not accepted.</param>
+    /// <param name="nmiFrameCounter">Native NMI counter supplied to changed-pose block reactions.</param>
+    /// <param name="plms">Optional live PLM owner receiving those collision reactions.</param>
+    /// <returns>True when the final standing pose and animation are installed; false when collision retains the source or substitutes stable crouch, which may change an aimed crouch even on failure.</returns>
+    /// <remarks>These six-byte input records bypass animated $F7–$FC stand-up poses. Accepted expansion applies the whole-pixel Y adjustment but retains the crouching radius until the next alpha pass, matching $91:FDAE's previous-pose radius publication.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="bus"/> or <paramref name="level"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The source and target are not a same-facing crouch-to-final-standing input-table route.</exception>
     public bool TryApplyDirectCrouchToStandingTransition(
         ISnesAddressSpace bus,
         RoomLevelData level,
@@ -201,9 +211,17 @@ public sealed partial class SamusState
             RefreshCollisionRadii(bus);
 
             // Prospective command seven reads five from $91:ED36, installs the target's
-            // radius 16, then moves center Y down five. Old radius 21 and new radius 16
-            // therefore share exactly the same bottom collision boundary.
-            Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + 5));
+            // radius 16, then probes those five pixels down through $94:96AB. On level
+            // ground the bottom boundary is unchanged; descending a slope, the probe meets
+            // the surface first and the shorter clipped distance is what moves center Y.
+            BlockMoveResult alignment = ProbeChangedPoseVertical(
+                bus, level, SamusPostureDefinitions.CrouchEntryDownwardPixels << 16,
+                (nmiFrameCounter & 1) == 0, plms, includeSolidEnemies: false);
+            Kinematics.YPosition = unchecked((ushort)(
+                Kinematics.YPosition + (alignment.AcceptedDisplacement >> 16)));
+            // Command seven publishes the aligned whole Y before scrolling; the
+            // posture change itself must not become camera movement.
+            WritePreviousYPosition(Kinematics.YPosition);
             InitializeAnimation(bus, initialFrame: 0);
             return true;
         }
@@ -312,6 +330,9 @@ public sealed partial class SamusState
                 (nmiFrameCounter & 1) == 0, plms, includeSolidEnemies: false);
             Kinematics.YPosition = unchecked((ushort)(
                 Kinematics.YPosition + (alignment.AcceptedDisplacement >> 16)));
+            // Command seven ($91:ED0E) replaces the previous whole-Y checkpoint
+            // after alignment, so the camera does not count pose displacement as motion.
+            WritePreviousYPosition(Kinematics.YPosition);
 
             // `$91:F7D6-$F7E4` deliberately recognizes a spin-jump source and forces mode
             // two so the compact body retains decelerating aerial momentum after morphing.
@@ -349,6 +370,7 @@ public sealed partial class SamusState
 
         Pose = targetPose;
         Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + centerAdjustment));
+        WritePreviousYPosition(Kinematics.YPosition);
         // Unmorph uses the same prospective command seven as morph. Its zero
         // alignment-table entry does not bypass the subsequent bounce cancellation.
         // The prospective collision probes used the target radius, but the live
@@ -623,6 +645,26 @@ public sealed partial class SamusState
     }
 
     /// <summary>
+    /// Applies `$91:E8F2` after a bomb-jump frame moved down without a floor. Only the pose
+    /// changes: the airborne ball's initializer leaves vertical speed for the next
+    /// handler frame, whose underflow test turns the jump downward. Movement types whose
+    /// `$90:E65A` entry is "no change" keep their pose.
+    /// </summary>
+    public void ApplyBombJumpFallingPose(ISnesAddressSpace bus)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+        bool left = IsFacingLeft(bus);
+        if (IsGroundedSpringBallPose(Pose))
+            ApplyMorphBallPoseChange(bus, left ? SamusPoseIds.SpringBallFallingLeftPose : SamusPoseIds.SpringBallFallingRightPose);
+        else if (IsGroundedMorphBallPose(Pose))
+            ApplyMorphBallPoseChange(bus, left ? SamusPoseIds.MorphBallFallingLeftPose : SamusPoseIds.MorphBallFallingRightPose);
+        else if (ReadMovementType(bus) is SamusMovementType.Standing or SamusMovementType.Running or
+                 SamusMovementType.Crouching or SamusMovementType.Moonwalking or SamusMovementType.RanIntoWall)
+            throw new InvalidOperationException(
+                $"Bomb-jump falling result for humanoid pose ${Pose:X2} ($91:E8F2 airborne) is not translated.");
+    }
+
+    /// <summary>
     /// Applies `$91:E8F2`'s type-four walk-off endpoint, retaining the rolling animation
     /// while changing to ordinary airborne pose `$31/$32` and starting dry-air gravity.
     /// </summary>
@@ -737,7 +779,8 @@ public sealed partial class SamusState
         ushort controllerInput = 0)
     {
         ArgumentNullException.ThrowIfNull(bus);
-        bool leavingScrewAttack = IsScrewAttackPose(Pose);
+        byte sourcePose = Pose;
+        bool leavingScrewAttack = IsScrewAttackPose(sourcePose);
         byte targetPose = SelectAerialLandingPose(bus, wasSpinning, controllerInput);
 
         ushort oldRadius = Kinematics.YRadius;
@@ -750,7 +793,7 @@ public sealed partial class SamusState
         }
 
         ApplyAerialLandingCollisionCommand(leavingScrewAttack);
-        InitializeAnimation(bus, initialFrame: 0);
+        InitializeAnimation(bus, initialFrame: StandingPoseInitialFrame(bus, sourcePose, targetPose));
     }
 
     /// <summary>
@@ -788,7 +831,7 @@ public sealed partial class SamusState
             // Correct the center now, but retain the movement frame's live radius
             // until alpha, including when landing on a frozen enemy.
             Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + centerAdjustment));
-            InitializeAnimation(bus, initialFrame: 0);
+            InitializeAnimation(bus, initialFrame: StandingPoseInitialFrame(bus, sourcePose, targetPose));
         }
         else if (collision == LargerPoseCollisionOutcome.CrouchFallback)
         {
@@ -807,6 +850,15 @@ public sealed partial class SamusState
             // Palette restoration belongs to F433, before the command carry gate.
             HorizontalSpeed.RequestNormalSuitPaletteRestore();
         return collision == LargerPoseCollisionOutcome.Allowed;
+    }
+
+    private static ushort StandingPoseInitialFrame(ISnesAddressSpace bus, byte sourcePose, byte targetPose)
+    {
+        // $91:F4DC keeps the gun raised when both the old and new standing
+        // initializer's poses aim straight up, including landing and its completion.
+        return ReadMovementType(bus, targetPose) == SamusMovementType.Standing &&
+            ReadShotDirection(bus, sourcePose) is 0 or 9 &&
+            ReadShotDirection(bus, targetPose) is 0 or 9 ? (ushort)1 : (ushort)0;
     }
 
     /// <summary>Chooses <c>$91:E95D</c>'s prospective landing pose.</summary>
@@ -902,7 +954,9 @@ public sealed partial class SamusState
         if (collision == LargerPoseCollisionOutcome.Allowed)
         {
             Pose = targetPose;
-            RefreshCollisionRadii(bus);
+            // $91:FDAE leaves $0B00 at the compact body's radius: this frame's enemy and
+            // projectile collision still use it, and alpha's SetSamusRadius takes the
+            // landing body only next frame, as for an ordinary landing.
             Kinematics.YPosition = unchecked((ushort)(Kinematics.YPosition + centerAdjustment));
             InitializeAnimation(bus, initialFrame: 0);
         }
@@ -1067,7 +1121,8 @@ public sealed partial class SamusState
             // the turn finish before base speed reached zero. Do not clear that speed.
             if (ReadMovementType(bus, installedPose) is SamusMovementType.NormalJumping or SamusMovementType.Falling)
                 InitializeOrdinaryAerialAcceleration();
-            ApplySimpleGroundedPoseChange(bus, sourcePose, installedPose, "Animation command");
+            ApplySimpleGroundedPoseChange(bus, sourcePose, installedPose, "Animation command",
+                refreshRadius: !IsAerialTurnPose(sourcePose));
         }
         if (sourcePose is SamusPoseIds.DrainedCrouchingRightPose or SamusPoseIds.DrainedCrouchingLeftPose or
             SamusPoseIds.DrainedStandingRightPose or SamusPoseIds.DrainedStandingLeftPose)
@@ -1093,7 +1148,8 @@ public sealed partial class SamusState
         ISnesAddressSpace bus,
         byte expectedPose,
         byte targetPose,
-        string transitionName)
+        string transitionName,
+        bool refreshRadius = true)
     {
         ArgumentNullException.ThrowIfNull(bus);
         if (Pose != expectedPose)
@@ -1103,12 +1159,15 @@ public sealed partial class SamusState
         }
 
         Pose = targetPose;
-        RefreshCollisionRadii(bus);
+        // Aerial turn completion runs F433 without SetRadius; its source body
+        // remains active until next alpha, including compact down-aim targets.
+        if (refreshRadius)
+            RefreshCollisionRadii(bus);
         // $91:FB64-$FB67 retains the frame/timer when the ordinary pose is
         // unchanged. A prospective run rejected by the wall probe can resolve
         // back to the current wall-stop pose on every held-input frame.
         if (expectedPose != targetPose)
-            InitializeAnimation(bus, initialFrame: 0);
+            InitializeAnimation(bus, initialFrame: StandingPoseInitialFrame(bus, expectedPose, targetPose));
     }
 
 }

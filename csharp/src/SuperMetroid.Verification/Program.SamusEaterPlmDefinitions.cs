@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifySamusEaterPlmDefinitions(SuperMetroidAddressSpace rom)
     {
-        VerifySamusEaterHeaderInstructionMapping(rom);
-        VerifySamusEaterMountingMapping(rom);
+        Suite(nameof(VerifySamusEaterHeaderInstructionMapping), () => VerifySamusEaterHeaderInstructionMapping(rom));
+        Suite(nameof(VerifySamusEaterMountingMapping), () => VerifySamusEaterMountingMapping(rom));
         SamusEaterPlmDefinition[] definitions =
             [SamusEaterPlmDefinitions.Resolve(0xb6cb), SamusEaterPlmDefinitions.Resolve(0xb6cf)];
         AssertEqual(2, definitions.Length, "Samus Eater PLM definition count");
@@ -19,12 +19,13 @@ internal static partial class Program
             "ceiling plant header enters its compiled instruction program");
         AssertEqual(0xad38, SamusEaterPlmProgramDefinitions.EndExclusive,
             "plant program ends before the Wrecked Ship treadmill");
-        VerifySamusEaterProgramControls(rom);
-        VerifySamusEaterProgramDraws(rom);
-        VerifySamusEaterProgramSound(rom);
+        Suite(nameof(VerifySamusEaterProgramControls), () => VerifySamusEaterProgramControls(rom));
+        Suite(nameof(VerifySamusEaterProgramDraws), () => VerifySamusEaterProgramDraws(rom));
+        Suite(nameof(VerifySamusEaterProgramSound), () => VerifySamusEaterProgramSound(rom));
 
-        foreach (SamusEaterPlmDefinition definition in definitions)
+        foreach (ushort headerPointer in new ushort[] { 0xb6cb, 0xb6cf })
         {
+            SamusEaterPlmDefinition definition = SamusEaterPlmDefinitions.Resolve(headerPointer);
             const int width = 4;
             const int height = 4;
             int blockCount = width * height;
@@ -45,11 +46,11 @@ internal static partial class Program
             samus.Kinematics.YRadius = 16;
 
             RoomCollisionBlock block = level.GetCollisionBlock(1, 1);
-            plms.TrySpawnSamusEater(level, block, definition.HeaderPointer, samus);
+            plms.TrySpawnSamusEater(level, block, headerPointer, samus);
 
             RoomPlmSlotSnapshot slot = plms.PopulationSlots.Single();
             AssertEqual(39, slot.NativeSlotIndex, "Samus Eater uses highest free native slot");
-            AssertEqual(definition.HeaderPointer, slot.HeaderPointer, "Samus Eater header identity");
+            AssertEqual(headerPointer, slot.HeaderPointer, "Samus Eater header identity");
             AssertEqual(5, slot.BlockIndex, "Samus Eater trigger block");
             AssertEqual(
                 definition.InstructionListPointer,
@@ -70,10 +71,10 @@ internal static partial class Program
     }
 
     private static void VerifySamusEaterHeaderInstructionMapping(SuperMetroidAddressSpace rom) =>
-        VerifySamusEaterHeaderField(rom, false);
+        Suite(nameof(VerifySamusEaterHeaderField), () => VerifySamusEaterHeaderField(rom, false));
 
     private static void VerifySamusEaterMountingMapping(SuperMetroidAddressSpace rom) =>
-        VerifySamusEaterHeaderField(rom, true);
+        Suite(nameof(VerifySamusEaterHeaderField), () => VerifySamusEaterHeaderField(rom, true));
 
     private static void VerifySamusEaterHeaderField(SuperMetroidAddressSpace rom, bool mounting)
     {
@@ -87,7 +88,8 @@ internal static partial class Program
                 continue;
             }
             var actual = SamusEaterPlmDefinitions.Resolve(header);
-            AssertEqual(header, actual.HeaderPointer, "plant selected header identity");
+            AssertEqual(header == 0xb6cb ? SamusEaterPlmDefinitions.Floor : SamusEaterPlmDefinitions.Ceiling,
+                actual, "plant selected header identity");
             if (mounting)
             {
                 ushort setup = ReadSamusEaterPlmWord(rom, 0x840000 | header);

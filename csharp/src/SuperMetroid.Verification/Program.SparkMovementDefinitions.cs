@@ -56,7 +56,7 @@ internal static partial class Program
              index < SparkInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            SparkInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 SparkInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
@@ -87,7 +87,7 @@ internal static partial class Program
             programSlot.InstructionTimer = 1;
             programSlot.Properties = entry == SparkInstructionProgramDefinitions.FlickerOn
                 ? (ushort)EnemyProperties.IgnoreSamusCollision
-                : (ushort)EnemyProperties.None;
+                : (ushort)0;
             object?[] arguments =
                 [programSlot, null, null, (ushort)0, (ushort)0, (ushort)0, (byte)0];
 
@@ -196,7 +196,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (SparkInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (SparkInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

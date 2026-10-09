@@ -26,10 +26,16 @@ internal static partial class Program
     private static void Run(string[] args)
     {
         NativeConsoleErrors.DisableDialogs();
-        if (args is ["--console-startup-failure-test"])
+        // Child fixture for --console-startup-boundary: it must fail at the console boundary.
+        if (args is [ConsoleStartupBoundaryTests.FailingChildFlag])
         {
             NativeConsoleErrors.VerifyDialogsDisabled();
-            throw new InvalidOperationException("Expected console startup-boundary fixture failure.");
+            throw new InvalidOperationException(ConsoleStartupBoundaryTests.ExpectedFailure);
+        }
+        if (args is ["--console-startup-boundary"])
+        {
+            ConsoleStartupBoundaryTests.Run();
+            return;
         }
         if (!Application.SetHighDpiMode(HighDpiMode.PerMonitorV2))
             throw new InvalidOperationException("Could not initialize desktop verification with the game's PerMonitorV2 DPI policy.");
@@ -120,24 +126,19 @@ internal static partial class Program
                     VerifyChozoStatueState();
                     return;
                 }
-                if (args is ["--visible-minimize-restore"])
+                if (args is ["--soak-desktop-hidden"])
                 {
-                    await VerifyVisibleMinimizeRestore();
+                    await RunDesktopTimerSoak(SoakDefinitions.SecondsPerScene);
                     return;
                 }
-                if (args is ["--soak-desktop-visible", var visibleDuration] && int.TryParse(visibleDuration, out int visibleSeconds))
+                if (args is ["--soak-desktop-hidden-smoke"])
                 {
-                    await RunDesktopTimerSoak(visibleSeconds, visible: true);
+                    await RunDesktopTimerSoak(SoakDefinitions.PublishSmokeSecondsPerScene);
                     return;
                 }
-                if (args is ["--soak-desktop-hidden", var desktopDuration] && int.TryParse(desktopDuration, out int desktopSeconds))
+                if (args is ["--soak-hidden"])
                 {
-                    await RunDesktopTimerSoak(desktopSeconds);
-                    return;
-                }
-                if (args is ["--soak-hidden", var durationText] && int.TryParse(durationText, out int seconds))
-                {
-                    await RunHiddenSoak(seconds);
+                    await RunHiddenSoak(SoakDefinitions.SecondsPerScene);
                     return;
                 }
                 if (args is ["--audio-queue"])
@@ -146,6 +147,7 @@ internal static partial class Program
                     return;
                 }
                 if (args.Length != 0) throw new ArgumentException("Usage: DesktopVerification [--audio-queue]");
+                DebuggerRetiredFieldTests.Run();
                 await Verify(RendererSelection.Software);
                 await Verify(RendererSelection.Direct3D11);
                 await Verify(RendererSelection.Auto);
@@ -172,7 +174,7 @@ internal static partial class Program
         string rom = Path.Combine(directory, "Super Metroid.smc");
         File.Copy(Path.GetFullPath("Super Metroid.smc"), rom);
         using var form = new Form { ClientSize = new(900, 760), ShowInTaskbar = false };
-        using var control = new PlayableGameControl(rom, new SuperMetroidGameOptions { Renderer = renderer, AudioEnabled = false });
+        using var control = DesktopAccess.CreateGameControl(rom, new SuperMetroidGameOptions { Renderer = renderer, AudioEnabled = false });
         form.Controls.Add(control);
         // Construct handles without Show/ShowDialog; the UI loop remains alive for DXGI.
         _ = form.Handle;
@@ -201,20 +203,18 @@ internal static partial class Program
             {
                 var worker = Field<D3D11RenderWorker>(control, "gpuWorker");
                 await Until(() => worker.LastConsumedSequence == restored.Identity.Sequence, worker);
-                Check(worker.MailboxMetrics.Generation == restored.Identity.Generation, "worker must use loaded generation");
+                Check(Field<LatestRenderFrameMailbox>(worker, "mailbox").Generation == restored.Identity.Generation,
+                    "worker must use loaded generation");
                 form.WindowState = FormWindowState.Minimized;
                 // Hidden forms do not receive native minimize messages. Raise the
                 // real host event explicitly while retaining their child dimensions.
                 typeof(Form).GetMethod("OnResize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [EventArgs.Empty]);
-                await Until(() => (bool)typeof(D3D11RenderWorker).GetProperty("IsSurfaceSuspended",
-                    BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(worker)!, worker);
+                await Until(() => worker.IsSurfaceSuspended, worker);
                 form.WindowState = FormWindowState.Normal;
                 typeof(Form).GetMethod("OnResize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [EventArgs.Empty]);
-                await Until(() => !(bool)typeof(D3D11RenderWorker).GetProperty("IsSurfaceSuspended",
-                    BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(worker)!, worker);
+                await Until(() => !worker.IsSurfaceSuspended, worker);
                 var canvas = Field<RuntimeCanvas>(control, "canvas");
-                await Until(() => ((int Width, int Height))typeof(D3D11RenderWorker)
-                    .GetProperty("LastDrawnSize", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(worker)!
+                await Until(() => worker.LastDrawnSize
                     == (canvas.ClientSize.Width, canvas.ClientSize.Height), worker);
             }
             if (renderer != RendererSelection.Software)

@@ -22,17 +22,12 @@ internal static class WorkRobotLaserDefinitions
     internal const ushort DownRight = 0xd2de;
 }
 
-/// <summary>One compiled Work Robot laser mechanics word at its bank-$86 address.</summary>
-internal readonly record struct WorkRobotLaserInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control for the shared Work Robot laser animation program.
 /// Interleaved sprite operands select installed artwork bindings; only asset
 /// import reads their native bank-$8D compositions from the cartridge.
 /// </summary>
-internal static class WorkRobotLaserInstructionProgramDefinitions
+internal abstract class WorkRobotLaserInstructionProgramDefinitions
 {
     /// <summary><c>InstList_EnemyProjectile_WreckedShipRobotLaser_0</c> at $86:D2EC.</summary>
     internal const ushort Initial = 0xd2ec;
@@ -44,23 +39,9 @@ internal static class WorkRobotLaserInstructionProgramDefinitions
     /// <c>Instruction_EnemyProjectile_GotoY</c> closing the laser loop at $86:D308.
     /// </summary>
     internal const ushort LoopCommand = 0xd308;
+    public static int PresentationWordCount => 7;
 
-    internal static int MechanicsWordCount => 9;
-    internal static int PresentationWordCount => 7;
-
-    internal static WorkRobotLaserInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount)
-            throw new IndexOutOfRangeException();
-        return index switch
-        {
-            7 => new(LoopCommand, EnemyProjectileCodePointers.Instruction_EnemyProjectile_GotoY),
-            8 => new(LoopCommand + 2, Loop),
-            _ => new((ushort)(Initial + 4 * index), 4),
-        };
-    }
-
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount)
             throw new IndexOutOfRangeException();
@@ -84,13 +65,5 @@ internal static class WorkRobotLaserInstructionProgramDefinitions
             return 4;
         throw new InvalidDataException(
             $"Work Robot laser instruction mechanics pointer $86:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != EnemyProjectileCodePointers.BankBase)
-            return false;
-        int offset = unchecked((ushort)address) - Initial;
-        return offset >= 0 && offset < 28 && offset % 4 < 2 || offset >= 28 && offset < 32;
     }
 }

@@ -8,7 +8,7 @@ internal static partial class Program
 {
 static void VerifyLibraryBackgroundSourceInventory()
 {
-    ISnesAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+    ISnesAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
         Path.GetFullPath("Super Metroid.smc"));
     IReadOnlyList<LibraryBackgroundSource> sources =
         LibraryBackgroundSourceInventory.Scan(bus);
@@ -85,7 +85,8 @@ static void VerifyKraidLibraryHudArtwork(
         transfer.ListPointer, activeDoorPointer: 0);
     var installedVram = new SnesVram();
     LibraryBackgroundExecutionResult installed = LibraryBackgroundLoader.Execute(bus, installedVram,
-        transfer.ListPointer, activeDoorPointer: 0, hudArt: Compile(pixels));
+        transfer.ListPointer, activeDoorPointer: 0, hudArt: Compile(pixels),
+        tilemapArt: RepositoryInstallation.Installation.LoadRoomBackgroundTilemaps());
     AssertEqual(native, installed, "Kraid command results stay unchanged with installed HUD art");
     int destinationByte = transfer.VramDestination!.Value * 2;
     for (int index = 0; index < planar.Length; index++)
@@ -96,7 +97,7 @@ static void VerifyKraidLibraryHudArtwork(
     pixels[0] = (byte)((pixels[0] + 1) & 3);
     var editedVram = new SnesVram();
     LibraryBackgroundLoader.Execute(bus, editedVram, transfer.ListPointer,
-        activeDoorPointer: 0, hudArt: Compile(pixels));
+        activeDoorPointer: 0, hudArt: Compile(pixels), tilemapArt: RepositoryInstallation.Installation.LoadRoomBackgroundTilemaps());
     if (editedVram.ReadByte(destinationByte) == stockVram.ReadByte(destinationByte))
         throw new InvalidDataException("Edited HUD pixel did not reach Kraid's native VRAM destination.");
     Console.WriteLine("  Kraid BG list: installed HUD PNG matches stock VRAM, and an edit reaches VRAM.");
@@ -131,7 +132,8 @@ static void VerifyLibraryBackgroundLoader()
     var vram = new SnesVram();
     LibraryBackgroundExecutionResult result =
         SuperMetroid.AssetExtraction.LibraryBackgroundProgramImporter.ExecuteReference(bus, vram, 0xe000, activeDoorPointer: 0);
-    AssertEqual(4, result.ExecutedCommandCount, "library-background command count includes terminator");
+    AssertEqual(4, SuperMetroid.AssetExtraction.LibraryBackgroundProgramImporter.Read(bus, 0xe000).Instructions.Count + 1,
+        "library-background command count includes terminator");
     AssertEqual<ushort?>(null, result.Bg3CharacterBaseWord, "ordinary library list leaves BG3 base unchanged");
     AssertEqual(0x2211, vram.ReadWord(0x4800), "library background first BG2 page word");
     AssertEqual(0x4433, vram.ReadWord(0x4801), "library background first BG2 page tail");
@@ -157,7 +159,7 @@ static void VerifyLibraryBackgroundLoader()
     var wrapped = new LibraryBackgroundTypedReadGuard(wrappedBus);
     native = SuperMetroid.AssetExtraction.LibraryBackgroundProgramImporter.ExecuteReference(
         wrapped, new SnesVram(), 0xffff, activeDoorPointer: 0);
-    AssertEqual(1, native.ExecutedCommandCount,
+    AssertEqual(1, SuperMetroid.AssetExtraction.LibraryBackgroundProgramImporter.Read(wrappedBus, 0xffff).Instructions.Count + 1,
         "bank-end native library-background terminator executes once");
     AssertEqual(1, wrapped.CartridgeReads,
         "bank-end command low byte comes from cartridge");

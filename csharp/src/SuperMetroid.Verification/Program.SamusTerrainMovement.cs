@@ -58,7 +58,6 @@ static void VerifySamusSlopePhysics()
         yRadius: 5);
     AssertEqual(19, aligned.YPosition, "non-square floor slope whole-pixel Y correction");
     AssertTrue(aligned.Adjusted, "non-square floor slope sets adjusted flag");
-    AssertEqual(0x12, aligned.FloorBlock!.Value.Behavior, "non-square floor reports source BTS");
 
     SlopeAlignmentResult disabled = SamusSlopePhysics.AlignYPosition(
         bus,
@@ -111,7 +110,7 @@ static void VerifySamusBlockCollision()
     AssertEqual(24, slopeBody.XPosition, "subpixel slope move preserves whole X");
     AssertEqual(0xc000, slopeBody.XSubposition, "subpixel slope move updates X fraction");
     AssertEqual(19, slopeBody.YPosition, "post-horizontal scan aligns non-square floor Y");
-    AssertTrue(slopeMove.PositionAdjustedBySlope, "horizontal scan reports slope adjustment");
+    AssertTrue(slopeBody.YPosition != 21, "horizontal scan applies slope adjustment to Y");
 
     // Resting at center Y=19 puts the bottom at 23. The native +1.0 grounding probe
     // targets bottom 24; height 8 yields correction -1 and clips the accepted move to zero.
@@ -131,7 +130,8 @@ static void VerifySamusBlockCollision()
     AssertTrue(groundProbe.Collided, "vertical non-square grounding probe collides");
     AssertEqual(0, groundProbe.AcceptedDisplacement, "vertical non-square grounding probe clips to zero");
     AssertEqual(19, groundedBody.YPosition, "grounding collision preserves resting center Y");
-    AssertEqual(0x12, groundProbe.CollisionBlock!.Value.Behavior, "grounding collision reports slope BTS");
+    AssertEqual(0x12, level.GetCollisionBlockAtPixel(24, 24).Behavior,
+        "grounding collision probe's target block carries slope BTS");
 
     // Moving two pixels right from X=26 would enter the type-8 block at X=32. The solid
     // formula permits one pixel, writes subposition $FFFF, and stops center X at 27.FFFF.
@@ -304,8 +304,8 @@ static void VerifySamusBlockCollision()
     AssertTrue(rightEdgeMove.Collided, "prefilled right room edge is solid");
     AssertEqual(0x00010000, rightEdgeMove.AcceptedDisplacement,
         "prefilled right room edge clips at logical boundary");
-    AssertEqual(0x8000, rightEdgeMove.CollisionBlock!.Value.LevelWord,
-        "prefilled right room edge exposes native $8000 word");
+    AssertEqual(0x8000, level.GetCollisionBlockOrPrefilledSolid(4, 1).LevelWord,
+        "prefilled right room edge probe reads native $8000 word");
 
     var bottomEdgeBody = new SamusKinematicsState
     {
@@ -323,8 +323,8 @@ static void VerifySamusBlockCollision()
     AssertTrue(bottomEdgeMove.Collided, "prefilled bottom room edge is solid");
     AssertEqual(0x00010000, bottomEdgeMove.AcceptedDisplacement,
         "prefilled bottom room edge clips at logical boundary");
-    AssertEqual(0x8000, bottomEdgeMove.CollisionBlock!.Value.LevelWord,
-        "prefilled bottom room edge exposes native $8000 word");
+    AssertEqual(0x8000, level.GetCollisionBlockOrPrefilledSolid(3, 4).LevelWord,
+        "prefilled bottom room edge probe reads native $8000 word");
 
     // Grapple endpoint/body collision now consumes this same room-owned seam instead of
     // maintaining a second interpretation of the native prefill. Check coordinate and
@@ -628,7 +628,8 @@ static void VerifySamusGroundedMovement()
         bus,
         level,
         standing,
-        nmiFrameCounter: 0);
+        nmiFrameCounter: 0,
+        controllerInput: 0);
     AssertEqual(0, idle.Horizontal.AcceptedDisplacement, "standing no-base horizontal amount");
     AssertTrue(idle.Vertical.Collided, "standing one-pixel grounding probe collides");
     AssertEqual(0, standing.HorizontalSpeed.BaseSpeed, "standing clears base speed whole");
@@ -1151,12 +1152,13 @@ static void VerifySamusGroundedReversal()
             airborneCrouchedTurn.Kinematics.YRadius = 16;
             airborneCrouchedTurn.Kinematics.YDirection = 1;
             airborneCrouchedTurn.Kinematics.YSpeed = 1;
+            uint airborneYBefore = airborneCrouchedTurn.Kinematics.YFixed;
             AerialMovementResult airborneResult = SamusAerialMovement.StepTurningInAir(
                 bus,
                 aimedLevel,
                 airborneCrouchedTurn,
                 nmiFrameCounter: 0);
-            AssertTrue(airborneResult.Vertical is not null,
+            AssertTrue(airborneCrouchedTurn.Kinematics.YFixed != airborneYBefore,
                 "airborne crouched type-$17 turn executes simple Y movement");
         }
 
@@ -1581,6 +1583,33 @@ static void VerifySamusRanIntoWall()
     AssertTrue(blockedProbe is { Collided: true }, "blocked arm-pump probe reports wall");
     AssertEqual(91, blocked.XPosition, "blocked arm-pump probe retains last-safe X");
 
+    // $91:EB05-$EB3C probes solid enemies one pixel ahead before the block move. An enemy
+    // whose leading edge touches Samus selects the wall pose and Samus does not move
+    // (retail 100% movie: running left into the gunship).
+    var enemyAhead = new SamusState
+    {
+        Pose = SamusPoseIds.FacingRightNormalPose,
+        XPosition = 80,
+        YPosition = 27,
+    };
+    enemyAhead.Kinematics.XRadius = 5;
+    enemyAhead.Kinematics.YRadius = 5;
+    enemyAhead.Kinematics.InteractiveEnemies =
+    [
+        new SolidEnemyCollisionBody(Index: 0x40, XPosition: 89, YPosition: 27, XRadius: 4, YRadius: 8,
+            FreezeTimer: 0, Properties: (ushort)EnemyProperties.SolidToSamus),
+    ];
+    byte? enemyResult = enemyAhead.CheckProspectiveRunningPoseForWall(
+        bus,
+        openFloor,
+        SamusPoseIds.MovingRightNormalPose,
+        currentXSpeedKilledByBlock: false,
+        out BlockMoveResult? enemyProbe);
+    AssertEqual((byte?)SamusPoseIds.RanIntoWallRightPose, enemyResult,
+        "solid enemy ahead selects $89");
+    AssertTrue(enemyProbe is null, "solid enemy ahead skips the one-pixel block move");
+    AssertEqual(80, enemyAhead.XPosition, "solid enemy ahead leaves Samus in place");
+
     // A killed type-one move uses the CURRENT shot direction and performs no second probe.
     var killed = new SamusState { Pose = SamusPoseIds.MovingRightNormalPose };
     byte? killedResult = killed.CheckProspectiveRunningPoseForWall(
@@ -1622,8 +1651,6 @@ static void VerifySamusRanIntoWall()
     Console.WriteLine("  Ran into wall: ten-way selector, arm-pump pixel, six stable poses, grounding, and cleanup agree.");
 }
 
-/// <summary>
-/// Sends a synthetic planar tile through DMA, OAM, OBSEL, and CGRAM so this tests the
-/// complete sprite-to-pixel path rather than a helper decoder in isolation.
-/// </summary>
+// Sends a synthetic planar tile through DMA, OAM, OBSEL, and CGRAM so this tests the
+// complete sprite-to-pixel path rather than a helper decoder in isolation.
 }

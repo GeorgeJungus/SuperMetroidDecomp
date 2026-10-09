@@ -16,27 +16,7 @@ internal sealed class DebuggerSaveStateStore
     private readonly SuperMetroidGameOptions? hostOptions;
     private readonly GameContentIdentity? contentIdentity;
 
-    public DebuggerSaveStateStore(
-        string romPath,
-        ReadOnlySpan<byte> cartridgeRom,
-        string? directoryOverride = null,
-        SuperMetroidGameOptions? hostOptions = null,
-        GameContentIdentity? contentIdentity = null)
-        : this(
-            directoryOverride is null
-                ? Path.Combine(
-                    Path.GetDirectoryName(Path.GetFullPath(romPath))
-                        ?? throw new InvalidOperationException("ROM path has no parent directory."),
-                    "debug-states")
-                : Path.GetFullPath(directoryOverride),
-            SHA256.HashData(cartridgeRom),
-            hostOptions,
-            contentIdentity)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(romPath);
-    }
-
-    private DebuggerSaveStateStore(
+    internal DebuggerSaveStateStore(
         string directory,
         byte[] romDigest,
         SuperMetroidGameOptions? hostOptions,
@@ -81,8 +61,6 @@ internal sealed class DebuggerSaveStateStore
             contentIdentity);
     }
 
-    public string DirectoryPath => directory;
-
     public static string SlotName(int slot)
     {
         ValidateSlot(slot);
@@ -110,7 +88,6 @@ internal sealed class DebuggerSaveStateStore
         string destination = GetSlotPath(slot);
         string temporary = Path.Combine(directory, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
         var metadata = new DebuggerSaveStateMetadata(
-            slot,
             DateTimeOffset.UtcNow,
             game.FrameNumber,
             game.GameState,
@@ -247,7 +224,7 @@ internal sealed class DebuggerSaveStateStore
             root.AddressSpace,
             root.Game,
             root.AudioPlayer,
-            new DebuggerSaveStateMetadata(slot, savedUtc, frame, gameState, room, roomState, path), warnings.AsReadOnly());
+            new DebuggerSaveStateMetadata(savedUtc, frame, gameState, room, roomState, path), warnings.AsReadOnly());
     }
 
     /// <summary>
@@ -369,7 +346,6 @@ internal sealed class DebuggerSaveStateStore
 }
 
 internal readonly record struct DebuggerSaveStateMetadata(
-    int Slot,
     DateTimeOffset SavedUtc,
     ushort FrameNumber,
     SuperMetroidGameState GameState,

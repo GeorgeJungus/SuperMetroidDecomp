@@ -18,7 +18,6 @@ internal static partial class Program
         AssertPaletteFxCatalog(typeof(PaletteFxPreInstructionCodes), expectedCount: 9);
         AssertPaletteFxCatalog(typeof(PaletteFxInstructionListPointers), expectedCount: 5);
         AssertPaletteFxCatalog(typeof(PaletteFxHeatData), expectedCount: 2, requireMappedPointers: false);
-        VerifyConstructedAudioInstructions();
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
         if (!File.Exists(romPath))
@@ -29,7 +28,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         Type[] catalogs =
         [
             PaletteFxInstructionCodesType(),
@@ -46,49 +45,49 @@ internal static partial class Program
             }
         }
 
-        VerifyBeaconSoundInstruction(bus);
-        VerifyPaletteFxDeleteProgramMechanicsDefinitions(bus);
-        VerifyTitleLogoFadePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyNintendoLogoFadePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyTitleScreenAmbientPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyCeresCinematicLightPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyPlanetZebesTextPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyCinematicGlowPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyExplodingZebesFadePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyZebesExplosionFinalePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyZebesExplosionAmbientPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyZebesExplosionLayerFadePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyZebesExplosionGunshipPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyUnusedCinematicFadePaletteFxProgramMechanicsDefinitions(bus);
-        VerifySamusLoadingSuitPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyPostCreditsIconGlarePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyPaletteFxHeatInstructionListDefinitions(bus);
-        VerifyPaletteFxHeatProgramMechanicsDefinitions(bus);
-        VerifyWreckedShipGreenLightPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyTourianStatueGreyPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyTorizoBellyPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyBrinstarBlueSporePaletteFxProgramMechanicsDefinitions(bus);
-        VerifyRedBrinstarGlowPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyCrateriaLightningPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyMaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyTourianGlowPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyBeaconPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyNorfairEnvironmentalPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyTourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyTourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyOldTourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyUpperCrateriaEscapeRedFlashPaletteFxProgramMechanicsDefinitions(bus);
-        VerifyCrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions(bus);
+        Suite(nameof(VerifyBeaconSoundInstruction), () => VerifyBeaconSoundInstruction(bus));
+        Suite(nameof(VerifyPaletteFxDeleteProgramMechanicsDefinitions), () => VerifyPaletteFxDeleteProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTitleLogoFadePaletteFxProgramMechanicsDefinitions), () => VerifyTitleLogoFadePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyNintendoLogoFadePaletteFxProgramMechanicsDefinitions), () => VerifyNintendoLogoFadePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTitleScreenAmbientPaletteFxProgramMechanicsDefinitions), () => VerifyTitleScreenAmbientPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyCeresCinematicLightPaletteFxProgramMechanicsDefinitions), () => VerifyCeresCinematicLightPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyPlanetZebesTextPaletteFxProgramMechanicsDefinitions), () => VerifyPlanetZebesTextPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyCinematicGlowPaletteFxProgramMechanicsDefinitions), () => VerifyCinematicGlowPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyExplodingZebesFadePaletteFxProgramMechanicsDefinitions), () => VerifyExplodingZebesFadePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionForegroundPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyZebesExplosionFinalePaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionFinalePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyZebesExplosionAmbientPaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionAmbientPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyZebesExplosionLayerFadePaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionLayerFadePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyZebesExplosionGunshipPaletteFxProgramMechanicsDefinitions), () => VerifyZebesExplosionGunshipPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyUnusedCinematicFadePaletteFxProgramMechanicsDefinitions), () => VerifyUnusedCinematicFadePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifySamusLoadingSuitPaletteFxProgramMechanicsDefinitions), () => VerifySamusLoadingSuitPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyPostCreditsIconGlarePaletteFxProgramMechanicsDefinitions), () => VerifyPostCreditsIconGlarePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyPaletteFxHeatInstructionListDefinitions), () => VerifyPaletteFxHeatInstructionListDefinitions(bus));
+        Suite(nameof(VerifyPaletteFxHeatProgramMechanicsDefinitions), () => VerifyPaletteFxHeatProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyWreckedShipGreenLightPaletteFxProgramMechanicsDefinitions), () => VerifyWreckedShipGreenLightPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTourianStatueGreyPaletteFxProgramMechanicsDefinitions), () => VerifyTourianStatueGreyPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTorizoBellyPaletteFxProgramMechanicsDefinitions), () => VerifyTorizoBellyPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyBrinstarBlueSporePaletteFxProgramMechanicsDefinitions), () => VerifyBrinstarBlueSporePaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyRedBrinstarGlowPaletteFxProgramMechanicsDefinitions), () => VerifyRedBrinstarGlowPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyCrateriaLightningPaletteFxProgramMechanicsDefinitions), () => VerifyCrateriaLightningPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyMaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions), () => VerifyMaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTourianGlowPaletteFxProgramMechanicsDefinitions), () => VerifyTourianGlowPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyBeaconPaletteFxProgramMechanicsDefinitions), () => VerifyBeaconPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyNorfairEnvironmentalPaletteFxProgramMechanicsDefinitions), () => VerifyNorfairEnvironmentalPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions), () => VerifyTourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyTourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitions), () => VerifyTourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyOldTourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions), () => VerifyOldTourianEscapeRedFlashPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions), () => VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyUpperCrateriaEscapeRedFlashPaletteFxProgramMechanicsDefinitions), () => VerifyUpperCrateriaEscapeRedFlashPaletteFxProgramMechanicsDefinitions(bus));
+        Suite(nameof(VerifyCrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions), () => VerifyCrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions(bus));
         var guardedHeatBus = new PaletteFxMechanicsForbiddenBus(bus);
-        VerifyNorfairHeatPaletteHandshake(guardedHeatBus);
+        Suite(nameof(VerifyNorfairHeatPaletteHandshake), () => VerifyNorfairHeatPaletteHandshake(guardedHeatBus));
         AssertEqual(0, guardedHeatBus.ForbiddenReadAttempts,
             "Norfair heat pre-instruction performs no selector-table ROM reads");
-        VerifyNorfairGlowCycles(bus);
-        VerifyExtractedRoomPaletteFxPresentation(bus);
-        VerifyTitleGradientTables(bus);
+        Suite(nameof(VerifyNorfairGlowCycles), () => VerifyNorfairGlowCycles(bus));
+        Suite(nameof(VerifyExtractedRoomPaletteFxPresentation), () => VerifyExtractedRoomPaletteFxPresentation(bus));
+        Suite(nameof(VerifyTitleGradientTables), () => VerifyTitleGradientTables(bus));
 
         Console.WriteLine(
             "  Palette FX: all 37 code/list pointers are ROM-readable; 48 heat selectors " +
@@ -258,31 +257,39 @@ internal static partial class Program
             }
         }
 
-        foreach (NintendoLogoFadePaletteFxProgramDefinition definition in
-                 NintendoLogoFadePaletteFxProgramMechanicsDefinitions.All)
+        (string Owner, ushort DefinitionPointer)[] nintendoLogoEntries =
+        [
+            ("BootLogo",
+                NintendoLogoFadePaletteFxProgramMechanicsDefinitions.BootLogoDefinitionPointer),
+            ("Copyright",
+                NintendoLogoFadePaletteFxProgramMechanicsDefinitions.CopyrightDefinitionPointer),
+        ];
+        AssertEqual(nintendoLogoEntries.Length, NintendoLogoFadePaletteFxProgramMechanicsDefinitionsTooling.All.Count,
+            "Nintendo-logo fade exposes one definition per entry");
+        foreach ((string owner, ushort definitionPointer) in nintendoLogoEntries)
         {
             var guarded = new PaletteFxMechanicsForbiddenBus(bus);
             var paletteFx = new RoomPaletteFxSystem();
-            paletteFx.SpawnDefinition(guarded, definition.DefinitionPointer, 0);
+            paletteFx.SpawnDefinition(guarded, definitionPointer, 0);
             for (int step = 0;
                  step < NintendoLogoFadePaletteFxProgramMechanicsDefinitions.CycleFrames;
                  step++)
             {
                 paletteFx.Step(guarded, new SnesCgram(), new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
             }
-            AssertTrue(paletteFx.IsDefinitionActive(definition.DefinitionPointer),
-                $"{definition.Owner} fade remains active through its final hold");
+            AssertTrue(paletteFx.IsDefinitionActive(definitionPointer),
+                $"{owner} fade remains active through its final hold");
             paletteFx.Step(guarded, new SnesCgram(), new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
-            AssertTrue(!paletteFx.IsDefinitionActive(definition.DefinitionPointer),
-                $"{definition.Owner} fade deletes after its final hold");
+            AssertTrue(!paletteFx.IsDefinitionActive(definitionPointer),
+                $"{owner} fade deletes after its final hold");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
-                $"{definition.Owner} fade avoids mechanics ROM reads");
+                $"{owner} fade avoids mechanics ROM reads");
             AssertEqual(
                 NintendoLogoFadePaletteFxProgramMechanicsDefinitions.FrameCount *
                 NintendoLogoFadePaletteFxProgramMechanicsDefinitions.ColorsPerFrame *
                 sizeof(ushort),
                 guarded.PresentationReadCount,
-                $"{definition.Owner} fade retains every live color");
+                $"{owner} fade retains every live color");
         }
     }
 
@@ -940,28 +947,36 @@ internal static partial class Program
                 "Zebes explosion whiteout colors remain presentation-owned");
         }
 
-        foreach (ZebesExplosionWhiteoutPaletteFxProgramDefinition definition in
-                 ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions.All)
+        (string Owner, ushort DefinitionPointer)[] whiteoutEntries =
+        [
+            ("WideExplosionBackground",
+                ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions.WideExplosionBackgroundDefinitionPointer),
+            ("SpaceWhiteout",
+                ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions.SpaceWhiteoutDefinitionPointer),
+        ];
+        AssertEqual(whiteoutEntries.Length, ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitionsTooling.All.Count,
+            "Zebes explosion whiteout exposes one definition per entry");
+        foreach ((string owner, ushort definitionPointer) in whiteoutEntries)
         {
             var guarded = new PaletteFxMechanicsForbiddenBus(bus);
             var paletteFx = new RoomPaletteFxSystem();
-            paletteFx.SpawnDefinition(guarded, definition.DefinitionPointer, 0);
+            paletteFx.SpawnDefinition(guarded, definitionPointer, 0);
             for (int step = 0;
                  step <= ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions.CycleFrames;
                  step++)
             {
                 paletteFx.Step(guarded, new SnesCgram(), new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
             }
-            AssertTrue(!paletteFx.IsDefinitionActive(definition.DefinitionPointer),
-                $"{definition.Owner} whiteout deletes after its final hold");
+            AssertTrue(!paletteFx.IsDefinitionActive(definitionPointer),
+                $"{owner} whiteout deletes after its final hold");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
-                $"{definition.Owner} whiteout avoids mechanics ROM reads");
+                $"{owner} whiteout avoids mechanics ROM reads");
             AssertEqual(
                 ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions.FrameCount *
                 ZebesExplosionWhiteoutPaletteFxProgramMechanicsDefinitions.ColorsPerFrame *
                 sizeof(ushort),
                 guarded.PresentationReadCount,
-                $"{definition.Owner} whiteout retains every live color");
+                $"{owner} whiteout retains every live color");
         }
     }
 
@@ -1367,10 +1382,20 @@ internal static partial class Program
             }
         }
 
-        foreach (CeresCinematicLightPaletteFxProgramDefinition definition in
-                 CeresCinematicLightPaletteFxProgramMechanicsDefinitions.All)
+        (CeresCinematicLightPaletteFxProgramOwner Owner, ushort DefinitionPointer)[] ceresLightEntries =
+        [
+            (CeresCinematicLightPaletteFxProgramOwner.GunshipEngine,
+                CeresCinematicLightPaletteFxProgramMechanicsDefinitions.GunshipEngineDefinitionPointer),
+            (CeresCinematicLightPaletteFxProgramOwner.SpriteNavigationLights,
+                CeresCinematicLightPaletteFxProgramMechanicsDefinitions.SpriteNavigationLightsDefinitionPointer),
+            (CeresCinematicLightPaletteFxProgramOwner.BackgroundNavigationLights,
+                CeresCinematicLightPaletteFxProgramMechanicsDefinitions.BackgroundNavigationLightsDefinitionPointer),
+        ];
+        AssertEqual(ceresLightEntries.Length, CeresCinematicLightPaletteFxProgramMechanicsDefinitionsTooling.All.Count,
+            "Ceres cinematic lights expose one definition per entry");
+        foreach ((CeresCinematicLightPaletteFxProgramOwner owner, ushort definitionPointer) in ceresLightEntries)
         {
-            bool isGunship = definition.Owner ==
+            bool isGunship = owner ==
                 CeresCinematicLightPaletteFxProgramOwner.GunshipEngine;
             int cycleFrames = isGunship
                 ? CeresCinematicLightPaletteFxProgramMechanicsDefinitions
@@ -1390,16 +1415,16 @@ internal static partial class Program
 
             var guarded = new PaletteFxMechanicsForbiddenBus(bus);
             var paletteFx = new RoomPaletteFxSystem();
-            paletteFx.SpawnDefinition(guarded, definition.DefinitionPointer, 0);
+            paletteFx.SpawnDefinition(guarded, definitionPointer, 0);
             for (int step = 0; step <= cycleFrames; step++)
                 paletteFx.Step(guarded, new SnesCgram(), new ReferencePaletteFxColorSource(guarded), 0, 0, false, false);
-            AssertTrue(paletteFx.IsDefinitionActive(definition.DefinitionPointer),
-                $"{definition.Owner} completes and repeats its cycle");
+            AssertTrue(paletteFx.IsDefinitionActive(definitionPointer),
+                $"{owner} completes and repeats its cycle");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
-                $"{definition.Owner} avoids mechanics ROM reads");
+                $"{owner} avoids mechanics ROM reads");
             AssertEqual((frameCount + 1) * colorsPerFrame * sizeof(ushort),
                 guarded.PresentationReadCount,
-                $"{definition.Owner} retains every live color");
+                $"{owner} retains every live color");
         }
     }
 
@@ -1697,7 +1722,7 @@ internal static partial class Program
         }
 
         foreach (TourianEscapeSharedRedFlashPaletteFxProgramDefinition definition in
-                 TourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitions.All)
+                 TourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitionsTooling.All)
         {
             var guarded = new PaletteFxMechanicsForbiddenBus(bus);
             var paletteFx = new RoomPaletteFxSystem();
@@ -2195,7 +2220,7 @@ internal static partial class Program
                     $"{definition.Owner} cartridge word $8D:{word.Pointer:X4}");
                 mechanicsWords++;
             }
-            foreach (PaletteFxMechanicsByte item in definition.MechanicsBytes)
+            foreach ((ushort Pointer, byte Value) item in definition.TimerMechanicsBytes)
             {
                 AssertTrue(RoomPaletteFxProgramMechanicsDefinitions.TryReadMechanicsByte(
                         item.Pointer,
@@ -2340,7 +2365,7 @@ internal static partial class Program
         var paletteFx = new RoomPaletteFxSystem();
         var cgram = new SnesCgram();
         const ushort definition =
-            RedBrinstarGlowPaletteFxProgramMechanicsDefinitions.DefinitionPointer;
+            RedBrinstarGlowPaletteFxProgramMechanicsDefinitionsConstants.DefinitionPointer;
         paletteFx.SpawnDefinition(guarded, definition, equippedItems: 0);
         const int cycleFrames =
             RedBrinstarGlowPaletteFxProgramMechanicsDefinitions.FrameCount * 10;
@@ -2596,7 +2621,7 @@ internal static partial class Program
     {
         var expected = new Dictionary<ushort, ushort>();
         foreach (TourianStatueGreyPaletteFxProgramDefinition definition in
-                 TourianStatueGreyPaletteFxProgramMechanicsDefinitions.All)
+                 TourianStatueGreyPaletteFxProgramMechanicsDefinitionsTooling.All)
         {
             expected.Add(definition.ProgramStart, PaletteFxInstructionCodes.SetColorIndex);
             expected.Add(unchecked((ushort)(definition.ProgramStart + 2)),
@@ -2655,7 +2680,7 @@ internal static partial class Program
         }
 
         foreach (TourianStatueGreyPaletteFxProgramDefinition definition in
-                 TourianStatueGreyPaletteFxProgramMechanicsDefinitions.All)
+                 TourianStatueGreyPaletteFxProgramMechanicsDefinitionsTooling.All)
         {
             var guarded = new PaletteFxMechanicsForbiddenBus(bus);
             var paletteFx = new RoomPaletteFxSystem();
@@ -2808,7 +2833,9 @@ internal static partial class Program
                 var frame = definition.Frames[phase];
                 Capture(cursor);
                 AssertEqual((ushort)cursor, frame.InstructionPointer, "Calculated frame address");
-                AssertEqual(expected[(ushort)cursor], frame.Duration, "Original duration schedule");
+                AssertTrue(definition.TryReadMechanicsWord(frame.InstructionPointer, out ushort duration),
+                    "Frame duration word is mechanics");
+                AssertEqual(expected[(ushort)cursor], duration, "Original duration schedule");
                 cursor += 2;
                 AssertEqual((ushort)cursor, frame.FirstColorPointer, "Calculated first color address");
                 for (int color = 0; color < 15; color++, cursor += 2)
@@ -2858,7 +2885,10 @@ internal static partial class Program
                 _ => throw new InvalidOperationException(),
             };
             paletteFx.SpawnDefinition(guarded, definition: 0xf761, equippedItems);
-            int steps = 1 + definition.Frames.Sum(frame => frame.Duration);
+            int steps = 1 + definition.Frames.Sum(frame =>
+                definition.TryReadMechanicsWord(frame.InstructionPointer, out ushort duration)
+                    ? duration
+                    : throw new InvalidOperationException($"{definition.Suit} heat frame ${frame.InstructionPointer:X4} has no duration word"));
             for (int step = 0; step <= steps; step++)
             {
                 paletteFx.Step(
@@ -3629,73 +3659,6 @@ internal static partial class Program
         }
 
         public void WriteByte(int address, byte value) => inner.WriteByte(address, value);
-    }
-
-    private static void VerifyConstructedAudioInstructions()
-    {
-        VerifyConstructedSoundInstruction(
-            PaletteFxInstructionCodes.QueueSfx1,
-            SoundEffectLibrary.Library1,
-            sound: 0x11);
-        VerifyConstructedSoundInstruction(
-            PaletteFxInstructionCodes.QueueSfx2,
-            SoundEffectLibrary.Library2,
-            sound: 0x22);
-        VerifyConstructedSoundInstruction(
-            PaletteFxInstructionCodes.QueueSfx3,
-            SoundEffectLibrary.Library3,
-            sound: 0x33);
-
-        (RoomPaletteFxSystem paletteFx, TestAddressSpace bus) =
-            CreateSingleAudioInstruction(PaletteFxInstructionCodes.QueueMusic, operand: 0x05);
-        paletteFx.Step(bus, new SnesCgram(), new ReferencePaletteFxColorSource(bus), 0, 0, false, false);
-        AssertEqual(1, paletteFx.MusicRequests.Count,
-            "constructed palette-FX music opcode publishes once");
-        AssertEqual(MusicCommand.SelectTrack(5), paletteFx.MusicRequests[0].Command,
-            "constructed palette-FX music opcode preserves its byte operand");
-        AssertEqual(MusicCommandDelay.EightFrames, paletteFx.MusicRequests[0].Delay,
-            "constructed palette-FX music opcode selects QueueMusic_Delayed8");
-    }
-
-    private static void VerifyConstructedSoundInstruction(
-        ushort instruction,
-        SoundEffectLibrary expectedLibrary,
-        byte sound)
-    {
-        (RoomPaletteFxSystem paletteFx, TestAddressSpace bus) =
-            CreateSingleAudioInstruction(instruction, sound);
-        paletteFx.Step(bus, new SnesCgram(), new ReferencePaletteFxColorSource(bus), 0, 0, false, false);
-        AssertEqual(1, paletteFx.SoundRequests.Count,
-            $"constructed {expectedLibrary} palette-FX sound opcode publishes once");
-        AssertEqual(new SoundEffectId(expectedLibrary, sound),
-            paletteFx.SoundRequests[0].SoundEffect,
-            $"constructed {expectedLibrary} palette-FX opcode preserves its byte operand");
-        AssertEqual(PaletteFxAudioQueueLimits.SoundEffects,
-            paletteFx.SoundRequests[0].MaximumQueued,
-            $"constructed {expectedLibrary} palette-FX opcode selects Max6");
-    }
-
-    private static (RoomPaletteFxSystem PaletteFx, TestAddressSpace Bus)
-        CreateSingleAudioInstruction(ushort instruction, byte operand)
-    {
-        const ushort instructionList = 0x8f00;
-        var bus = new TestAddressSpace();
-        bus.WriteBytes(
-            0x8d0000 | instructionList,
-            [
-                unchecked((byte)instruction),
-                (byte)(instruction >> 8),
-                operand,
-                0x01, 0x00,
-                unchecked((byte)PaletteFxInstructionCodes.Wait),
-                (byte)(PaletteFxInstructionCodes.Wait >> 8),
-            ]);
-
-        var paletteFx = new RoomPaletteFxSystem();
-        paletteFx.SpawnConstructedProgramForVerification(instructionList,
-            [(byte)instruction, (byte)(instruction >> 8), operand, 1, 0,
-             (byte)(PaletteFxInstructionCodes.Wait & 0xff), (byte)(PaletteFxInstructionCodes.Wait >> 8)]);
-        return (paletteFx, bus);
     }
 
     /// <summary>

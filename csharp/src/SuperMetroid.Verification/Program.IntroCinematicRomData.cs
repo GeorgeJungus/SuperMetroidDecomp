@@ -50,7 +50,7 @@ internal static partial class Program
         AssertEqual(0x23, IntroCinematicRomData.Objects.BabyCry1.Value,
             "Baby cry one sequence");
 
-        VerifyCinematicCodePointerCatalog();
+        Suite(nameof(VerifyCinematicCodePointerCatalog), () => VerifyCinematicCodePointerCatalog());
 
         Console.WriteLine(
             "  Intro ROM data: resources, VRAM ranges, tilemaps, palette spans, text " +
@@ -69,11 +69,11 @@ internal static partial class Program
             .Select(field => (ushort)field.GetRawConstantValue()!)
             .ToArray();
         ushort[] bank8BLists = GetUshortConstants(typeof(CinematicCodePointers.Lists))
-            .Where(field => field.Name != nameof(CinematicCodePointers.Lists.MetroidEggParticleStride))
+            .Where(field => field.Name != nameof(CinematicCodePointersListsConstants.MetroidEggParticleStride))
             .Select(field => (ushort)field.GetRawConstantValue()!)
             .ToArray();
         ushort[] bank8CLists = GetUshortConstants(typeof(CinematicCodePointers.BackgroundLists))
-            .Concat(GetUshortConstants(typeof(CinematicCodePointers.IndirectData)))
+            .Concat(GetUshortConstants(typeof(CinematicCodePointersIndirectData)))
             .Select(field => (ushort)field.GetRawConstantValue()!)
             .ToArray();
 
@@ -96,7 +96,7 @@ internal static partial class Program
         if (!File.Exists(romPath))
             return;
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         foreach (ushort pointer in bank8BCodePointers.Concat(bank8BLists))
             _ = bus.ReadByte(IntroCinematicRomData.Banks.CinematicCode | pointer);
         foreach (ushort pointer in bank8CLists)

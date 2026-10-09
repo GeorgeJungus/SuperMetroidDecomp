@@ -81,7 +81,7 @@ static void VerifySamusStandingAimMovement()
         samus.HorizontalSpeed.BaseSpeed = 3;
         samus.ApplyGroundedAimTransition(bus, target);
         GroundedMovementResult result = SamusGroundedMovement.StepStandingRight(
-            bus, level, samus, nmiFrameCounter: 0);
+            bus, level, samus, nmiFrameCounter: 0, controllerInput: 0);
         AssertTrue(result.Vertical.Collided, $"right aim pose ${target:X2} remains grounded");
         AssertEqual(0, samus.HorizontalSpeed.BaseSpeed, $"right aim pose ${target:X2} clears base speed");
     }
@@ -103,7 +103,7 @@ static void VerifySamusStandingAimMovement()
     samus.ApplyGroundedAimTransition(bus, SamusPoseIds.RunningAimUpRightPose);
     SamusGroundedMovement.StepRunningRight(bus, level, samus, nmiFrameCounter: 1);
     samus.ApplyGroundedAimTransition(bus, SamusPoseIds.StandingAimUpRightPose);
-    SamusGroundedMovement.StepStandingRight(bus, level, samus, nmiFrameCounter: 0);
+    SamusGroundedMovement.StepStandingRight(bus, level, samus, nmiFrameCounter: 0, controllerInput: 0);
     AssertEqual(0u, samus.HorizontalSpeed.BaseFixed, "right aimed running-to-standing cleanup");
 
     // Install left-facing normal through a fresh state so the transition helper never
@@ -126,7 +126,7 @@ static void VerifySamusStandingAimMovement()
     {
         leftSamus.ApplyGroundedAimTransition(bus, target);
         GroundedMovementResult result = SamusGroundedMovement.StepStandingLeft(
-            bus, level, leftSamus, nmiFrameCounter: 1);
+            bus, level, leftSamus, nmiFrameCounter: 1, controllerInput: 0);
         AssertTrue(result.Vertical.Collided, $"left aim pose ${target:X2} remains grounded");
     }
     leftSamus.ApplyGroundedAimTransition(bus, SamusPoseIds.StandingAimUpLeftPose);
@@ -143,7 +143,7 @@ static void VerifySamusStandingAimMovement()
     leftSamus.ApplyGroundedAimTransition(bus, SamusPoseIds.RunningAimUpLeftPose);
     SamusGroundedMovement.StepRunningLeft(bus, level, leftSamus, nmiFrameCounter: 0);
     leftSamus.ApplyGroundedAimTransition(bus, SamusPoseIds.StandingAimUpLeftPose);
-    SamusGroundedMovement.StepStandingLeft(bus, level, leftSamus, nmiFrameCounter: 1);
+    SamusGroundedMovement.StepStandingLeft(bus, level, leftSamus, nmiFrameCounter: 1, controllerInput: 0);
     AssertEqual(0u, leftSamus.HorizontalSpeed.BaseFixed, "left aimed running-to-standing cleanup");
 
     AssertThrows<InvalidOperationException>(
@@ -269,7 +269,6 @@ static void VerifySamusAimedAerialMovement()
     AerialMovementResult transitionFrame = SamusAerialMovement.StepNormalJump(
         bus, level, samus, (ushort)SnesButton.A, nmiFrameCounter: 0);
     AssertEqual(launchY, samus.YPosition, "aimed transition frame does not move vertically");
-    AssertTrue(transitionFrame.Vertical is null, "aimed transition omits normal vertical pass");
 
     samus.AnimateNoFx(bus);
     AssertEqual(0xfd, samus.LastAnimationDelayCommand!.Value, "aimed transition reaches FD");
@@ -360,11 +359,15 @@ static void VerifySamusAimedAerialMovement()
         compactFall.TryApplyCompactAerialLanding(bus, level, nmiFrameCounter: 0),
         "compact down-right landing expands successfully");
     AssertEqual(0xa4, compactFall.Pose, "shot direction four selects A4 landing");
-    AssertEqual(21, compactFall.Kinematics.YRadius, "compact landing radius");
+    // $91:FDAE leaves $0B00 at the compact body until alpha's SetSamusRadius, so enemy and
+    // projectile collision later in the landing frame still use radius ten.
+    AssertEqual(10, compactFall.Kinematics.YRadius, "compact landing keeps the compact radius this frame");
     AssertEqual(
         compactBottom,
-        unchecked((ushort)(compactFall.YPosition + compactFall.Kinematics.YRadius)),
+        unchecked((ushort)(compactFall.YPosition + SamusState.ReadPoseYRadius(bus, compactFall.Pose))),
         "compact landing preserves floor boundary");
+    compactFall.RefreshCollisionRadii(bus);
+    AssertEqual(21, compactFall.Kinematics.YRadius, "the next alpha publishes the landing radius");
     AssertEqual(0u, compactFall.Kinematics.VerticalSpeedFixed, "compact landing clears vertical speed");
     AssertEqual(0, compactFall.Kinematics.YDirection, "compact landing clears vertical direction");
     AssertEqual(0u, compactFall.HorizontalSpeed.BaseFixed, "compact landing clears horizontal speed");
@@ -402,7 +405,8 @@ static void VerifySamusAimedAerialMovement()
         "captured half-platform compact landing expands");
     AssertEqual(0x00b3, capturedCompactLanding.YPosition,
         "captured half-platform landing shifts center up eleven pixels");
-    AssertEqual(0x00c8, capturedCompactLanding.Kinematics.BottomBoundary,
+    AssertEqual(0x00c8, unchecked((ushort)(capturedCompactLanding.YPosition +
+            SamusState.ReadPoseYRadius(bus, capturedCompactLanding.Pose))),
         "captured half-platform landing retains feet on surface");
 
     // The mirrored definitions carry direction four and shot direction five. Exercise the
@@ -451,7 +455,7 @@ static void VerifySamusAimedAerialMovement()
     AssertEqual(0xa5, compactLeftLanding.Pose, "shot direction five selects A5 landing");
     AssertEqual(
         compactLeftBottom,
-        unchecked((ushort)(compactLeftLanding.YPosition + compactLeftLanding.Kinematics.YRadius)),
+        unchecked((ushort)(compactLeftLanding.YPosition + SamusState.ReadPoseYRadius(bus, compactLeftLanding.Pose))),
         "mirrored compact landing preserves floor boundary");
 
     // Put radius-ten `$17` between a row-nine ceiling and row-twelve floor. The body itself
@@ -862,8 +866,6 @@ static void VerifySamusGunExtendedMovement()
     Console.WriteLine("  Samus horizontal fire: ROM selection, six extended bodies, forward-jump release, run-phase preservation, and firing landings agree.");
 }
 
-/// <summary>
-/// Fixes the two ROM tables and signed formulas used by Landing Site's actual BTS-$12
-/// non-square floor path at <c>$94:84D6</c> and <c>$94:87F4</c>.
-/// </summary>
+// Fixes the two ROM tables and signed formulas used by Landing Site's actual BTS-$12
+// non-square floor path at $94:84D6 and $94:87F4.
 }

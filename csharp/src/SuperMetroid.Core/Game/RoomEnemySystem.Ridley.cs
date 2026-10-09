@@ -9,6 +9,7 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
+    /// <summary>Enemy header $A0:E17F, selecting the Lower Norfair boss branches of Ridley's shared bank-$A6 implementation.</summary>
     public const ushort NorfairRidleyDefinition = 0xe17f;
 
     private static bool IsRidleyDefinition(ushort definitionPointer) =>
@@ -69,8 +70,8 @@ public sealed partial class RoomEnemySystem
             WingAnimationTimerDelta = 0,
             TailFunctionIndex = 0,
             TailAngleDelta = 1,
-            TailMinimumClockwiseAngle = 0x3fc0,
-            TailMaximumCounterClockwiseAngle = 0x4010,
+            TailMinimumClockwiseAngle = RidleyTailDefinitions.InitialMinimumClockwise,
+            TailMaximumCounterClockwiseAngle = RidleyTailDefinitions.InitialMaximumCounterClockwise,
             TailWhipTargetClockwiseAngle = 0xffff,
             TailWhipTargetCounterClockwiseAngle = 0xffff,
             TailExtensionSpeed = 0x00f0,
@@ -100,19 +101,19 @@ public sealed partial class RoomEnemySystem
         SamusState? samus,
         ushort controllerInput,
         RoomLevelData? level = null,
-        SamusProjectileSystem? samusProjectiles = null)
+        SamusProjectileSystem? samusProjectiles = null,
+        ushort cameraX = 0,
+        ushort cameraY = 0)
     {
         RidleyEnemyState state = RequireNorfairRidley(slot);
         state.HurtMovementClamp = unchecked((ushort)Math.Max(
             0,
             unchecked((short)state.HurtMovementClamp) - 4));
 
+        UpdateNorfairRidleyIntangibility(slot, state, cameraX, cameraY);
         PrepareNorfairRidleyCombatFrame(slot, state);
 
         RunNorfairRidleyFunction(slot, state, samus, controllerInput, level);
-
-        if (state.GrabState != 0 && samus is not null)
-            UpdateNorfairRidleyGrabbedSamus(slot, state, samus);
 
         if (state.MovementAnimationEnabled != 0)
         {
@@ -122,6 +123,9 @@ public sealed partial class RoomEnemySystem
             TickRidleyTail(slot, state, samus);
             if (samusProjectiles is not null)
                 ResolveRidleyTailProjectileHits(slot, state, samusProjectiles);
+            // Native Main places carried Samus after body/tail movement.
+            if (state.GrabState != 0 && samus is not null)
+                UpdateNorfairRidleyGrabbedSamus(slot, state, samus);
         }
 
         UpdateNorfairRidleyHealthPalette(slot, state);
@@ -137,6 +141,8 @@ public sealed partial class RoomEnemySystem
         switch (state.Function)
         {
             case RidleyAiFunction.WaitForDoorTransition:
+                if (EnemyDoorTransitionActive)
+                    return;
                 state.Function = RidleyAiFunction.InitialDelay;
                 state.FunctionTimer = 170;
                 TickCeresRidleyInitialDelay(state);
@@ -201,7 +207,7 @@ public sealed partial class RoomEnemySystem
 
             case RidleyAiFunction.NorfairSwoopSetup:
                 state.Function = RidleyAiFunction.NorfairSwoopMoveToStart;
-                state.FunctionTimer = 10;
+                state.SwoopPhaseTimer = 10;
                 state.SwoopAngleAccumulator = 0;
                 TickNorfairRidleySwoopMoveToStart(slot, state);
                 return;
@@ -258,9 +264,9 @@ public sealed partial class RoomEnemySystem
 
             case RidleyAiFunction.NorfairSwoopRecover:
                 UpdateRidleySwoopVelocity(state, 0, short.MinValue, 448);
-                if (state.FunctionTimer != 0)
+                if (state.SwoopPhaseTimer != 0)
                 {
-                    state.FunctionTimer--;
+                    state.SwoopPhaseTimer--;
                     return;
                 }
                 state.Function = SamusMovementUsesRidleyGrab(samus)
@@ -326,20 +332,30 @@ public sealed partial class RoomEnemySystem
                 return;
 
             case RidleyAiFunction.NorfairCarryRise:
-                MoveNorfairRidleyToward(slot, state, state.TargetX, 256, 0);
                 if (TickRidleyFunctionTimer(state))
                 {
+                    state.IdealInterSegmentTailAngle = RidleyTailDefinitions.CarryReleaseInterSegmentAngle;
+                    state.TailExtensionSpeed = RidleyTailDefinitions.CarryReleaseExtensionSpeed;
                     ReleaseNorfairRidleyGrab(state, samus);
                     state.Function = RidleyAiFunction.NorfairCarryRelease;
                     state.FunctionTimer = 64;
                 }
+                else
+                    MoveNorfairRidleyToward(slot, state, state.TargetX, 256, 0);
                 return;
 
             case RidleyAiFunction.NorfairCarryRelease:
-                ushort releaseX = RidleyMovementTargets.CarryReleaseX(Math.Min(state.FacingDirection, (ushort)2));
-                MoveNorfairRidleyToward(slot, state, releaseX, 224, 0);
                 if (TickRidleyFunctionTimer(state))
+                {
+                    state.IdealInterSegmentTailAngle = RidleyTailDefinitions.IdealInterSegmentAngle;
+                    state.TailExtensionSpeed = RidleyTailDefinitions.CarryReleaseExtensionSpeed;
                     state.Function = RidleyAiFunction.NorfairSelectAttack;
+                }
+                else
+                {
+                    ushort releaseX = RidleyMovementTargets.CarryReleaseX(Math.Min(state.FacingDirection, (ushort)2));
+                    MoveNorfairRidleyToward(slot, state, releaseX, 224, 0);
+                }
                 return;
 
             case RidleyAiFunction.NorfairReleaseSamus:
@@ -368,6 +384,9 @@ public sealed partial class RoomEnemySystem
 
             case RidleyAiFunction.NorfairDeathFinish:
                 TickNorfairRidleyDeathFinish(slot, state);
+                return;
+
+            case RidleyAiFunction.NorfairDeathComplete:
                 return;
 
             default:
@@ -456,9 +475,7 @@ public sealed partial class RoomEnemySystem
 
     private void TickNorfairRidleyHover(RoomEnemySlot slot, RidleyEnemyState state)
     {
-        if (state.FunctionTimer != 0)
-            state.FunctionTimer--;
-        else
+        if (TickRidleyFunctionTimer(state))
         {
             state.Function = RidleyAiFunction.NorfairSelectAttack;
             return;
@@ -483,7 +500,7 @@ public sealed partial class RoomEnemySystem
             return;
 
         state.Function = RidleyAiFunction.NorfairSwoopAimDown;
-        state.FunctionTimer = 32;
+        state.SwoopPhaseTimer = 32;
         state.SwoopAngleAccumulator = 0;
     }
 
@@ -496,14 +513,14 @@ public sealed partial class RoomEnemySystem
         ushort nextTimer)
     {
         UpdateRidleySwoopVelocity(state, angleDelta, targetAngle, targetMagnitude);
-        if (state.FunctionTimer != 0)
+        if (state.SwoopPhaseTimer != 0)
         {
-            state.FunctionTimer--;
+            state.SwoopPhaseTimer--;
             return false;
         }
 
         state.Function = nextFunction;
-        state.FunctionTimer = nextTimer;
+        state.SwoopPhaseTimer = nextTimer;
         return true;
     }
 
@@ -534,6 +551,10 @@ public sealed partial class RoomEnemySystem
             BeginNorfairRidleyGroundAttack(state);
             return;
         }
+
+        // $A6:B669 uses the existing RNG byte; it does not advance the generator.
+        if ((RequireRandomNumber() & 0xff) >= 0x80 && !state.Roaring && state.FacingDirection != 1)
+            SetRidleyInstruction(slot, RidleyInstructionProgramDefinitions.Fireballing);
 
         if (!TickRidleyFunctionTimer(state))
             return;
@@ -612,6 +633,9 @@ public sealed partial class RoomEnemySystem
         if (!RidleyTailTouchesTerrain(state, level))
             return;
 
+        RidleyTailSegment tip = state.TailSegments[6];
+        SpawnRidleyDust(tip.XPosition, unchecked((ushort)(tip.YPosition + 12)), variant: 9);
+        QueueEnemySound(SoundEffectLibrary2Sounds.RidleyTailTerrainImpact, maximumQueued: 6);
         EarthquakeType = 13;
         EarthquakeTimer = 4;
         SetRidleyPogoHorizontalDirection(slot, state, samus);
@@ -732,7 +756,11 @@ public sealed partial class RoomEnemySystem
             divisorIndex);
 
         if (RidleyClawOverlapsSamus(slot, state, samus, radiusX: 8, radiusY: 12))
+        {
+            // $A6:BB56-$BB5D reverses the lunge before the carry setup accelerates.
+            state.VerticalVelocity = unchecked((ushort)-state.VerticalVelocity);
             BeginNorfairRidleyGrab(slot, state, samus);
+        }
     }
 
     private static void BeginNorfairRidleyGrab(
@@ -745,13 +773,17 @@ public sealed partial class RoomEnemySystem
         state.GrabXOffset = unchecked((ushort)(samus.XPosition - clawX));
         state.GrabYOffset = unchecked((ushort)(samus.YPosition - clawY));
         state.GrabState = 1;
+        samus.SetStationaryScriptControlLock(true);
         slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
         if (slot.Health == 0)
         {
             StartNorfairRidleyDeathSequence(slot, state);
+            // $A6:BB8C tail-jumps to $C538 on the same successful zero-health grab.
+            TickNorfairRidleyMoveToDeathSpot(slot, state);
             return;
         }
-        state.Function = RidleyAiFunction.NorfairCarrySetup;
+        // $BB8F falls through $BBC4 on the grabbing update.
+        BeginNorfairRidleyCarry(slot, state);
     }
 
     private static void BeginNorfairRidleyCarry(RoomEnemySlot slot, RidleyEnemyState state)
@@ -763,15 +795,21 @@ public sealed partial class RoomEnemySystem
         state.Function = RidleyAiFunction.NorfairCarryMoveToAnchor;
         state.FunctionTimer = 32;
         MoveNorfairRidleyToward(slot, state, state.TargetX, state.TargetY, 0);
+        TickRidleyFunctionTimer(state);
     }
 
     private void ReleaseNorfairRidleyGrab(RidleyEnemyState state, SamusState? samus)
     {
         state.GrabState = 0;
+        samus?.SetStationaryScriptControlLock(false);
         state.TailWhipRequest = 1;
         state.TailFunctionIndex = 1;
-        SamusMovementType movement = samus?.ReadMovementType(_bus!) ?? SamusMovementType.Standing;
-        state.IntangibilityTimer = RidleySamusInteractionDefinitions.ReleaseIntangibilityFrames(movement);
+        // $A6:BC8F-BC93 leaves the timer untouched once death owns the fight.
+        if (unchecked((short)state.FightMode) >= 0)
+        {
+            SamusMovementType movement = samus?.ReadMovementType(_bus!) ?? SamusMovementType.Standing;
+            state.IntangibilityTimer = RidleySamusInteractionDefinitions.ReleaseIntangibilityFrames(movement);
+        }
     }
 
     private static void UpdateNorfairRidleyGrabbedSamus(
@@ -824,6 +862,12 @@ public sealed partial class RoomEnemySystem
     {
         if (state.FacingDirection == 1)
             return;
+        // D955 reads the word at Enemy.XPosition-1: its sign is bit 7 of
+        // the low X byte, not the sign of the full coordinate. Keep an inward
+        // facing actor's current animation and timer untouched.
+        bool rightHalf = (slot.XPosition & 0x0080) != 0;
+        if (state.FacingDirection == 0 ? rightHalf : !rightHalf)
+            return;
         SetRidleyInstruction(
             slot,
             state.FacingDirection == 0
@@ -833,14 +877,16 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>
-    /// Ports the shared tail half of $A6:D3F9. A facing instruction reflects every polar
-    /// angle around $8000 and flips its movement direction; failing to mirror this state is
-    /// the classic cause of Ridley's tail appearing several frames late after a turn.
+    /// Ports $A6:D3F9. A facing instruction restores the seven rest distances before
+    /// reflecting angles around $8000 and setting clockwise movement. The offset words
+    /// remain untouched until the following tail controller update.
     /// </summary>
     private static void MirrorRidleyTail(RidleyEnemyState state)
     {
-        foreach (RidleyTailSegment segment in state.TailSegments)
+        for (int index = 0; index < state.TailSegments.Length; index++)
         {
+            RidleyTailSegment segment = state.TailSegments[index];
+            segment.Distance = RidleyTailDefinitions.RestDistance(index);
             segment.Angle = unchecked((ushort)(0x8000 - segment.Angle));
             segment.MovementDirection |= 0x8000;
         }

@@ -32,13 +32,6 @@ public sealed class SamusShinesparkState
         _audioPowerBomb = powerBomb;
     }
 
-    /// <summary>
-    /// Compatibility seam for focused producer tests that only exercise the sound guard.
-    /// Ordinary gameplay binds both owners through <see cref="BindProjectileOwners"/>.
-    /// </summary>
-    internal void BindPowerBombAudio(SamusPowerBombExplosionState powerBomb) =>
-        _audioPowerBomb = powerBomb;
-
     /// <summary>Native queue guard captured at the stored-shine warning call, not at publication.</summary>
     public bool StoredShineWarningSoundSuppressed { get; private set; }
     /// <summary>Native queue guard captured at directional launch.</summary>
@@ -184,11 +177,6 @@ public sealed class SamusShinesparkState
     /// slot three, even though it is initialized second.
     /// </summary>
     public ShinesparkReleasedEcho SecondReleasedCrashEcho => _secondReleasedCrashEcho.Snapshot;
-
-    /// <summary>Number of enabled departing echo drawings, independent of slot ownership.</summary>
-    public int ReleasedCrashEchoCount =>
-        (_firstReleasedCrashEcho.Active ? 1 : 0) +
-        (_secondReleasedCrashEcho.Active ? 1 : 0);
 
     /// <summary>
     /// Most recent viewport deletion, retained only as a debugger witness after native slot
@@ -363,8 +351,17 @@ public sealed class SamusShinesparkState
     }
 
     /// <summary>Runs one installed special-handler frame from <c>$90:D068-$D2B9</c>.</summary>
+    /// <param name="bus">Address space used by Samus pose metadata and the translated movement/collision helpers.</param>
+    /// <param name="level">Current mutable room collision data used by active spark movement.</param>
+    /// <param name="samus">Live player state; movement, energy, contact damage, pose state, and echo coordinates may change during the call.</param>
+    /// <param name="nmiFrameCounter">Native NMI frame word whose parity selects the vertical block-probe traversal order.</param>
+    /// <param name="projectileCounter">Ordinary projectile count used for crash-echo admission when no live <paramref name="projectiles"/> owner is supplied; excludes bomb slots.</param>
+    /// <param name="plms">Optional current-room PLM owner receiving block reactions during spark movement.</param>
+    /// <param name="playerInvincibilityEnabled">Host cheat that bypasses the low-energy crash condition, but retains collision termination and drains energy no lower than one.</param>
+    /// <param name="projectiles">Optional live ordinary-projectile owner supplying its count and accepting released echoes in fixed slots three/four.</param>
     /// <param name="gameTimeFrames">Native gameplay-clock word used by echo sampling, independent of NMI collision parity.</param>
     /// <param name="deferTimeoutPoseChange">The runtime commits interrupted poses after animation; standalone movement callers may commit immediately.</param>
+    /// <param name="previousCheckpoint">Optional mutable camera-history point whose X/Y trailing distance is capped after the corresponding spark movement axis.</param>
     public ShinesparkMovementResult Step(
         ISnesAddressSpace bus,
         RoomLevelData level,
@@ -375,7 +372,8 @@ public sealed class SamusShinesparkState
         bool playerInvincibilityEnabled = false,
         SamusProjectileSystem? projectiles = null,
         ushort gameTimeFrames = 0,
-        bool deferTimeoutPoseChange = false)
+        bool deferTimeoutPoseChange = false,
+        SamusCameraPoint? previousCheckpoint = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(level);
@@ -400,8 +398,7 @@ public sealed class SamusShinesparkState
             }
 
             return new ShinesparkMovementResult(
-                phaseAtStart, null, null, timedOut, false, false, false,
-                PendingLaunchPose: pendingLaunchPose);
+timedOut,                 PendingLaunchPose: pendingLaunchPose);
         }
 
         if (Phase is not (ShinesparkPhase.Horizontal or
@@ -418,7 +415,7 @@ public sealed class SamusShinesparkState
             // Stored/inactive states are not installed special movement handlers. Returning
             // an empty snapshot is defensive; runtime normally never dispatches them here.
             return new ShinesparkMovementResult(
-                phaseAtStart, null, null, false, false, false, false);
+false);
         }
 
         samus.HorizontalSpeed.ContactDamageIndex = 2;
@@ -433,10 +430,20 @@ public sealed class SamusShinesparkState
 
         BlockMoveResult? horizontal = null;
         BlockMoveResult? vertical = null;
+        // Each axis ends by capping how far the camera's previous-position word trails
+        // Samus. Only a camera reads that word; fixtures without one pass no checkpoint.
         if (Phase is ShinesparkPhase.Horizontal or ShinesparkPhase.Diagonal)
+        {
             horizontal = MoveX(bus, level, samus, plms);
+            if (previousCheckpoint is { } checkpoint)
+                CapPreviousX(samus, checkpoint);
+        }
         if (Phase is ShinesparkPhase.Vertical or ShinesparkPhase.Diagonal)
+        {
             vertical = MoveY(bus, level, samus, nmiFrameCounter, plms);
+            if (previousCheckpoint is { } checkpoint)
+                CapPreviousY(samus, checkpoint);
+        }
 
         // Native X and Y movement share one collision flag. Diagonal movement runs Y
         // last, so a clear vertical probe replaces an earlier wall hit and allows the
@@ -462,7 +469,7 @@ public sealed class SamusShinesparkState
             samus.Health = unchecked((ushort)(samus.Health - 1));
 
         return new ShinesparkMovementResult(
-            phaseAtStart, horizontal, vertical, false, collided, lowEnergy, drained);
+false);
     }
 
     /// <summary>
@@ -617,7 +624,7 @@ public sealed class SamusShinesparkState
             unchecked((ushort)(samus.YPosition + secondOffsetY)));
 
         return new ShinesparkMovementResult(
-            phaseAtStart, null, null, false, false, false, false);
+false);
     }
 
     /// <summary>Ports the 30-frame center echo hold at `$90:D3F3`.</summary>
@@ -629,7 +636,7 @@ public sealed class SamusShinesparkState
         if (timer.IsZeroOrNegative)
             Phase = ShinesparkPhase.CrashFinish;
         return new ShinesparkMovementResult(
-            phaseAtStart, null, null, false, false, false, false);
+false);
     }
 
     /// <summary>
@@ -676,8 +683,7 @@ public sealed class SamusShinesparkState
         VerticalAccelerationSubspeed = 0;
         Phase = ShinesparkPhase.Inactive;
         return new ShinesparkMovementResult(
-            phaseAtStart, null, null, false, false, false, false,
-            CrashSequenceFinished: true);
+false,             CrashSequenceFinished: true);
     }
 
     /// <summary>Commits the crash's transitional standing pose after this frame's animation.</summary>
@@ -695,24 +701,6 @@ public sealed class SamusShinesparkState
         // publishes the new live radius on the following frame.
         samus.AlignBottomAfterPoseChange(previousRadius, SamusState.ReadPoseYRadius(bus, standingPose));
         samus.InitializeAnimation(bus, initialFrame: 0);
-    }
-
-    /// <summary>
-    /// Runs <c>ProjPreInstr_SpeedEcho</c> at <c>$90:D4D2</c> for the two fixed crash-echo
-    /// projectile slots. Call this during alpha projectile processing, before Samus moves.
-    /// </summary>
-    public void StepReleasedCrashEchoProjectiles(
-        ISnesAddressSpace bus,
-        SamusState samus,
-        ushort layer1X,
-        ushort layer1Y)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(samus);
-        StepReleasedCrashEcho(
-            samus, layer1X, layer1Y, nativeSlot: 3, _firstReleasedCrashEcho);
-        StepReleasedCrashEcho(
-            samus, layer1X, layer1Y, nativeSlot: 4, _secondReleasedCrashEcho);
     }
 
     /// <summary>
@@ -763,9 +751,7 @@ public sealed class SamusShinesparkState
         short screenX = unchecked((short)(slot.XPosition - layer1X));
         if (screenX < 0 || screenX >= 256)
         {
-            LastReleasedCrashEchoClear = new(
-                nativeSlot, slot.Angle, slot.Radius,
-                slot.XPosition, slot.YPosition, screenX, null, ShinesparkEchoClearAxis.X);
+            LastReleasedCrashEchoClear = new();
             slot.Clear();
             return false;
         }
@@ -774,9 +760,7 @@ public sealed class SamusShinesparkState
         short screenY = unchecked((short)(slot.YPosition - layer1Y));
         if (screenY < 0 || screenY >= 256)
         {
-            LastReleasedCrashEchoClear = new(
-                nativeSlot, slot.Angle, slot.Radius,
-                slot.XPosition, slot.YPosition, screenX, screenY, ShinesparkEchoClearAxis.Y);
+            LastReleasedCrashEchoClear = new();
             slot.Clear();
             return false;
         }
@@ -804,6 +788,36 @@ public sealed class SamusShinesparkState
         return EnemyTrigonometryTables.MultiplySignedSine(radius, angle.TableIndex);
     }
 
+    /// <summary>
+    /// Ports <c>$90:D1D6-$D1FB</c>: after horizontal spark movement, a previous X more than
+    /// 15 pixels behind Samus is pulled to 15 behind, in either direction.
+    /// </summary>
+    private static void CapPreviousX(SamusState samus, SamusCameraPoint checkpoint)
+    {
+        short delta = unchecked((short)(samus.XPosition - samus.PeekPreviousPositionWords(checkpoint).X));
+        if (delta >= 0)
+        {
+            if (delta >= 0x10)
+                samus.WritePreviousXPosition(unchecked((ushort)(samus.XPosition - 0x0f)));
+        }
+        else if (delta < unchecked((short)0xfff1))
+        {
+            samus.WritePreviousXPosition(unchecked((ushort)(samus.XPosition + 0x0f)));
+        }
+    }
+
+    /// <summary>
+    /// Ports <c>$90:D2A3-$D2B6</c>: after vertical spark movement, a previous Y more than 14
+    /// pixels below Samus is pulled to 14 below.
+    /// </summary>
+    private static void CapPreviousY(SamusState samus, SamusCameraPoint checkpoint)
+    {
+        ushort delta = unchecked((ushort)(samus.YPosition - samus.PeekPreviousPositionWords(checkpoint).Y));
+        // CMP #$FFF2 / BPL: the sign of delta - $FFF2.
+        if (unchecked((short)(delta - 0xfff2)) < 0)
+            samus.WritePreviousYPosition(unchecked((ushort)(samus.YPosition + 0x0e)));
+    }
+
     private BlockMoveResult MoveX(
         ISnesAddressSpace bus,
         RoomLevelData level,
@@ -824,20 +838,15 @@ public sealed class SamusShinesparkState
             samus.HorizontalSpeed.ExtraRunSubspeed = 0;
         }
 
-        int displacement = samus.IsFacingLeft(bus)
-            ? samus.HorizontalSpeed.CalculateLeftDisplacement(
-                baseSpeed: 0,
-                samus.Kinematics.ExtraXFixed)
-            : samus.HorizontalSpeed.CalculateRightDisplacement(
-                baseSpeed: 0,
-                samus.Kinematics.ExtraXFixed);
+        var displacement = SamusHorizontalDisplacement.Toward(samus.IsFacingLeft(bus), samus, baseSpeed: 0);
         return SamusBlockCollision.MoveHorizontal(
             bus,
             level,
             samus.Kinematics,
-            displacement,
+            displacement.Displacement,
             canBreakBombBlocks: true,
-            plms: plms);
+            plms: plms,
+            collisionMovementDirection: displacement.CollisionDirection);
     }
 
     private BlockMoveResult MoveY(
@@ -892,7 +901,7 @@ public sealed class SamusShinesparkState
             unchecked((ushort)(collisionMagnitude >> 16)), unchecked((ushort)collisionMagnitude));
         samus.Kinematics.RecordSolidEnemyCollision(SamusCollisionDirection.Up, enemy.EnemyIndex);
         if (enemy.Collided)
-            return new BlockMoveResult(0, true, null, false, null, null, EnemyCollision: enemy);
+            return new BlockMoveResult(0, true, EnemyCollision: enemy);
 
         return SamusBlockCollision.MoveVertical(
             bus,
@@ -920,7 +929,7 @@ public sealed class SamusShinesparkState
         public ushort YPosition { get; set; }
 
         public ShinesparkReleasedEcho Snapshot => new(
-            Active, Angle, Radius, XPosition, YPosition);
+            Active, XPosition, YPosition);
 
         // Crash entry changes only the drawing enable. It does not clear coordinates,
         // projectile ownership, or the aliased angular-travel word.
@@ -951,51 +960,43 @@ public sealed class SamusShinesparkState
 /// <summary>Host names for the installed shinespark movement-handler pointers.</summary>
 public enum ShinesparkPhase
 {
+    /// <summary>No shinespark special movement handler is installed; independent palette timers, boost state, and released echo storage may still remain live.</summary>
     Inactive,
+    /// <summary>Stored shine admitted by native <c>InitializeSamusPose_CrouchingTransition</c> at <c>$91:F7B0</c>, with a 180-update palette timer; this is not an installed special movement handler.</summary>
     Stored,
+    /// <summary>Native <c>SamusMovementHandler_ShinesparkWindup</c> at <c>$90:D068</c>; waits up to 30 movement updates for a direction, defaulting to a vertical launch on countdown expiry.</summary>
     Windup,
+    /// <summary>Native <c>SamusMovementHandler_HorizontalShinespark</c> at <c>$90:D106</c>; moves along the facing direction until collision or the sustaining-energy check starts the crash sequence.</summary>
     Horizontal,
+    /// <summary>Native <c>SamusMovementHandler_VerticalShinespark</c> at <c>$90:D0AB</c>; accelerates upward with split 16.16 motion until collision or insufficient sustaining energy.</summary>
     Vertical,
+    /// <summary>Native <c>SamusMovementHandler_DiagonalShinespark</c> at <c>$90:D0D7</c>; runs horizontal then upward movement, retaining the last axis's collision result rather than combining the two.</summary>
     Diagonal,
+    /// <summary>Native <c>SamusMovementHandler_ShinesparkCrash_EchoesCircleSamus</c> at <c>$90:D346</c>; expands, rotates, then contracts the paired speed echoes around Samus while maintaining the spark palette timer.</summary>
     Crash,
+    /// <summary>Native <c>ShinesparkCrash_EchoesFinishedCirclingSamus</c> at <c>$90:D3F3</c>; despite the host name, this phase waits 30 updates after the orbit contracts rather than continuing circular motion.</summary>
     CrashEchoCircle,
+    /// <summary>Native <c>ShinesparkCrash_Finish</c> at <c>$90:D40D</c>; releases crash echoes into fixed projectile slots three/four as capacity permits, expires spark state, and publishes the standing-pose completion request.</summary>
     CrashFinish,
 }
 
 /// <summary>Debugger snapshot of one windup or active shinespark handler call.</summary>
+/// <param name="WindupTimedOut">True when this call's windup countdown reached zero or wrapped negative and selected the automatic vertical launch.</param>
+/// <param name="CrashSequenceFinished">True when crash cleanup completed, requesting the caller's post-animation standing-pose commit; does not imply both released echoes were allocated.</param>
+/// <param name="PendingLaunchPose">Directional launch pose awaiting a post-animation commit when timeout pose changes were deferred; otherwise null.</param>
 public readonly record struct ShinesparkMovementResult(
-    ShinesparkPhase PhaseAtStart,
-    BlockMoveResult? Horizontal,
-    BlockMoveResult? Vertical,
     bool WindupTimedOut,
-    bool EndedByCollision,
-    bool EndedByLowEnergy,
-    bool EnergyDrained,
     bool CrashSequenceFinished = false,
     byte? PendingLaunchPose = null);
 
 /// <summary>Immutable debugger view of one departing crash-echo projectile.</summary>
+/// <param name="Active">Speed-echo drawing enable, independent of current projectile-slot ownership; replacing the projectile need not clear these drawing words.</param>
+/// <param name="XPosition">Whole room-pixel echo X coordinate with native sixteen-bit wrapping; slot-three storage also aliases the crash angular-delta word.</param>
+/// <param name="YPosition">Whole room-pixel echo Y coordinate with native sixteen-bit wrapping; slot-three storage also aliases the crash angular-travel word.</param>
 public readonly record struct ShinesparkReleasedEcho(
     bool Active,
-    SnesAngle Angle,
-    ushort Radius,
     ushort XPosition,
     ushort YPosition);
 
 /// <summary>Debugger-only witness captured immediately before an off-camera echo clears.</summary>
-public readonly record struct ShinesparkReleasedEchoClear(
-    byte NativeSlot,
-    SnesAngle Angle,
-    ushort Radius,
-    ushort XPosition,
-    ushort YPosition,
-    short ScreenX,
-    short? ScreenY,
-    ShinesparkEchoClearAxis Axis);
-
-/// <summary>Which ordered viewport comparison rejected a departing echo.</summary>
-public enum ShinesparkEchoClearAxis
-{
-    X,
-    Y,
-}
+public readonly record struct ShinesparkReleasedEchoClear();

@@ -13,9 +13,10 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed class RoomScrollGrid
 {
+    /// <summary>Size in bytes of the fixed native room scroll-zone allocation.</summary>
     public const int StorageByteCount = 0x32;
+    /// <summary>24-bit WRAM address of the first room scroll-zone byte.</summary>
     public const int WorkRamAddress = 0x7ecd20;
-    public const int LandingSiteRomAddress = 0x8f9283;
 
     private readonly byte[] _cells = new byte[StorageByteCount];
     private readonly ISnesAddressSpace _bus;
@@ -30,16 +31,12 @@ public sealed class RoomScrollGrid
         HeightInScreens = heightInScreens;
     }
 
+    /// <summary>Gets the room width in 256-pixel scroll-zone cells.</summary>
     public int WidthInScreens { get; }
+    /// <summary>Gets the room height in 256-pixel scroll-zone cells.</summary>
     public int HeightInScreens { get; }
+    /// <summary>Gets the number of logical room cells within the fixed storage allocation.</summary>
     public int LogicalCellCount => WidthInScreens * HeightInScreens;
-
-    /// <summary>
-    /// All 50 bytes, including bytes beyond the room dimensions. The original explicit
-    /// loader at <c>$82:E878-$82:E889</c> copies 25 words unconditionally, so edge reads can
-    /// observe data following a shorter ROM table rather than an invented zero padding.
-    /// </summary>
-    public ReadOnlySpan<byte> Storage => _cells;
 
     /// <summary>Installs an application-owned copy of the native 50-byte scroll allocation.</summary>
     public static RoomScrollGrid LoadCompiled(

@@ -8,17 +8,17 @@ internal static partial class Program
     /// <summary>#385: reconstruct fresh-room BG2 staging and native DMA, not merely retained current-command destinations.</summary>
     private static void VerifyDraygonTilemapProduction()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, DraygonProductionAuditDefinitions.Room);
-        var installation = runtimeFixtureInstallation.Value;
-        var assets = CartridgeRoomAssets.Load(bus, room, installation.LoadRoomCharacters(),
+        var installation = RepositoryInstallation.Installation;
+        var assets = LoadFixtureRoomAssets(bus, room, installation.LoadRoomCharacters(),
             installation.LoadRoomPalettes(), installation.LoadRoomMetatiles(), installation.LoadRoomVisualLayouts());
         var vram = new SnesVram(); var cgram = new SnesCgram(); assets.LoadGraphics(vram, cgram);
         var random = new Bank80SystemState(0x1234);
         var samus = new SamusState { Health = 999, MaxHealth = 999, XPosition = 256, YPosition = 64,
             Pose = SamusPoseIds.FacingRightNormalPose };
         samus.RefreshCollisionRadii(bus); samus.InitializeAnimation(bus);
-        var enemies = new RoomEnemySystem { TileArtwork = installation.LoadEnemyTiles() };
+        var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
         enemies.Load(bus, room.State.EnemyPopulationPointer, room.State.EnemyTilesetPointer, vram, cgram,
             random.NextRandom, random.SetRandomNumber, readRandomNumber: () => random.RandomNumber,
             level: assets.LevelData, samus: samus, isAreaBossDefeated: () => false);

@@ -11,7 +11,7 @@ internal static partial class Program
     /// </summary>
     private static void VerifyMamaTurtleEnemyDefinitions()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var guard = new MamaTurtleDefinitionReadGuard(rom);
         foreach (ushort pointer in new ushort[]
                  {
@@ -26,13 +26,13 @@ internal static partial class Program
         }
 
         CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(rom, 0xd055);
-        var installation = runtimeFixtureInstallation.Value;
-        CartridgeRoomAssets assets = CartridgeRoomAssets.Load(rom, room, installation.LoadRoomCharacters(),
+        var installation = RepositoryInstallation.Installation;
+        CartridgeRoomAssets assets = LoadFixtureRoomAssets(rom, room, installation.LoadRoomCharacters(),
             installation.LoadRoomPalettes(), installation.LoadRoomMetatiles(), installation.LoadRoomVisualLayouts());
         var vram = new SnesVram();
         var cgram = new SnesCgram();
         assets.LoadGraphics(vram, cgram);
-        var enemies = new RoomEnemySystem { TileArtwork = installation.LoadEnemyTiles() };
+        var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
         enemies.Load(
             guard,
             room.State.EnemyPopulationPointer,
@@ -90,9 +90,9 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (address is >= MamaTurtleEnemyDefinitionCatalog.SourceAddress and
-                < MamaTurtleEnemyDefinitionCatalog.SourceAddress +
-                    MamaTurtleEnemyDefinitionCatalog.SourceByteLength)
+            if (address is >= MamaTurtleEnemyDefinitionCatalogConstants.SourceAddress and
+                < MamaTurtleEnemyDefinitionCatalogConstants.SourceAddress +
+                    MamaTurtleEnemyDefinitionCatalogConstants.SourceByteLength)
             {
                 throw new InvalidOperationException(
                     $"Mama Turtle family still reads compiled header byte ${address:X6}.");

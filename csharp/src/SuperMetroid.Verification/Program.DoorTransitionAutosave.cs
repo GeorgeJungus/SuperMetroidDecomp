@@ -7,6 +7,7 @@ using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Desktop;
+using SuperMetroid.Core.Runtime;
 
 internal static partial class Program
 {
@@ -23,10 +24,10 @@ internal static partial class Program
         AssertThrows<InvalidDataException>(() => SuperMetroidGameOptionsIni.Parse("[Game]\nDoorTransitionAutosave=true\nDoorTransitionAutosave=false"), "duplicate autosave key");
         var fields = typeof(SuperMetroidGameOptions).GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
             .OrderBy(field => field.Name, StringComparer.Ordinal).ToArray();
-        var oldFields = DebuggerStateFieldMigrations.SelectSerializedFields(typeof(SuperMetroidGameOptions), fields, 14);
+        var oldFields = DebuggerStateFieldMigrations.WithoutIntroductions(typeof(SuperMetroidGameOptions), fields, "<DoorTransitionAutosave>k__BackingField");
         AssertTrue(!oldFields.Any(field => field.Name.Contains("DoorTransitionAutosave", StringComparison.Ordinal)), "legacy field order excludes new policy");
         var legacyOptions = (SuperMetroidGameOptions)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SuperMetroidGameOptions));
-        DebuggerStateFieldMigrations.InitializeMissingFields(legacyOptions, 14);
+        RestoreLegacy(legacyOptions, "<DoorTransitionAutosave>k__BackingField");
         AssertTrue(legacyOptions.DoorTransitionAutosave, "legacy graphs get default enabled policy");
 
         string parent = Path.GetFullPath("csharp/test-temp");
@@ -34,7 +35,7 @@ internal static partial class Program
         string directory = Directory.CreateDirectory(Path.Combine(parent, "door-autosave-" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
-            var bus = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+            var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var runtime = CreateRetailRuntimeFixture(bus, playerInvincibilityEnabled: true);
             runtime.InitializeHud(HudSnapshot.CeresDebug);
             runtime.InitializeStartingCeresRoom();
@@ -42,12 +43,13 @@ internal static partial class Program
             var game = CreateRetailGameFixture(bus, renderGameplayFrames: false);
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(SuperMetroidGame).GetField("runtime", flags)!.SetValue(game, runtime);
-            var assets = runtimeFixtureInstallation.Value.LoadAudio();
+            var assets = RepositoryInstallation.Installation.LoadAudio();
             var audio = new CartridgeAudioRenderer(assets);
             var identity = GameContentIdentity.Create(new string('A', 64), new string('B', 64), new string('C', 64),
                 typeof(SuperMetroidGame).Module.ModuleVersionId);
             var store = DebuggerSaveStateStore.ForInstalledGame(directory, null, identity);
-            Directory.CreateDirectory(store.DirectoryPath);
+            string storeDirectory = Path.GetDirectoryName(store.GetSlotPath(0))!;
+            Directory.CreateDirectory(storeDirectory);
             for (int slot = 0; slot < DebuggerStateFormat.SlotCount; slot++)
                 File.WriteAllText(store.GetSlotPath(slot), "manual slot " + slot);
             string autoPath = store.GetSlotPath(DebuggerStateFormat.AutomaticSlot);
@@ -75,7 +77,7 @@ internal static partial class Program
             var loaded = store.Load(DebuggerStateFormat.AutomaticSlot);
             AssertEqual(SuperMetroidGameState.MainGameplay, loaded.Game.GameState, "auto resumes after destination fade");
             AssertEqual(game.FrameNumber, loaded.Game.FrameNumber, "auto captures completed transition frame");
-            retailGameFixtureBindings.Value(loaded.Game);
+            RepositoryInstallation.BindGame(loaded.Game);
             var restoredAudio = new CartridgeAudioRenderer(assets, loaded.AudioPlayer);
             for (int frame = 0; frame < 6; frame++)
             {
@@ -87,10 +89,10 @@ internal static partial class Program
                 var actualPcm = restoredAudio.RenderFrame(actual.AudioCommands);
                 loaded.Game.SetAudioAcknowledgements(restoredAudio.ReadAcknowledgements());
                 AssertEqual(game.FrameNumber, loaded.Game.FrameNumber, "restored frame cadence");
-                AssertTrue(bus.WorkRam.SequenceEqual(loaded.AddressSpace.WorkRam), "restored continuation WRAM");
-                AssertTrue(bus.SaveRam.SequenceEqual(loaded.AddressSpace.SaveRam), "restored continuation SRAM");
+                AssertSameBytes(bus.WorkRam, loaded.AddressSpace.WorkRam, "restored continuation WRAM");
+                AssertSameBytes(bus.SaveRam, loaded.AddressSpace.SaveRam, "restored continuation SRAM");
                 AssertEqual(runtime.Samus!.XPosition, loaded.Game.RuntimeForVerification!.Samus!.XPosition, "restored Samus movement");
-                AssertEqual(runtime.System.RandomNumber, loaded.Game.RuntimeForVerification.System.RandomNumber, "restored RNG");
+                AssertEqual(runtime.System.RandomNumber, loaded.Game.RuntimeForVerification!.System.RandomNumber, "restored RNG");
                 AssertTrue(expectedPcm.AsSpan().SequenceEqual(actualPcm), "restored continuation PCM");
                 AssertTrue(DoorTransitionAutosave.TrySave(true, false, SuperMetroidGameState.MainGameplay,
                     store, bus, game, audio.Player) is null, "ordinary gameplay does not replace auto");
@@ -113,7 +115,7 @@ internal static partial class Program
                 AssertThrows<IOException>(() => store.Save(DebuggerStateFormat.AutomaticSlot, bus, game, audio.Player),
                     "failed atomic replacement is reported");
             AssertTrue(second.AsSpan().SequenceEqual(File.ReadAllBytes(autoPath)), "failed replacement preserves last valid auto");
-            AssertEqual(0, Directory.GetFiles(store.DirectoryPath, "*.tmp").Length, "failed replacement cleans temporary file");
+            AssertEqual(0, Directory.GetFiles(storeDirectory, "*.tmp").Length, "failed replacement cleans temporary file");
             for (int slot = 0; slot < DebuggerStateFormat.SlotCount; slot++)
                 AssertEqual("manual slot " + slot, File.ReadAllText(store.GetSlotPath(slot)), "manual slots untouched");
             File.WriteAllText(autoPath, "invalid state");

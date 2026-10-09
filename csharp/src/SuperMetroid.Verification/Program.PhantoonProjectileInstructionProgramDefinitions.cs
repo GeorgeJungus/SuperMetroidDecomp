@@ -6,8 +6,8 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyPhantoonProjectileInstructionProgramDefinitions() =>
-        VerifyPhantoonProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyPhantoonProjectileInstructionProgramDefinitions), () => VerifyPhantoonProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyPhantoonProjectileInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -17,13 +17,13 @@ internal static partial class Program
              index < PhantoonProjectileInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            PhantoonProjectileInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 PhantoonProjectileInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value, ReadWord(rom, definition.Address),
                 $"Phantoon projectile mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new PhantoonProjectileInstructionReadGuard(rom);
@@ -215,7 +215,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (PhantoonProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (PhantoonProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

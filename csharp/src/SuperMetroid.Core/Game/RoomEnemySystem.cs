@@ -19,8 +19,11 @@ namespace SuperMetroid.Core.Game;
 /// </remarks>
 public sealed partial class RoomEnemySystem
 {
+    /// <summary>Thirty-two fixed physical enemy records in the native bank-$A0 scheduler, including unused and multipart slots.</summary>
     public const int MaximumEnemyCount = 32;
+    /// <summary>Native enemy-record stride in bytes ($0040), used to translate host slot numbers into cartridge indexes $0000..$07C0.</summary>
     public const int NativeSlotSize = 0x40;
+    /// <summary>Maximum four enemy graphics-set entries accepted by the native room tileset arrays.</summary>
     public const int MaximumGraphicsSetCount = 4;
 
     private readonly RoomEnemySlot[] _slots = new RoomEnemySlot[MaximumEnemyCount];
@@ -42,8 +45,20 @@ public sealed partial class RoomEnemySystem
     private Action? _setAreaMiniBossDefeated;
     private Action<ushort>? _setRandomNumber;
     private ushort _randomEnemyCounter;
+
+    /// <summary>
+    /// The 16-bit NMI_FrameCounter ($05B6) for the current enemy pass. It is independent of
+    /// the 8-bit $05B5 counter; standalone audits seed both from the same enemy clock.
+    /// </summary>
+    private ushort _enemyFrameNmiFrameCounter;
     private SnesVram? _vram;
     private SnesCgram? _cgram;
+
+    /// <summary>
+    /// The shared <c>PaletteChangeNumerator</c>. Enemies and the runtime's door and death
+    /// fades advance this one counter, as the cartridge's fades all advance one WRAM word.
+    /// </summary>
+    public GradualColorChangeCounter GradualColorChange { get; private set; } = new();
     // Live dependency supplied by EnemyMain, shared by ordinary and custom touch callbacks.
     private SamusProjectileSystem? _samusProjectilesForEnemyFrame;
     private RidleyEnemyState? _ridleyState;
@@ -87,6 +102,7 @@ public sealed partial class RoomEnemySystem
         }
     }
 
+    /// <summary>Creates all 32 stable physical slot objects without loading a room or binding memory, graphics, random-number, or gameplay services.</summary>
     public RoomEnemySystem()
     {
         for (int slotIndex = 0; slotIndex < _slots.Length; slotIndex++)
@@ -96,18 +112,9 @@ public sealed partial class RoomEnemySystem
     /// <summary>All 32 physical enemy slots, including unused zero-pointer slots.</summary>
     public IReadOnlyList<RoomEnemySlot> Slots => _slots;
 
-    /// <summary>Native $40-byte slot offsets selected by the most recent activity scan.</summary>
-    public IReadOnlyList<ushort> ActiveEnemyIndexes => _activeEnemyIndexes;
-
-    /// <summary>Native slot offsets admitted to solid-enemy interaction.</summary>
-    public IReadOnlyList<ushort> InteractiveEnemyIndexes => _interactiveEnemyIndexes;
-
     /// <summary>Collision words read from the current slots after their AI has run.</summary>
     public IReadOnlyList<SolidEnemyCollisionBody> InteractiveCollisionBodies =>
         _interactiveCollisionBodies;
-
-    /// <summary>The room's terminated bank-$B4 graphics-set records.</summary>
-    public IReadOnlyList<RoomEnemyGraphicsSetEntry> GraphicsSet => _graphicsSet;
 
     /// <summary>
     /// Installed enemy presentation. Drawing or a named artwork transfer requires its
@@ -120,24 +127,43 @@ public sealed partial class RoomEnemySystem
     [field: NonSerialized]
     public HudTileAtlas? HudTileArtwork { get; set; }
 
+    /// <summary>Bank-$A1 population identity supplied by the current room state, matching native EnemyPopulationPointer ($07CF).</summary>
     public ushort PopulationPointer { get; private set; }
+    /// <summary>Bank-$B4 enemy graphics-set identity supplied by the current room state, matching native EnemySetPointer ($07D1); an empty population does not load that set.</summary>
     public ushort TilesetPointer { get; private set; }
+    /// <summary>Native byte offset marking the allocation frontier, not a zero-based slot number; nonempty population load sets it to record count times $40 and an empty load retains its previous value.</summary>
     public ushort FirstFreeEnemyIndex { get; private set; }
+    /// <summary>Number of population records installed at room load, including multipart records; zero for an empty population, not a live count of surviving actors.</summary>
     public ushort EnemyCount { get; private set; }
+    /// <summary>Wrapping native room kill counter, reset at load and incremented by death paths; counts their publications rather than enumerating remaining or uniquely defeated slots.</summary>
     public ushort EnemiesKilled { get; private set; }
+    /// <summary>Required room kill count from the nonempty population's terminator for enemy-clear triggers; native empty-population initialization retains the previous quota.</summary>
     public byte DeathQuota { get; private set; }
+    /// <summary>Native BossID ($179C) for the loaded encounter, reset to zero on room load and published by nonzero definition IDs or boss initialization; not an area boss-defeated flag.</summary>
     public ushort BossId { get; private set; }
+    /// <summary>Whether an address-space dependency has been bound by <see cref="Load"/>; this reports binding, not successful completion of every initializer or artwork validation.</summary>
     public bool IsLoaded => _bus is not null;
+    /// <summary>Most recent gunship lifecycle event in the current enemy pass, cleared to None at the next pass; answering the save prompt also publishes an event immediately.</summary>
     public GunshipFrameEvent LastGunshipEvent { get; private set; }
+    /// <summary>Whether gunship restoration has requested message box $1C and is awaiting <see cref="AnswerGunshipSavePrompt"/> before its exit animation can resume.</summary>
     public bool GunshipSavePromptPending { get; private set; }
+    /// <summary>Persistent Yes/No result of the latest gunship save answer, reset on room load; true requests outer-runtime SRAM persistence rather than performing a save itself.</summary>
     public bool GunshipSaveRequested { get; private set; }
+    /// <summary>Reserved legacy Mochtroid sound publication, cleared at room load and each enemy pass; current Mochtroid processing does not assign a sound to this field.</summary>
     public ushort? LastMochtroidSoundEffect { get; private set; }
+    /// <summary>Last library-two sound operand emitted by a Hopper instruction this enemy pass, admitted through the native Max6 queue entry; null means no request.</summary>
     public ushort? LastHopperSoundEffect { get; private set; }
+    /// <summary>Last library-two $70 Yard shell kick, launch, or wall-bounce sound this enemy pass, using the Max3 queue entry; cleared before the next pass.</summary>
     public ushort? LastYardSoundEffect { get; private set; }
+    /// <summary>Last library-two Metaree dive ($5B) or floor-impact ($5C) sound this enemy pass, using the Max6 queue entry; cleared before the next pass.</summary>
     public ushort? LastMetareeSoundEffect { get; private set; }
+    /// <summary>Last library-two Skree dive ($5B) or burrow-impact ($5C) sound this enemy pass, also queued by its AI through Max6; cleared before the next pass.</summary>
     public ushort? LastSkreeSoundEffect { get; private set; }
+    /// <summary>Last library-two Alcoon emerge or volley sound this enemy pass, using the Max6 queue entry; null means no current-pass request.</summary>
     public ushort? LastAlcoonSoundEffect { get; private set; }
+    /// <summary>Last library-two Kzan landing sound this enemy pass, using the Max6 queue entry; cleared at the next enemy-frame boundary.</summary>
     public ushort? LastKzanSoundEffect { get; private set; }
+    /// <summary>Last library-two Hibashi eruption sound this enemy pass, using the Max6 queue entry; cleared at the next enemy-frame boundary.</summary>
     public ushort? LastHibashiSoundEffect { get; private set; }
 
     /// <summary>
@@ -149,8 +175,11 @@ public sealed partial class RoomEnemySystem
 
     /// <summary>Last library-three sound requested by an attached Beetom this frame.</summary>
     public ushort? LastBeetomSoundEffect { get; private set; }
+    /// <summary>Native $177E darkness progression, reset on room load and advanced by two per Fireflea death; the cartridge permits values through 12 and rejects the next step to 14.</summary>
     public ushort FirefleaDarknessLevel { get; private set; }
+    /// <summary>Shared wrapping room-shake lifetime word, written by actor/effect producers and decremented by <see cref="HandleRoomShaking"/> for supported types while time is not frozen, not by <see cref="StepFrame"/>.</summary>
     public ushort EarthquakeTimer { get; set; }
+    /// <summary>Native room-shake type selecting background/projectile offsets and whether actors shake; types $00..$23 are consumed by <see cref="HandleRoomShaking"/>, while $24 and above are ignored there.</summary>
     public ushort EarthquakeType { get; set; }
 
     /// <summary>
@@ -181,7 +210,14 @@ public sealed partial class RoomEnemySystem
     /// </summary>
     public bool CeresEscapeStartedThisFrame { get; private set; }
 
-    /// <summary>Language flag sampled by $A6:C0D9 when the warning-text phase begins.</summary>
+    // A door load initializes enemies while the door IRQ scrolls; init AIs that read
+    // layer 1 then wait for the loader's camera (CompleteLoaderTimeCameraReads).
+    // TimeIsFrozenFlag as the enemy frame saw it; the draw hooks that follow read it.
+    private bool _enemyFrameTimeIsFrozen;
+
+    private bool _deferLoaderTimeCameraReads;
+
+    /// <summary>Language flag sampled by $A6:C0D9 when the warning-text phase begins and by Mother Brain's alternate escape-text selection.</summary>
     public bool JapaneseText { get; set; }
 
     /// <summary>
@@ -218,7 +254,8 @@ public sealed partial class RoomEnemySystem
         Func<int, RoomScrollState>? readRoomScrollState = null,
         Action<LayerBlendingConfiguration>? setMotherBrainLayerBlendingDefaultConfig = null,
         Action<ushort, ushort>? setMotherBrainBg2Scroll = null,
-        GunshipLoadScenario gunshipLoadScenario = GunshipLoadScenario.Ordinary)
+        GunshipLoadScenario gunshipLoadScenario = GunshipLoadScenario.Ordinary,
+        bool deferLoaderTimeCameraReads = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(vram);
@@ -227,6 +264,7 @@ public sealed partial class RoomEnemySystem
 
         _bus = bus;
         _gunshipLoadScenario = gunshipLoadScenario;
+        _deferLoaderTimeCameraReads = deferLoaderTimeCameraReads;
         _samusAtEnemyInitialization = samus;
         _samusProjectilesForEnemyFrame = null;
         _nextRandom = nextRandom;
@@ -278,6 +316,7 @@ public sealed partial class RoomEnemySystem
         LastMorphBallEyeSoundEffect = null;
         LastYappingMawSoundEffect = null;
         PaletteChangeNumber = 0;
+        CameraDistanceIndex = CameraDistanceMode.NormalTracking;
         _metroidDropRequests.Clear();
         LastHopperSoundEffect = null;
         LastYardSoundEffect = null;
@@ -316,6 +355,7 @@ public sealed partial class RoomEnemySystem
         ResetShitroidRoomState();
         ResetShutterRoomState(cameraX, cameraY);
         ResetElevatorRoomActors();
+        EnemyDoorTransitionActive = false;
         LastKzanSoundEffect = null;
         LastHibashiSoundEffect = null;
         LastHibashiActivityFrameIndex = null;
@@ -483,6 +523,7 @@ public sealed partial class RoomEnemySystem
     /// but LoadEnemyTileData schedules its final VRAM copies after standard room graphics.
     /// A direct host load alone would be overwritten by the next accepted NMI.
     /// </remarks>
+    /// <param name="queue">Ordered NMI VRAM-write queue to which selected enemy character transfers are appended.</param>
     public void QueueGraphicsUploads(VramWriteQueue queue)
     {
         ArgumentNullException.ThrowIfNull(queue);
@@ -500,9 +541,46 @@ public sealed partial class RoomEnemySystem
     }
 
     /// <summary>
-    /// Rebuilds native active/interactive lists, executes selected enemy AI, advances
-    /// instruction lists, and records the layer queues consumed by the later draw phase.
+    /// Runs the bank-$88 morph-ball eye beam HDMA object, then
+    /// <c>Determine_Which_Enemies_to_Process</c> ($A0:8EB6).
     /// </summary>
+    /// <remarks>
+    /// Game state eight calls $A0:8EB6 first ($82:8B47), before Samus's handlers. The grapple
+    /// endpoint scan therefore sees this frame's interactive list, including an actor that
+    /// `$86:EF10` respawned at the end of the previous frame. The HDMA objects run earlier
+    /// still, in the main-loop prologue: that order is observable on spawn (one-frame pending
+    /// initialization) and shutdown (the full beam sees the body's cleared activation word on
+    /// the following frame).
+    /// </remarks>
+    /// <param name="cameraX">Horizontal viewport origin in whole room pixels for native active and interactive selection.</param>
+    /// <param name="cameraY">Vertical viewport origin in whole room pixels for native active and interactive selection.</param>
+    public void PrepareEnemyProcessingList(ushort cameraX, ushort cameraY)
+    {
+        EnsureLoaded();
+        StepMorphBallEyeBeam();
+        DetermineWhichEnemiesToProcess(cameraX, cameraY);
+    }
+
+    /// <summary>
+    /// Runs one native enemy pass: executes selected AI and instruction lists, publishes
+    /// live collision bodies and frame requests, and builds queues for the later draw phase.
+    /// </summary>
+    /// <param name="cameraX">Horizontal viewport origin in whole room pixels.</param>
+    /// <param name="cameraY">Vertical viewport origin in whole room pixels.</param>
+    /// <param name="timeIsFrozen">Whether time-freeze gating suppresses actor AI and instructions; this does not suppress every timer, palette hook, or frame publication.</param>
+    /// <param name="samus">Active player state required by player-dependent enemy paths.</param>
+    /// <param name="newlyPressedControllerInput">Raw SNES button-edge mask for this update, distinct from held buttons.</param>
+    /// <param name="level">Room terrain and collision data required by terrain-dependent actors.</param>
+    /// <param name="controllerInput">Raw held SNES controller-button mask for this update.</param>
+    /// <param name="samusProjectiles">Player shot system used by enemy collision and custom touch paths.</param>
+    /// <param name="nmiFrameCounter8">Current native eight-bit NMI clock; null uses the low byte of the standalone enemy-pass clock.</param>
+    /// <param name="mode7Transform">Active Mode-7 transform sampled by rotating Ceres steam to derive draw offsets without changing its world collision coordinates.</param>
+    /// <param name="sharedProjectiles">Shared bomb and power-bomb state used by native collision order and actor effects.</param>
+    /// <param name="vramWriteQueue">Optional destination for corpse-row graphics transfers produced during this pass.</param>
+    /// <param name="resolveSamusContactBeforeAi">Whether to perform the configured projectile, bomb, and player-contact pass against each actor's pre-AI state.</param>
+    /// <param name="collisionPlms">Optional room PLMs participating in the scoped enemy terrain-collision probes.</param>
+    /// <param name="nmiFrameCounter">Current independent sixteen-bit NMI clock; null uses the standalone enemy-pass clock.</param>
+    /// <param name="processingListPrepared">True when <see cref="PrepareEnemyProcessingList"/> already ran at the native pre-Samus boundary; false prepares the lists here for standalone callers.</param>
     public void StepFrame(
         ushort cameraX,
         ushort cameraY,
@@ -517,17 +595,21 @@ public sealed partial class RoomEnemySystem
         SamusBombProjectileSystem? sharedProjectiles = null,
         VramWriteQueue? vramWriteQueue = null,
         bool resolveSamusContactBeforeAi = false,
-        RoomPlmSystem? collisionPlms = null)
+        RoomPlmSystem? collisionPlms = null,
+        ushort? nmiFrameCounter = null,
+        bool processingListPrepared = false)
     {
         using var terrainScope = new EnemyTerrainScope(this, collisionPlms);
         EnsureLoaded();
         _samusForEnemyDrops = samus;
+        _enemyFrameTimeIsFrozen = timeIsFrozen;
         _samusProjectilesForEnemyFrame = samusProjectiles;
         _audioPowerBomb = sharedProjectiles?.PowerBombExplosion;
         // Standalone audits do not own the runtime NMI clock. In that case the enemy-frame
         // counter begins at zero and advances at the same end-of-frame point, which gives
         // Mama Turtle's even-frame shell jitter the same initial phase as retail room load.
         byte enemyNmiFrameCounter8 = nmiFrameCounter8 ?? unchecked((byte)_randomEnemyCounter);
+        _enemyFrameNmiFrameCounter = nmiFrameCounter ?? _randomEnemyCounter;
         LastGunshipEvent = GunshipFrameEvent.None;
         BeginEnemySoundRequestFrame();
         LastBoyonSoundEffect = null;
@@ -599,11 +681,8 @@ public sealed partial class RoomEnemySystem
         BeginShutterFrame(cameraX, cameraY);
         BeginElevatorFrame();
         SetRinkaCamera(cameraX, cameraY);
-        // Bank-$88 HDMA objects run before the bank-$A0 enemy dispatcher. This ordering is
-        // observable both on spawn (one-frame pending initialization) and shutdown (the
-        // full beam sees the body's cleared activation word on the following frame).
-        StepMorphBallEyeBeam();
-        DetermineWhichEnemiesToProcess(cameraX, cameraY);
+        if (!processingListPrepared)
+            PrepareEnemyProcessingList(cameraX, cameraY);
         foreach (List<ushort> queue in _drawQueues)
             queue.Clear();
 
@@ -638,6 +717,8 @@ public sealed partial class RoomEnemySystem
                 if (slot.EnemyDefinitionPointer == 0)
                     continue;
                 ResolveOrdinarySamusContact(samus, controllerInput, level, nativeIndex);
+                if (IsRidleyDefinition(slot.EnemyDefinitionPointer))
+                    ResolveRidleyBodySamusContact(samus, controllerInput);
                 if (slot.EnemyDefinitionPointer == 0)
                     continue;
             }
@@ -683,7 +764,7 @@ public sealed partial class RoomEnemySystem
                         samus,
                         controllerInput,
                         level,
-                        samusProjectiles);
+                        samusProjectiles, cameraX, cameraY);
                     ranActorAi = true;
                 }
                 if (!ranActorAi &&
@@ -715,8 +796,10 @@ public sealed partial class RoomEnemySystem
                     // clears bit two; falling through here prematurely clears flash.
                     ranActorAi = true;
                 }
-                if (!ranActorAi &&
-                    (slot.FrozenTimer != 0 || (slot.AiHandlerBits & 0x0004) != 0))
+                // $A0:9044 selects the handler from the lowest set AI bit alone. A frozen
+                // clock without bit four (a Geruta flame sharing its parent's freeze)
+                // still runs main AI.
+                if (!ranActorAi && (slot.AiHandlerBits & 0x0004) != 0)
                 {
                     if (slot.EnemyDefinitionPointer == RinkaDefinition &&
                         RunRinkaFrozenTail(slot))
@@ -846,6 +929,8 @@ public sealed partial class RoomEnemySystem
     /// persistence remains an outer-runtime seam; the actor publishes a Yes choice while
     /// continuing the cartridge's identical exit animation for either answer.
     /// </summary>
+    /// <param name="save">True to request outer-runtime persistence, or false to resume the exit animation without requesting a save.</param>
+    /// <exception cref="InvalidOperationException">The system is not loaded or no gunship save prompt is awaiting a response.</exception>
     public void AnswerGunshipSavePrompt(bool save)
     {
         EnsureLoaded();
@@ -866,6 +951,14 @@ public sealed partial class RoomEnemySystem
     /// <summary>
     /// Writes queued enemies for an inclusive layer range using native slot order.
     /// </summary>
+    /// <remarks>Drawing consumes each emitted actor's shake timer and may apply installed extended-frame BG2 presentation changes; it is a native draw phase, not a side-effect-free snapshot render.</remarks>
+    /// <param name="oam">OAM buffer receiving the selected actors' ordinary, extended, and supplemental sprites.</param>
+    /// <param name="cameraX">Horizontal viewport origin in whole room pixels, subtracted from world draw positions.</param>
+    /// <param name="cameraY">Vertical viewport origin in whole room pixels, subtracted from world draw positions.</param>
+    /// <param name="firstLayer">First native draw layer, inclusively, in the range 0..7.</param>
+    /// <param name="lastLayer">Last native draw layer, inclusively, in the range 0..7 and not below firstLayer.</param>
+    /// <exception cref="ArgumentNullException">The OAM buffer is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The inclusive layer range is invalid.</exception>
     public void DrawLayers(
         OamBuffer oam,
         ushort cameraX,
@@ -946,7 +1039,7 @@ public sealed partial class RoomEnemySystem
                         if (((componentX + 128) & 0xfe00) != 0 ||
                             ((componentY + 128) & 0xfe00) != 0)
                             continue;
-                        oam.AddEnemySpritemap(component.Parts.Span, componentX,
+                        oam.AddEnemySpritemap(component.Parts, componentX,
                             componentY, drawPaletteIndex, slot.VramTilesIndex,
                             clipVerticalWrap: true,
                             originYIsOnScreen: (componentY >> 8) == 0);
@@ -1147,13 +1240,7 @@ public sealed partial class RoomEnemySystem
         slot.VramTilesIndex = tileIndex;
         slot.Spawn = new RoomEnemySpawnSnapshot(
             population,
-            definition.XRadius,
-            definition.YRadius,
-            definition.Health,
-            definition.Layer,
-            tileIndex,
-            paletteIndex,
-            ReadSpawnNameWords(definition));
+            tileIndex);
     }
 
     private (ushort TileIndex, ushort PaletteIndex) FindGraphicsIndexes(ushort definitionPointer)
@@ -1647,7 +1734,9 @@ public sealed partial class RoomEnemySystem
             case EnemyAiCodePointers.RTL_A3804C:
                 return;
             case EnemyAiCodePointers.MainAI_DraygonBody when slot.EnemyDefinitionPointer == DraygonBodyDefinition:
-                RunDraygonBodyMain(slot, samus, nmiFrameCounter8);
+                // Bank $A5 times turrets and smoke from NMI_FrameCounter ($05B6), never
+                // the separate 8-bit counter at $05B5; only its low bits are tested.
+                RunDraygonBodyMain(slot, samus, unchecked((byte)_enemyFrameNmiFrameCounter));
                 return;
             case EnemyAiCodePointers.MainAI_DraygonEye when slot.EnemyDefinitionPointer == DraygonEyeDefinition:
                 RunDraygonPartMain(slot, samus);
@@ -1657,7 +1746,7 @@ public sealed partial class RoomEnemySystem
                 RunDraygonPartMain(slot, samus);
                 return;
             case EnemyAiCodePointers.MainAI_HurtAI_MotherBrainBody when slot.EnemyDefinitionPointer == MotherBrainBodyDefinition:
-                RunMotherBrainBodyMain(slot, samus, nmiFrameCounter8, sharedProjectiles);
+                RunMotherBrainBodyMain(slot, samus, sharedProjectiles);
                 return;
             case EnemyAiCodePointers.MainAI_HurtAI_MotherBrainHead when slot.EnemyDefinitionPointer == MotherBrainHeadDefinition:
                 RunMotherBrainHeadMain(slot, samus);
@@ -1684,7 +1773,7 @@ public sealed partial class RoomEnemySystem
                 RunCrocomireMain(slot, samus, controllerInput, level, cameraX);
                 return;
             case EnemyAiCodePointers.MainAI_SporeSpawn when slot.EnemyDefinitionPointer == SporeSpawnDefinition:
-                RunSporeSpawnMain(slot, RequireSporeSpawnState(slot), nmiFrameCounter8);
+                RunSporeSpawnMain(slot, RequireSporeSpawnState(slot));
                 return;
             case EnemyAiCodePointers.MainAI_CrocomireTongue when slot.EnemyDefinitionPointer == CrocomireTongueDefinition:
                 // $A4:F6BB is a literal RTL. The tongue's bank-$A4 instruction list and
@@ -1840,7 +1929,7 @@ public sealed partial class RoomEnemySystem
                     samus,
                     controllerInput,
                     level,
-                    samusProjectiles);
+                    samusProjectiles, cameraX, cameraY);
                 return;
             case EnemyAiCodePointers.MainAI_RidleyExplosion when slot.EnemyDefinitionPointer == RidleyExplosionDefinitions.EnemyDefinition:
                 RunNorfairRidleyExplosionMain(slot);
@@ -2049,7 +2138,7 @@ public sealed partial class RoomEnemySystem
                     level);
                 return;
             case EnemyAiCodePointers.MainAI_Kraid when slot.EnemyDefinitionPointer == KraidDefinition:
-                RunKraidBodyMain(slot, samus, cameraX, cameraY, vramWriteQueue);
+                RunKraidBodyMain(slot, samus, cameraX, cameraY, vramWriteQueue, samusProjectiles, sharedProjectiles);
                 return;
             case EnemyAiCodePointers.MainAI_KraidArm when slot.EnemyDefinitionPointer == KraidArmDefinition:
                 RunKraidArmMain(slot, cameraY);
@@ -2162,6 +2251,7 @@ public sealed partial class RoomEnemySystem
                 return;
             case GunshipCodePointers.HandleSaveConfirmation:
                 GunshipSavePromptPending = true;
+                LastGunshipEvent = GunshipFrameEvent.SavePromptRequested;
                 return;
             case GunshipCodePointers.WaitForExitPadToOpen:
                 if (TickGunshipFunctionTimer(top))
@@ -2208,6 +2298,7 @@ public sealed partial class RoomEnemySystem
         // Function three carries all four actors as a rigid body. Above Y=$0300 it moves
         // $4.8000 pixels per call; below that threshold it slows to $2.8000 and clamps the
         // top hull to $045F before beginning the cartridge's seventeen-entry bounce table.
+        // The clamp ($A2:A8B2) writes only whole positions; subpixels keep this call's sum.
         uint delta = top.YPosition < 0x0300 ? 0x0004_8000u : 0x0002_8000u;
         AddGunshipYFixed(samus, top, delta);
         if (top.YPosition < 0x045f)
@@ -2216,11 +2307,8 @@ public sealed partial class RoomEnemySystem
         RoomEnemySlot bottom = _slots[top.SlotIndex + 1];
         RoomEnemySlot pad = _slots[top.SlotIndex + 2];
         top.YPosition = 0x045f;
-        top.YSubposition = 0;
         bottom.YPosition = 0x0487;
-        bottom.YSubposition = 0;
         pad.YPosition = 0x045e;
-        pad.YSubposition = 0;
         top.VariableF = GunshipCodePointers.ApplyLandingBrakes;
         top.VariableE = 0;
     }
@@ -2248,10 +2336,12 @@ public sealed partial class RoomEnemySystem
         top.VariableD = 1;
         top.VariableC = 0;
         samus.XPosition = unchecked((ushort)(top.XPosition + 1));
+        samus.WritePreviousXPosition(samus.XPosition);
         pad.InstructionTimer = 1;
         pad.CurrentInstruction = GunshipInstructionProgramDefinitions.EntrancePadOpening;
         top.VariableA = 144;
         LastGunshipEvent = GunshipFrameEvent.LandingPadOpened;
+        QueueEnemySound(SoundEffectLibrary3Sounds.GunshipEntrancePad, maximumQueued: 6);
     }
 
     private void RaisePostCeresSamus(RoomEnemySlot top, SamusState? samus)
@@ -2328,8 +2418,13 @@ public sealed partial class RoomEnemySystem
         {
             RoomEnemySlot pad = _slots[top.SlotIndex + 2];
             top.VariableF = GunshipCodePointers.WaitForEntranceToOpen;
+            // $A2:AA17-AA1D stores the ship's X in both Samus X words, so the camera sees
+            // no horizontal motion from this alignment.
             if (samus.XPosition != 0x0480)
+            {
                 samus.XPosition = top.XPosition;
+                samus.WritePreviousXPosition(samus.XPosition);
+            }
             samus.ApplyForwardFacingPoseSetup(_bus!);
             samus.InputLocked = true;
             samus.PrimeGraphics(_bus!);
@@ -2395,9 +2490,8 @@ public sealed partial class RoomEnemySystem
             (short)(samus.PowerBombs - samus.MaxPowerBombs) < 0)
             return;
 
+        // The prompt itself opens when $AB1F executes on the following frame.
         top.VariableF = GunshipCodePointers.HandleSaveConfirmation;
-        GunshipSavePromptPending = true;
-        LastGunshipEvent = GunshipFrameEvent.SavePromptRequested;
     }
 
     private void RaiseSamusOutOfGunship(RoomEnemySlot top, SamusState? samus)
@@ -2559,7 +2653,7 @@ public sealed partial class RoomEnemySystem
         Justification = "The instance interpreter selector is a reflection seam for existing focused fixtures.")]
     private ushort ReadEnemyVisualSelector(RoomEnemySlot slot, ushort operandAddress)
     {
-        if (slot.EnemyDefinitionPointer == MotherBrainBodyDefinition &&
+        if (slot.EnemyDefinitionPointer is MotherBrainBodyDefinition or MotherBrainHeadDefinition &&
             operandAddress == MotherBrainBodyInstructionProgramDefinitions.InitialDummyVisualOperand)
             return MotherBrainBodyInstructionProgramDefinitions.ReadInitialDummyVisualSelector(
                 operandAddress);
@@ -3564,7 +3658,7 @@ public sealed partial class RoomEnemySystem
                             word,
                             ref cursor,
                             controllerInput,
-                            nmiFrameCounter8,
+                            unchecked((byte)_enemyFrameNmiFrameCounter),
                             out bool pauseBombTorizoInterpreter))
                     {
                         if (pauseBombTorizoInterpreter)
@@ -3948,6 +4042,12 @@ public sealed partial class RoomEnemySystem
             return MotherBrainFallingTubeInstructionDefinitions.ReadMechanicsWord(address);
 
         if (slot.EnemyDefinitionPointer == MotherBrainHeadDefinition &&
+            MotherBrainBodyInstructionProgramDefinitions.IsInitialDummyWord(address))
+        {
+            return MotherBrainBodyInstructionProgramDefinitions.ReadMechanicsWord(address);
+        }
+
+        if (slot.EnemyDefinitionPointer == MotherBrainHeadDefinition &&
             MotherBrainHeadInstructionProgramDefinitions.ContainsWord(address))
         {
             return MotherBrainHeadInstructionProgramDefinitions.ReadWord(address);
@@ -4002,6 +4102,28 @@ public sealed partial class RoomEnemySystem
         !IsNegative16(slot.YPosition + 8 - cameraY) &&
         !IsNegative16(cameraY + 248 - slot.YPosition);
 
+    /// <summary>
+    /// <c>CheckIfEnemyCenterIsOnScreen</c> ($A0:AD70): the center lies within $100 pixels
+    /// right of and below the camera on both axes.
+    /// </summary>
+    private static bool EnemyCenterIsOnScreen(RoomEnemySlot slot, ushort cameraX, ushort cameraY) =>
+        !IsNegative16(slot.XPosition - cameraX) &&
+        !IsNegative16(cameraX + 0x0100 - slot.XPosition) &&
+        !IsNegative16(slot.YPosition - cameraY) &&
+        !IsNegative16(cameraY + 0x0100 - slot.YPosition);
+
+    /// <summary>
+    /// <c>CheckIfEnemyIsHorizontallyOffScreen</c> ($A0:C18E): a negative X, a right edge
+    /// left of the camera, or a position at least $100 right of the camera is off-screen.
+    /// </summary>
+    private static bool EnemyIsHorizontallyOffScreen(RoomEnemySlot slot, ushort cameraX)
+    {
+        if (IsNegative16(slot.XPosition))
+            return true;
+        ushort fromCamera = unchecked((ushort)(slot.XPosition + slot.XRadius - cameraX));
+        return IsNegative16(fromCamera) || !IsNegative16(fromCamera - 0x100 - slot.XRadius);
+    }
+
     private static bool EnemyWithNormalSpritesIsOffScreen(
         RoomEnemySlot slot,
         ushort cameraX,
@@ -4046,16 +4168,6 @@ public sealed partial class RoomEnemySystem
         bus is IRoomEnemyFixtureSource fixture
             ? fixture.ReadEnemyGraphicsSet(pointer)
             : RoomEnemyGraphicsSetDefinitions.Get(pointer);
-
-    private RoomEnemySpawnNameWords ReadSpawnNameWords(RoomEnemyDefinition definition)
-    {
-        if (definition.NamePointer == 0)
-            return default;
-
-        return _bus is IRoomEnemyFixtureSource fixture
-            ? fixture.ReadEnemySpawnNameWords(definition.NamePointer)
-            : RoomEnemySpawnNameDefinitions.Get(definition.NamePointer);
-    }
 
     private static bool IsNegative16(int value) => (short)unchecked((ushort)value) < 0;
 

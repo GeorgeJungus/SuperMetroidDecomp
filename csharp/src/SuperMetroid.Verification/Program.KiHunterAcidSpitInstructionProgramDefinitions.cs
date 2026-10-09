@@ -8,8 +8,8 @@ internal static partial class Program
 {
     private static void VerifyKiHunterAcidSpitInstructionProgramDefinitions()
     {
-        VerifyKiHunterAcidSpitInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyKiHunterAcidSpitInstructionProgramDefinitions), () => VerifyKiHunterAcidSpitInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyKiHunterAcidSpitInstructionProgramDefinitions(
@@ -20,14 +20,14 @@ internal static partial class Program
              index < KiHunterAcidSpitInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            KiHunterAcidSpitInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 KiHunterAcidSpitInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadKiHunterAcidSpitInstructionWord(rom, definition.Address),
                 $"KiHunter acid-spit mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("KiHunter fixture requires installed projectile sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new KiHunterAcidSpitInstructionReadGuard(rom);
@@ -52,14 +52,14 @@ internal static partial class Program
 
         RoomEnemyProjectileSlot left = Find(RoomEnemyProjectileKind.KiHunterAcidSpitLeft);
         RoomEnemyProjectileSlot right = Find(RoomEnemyProjectileKind.KiHunterAcidSpitRight);
-        VerifyIntroduction(
+        Suite(nameof(VerifyIntroduction), () => VerifyIntroduction(
             left,
             KiHunterAcidSpitInstructionProgramDefinitions.Left,
-            EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_KiHunterAcid_Left);
-        VerifyIntroduction(
+            EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_KiHunterAcid_Left));
+        Suite(nameof(VerifyIntroduction), () => VerifyIntroduction(
             right,
             KiHunterAcidSpitInstructionProgramDefinitions.Right,
-            EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_KiHunterAcid_Right);
+            EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_KiHunterAcid_Right));
 
         var blocks = new ushort[64];
         Array.Fill(blocks, (ushort)0x8000, 32, 32);
@@ -207,8 +207,8 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (KiHunterAcidSpitInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (KiHunterAcidSpitInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

@@ -3,8 +3,11 @@ namespace SuperMetroid.Core.Game;
 /// <summary>The mutually exclusive Maridia environmental palette program.</summary>
 public enum MaridiaEnvironmentalPaletteOwner
 {
+    /// <summary>$8D:F795, PaletteFXObjects_Maridia1_SandPits: $F4E9 rotates two four-color bands in BG palette 2 colors 4..11, with four ten-update phases.</summary>
     SandPits,
+    /// <summary>$8D:F799, PaletteFXObjects_Maridia2_SandFalls: $F541 rotates four colors in BG palette 2 colors 8..11, with four ten-update phases.</summary>
     SandFalls,
+    /// <summary>$8D:F79D, PaletteFXObjects_Maridia4_BackgroundWaterfalls: $F579 rotates eight colors in BG palette 3 colors 4..11, with eight two-update phases; the operand, not the incorrect native annotation, determines the destination.</summary>
     BackgroundWaterfalls,
 }
 
@@ -27,29 +30,27 @@ public enum MaridiaEnvironmentalPaletteOwner
 /// </remarks>
 public static class MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions
 {
-    /// <summary>$8D:F795: native Maridia1 sand-pit palette-FX definition; subsequent selected definitions occupy four bytes each.</summary>
-    internal const ushort SandPitDefinition = 0xF795;
     /// <summary>$8D:F4E9: native Maridia1 color-index setup, followed contiguously by sand-fall and waterfall programs.</summary>
     internal const ushort SandPitProgram = 0xF4E9;
-    /// <summary>$8D:F4EF/F547: REQUIRED four-color sand rotation group.</summary>
+    /// <summary>$8D:F4EF/F547: four-color sand rotation group.</summary>
     internal const int SandRotationColors = 4;
-    /// <summary>$8D:F4EF: REQUIRED pair of separately rotating sand-pit color bands.</summary>
+    /// <summary>$8D:F4EF: pair of separately rotating sand-pit color bands.</summary>
     internal const int SandPitBandCount = 2;
-    /// <summary>$8D:F57F: REQUIRED eight-color waterfall rotation group.</summary>
+    /// <summary>$8D:F57F: eight-color waterfall rotation group.</summary>
     internal const int WaterfallRotationColors = 8;
-    /// <summary>$8D:F4EB/F543: REQUIRED selected sand background palette slot2.</summary>
+    /// <summary>$8D:F4EB/F543: selected sand background palette slot2.</summary>
     internal const int SandPalette = 2;
-    /// <summary>$8D:F57B: REQUIRED selected waterfall background palette slot3.</summary>
+    /// <summary>$8D:F57B: selected waterfall background palette slot3.</summary>
     internal const int WaterfallPalette = 3;
-    /// <summary>$8D:F4EB: REQUIRED first sand-pit color4 within its palette.</summary>
+    /// <summary>$8D:F4EB: first sand-pit color4 within its palette.</summary>
     internal const int SandPitFirstColor = 4;
-    /// <summary>$8D:F543: REQUIRED first sand-fall color8 within its palette.</summary>
+    /// <summary>$8D:F543: first sand-fall color8 within its palette.</summary>
     internal const int FallingFirstColor = 8;
-    /// <summary>$8D:F57B operand0068: REQUIRED waterfall first color4 in palette3; the native source comment incorrectly labels colors8..F.</summary>
+    /// <summary>$8D:F57B operand0068: waterfall first color4 in palette3; the native source comment incorrectly labels colors8..F.</summary>
     internal const int WaterfallFirstColor = 4;
-    /// <summary>$8D:F4ED/F545: REQUIRED selected ten-frame sand cadence; no authored-timing exception is claimed.</summary>
+    /// <summary>$8D:F4ED/F545: authored ten-frame sand cadence.</summary>
     internal const ushort SandDuration = 10;
-    /// <summary>$8D:F57D: REQUIRED selected two-frame waterfall cadence.</summary>
+    /// <summary>$8D:F57D: selected two-frame waterfall cadence.</summary>
     internal const ushort WaterfallDuration = 2;
 
     /// <summary>The sand-pit, sand-fall, and waterfall programs in native definition order, calculated without cached records.</summary>
@@ -93,9 +94,6 @@ public sealed class MaridiaEnvironmentalPaletteFxProgramDefinition
     /// <summary>The environmental animation represented by this program.</summary>
     public MaridiaEnvironmentalPaletteOwner Owner { get; }
 
-    /// <summary>Native four-byte definition identity selected by environmental owner.</summary>
-    public ushort DefinitionPointer => (ushort)(MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.SandPitDefinition + (int)Owner * 4);
-
     /// <summary>The native setup entry; each following owner begins after its predecessor's terminal goto operand.</summary>
     public ushort ProgramStart => Owner switch
     {
@@ -111,7 +109,7 @@ public sealed class MaridiaEnvironmentalPaletteFxProgramDefinition
     /// <summary>The terminal goto follows one complete rotation of the selected color group.</summary>
     public ushort LoopInstructionPointer => (ushort)(FirstFramePointer + FrameCount * FrameByteCount);
 
-    /// <summary>Destination byte address from the independently required palette slot and first color.</summary>
+    /// <summary>Destination byte address from the named palette slot and first color.</summary>
     public ushort ColorByteIndex => (ushort)(sizeof(ushort) * (16 *
         (Owner == MaridiaEnvironmentalPaletteOwner.BackgroundWaterfalls
             ? MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.WaterfallPalette
@@ -122,7 +120,7 @@ public sealed class MaridiaEnvironmentalPaletteFxProgramDefinition
                 ? MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.WaterfallFirstColor
                 : MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.FallingFirstColor)));
 
-    /// <summary>A one-color cyclic rotation returns after the independently required group size.</summary>
+    /// <summary>A one-color cyclic rotation returns after the named group size.</summary>
     public int FrameCount => Owner == MaridiaEnvironmentalPaletteOwner.BackgroundWaterfalls
         ? MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.WaterfallRotationColors
         : MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.SandRotationColors;
@@ -130,16 +128,13 @@ public sealed class MaridiaEnvironmentalPaletteFxProgramDefinition
     /// <summary>Sand pits rotate two groups; sand falls and waterfalls each rotate one group.</summary>
     public int ColorsPerFrame => FrameCount * (Owner == MaridiaEnvironmentalPaletteOwner.SandPits ? MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.SandPitBandCount : 1);
 
-    /// <summary>The independently required selected cadence for sand or waterfall animation.</summary>
+    /// <summary>The authored cadence for sand or waterfall animation.</summary>
     public ushort Duration => Owner == MaridiaEnvironmentalPaletteOwner.BackgroundWaterfalls
         ? MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.WaterfallDuration
         : MaridiaEnvironmentalPaletteFxProgramMechanicsDefinitions.SandDuration;
     /// <summary>Bytes from a duration word through its terminal wait command.</summary>
     public int FrameByteCount =>
         sizeof(ushort) + ColorsPerFrame * sizeof(ushort) + sizeof(ushort);
-
-    /// <summary>Frames from the first record through the next first record.</summary>
-    public int CycleFrames => FrameCount * Duration;
 
     /// <summary>Returns the timed-record pointer for one zero-based cycle frame.</summary>
     public ushort FramePointer(int frame)
@@ -166,7 +161,7 @@ public sealed class MaridiaEnvironmentalPaletteFxProgramDefinition
     /// $F57F + 20*f + 2*c is base[(c+f) mod 8]. All 64 words match
     /// the pinned ROM; f=8 reaches loop control. The
     /// installed presentation view calculates these rotations and the shared sand band
-    /// from16 independently required first-row colors, preserving every supplied edit.
+    /// from 16 authored first-row colors, preserving every supplied edit.
     /// </remarks>
     public ushort ColorPointer(int frame, int color)
     {

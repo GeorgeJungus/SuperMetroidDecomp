@@ -6,14 +6,14 @@ internal static partial class Program
 {
     private static void VerifyGoldenTorizoWalkingDefinitions(ISnesAddressSpace rom)
     {
-        const byte bank = GoldenTorizoWalkingCollisionDefinitions.Bank;
+        const byte bank = TorizoCollisionDefinitions.Bank;
         var mechanicsAddresses = new HashSet<ushort>();
         for (int index = 0;
-             index < GoldenTorizoWalkingInstructionProgramDefinitions.MechanicsWordCount;
+             index < GoldenTorizoWalkingInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            GoldenTorizoWalkingMechanicsWord word =
-                GoldenTorizoWalkingInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord word =
+                GoldenTorizoWalkingInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertTrue(mechanicsAddresses.Add(word.Address),
                 $"Golden Torizo walking control $AA:{word.Address:X4} is unique");
             AssertTrue(word.Address >= GoldenTorizoWalkingInstructionProgramDefinitions.Start &&
@@ -25,9 +25,9 @@ internal static partial class Program
                     .TryReadMechanicsWord(word.Address, out ushort selected) &&
                        selected == word.Value,
                 $"Golden Torizo walking control $AA:{word.Address:X4} lookup");
-            AssertTrue(GoldenTorizoWalkingInstructionProgramDefinitions
+            AssertTrue(GoldenTorizoWalkingInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte((bank << 16) | word.Address) &&
-                       GoldenTorizoWalkingInstructionProgramDefinitions
+                       GoldenTorizoWalkingInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte((bank << 16) |
                         unchecked((ushort)(word.Address + 1))),
                 $"Golden Torizo walking control $AA:{word.Address:X4} owns both bytes");
@@ -52,23 +52,20 @@ internal static partial class Program
         }
         AssertEqual(10, selectedFrames.Count,
             "Golden Torizo walking selects ten distinct frames");
-        AssertEqual(selectedFrames.Count, GoldenTorizoWalkingCollisionDefinitions.FrameCount,
-            "Golden Torizo walking compiled physical-frame count");
 
         var hitboxLists = new HashSet<ushort>();
-        for (int index = 0; index < GoldenTorizoWalkingCollisionDefinitions.FrameCount; index++)
+        foreach (ushort frame in selectedFrames.Order())
         {
-            ushort frame = GoldenTorizoWalkingCollisionDefinitions.FramePointer(index);
             AssertTrue(selectedFrames.Contains(frame),
                 $"Golden Torizo walking frame $AA:{frame:X4} selected by the program");
-            AssertTrue(GoldenTorizoWalkingCollisionDefinitions.TryGetComponents(
-                    frame, out ReadOnlyMemory<GoldenTorizoCollisionComponent> components),
+            AssertTrue(TorizoCollisionDefinitions.TryGetComponents(
+                    frame, out TorizoCollisionComponents components),
                 $"Golden Torizo walking frame $AA:{frame:X4} is compiled");
             AssertEqual((ushort)components.Length, ReadWord(frame),
                 $"Golden Torizo walking frame $AA:{frame:X4} component count");
             for (int componentIndex = 0; componentIndex < components.Length; componentIndex++)
             {
-                GoldenTorizoCollisionComponent component = components.Span[componentIndex];
+                GoldenTorizoCollisionComponent component = components[componentIndex];
                 ushort address = unchecked((ushort)(frame + 2 + componentIndex * 8));
                 AssertEqual(unchecked((ushort)component.X), ReadWord(address),
                     $"Golden Torizo walking frame $AA:{frame:X4} component X {componentIndex}");
@@ -86,7 +83,7 @@ internal static partial class Program
         foreach (ushort pointer in hitboxLists)
         {
             ReadOnlySpan<GoldenTorizoCollisionHitbox> hitboxes =
-                GoldenTorizoWalkingCollisionDefinitions.HitboxesAt(pointer);
+                TorizoCollisionDefinitions.HitboxesAt(pointer);
             AssertEqual((ushort)hitboxes.Length, ReadWord(pointer),
                 $"Golden Torizo walking hitbox list $AA:{pointer:X4} count");
             for (int index = 0; index < hitboxes.Length; index++)

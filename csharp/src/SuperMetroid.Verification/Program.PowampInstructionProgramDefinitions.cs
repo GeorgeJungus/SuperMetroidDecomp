@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyPowampInstructionProgramDefinitions()
     {
-        VerifyPowampInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyPowampInstructionProgramDefinitions), () => VerifyPowampInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyPowampInstructionProgramDefinitions(
@@ -17,7 +17,7 @@ internal static partial class Program
              index < PowampInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            PowampInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 PowampInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadPowampInstructionWord(rom, definition.Address),
@@ -155,7 +155,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (PowampInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (PowampInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

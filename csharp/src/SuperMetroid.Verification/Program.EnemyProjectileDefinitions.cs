@@ -15,7 +15,7 @@ internal static partial class Program
             .Where(kind => kind != RoomEnemyProjectileKind.None)
             .Distinct()
             .ToArray();
-        AssertEqual(120, kinds.Length, "compiled enemy-projectile definition count");
+        AssertEqual(121, kinds.Length, "compiled enemy-projectile definition count");
 
         var forbidden = new HashSet<int>();
         foreach (RoomEnemyProjectileKind kind in kinds)
@@ -25,8 +25,6 @@ internal static partial class Program
                 forbidden.Add(address + index);
 
             EnemyProjectileDefinition definition = EnemyProjectileDefinitionCatalog.Get(kind);
-            AssertEqual(Word(address), definition.InitializationCallback,
-                $"{kind} initialization callback");
             AssertEqual(Word(address + 2), definition.PreInstruction,
                 $"{kind} pre-instruction");
             AssertEqual(Word(address + 4), definition.InitialInstructionList,

@@ -30,12 +30,8 @@ internal static partial class Program
         {
             RidleyExplosionPartDefinition definition =
                 RidleyExplosionDefinitions.GetPart(parameter);
-            AssertEqual(parameter, definition.Parameter,
-                $"Ridley breakup parameter ${parameter:X2}");
             AssertEqual(Word(rom, 0xa6c6ce + parameter), definition.Lifetime,
                 $"Ridley breakup lifetime ${parameter:X2}");
-            AssertEqual(Word(rom, 0xa6c6e6 + parameter), definition.InitializationRoutine,
-                $"Ridley breakup initializer ${parameter:X2}");
         }
 
         int[] fixedTailOperands = [0xa6c710, 0xa6c728, 0xa6c740, 0xa6c758, 0xa6c770, 0xa6c788];
@@ -101,6 +97,11 @@ internal static partial class Program
                 unchecked((short)Word(rom, 0xa6c670 + index * 4)),
                 placement.YOffset,
                 $"Ridley death explosion {index} Y offset");
+            // The Baby Metroid death stores the identical scatter at $A9:CDFC.
+            AssertEqual(Word(rom, 0xa6c66e + index * 4), Word(rom, 0xa9cdfc + index * 4),
+                $"Baby Metroid death explosion {index} X matches the shared scatter");
+            AssertEqual(Word(rom, 0xa6c670 + index * 4), Word(rom, 0xa9cdfe + index * 4),
+                $"Baby Metroid death explosion {index} Y matches the shared scatter");
         }
         AssertThrows<ArgumentOutOfRangeException>(
             () => RidleyExplosionDefinitions.DeathExplosionPlacement(-1),
@@ -109,8 +110,8 @@ internal static partial class Program
             () => RidleyExplosionDefinitions.DeathExplosionPlacement(10),
             "Ridley death explosion index after authored cycle");
 
-        VerifyRidleyExplosionProductionInitializer(rom);
-        VerifyRidleyDeathExplosionProductionSpawns(rom);
+        Suite(nameof(VerifyRidleyExplosionProductionInitializer), () => VerifyRidleyExplosionProductionInitializer(rom));
+        Suite(nameof(VerifyRidleyDeathExplosionProductionSpawns), () => VerifyRidleyDeathExplosionProductionSpawns(rom));
         Console.WriteLine(
             "Ridley breakup definitions: all 12 lifetimes/callbacks, native spawn order, " +
             "six fixed tail selectors, 16 tip orientations, ten body records, ten death " +

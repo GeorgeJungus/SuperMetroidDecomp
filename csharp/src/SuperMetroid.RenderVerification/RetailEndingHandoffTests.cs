@@ -6,6 +6,7 @@ using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Desktop;
 using SuperMetroid.Rendering.Direct3D11;
+using SuperMetroid.Core.Runtime;
 
 internal static class RetailEndingHandoffTests
 {
@@ -13,10 +14,10 @@ internal static class RetailEndingHandoffTests
     {
         byte[] rom = File.ReadAllBytes("Super Metroid.smc");
         var options = new SuperMetroidGameOptions { SkipOpeningCinematic = true };
-        var legacy = new SuperMetroidGame(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), options);
-        var captured = new SuperMetroidGame(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), options);
-        using var leftAudio = new SpcAudioEngine();
-        using var rightAudio = new SpcAudioEngine();
+        var legacy = RepositoryInstallation.CreateGame(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), options);
+        var captured = RepositoryInstallation.CreateGame(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom), options);
+        using var leftAudio = DesktopAccess.CreateAudioEngine();
+        using var rightAudio = DesktopAccess.CreateAudioEngine();
         long sequence = 0;
         void Step(ushort input, bool pixels)
         {
@@ -59,7 +60,7 @@ internal static class RetailEndingHandoffTests
             sawFade |= legacy.GameState == SuperMetroidGameState.SamusEscapesFromZebes;
             if (legacy.GameState == SuperMetroidGameState.EndingAndCredits && ++endingFrames == 60) break;
         }
-        if (!sawFade || endingFrames != 60) throw new InvalidOperationException($"Ending fixture missed native escape fade/credits handoff: state={legacy.GameState}, fade={sawFade}, ending={endingFrames}, health={legacy.RuntimeForVerification!.Samus!.Health}, event={legacy.RuntimeForVerification.Enemies.LastGunshipEvent}.");
+        if (!sawFade || endingFrames != 60) throw new InvalidOperationException($"Ending fixture missed native escape fade/credits handoff: state={legacy.GameState}, fade={sawFade}, ending={endingFrames}, health={legacy.RuntimeForVerification!.Samus!.Health}, event={legacy.RuntimeForVerification!.Enemies.LastGunshipEvent}.");
         Console.WriteLine($"{device.Kind}: {frames + 1} exact gunship-event/fade/ending frames with matching PCM and frontend state.");
     }
 }

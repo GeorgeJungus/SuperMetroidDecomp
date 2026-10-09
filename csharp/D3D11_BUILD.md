@@ -5,8 +5,7 @@ solid packets, 4-bpp backgrounds, 2-bpp planes/viewports, raw OAM sprites,
 fixed-color addition, signed Mode 7 projection and ordered brightness, ordinary and
 mixed-mode gameplay, color effects, messages and windowed child scenes. Full retail
 scene verification and live performance/recovery qualification are still pending.
-Desktop selection and a dedicated GPU/presentation owner are implemented; see
-`RENDERER_MIGRATION.md` for the current evidence matrix and remaining gates.
+Desktop selection and a dedicated GPU/presentation owner are implemented.
 The console verification project never substitutes the CPU reference for GPU work.
 
 The portable INI contract now accepts `[Video] Renderer=Software|Direct3D11|Auto`
@@ -91,18 +90,6 @@ publication/consumption sequence. Visible expose/recovery remains a separate gat
 
 ## Reproducible inputs
 
-`powershell -NoProfile -File csharp/tools/verify-render-publish.ps1` performs a
-locked Release restore/publish using a fresh GUID-named artifacts tree, rebuilding
-all five embedded shaders from source. It runs solid, ordinary gameplay and display
-tests on hardware and WARP from the published directory, with no ROM or loose shader
-files. The display fixture is copied alongside the diagnostic and resolved relative
-to its application directory, not the repository working directory. Dependency
-notices are required in the output. This gate passed September 7, 2026: 64 solid,
-96 ordinary and eight display-size comparisons per device. Outputs are retained
-under `test-temp/render-publish` for inspection; they are disposable diagnostics,
-not alternate playable builds. This verifies renderer packaging, not the complete
-desktop/audio-asset distribution or a fresh machine's prerequisite installation.
-
 - .NET SDK 10.0.400, as used for current project verification.
 - Vortice.Direct3D11 exactly 3.8.3, with checked-in `packages.lock.json` files.
   Use `dotnet restore csharp/src/SuperMetroid.RenderVerification --locked-mode`.
@@ -123,7 +110,7 @@ to stderr with exit code one. There is no interactive window or game launch.
 
 ## Installed Samus artwork
 
-`--installed-samus-artwork <installation-root>` checks edited artwork through the
+`--installed-samus-artwork` checks edited artwork through the
 production Samus upload and drawing paths. Supply an already-extracted installation
 containing `game/samus-body`. The checker copies only that presentation directory to
 an isolated temporary installation, writes 26 real PNG overrides, reloads them through
@@ -131,7 +118,7 @@ the normal loader, and removes its own copy afterward. It does not open a ROM, c
 an importer, or change the player's installation, overrides, settings or saves.
 
 ```powershell
-dotnet run --project csharp/src/SuperMetroid.RenderVerification -c Release -- --installed-samus-artwork <installation-root>
+dotnet run --project csharp/src/SuperMetroid.RenderVerification -c Release -- --installed-samus-artwork
 ```
 
 The replacement cycles every nonzero four-bit index while preserving transparent zero,
@@ -178,7 +165,7 @@ RTX 3090 and WARP, plus wrong-thread rejection, in Debug and Release. These resu
 are functional checks, not performance gates or a claim that the game renders on GPU.
 
 `--tile-smoke` additionally checks 108 geometry/priority/scroll/transparency/color
-cases plus a focused packed-byte regression on both devices. `--compare <frame.smframe>
+cases plus a focused packed-byte regression on both devices. `--frame-fixtures` (every archived `.smframe`)
 --device hardware|warp` compares a portable fixture on the explicitly selected device.
 Failures write the packet, expected/actual/difference PNGs, first pixel, mismatch count
 and bounding rectangle into a unique `csharp/test-temp/render-comparison` directory.
@@ -274,20 +261,3 @@ Startup and recovery diagnostics include adapter name, explicit Hardware/WARP ba
 and the actual feature level returned by the created device (`Level_11_0` on both
 qualified adapters). This capability is queried from the device, not inferred from
 the adapter's name. Device-loss records retain their separate raw adapter field.
-
-Run `powershell -NoProfile -ExecutionPolicy Bypass -File csharp/tools/verify-desktop-publish.ps1`
-from the checkout with its private ROM and extracted audio available. The script uses
-a fresh intermediate/output tree, locked restore, and source shader compilation.
-It publishes the actual game and desktop verifier, requires identical Core/Desktop/
-D3D11 assembly hashes, checks renderer notices, and verifies every extracted audio
-file's hash in both outputs (138 files in the September 7 run).
-
-It runs the game's console/keyboard/viewport audits from its published directory,
-then exercises identical published dependencies through hidden desktop lifecycle,
-async load/reset, and five-second gameplay/pause audio-render checks. Both clean runs
-passed on this Windows host with .NET 10.0.11 and the pinned shader compiler installed.
-This is a framework-dependent package: it does not prove installation on a machine
-without the .NET Desktop Runtime, and is not a visible presentation or long-soak gate.
-The script retains its GUID-named outputs under `csharp/test-temp/desktop-publish`,
-including a private ROM copy, for inspection. These disposable outputs are not player
-saves; remove only the exact run directory after inspection.

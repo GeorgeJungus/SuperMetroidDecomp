@@ -98,7 +98,7 @@ public sealed class PaletteFxHeatProgramDefinition
             get
             {
                 if ((uint)index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
-                return new(PaletteFxHeatInstructionListDefinitions.Resolve(suit, (ushort)index), Duration(suit, index));
+                return new(PaletteFxHeatInstructionListDefinitions.Resolve(suit, (ushort)index));
             }
         }
         public IEnumerator<PaletteFxHeatProgramFrameDefinition> GetEnumerator()
@@ -139,16 +139,11 @@ public sealed class PaletteFxHeatProgramDefinition
 }
 /// <summary>One timed fifteen-color record in a Samus-in-heat palette program.</summary>
 public readonly record struct PaletteFxHeatProgramFrameDefinition(
-    ushort InstructionPointer,
-    ushort Duration)
+    ushort InstructionPointer)
 {
     /// <summary>The first live BGR555 presentation word after the duration.</summary>
     /// <remarks>Derived from the native duration word followed immediately by color data.
     /// The color values and repeated color-row relationships require their own review;
     /// this address calculation is not a disposition for their contents.</remarks>
     public ushort FirstColorPointer => unchecked((ushort)(InstructionPointer + sizeof(ushort)));
-
-    /// <summary>The terminal wait command after fifteen live BGR555 colors.</summary>
-    public ushort WaitInstructionPointer => unchecked((ushort)(
-        FirstColorPointer + PaletteFxHeatProgramDefinition.ColorsPerFrame * sizeof(ushort)));
 }

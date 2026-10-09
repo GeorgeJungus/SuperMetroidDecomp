@@ -10,6 +10,8 @@ namespace SuperMetroid.Core.Frontend;
 /// </summary>
 public sealed class AttractDemoInput
 {
+    /// <summary>Owned, mutable demo-script execution state, loaded and enabled for the constructor's scene; the same instance is returned rather than a snapshot.</summary>
+    /// <remarks><see cref="StepStock"/> advances its instruction timers and independently authored held/newly-pressed controller words, which the gameplay runtime consumes without deriving new edges.</remarks>
     public DemoInputState Script { get; } = new();
 
     /// <summary>Production title playback uses compiled input definitions, not ROM bytecode.</summary>
@@ -18,20 +20,6 @@ public sealed class AttractDemoInput
         ArgumentNullException.ThrowIfNull(scene);
         Script.LoadStockAttractObject(scene.InputObject);
         Script.Enable();
-    }
-
-    /// <summary>Reference path for cartridge and synthetic-program verification.</summary>
-    public AttractDemoInput(ISnesAddressSpace bus, AttractDemoScene scene)
-    {
-        ArgumentNullException.ThrowIfNull(scene);
-        Script.LoadObject(bus, scene.InputObject, scene.InputObject);
-        Script.Enable();
-    }
-
-    /// <summary>Executes the cartridge pre-instruction before this frame's input record.</summary>
-    public void Step(ISnesAddressSpace bus, SuperMetroidGameState gameState, SamusMovementType movementType)
-    {
-        Script.Step(bus, (_, pointer) => ApplyPreInstruction(pointer, gameState, movementType));
     }
 
     /// <summary>Steps application-owned inputs; no address space is required.</summary>

@@ -58,6 +58,9 @@ public static class SoundEffectLibrary1Sounds
     /// <summary>$91:F624, SamusFunc_F468_SpinJump: library-one $31, initial ordinary spin.</summary>
     public static readonly SoundEffectId SpinJump = new(SoundEffectLibrary.Library1, 0x31); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
+    /// <summary>$90:F4C7 / $90:F576: library-one $41 resumes the charging-beam loop.</summary>
+    public static readonly SoundEffectId ResumeChargingBeam = new(SoundEffectLibrary.Library1, 0x41); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
     /// <summary>$90:F576, Samus_ShootCheck: library-one $32 stops a spin when movement leaves spin/wall jump.</summary>
     public static readonly SoundEffectId StopSpinJump = new(SoundEffectLibrary.Library1, 0x32); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
@@ -81,9 +84,6 @@ public static class SoundEffectLibrary1Sounds
 
     /// <summary>Stops/cancels every currently active library-one sound.</summary>
     public static readonly SoundEffectId CancelAll = new(SoundEffectLibrary.Library1, 0x02);
-
-    /// <summary>Uncharged Power Beam projectile launch.</summary>
-    public static readonly SoundEffectId PowerBeam = new(SoundEffectLibrary.Library1, 0x0b); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
     /// <summary>
     /// Starts the sustained Charge Beam sound when <c>HandleChargingBeamGfxAudio</c> sees
@@ -113,11 +113,23 @@ public static class SoundEffectLibrary1Sounds
 /// <summary>Named, proven sound sequences in cartridge SFX library two.</summary>
 public static class SoundEffectLibrary2Sounds
 {
+    /// <summary>$A6:B74F queues library-two $76 when Ridley's tail hits terrain.</summary>
+    public static SoundEffectId RidleyTailTerrainImpact => SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x76); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
     /// <summary>$A8:F6DC, shared KiHunter acid-spit instruction, queues library-two $4C with Max6 once per spit.</summary>
     public static readonly SoundEffectId KiHunterAcidSpit = new(SoundEffectLibrary.Library2, 0x4c); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
+    /// <summary>Library-two $24, the small explosion queued (Max6) at $86:B44F by the old Tourian escape shaft fake wall.</summary>
+    public static readonly SoundEffectId SmallExplosion = new(SoundEffectLibrary.Library2, 0x24); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
     /// <summary>$86:B7DB queues library-two $19 (Max6) as the Tourian statue eye releases its particles.</summary>
     public static readonly SoundEffectId TourianStatueRelease = new(SoundEffectLibrary.Library2, 0x19); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
+    /// <summary>$A9:B52B queues library-two $6E (Max6) when a missile or Super Missile hits Mother Brain's glass.</summary>
+    public static readonly SoundEffectId MotherBrainGlassHit = new(SoundEffectLibrary.Library2, 0x6e); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
+
+    /// <summary>$93:80EF KillProjectileInner: beam impact explosion, library two $0C, Max6.</summary>
+    public static readonly SoundEffectId BeamImpact = new(SoundEffectLibrary.Library2, 0x0c); // magic-number-audit: allow(AudioId) - named cartridge SFX identity
 
     /// <summary>$93:80CF KillProjectileInner: shared regular/Super Missile impact, library two $07, Max6.</summary>
     public static readonly SoundEffectId MissileImpact = new(SoundEffectLibrary.Library2, 0x07); // magic-number-audit: allow(AudioId) - named cartridge SFX identity

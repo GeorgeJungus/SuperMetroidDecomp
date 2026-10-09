@@ -6,9 +6,9 @@ internal static partial class Program
 {
     private static void VerifyDraygonIntroDanceDefinitions(SuperMetroidAddressSpace rom)
     {
-        VerifyDraygonIntroLatencyDefinitions(rom);
-        VerifyDraygonIntroMovementDefinitions(rom);
-        VerifyCompleteDraygonIntroTrajectory(rom);
+        Suite(nameof(VerifyDraygonIntroLatencyDefinitions), () => VerifyDraygonIntroLatencyDefinitions(rom));
+        Suite(nameof(VerifyDraygonIntroMovementDefinitions), () => VerifyDraygonIntroMovementDefinitions(rom));
+        Suite(nameof(VerifyCompleteDraygonIntroTrajectory), () => VerifyCompleteDraygonIntroTrajectory(rom));
 
         Console.WriteLine(
             "Draygon intro dance definitions: all four latency words and all 1,104 " +
@@ -18,7 +18,7 @@ internal static partial class Program
 
     private static void VerifyDraygonIntroLatencyDefinitions(SuperMetroidAddressSpace rom)
     {
-        const int source = DraygonIntroDanceDefinitions.NativeMovementLatencyAddress;
+        const int source = DraygonIntroDanceDefinitionsConstants.NativeMovementLatencyAddress;
         for (int slotIndex = 28; slotIndex <= 31; slotIndex++)
         {
             int address = source + (slotIndex - 28) * 2;
@@ -39,8 +39,8 @@ internal static partial class Program
 
     private static void VerifyDraygonIntroMovementDefinitions(SuperMetroidAddressSpace rom)
     {
-        VerifyDraygonIntroDeleteSelection(rom);
-        const int source = DraygonIntroDanceDefinitions.NativeMovementStreamAddress;
+        Suite(nameof(VerifyDraygonIntroDeleteSelection), () => VerifyDraygonIntroDeleteSelection(rom));
+        const int source = DraygonIntroDanceDefinitionsConstants.NativeMovementStreamAddress;
         for (ushort offset = 0;
              offset <= DraygonIntroDanceDefinitions.LastMovementStreamOffset;
              offset += DraygonIntroDanceDefinitions.StreamIndexAdvance)

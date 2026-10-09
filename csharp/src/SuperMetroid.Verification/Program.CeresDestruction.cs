@@ -49,8 +49,8 @@ static void VerifyCeresDestructionCinematic()
         [0x11, 0x22, 0x33, 0x44]);
     byte[] maps = RomDataReader.Decompress(new CartridgeImportAddressSpace(rom),
         CeresDestructionRomData.Assets.CeresTilemaps, maximumOutputBytes: 0x1000);
-    string overrideRoot = Path.GetFullPath(Path.Combine("csharp", "test-temp",
-        "ceres-timeline-" + Guid.NewGuid().ToString("N")));
+    using var overrideRootScratch = new TestTempDirectory("ceres-timeline");
+    string overrideRoot = overrideRootScratch.Root;
     Directory.CreateDirectory(overrideRoot);
     using (var stream = File.Create(Path.Combine(overrideRoot, CeresFlightArtworkFormat.MapFileName)))
         CeresFlightArtworkCatalog.WriteMap(stream, new CeresFlightMapDocument
@@ -71,11 +71,19 @@ static void VerifyCeresDestructionCinematic()
                 .ToArray().Select(value => (int)value).ToArray()).ToArray(),
         });
     var artwork = IntroCinematicArtworkFiles.Load(
-        runtimeFixtureInstallation.Value.IntroCinematicDirectory, overrideRoot);
+        RepositoryInstallation.Installation.IntroCinematicDirectory, overrideRoot);
     var presentation = RetailPresentationFixture();
     var state = new CeresDestructionCinematicState(fixtureBus,
         fixedColors: presentation.PowerBombFixedColors, artwork: artwork,
         paletteFxColors: presentation.RoomPaletteFx);
+    // $8B:C11B's first dispatch waits for nine NMIs; the ninth resume sets the scene up.
+    for (int wait = 0; wait < CeresDestructionRomData.InitialNmiWaits; wait++)
+    {
+        state.Step();
+        AssertTrue(state.ResumesAfterNmiWait, "Ceres initializer resumes after each of its NMI waits");
+    }
+    state.Step();
+    AssertTrue(!state.ResumesAfterNmiWait, "Ceres initializer returns to the main loop after setup");
     AssertEqual(CeresDestructionPhase.WaitForMusicQueue, state.Phase,
         "Ceres destruction initial music-queue phase");
     AssertEqual((byte)0x22, state.ReadMode7MapByte(0x0000),

@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyKiHunterInstructionProgramDefinitions()
     {
-        VerifyKiHunterInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyKiHunterInstructionProgramDefinitions), () => VerifyKiHunterInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyKiHunterInstructionProgramDefinitions(
@@ -16,30 +16,30 @@ internal static partial class Program
         const BindingFlags flags =
             BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
         for (int index = 0;
-             index < KiHunterInstructionProgramDefinitions.MechanicsWordCount;
+             index < KiHunterInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            KiHunterInstructionMechanicsWord definition =
-                KiHunterInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                KiHunterInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadKiHunterInstructionWord(rom, 0xa80000 | definition.Address),
                 $"KiHunter instruction mechanics word $A8:{definition.Address:X4}");
         }
 
         var guard = new KiHunterInstructionProgramReadGuard(rom);
-        VerifyFlying(KiHunterInstructionProgramDefinitions.FlyingLeft, movingRight: false);
-        VerifyFlying(KiHunterInstructionProgramDefinitions.FlyingRight, movingRight: true);
-        VerifySwoop(KiHunterInstructionProgramDefinitions.SwoopLeft, movingRight: false);
-        VerifySwoop(KiHunterInstructionProgramDefinitions.SwoopRight, movingRight: true);
-        VerifyWingLoop(KiHunterInstructionProgramDefinitions.WingsLeft, "left");
-        VerifyWingLoop(KiHunterInstructionProgramDefinitions.WingsRight, "right");
-        VerifyDetachedWings();
-        VerifyJump(KiHunterInstructionProgramDefinitions.JumpLeft, "left");
-        VerifyJump(KiHunterInstructionProgramDefinitions.JumpRight, "right");
-        VerifyLanding(KiHunterInstructionProgramDefinitions.LandLeft, "left");
-        VerifyLanding(KiHunterInstructionProgramDefinitions.LandRight, "right");
-        VerifySpit(KiHunterInstructionProgramDefinitions.SpitLeft, movingRight: false);
-        VerifySpit(KiHunterInstructionProgramDefinitions.SpitRight, movingRight: true);
+        Suite(nameof(VerifyFlying), () => VerifyFlying(KiHunterInstructionProgramDefinitions.FlyingLeft, movingRight: false));
+        Suite(nameof(VerifyFlying), () => VerifyFlying(KiHunterInstructionProgramDefinitions.FlyingRight, movingRight: true));
+        Suite(nameof(VerifySwoop), () => VerifySwoop(KiHunterInstructionProgramDefinitions.SwoopLeft, movingRight: false));
+        Suite(nameof(VerifySwoop), () => VerifySwoop(KiHunterInstructionProgramDefinitions.SwoopRight, movingRight: true));
+        Suite(nameof(VerifyWingLoop), () => VerifyWingLoop(KiHunterInstructionProgramDefinitions.WingsLeft, "left"));
+        Suite(nameof(VerifyWingLoop), () => VerifyWingLoop(KiHunterInstructionProgramDefinitions.WingsRight, "right"));
+        Suite(nameof(VerifyDetachedWings), () => VerifyDetachedWings());
+        Suite(nameof(VerifyJump), () => VerifyJump(KiHunterInstructionProgramDefinitions.JumpLeft, "left"));
+        Suite(nameof(VerifyJump), () => VerifyJump(KiHunterInstructionProgramDefinitions.JumpRight, "right"));
+        Suite(nameof(VerifyLanding), () => VerifyLanding(KiHunterInstructionProgramDefinitions.LandLeft, "left"));
+        Suite(nameof(VerifyLanding), () => VerifyLanding(KiHunterInstructionProgramDefinitions.LandRight, "right"));
+        Suite(nameof(VerifySpit), () => VerifySpit(KiHunterInstructionProgramDefinitions.SpitLeft, movingRight: false));
+        Suite(nameof(VerifySpit), () => VerifySpit(KiHunterInstructionProgramDefinitions.SpitRight, movingRight: true));
 
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "production execution avoids compiled KiHunter mechanics and visual bytes");
@@ -59,7 +59,7 @@ internal static partial class Program
 
         Console.WriteLine(
             $"KiHunter instruction mechanics: " +
-            $"{KiHunterInstructionProgramDefinitions.MechanicsWordCount} compiled words, " +
+            $"{KiHunterInstructionProgramDefinitionsTooling.MechanicsWordCount} compiled words, " +
             "thirteen complete body/wing programs, two real acid spawns, and " +
             $"{KiHunterInstructionProgramDefinitions.PresentationWordCount} compiled " +
             "visual selectors pass with cartridge reads forbidden.");
@@ -222,7 +222,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (KiHunterInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (KiHunterInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

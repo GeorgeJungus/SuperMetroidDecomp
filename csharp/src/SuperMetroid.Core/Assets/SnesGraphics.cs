@@ -1,24 +1,15 @@
 namespace SuperMetroid.Core.Assets;
 
+/// <summary>Immutable host color with four independent eight-bit channels, rather than a packed SNES CGRAM word or palette index.</summary>
+/// <param name="R">Red channel intensity, 0..255.</param>
+/// <param name="G">Green channel intensity, 0..255.</param>
+/// <param name="B">Blue channel intensity, 0..255.</param>
+/// <param name="A">Alpha channel, with 0 transparent and 255 opaque; omitted alpha defaults to full opacity.</param>
 public readonly record struct Rgba32(byte R, byte G, byte B, byte A = 255);
 
 /// <summary>Decoders for the native color and tile formats consumed by the SNES PPU.</summary>
 public static class SnesGraphics
 {
-    /// <summary>
-    /// Converts little-endian SNES BGR555 colors into 8-bit RGBA. The console stores five
-    /// bits per channel in the order RRRRR, GGGGG, BBBBB from least to most significant.
-    /// </summary>
-    public static IReadOnlyList<Rgba32> DecodeBgr555Palette(ReadOnlySpan<byte> bytes)
-    {
-        var colors = new Rgba32[bytes.Length / 2];
-        for (int i = 0; i < colors.Length; i++)
-        {
-            int value = bytes[i * 2] | (bytes[i * 2 + 1] << 8);
-            colors[i] = DecodeBgr555Color((ushort)value);
-        }
-        return colors;
-    }
 
     /// <summary>Converts one native 15-bit CGRAM word into host RGBA.</summary>
     public static Rgba32 DecodeBgr555Color(ushort value)

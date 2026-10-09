@@ -8,14 +8,14 @@ internal static partial class Program
 {
     private static void VerifyGameOptionsHeadings()
     {
-        var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Options headings oracle revision");
         byte[] json = GameOptionsPresentationExtractor.Extract(rom);
         _ = GameOptionsPresentation.Load(new MemoryStream(json));
         var document = JsonSerializer.Deserialize<GameOptionsPresentationDocument>(json, MapPresentationFormat.JsonOptions)!;
-        VerifyGameOptionsHeadingIds(rom, document);
-        VerifyGameOptionsHeadingAnchors(rom, document);
+        Suite(nameof(VerifyGameOptionsHeadingIds), () => VerifyGameOptionsHeadingIds(rom, document));
+        Suite(nameof(VerifyGameOptionsHeadingAnchors), () => VerifyGameOptionsHeadingAnchors(rom, document));
     }
 
     private static string OriginalHeadingName(int index) => index switch

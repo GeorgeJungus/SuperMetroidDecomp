@@ -7,7 +7,7 @@ internal static partial class Program
 {
     private static void VerifyEscapeAnimalBlocks(string romPath)
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         ushort[] words = Enumerable.Repeat((ushort)0x8123, 256).ToArray();
         var level = new RoomLevelData(16, 16, words, new byte[256], new ushort[256], new byte[8192]);
         var streamer = new BackgroundTilemapStreamer(16, words, new ushort[256], new byte[8192]);
@@ -28,9 +28,10 @@ internal static partial class Program
             var samus = new SamusState { XPosition = 248, YPosition = (ushort)(y * 16 + 8) };
             SeedStationaryGrappleCollisionProbe(bus, samus);
             int before = plms.ActiveCount;
-            var reaction = SamusGrappleMovement.StepFiring(bus, level, samus,
+            SamusGrappleMovement.StepFiring(bus, level, samus,
                 (ushort)SuperMetroid.Core.Input.SnesButton.X, plms);
-            AssertTrue(reaction.CancelQueued, "grapple stops on rescue origin or extension");
+            AssertEqual(GrapplePhase.CancelPending, samus.Grapple.Phase,
+                "grapple stops on rescue origin or extension");
             AssertEqual(before, plms.ActiveCount, "zero grapple word cannot allocate the rescue animation");
             AssertEqual((byte)0x4f, level.GetCollisionBlock(15, 10).Behavior, "grapple leaves rescue wall intact");
             AssertTrue(!system.HasEvent(EventNumber.CrittersEscaped), "grapple alone cannot rescue animals");

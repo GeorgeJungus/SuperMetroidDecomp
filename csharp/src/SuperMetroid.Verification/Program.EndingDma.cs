@@ -7,13 +7,13 @@ internal static partial class Program
 {
     private static void VerifyEndingDma()
     {
-        VerifyObjSubscreenAddition();
-        VerifyEndingRewardGesture();
-        VerifyEndingCloudPlacement();
-        VerifyEndingExplosionSlotOrder();
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        Suite(nameof(VerifyObjSubscreenAddition), () => VerifyObjSubscreenAddition());
+        Suite(nameof(VerifyEndingRewardGesture), () => VerifyEndingRewardGesture());
+        Suite(nameof(VerifyEndingCloudPlacement), () => VerifyEndingCloudPlacement());
+        Suite(nameof(VerifyEndingExplosionSlotOrder), () => VerifyEndingExplosionSlotOrder());
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var audio = new CartridgeAudioState();
-        var ending = new EndingCreditsState(bus, audio, 0, 0);
+        var ending = CreateRetailEndingFixture(bus, audio, 0, 0);
         ending.Step();
         var projection = ending.CaptureRenderSnapshot().Layers.ToArray().OfType<SuperMetroid.Core.Rendering.Mode7RenderLayer>().Single().Registers;
         AssertEqual((short)0, projection.HorizontalOffset, "native atmospheric scroll X");

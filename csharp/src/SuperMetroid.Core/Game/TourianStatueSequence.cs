@@ -20,12 +20,24 @@ public sealed class TourianStatueSequence
     private readonly List<TileObject> objects = [];
     private int delay = -2;
     private int descent;
+    /// <summary>Whether the last loaded room uses <c>RunStatueUnlockingAnimations</c>; remains true after the descent finishes and is reset by the next <see cref="Load"/>.</summary>
     public bool Enabled { get; private set; }
-    public short VerticalOffset => unchecked((short)-(descent >> 16));
+    /// <summary>
+    /// The whole word of native HDMAObject_Var1:Var0, which descends by $FFFF:C000 per
+    /// frame. As a signed 16.16 value its whole word floors toward negative infinity, so
+    /// the first quarter-pixel step already reads -1.
+    /// </summary>
+    public short VerticalOffset => unchecked((short)((-descent) >> 16));
     /// <summary>BG2 offset accepted with the same NMI as the displayed OBJ buffer.</summary>
     public short DisplayedVerticalOffset { get; private set; }
     internal void LatchDisplay() => DisplayedVerticalOffset = VerticalOffset;
 
+    /// <summary>Resets room-local animation, delay, and displayed descent state, enabling the four statue tile programs only for the statue-unlocking room setup.</summary>
+    /// <param name="runtime">Live room owner supplying setup, events, enemies, level data, PLMs, and camera scroll states; an enabled statue room must already have its level and camera initialized.</param>
+    /// <remarks>
+    /// A prior unlock event or host unlock option starts at the fully descended offset, clears the access obstruction through its PLM, and enables vertical scrolling.
+    /// Otherwise the sequence starts raised and constrains scrolling until the authored release and descent finish. Disabled rooms retain no tile objects.
+    /// </remarks>
     public void Load(SuperMetroidRuntime runtime)
     {
         objects.Clear();
@@ -181,7 +193,8 @@ public sealed class TourianStatueSequence
         }
         runtime.Enemies.EarthquakeType = TourianStatueRomData.DescentEarthquakeType;
         runtime.Enemies.EarthquakeTimer |= TourianStatueRomData.DescentEarthquakeTimer;
-        runtime.RoomLayer3Fx.PublishStatueEarthquakeSound(runtime.System.RandomNumber);
+        runtime.RoomLayer3Fx.PublishStatueEarthquakeSound(
+            runtime.System.RandomNumber, runtime.System.MainGameLoopCarry);
         if (delay >= 0)
         {
             if (--delay < 0) runtime.Enemies.SpawnTourianDescentDust();
@@ -190,7 +203,9 @@ public sealed class TourianStatueSequence
         if (runtime.TimeIsFrozen) return;
         descent += TourianStatueRomData.DescentStep;
         runtime.Enemies.TourianEntranceStatueVerticalOffset = VerticalOffset;
-        if (descent == TourianStatueRomData.DescentDistance << 16)
+        // $88:DC90 compares the whole word against $FF10, which it first reaches
+        // three quarter-steps before a full 240 pixels.
+        if (VerticalOffset == -TourianStatueRomData.DescentDistance)
         {
             runtime.Plms.TrySpawnTourianAccess(runtime.LevelData!, clear: false);
             runtime.System.SetEvent(EventNumber.TourianUnlocked);

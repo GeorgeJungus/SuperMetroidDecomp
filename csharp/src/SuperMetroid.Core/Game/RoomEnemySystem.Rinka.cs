@@ -3,9 +3,13 @@ namespace SuperMetroid.Core.Game;
 /// <summary>Exact same-bank function words dispatched by Rinka main AI at $A2:B7C4.</summary>
 public enum RinkaEnemyFunction : ushort
 {
+    /// <summary>Function_Rinka_Fire, $A2:B7DF: decrements the initially 26-update timer through signed underflow, then samples Samus once to form signed 8.8 velocities at nominal $0120 speed; movement begins on the following AI update.</summary>
     AimDelay = 0xb7df,
+    /// <summary>Function_Rinka_Killed, $A2:B844: hidden Mother Brain variant waits for its timer's signed underflow (1, 0, $FFFF), restores ten health, and reinitializes at a reserved spawn point.</summary>
     DeathRespawnDelay = 0xb844,
+    /// <summary>Function_Rinka_WaitingToFire, $A2:B852: stationary initial state that recycles an actor outside the expanded camera flight rectangle; animation instruction $B9C7, not this function's timer, starts the aim delay.</summary>
     WatchForLeavingViewport = 0xb852,
+    /// <summary>Function_Rinka_Moving, $A2:B85B: adds the fixed signed 8.8 velocities to the actor's fractional room position each update, then recycles it outside the camera-relative -16..271 X / -16..239 Y window without re-aiming.</summary>
     Flying = 0xb85b,
 }
 
@@ -20,6 +24,7 @@ public sealed class RinkaEnemyState
 
     internal RinkaEnemyState(RoomEnemySlot slot) => _slot = slot;
 
+    /// <summary>Common variable A ($7E:0FA8 plus slot offset): same-bank $A2 routine word dispatched by main AI, changed by initialization, the fire instruction, aim completion, or the special death tail.</summary>
     public RinkaEnemyFunction Function
     {
         get => (RinkaEnemyFunction)_slot.VariableA;
@@ -59,6 +64,9 @@ public sealed class RinkaEnemyState
 }
 
 /// <summary>One literal (X, Y, extra-RAM selector) record from $A2:B75B.</summary>
+/// <param name="XPosition">Authored spawn-center X in whole room pixels, tested against the current layer-one camera when reserving a Mother Brain Rinka location.</param>
+/// <param name="YPosition">Authored spawn-center Y in whole room pixels, not an OAM or camera-relative coordinate.</param>
+/// <param name="Token">Native spawn-availability byte selector plus two: even $0002..$0016 for the eleven table locations, reserved until the owning actor leaves, dies, or is terminated.</param>
 public readonly record struct RinkaSpawnResource(
     ushort XPosition,
     ushort YPosition,
@@ -82,20 +90,25 @@ public sealed partial class RoomEnemySystem
     // Japan/USA cartridge words at $A2:B75B, including their unusual even resource tokens.
     // Mother Brain's three parameterized Rinka records compete for these locations and may
     // rewrite their immutable spawn snapshots when the original point is on another screen.
-    private static readonly RinkaSpawnResource[] RinkaSpawnResources =
+    // $A2:B75B: the eleven authored spawn points; each record's extra-RAM selector token is
+    // calculated from its position in the list.
+    private static readonly (ushort X, ushort Y)[] RinkaSpawnPoints =
     [
-        new(0x03e7, 0x0026, 0x0002),
-        new(0x03e7, 0x00a6, 0x0004),
-        new(0x0337, 0x0036, 0x0006),
-        new(0x0337, 0x00a6, 0x0008),
-        new(0x0277, 0x001c, 0x000a),
-        new(0x0277, 0x00b6, 0x000c),
-        new(0x01b7, 0x0036, 0x000e),
-        new(0x01b7, 0x00a6, 0x0010),
-        new(0x00f7, 0x001c, 0x0012),
-        new(0x00f7, 0x00b6, 0x0014),
-        new(0x0080, 0x00a8, 0x0016),
+        (0x03e7, 0x0026),
+        (0x03e7, 0x00a6),
+        (0x0337, 0x0036),
+        (0x0337, 0x00a6),
+        (0x0277, 0x001c),
+        (0x0277, 0x00b6),
+        (0x01b7, 0x0036),
+        (0x01b7, 0x00a6),
+        (0x00f7, 0x001c),
+        (0x00f7, 0x00b6),
+        (0x0080, 0x00a8),
     ];
+
+    private static RinkaSpawnResource RinkaSpawnResourceAt(int index) =>
+        new(RinkaSpawnPoints[index].X, RinkaSpawnPoints[index].Y, (ushort)(2 * (index + 1)));
 
     private readonly RinkaEnemyState?[] _rinkaStates =
         new RinkaEnemyState?[MaximumEnemyCount];
@@ -105,34 +118,16 @@ public sealed partial class RoomEnemySystem
     private ushort _rinkaTerminationFlag;
     private ushort _rinkaCameraX;
     private ushort _rinkaCameraY;
-
-    /// <summary>Typed state for every physical enemy slot currently owned by a Rinka.</summary>
-    public IReadOnlyList<RinkaEnemyState?> RinkaStates => _rinkaStates;
-
-    /// <summary>
-    /// Shared $7E:783C word (Rinka variable $1E) incremented by instruction $B9C7. Special
-    /// Rinkas decrement it when a visible actor dies or leaves the viewport.
-    /// </summary>
-    public ushort RinkaActiveCount => _rinkaActiveCount;
-
-    /// <summary>
-    /// Shared $7E:783A word (Rinka variable $1D). Mother Brain sets this during the room's
-    /// terminal transition; live, frozen, and off-screen special Rinkas all consume it.
-    /// </summary>
-    public ushort RinkaTerminationFlag
-    {
-        get => _rinkaTerminationFlag;
-        set => _rinkaTerminationFlag = value;
-    }
-
-    /// <summary>Occupancy bits corresponding one-for-one with the eleven ROM spawn triples.</summary>
-    public IReadOnlyList<bool> RinkaOccupiedSpawnResources => _rinkaOccupiedSpawnResources;
+    // Special Rinkas whose spawn choice awaits the door loader's camera; see
+    // CompleteLoaderTimeCameraReads. Ascending slot order, as Initialise_Enemies runs them.
+    private readonly List<int> _deferredRinkaSpawnSlots = new();
 
     /// <summary>Clears the two shared words and all per-slot/extra-RAM spawn ownership.</summary>
     private void ResetRinkaRoomState(ushort cameraX, ushort cameraY)
     {
         Array.Clear(_rinkaStates);
         Array.Clear(_rinkaOccupiedSpawnResources);
+        _deferredRinkaSpawnSlots.Clear();
         _rinkaActiveCount = 0;
         _rinkaTerminationFlag = 0;
         _rinkaCameraX = cameraX;
@@ -167,7 +162,13 @@ public sealed partial class RoomEnemySystem
         slot.Properties = slot.Properties.Without(resetMask);
         if (IsSpecialRinka(slot))
         {
-            ReserveSpecialRinkaSpawn(slot, state);
+            // $A2:B69B tests its spawn points against layer 1. A door's loader runs this
+            // while the door IRQ is still scrolling, so that choice waits for the camera
+            // of the update in which the loader reaches this slot.
+            if (_deferLoaderTimeCameraReads)
+                _deferredRinkaSpawnSlots.Add(slot.SlotIndex);
+            else
+                ReserveSpecialRinkaSpawn(slot, state);
             slot.Properties = slot.Properties.With(
                 EnemyProperties.ProcessInstructions |
                 EnemyProperties.ProcessOffScreen |
@@ -223,12 +224,39 @@ public sealed partial class RoomEnemySystem
         slot.Timer = 0;
     }
 
+    /// <summary>True while a door load still owes a special Rinka its spawn choice.</summary>
+    internal bool HasDeferredLoaderTimeCameraReads => _deferredRinkaSpawnSlots.Count != 0;
+
+    /// <summary>
+    /// Runs the camera-dependent part of each deferred initialization whose slot the door
+    /// loader has reached, against that update's layer-1 position.
+    /// </summary>
+    internal void CompleteLoaderTimeCameraReads(
+        Func<int, bool> loaderInitializedSlot,
+        ushort cameraX,
+        ushort cameraY)
+    {
+        ArgumentNullException.ThrowIfNull(loaderInitializedSlot);
+        while (_deferredRinkaSpawnSlots.Count != 0 && loaderInitializedSlot(_deferredRinkaSpawnSlots[0]))
+        {
+            int slotIndex = _deferredRinkaSpawnSlots[0];
+            _deferredRinkaSpawnSlots.RemoveAt(0);
+            RinkaEnemyState state = _rinkaStates[slotIndex] ?? throw new InvalidOperationException(
+                $"Deferred Rinka spawn slot {slotIndex} no longer holds a Rinka.");
+            SetRinkaCamera(cameraX, cameraY);
+            ReserveSpecialRinkaSpawn(_slots[slotIndex], state);
+        }
+    }
+
     /// <summary>Ports <c>Rinka_Main</c> and all four indirect functions.</summary>
     private void RunRinkaMain(
         RoomEnemySlot slot,
         RinkaEnemyState state,
         SamusState? samus)
     {
+        if (_deferredRinkaSpawnSlots.Count != 0)
+            throw new InvalidOperationException(
+                "A Rinka ran before the door loader chose every special Rinka's spawn point.");
         if (IsSpecialRinka(slot) && _rinkaTerminationFlag != 0)
         {
             DecrementVisibleSpecialRinkaCount(slot);
@@ -418,9 +446,9 @@ public sealed partial class RoomEnemySystem
             // off-camera or occupied, native code performs a second pass that ignores the
             // camera but still refuses to steal an occupied resource.
             int selectedIndex = -1;
-            for (int index = 0; index < RinkaSpawnResources.Length; index++)
+            for (int index = 0; index < RinkaSpawnPoints.Length; index++)
             {
-                RinkaSpawnResource candidate = RinkaSpawnResources[index];
+                RinkaSpawnResource candidate = RinkaSpawnResourceAt(index);
                 if (!RinkaSpawnIsOutsideCamera(candidate.XPosition, candidate.YPosition) &&
                     !_rinkaOccupiedSpawnResources[index])
                 {
@@ -430,7 +458,7 @@ public sealed partial class RoomEnemySystem
             }
             if (selectedIndex < 0)
             {
-                for (int index = 0; index < RinkaSpawnResources.Length; index++)
+                for (int index = 0; index < RinkaSpawnPoints.Length; index++)
                 {
                     if (!_rinkaOccupiedSpawnResources[index])
                     {
@@ -446,7 +474,7 @@ public sealed partial class RoomEnemySystem
                 return;
 
             mappedIndex = selectedIndex;
-            RinkaSpawnResource selected = RinkaSpawnResources[selectedIndex];
+            RinkaSpawnResource selected = RinkaSpawnResourceAt(selectedIndex);
             RoomEnemyPopulationRecord rewrittenPopulation = slot.Spawn.Population with
             {
                 XPosition = selected.XPosition,
@@ -458,14 +486,14 @@ public sealed partial class RoomEnemySystem
         }
 
         _rinkaOccupiedSpawnResources[mappedIndex] = true;
-        state.SpawnResourceToken = RinkaSpawnResources[mappedIndex].Token;
+        state.SpawnResourceToken = RinkaSpawnResourceAt(mappedIndex).Token;
     }
 
     private static int FindRinkaSpawnResource(ushort xPosition, ushort yPosition)
     {
-        for (int index = 0; index < RinkaSpawnResources.Length; index++)
+        for (int index = 0; index < RinkaSpawnPoints.Length; index++)
         {
-            RinkaSpawnResource resource = RinkaSpawnResources[index];
+            RinkaSpawnResource resource = RinkaSpawnResourceAt(index);
             if (resource.XPosition == xPosition && resource.YPosition == yPosition)
                 return index;
         }
@@ -480,9 +508,9 @@ public sealed partial class RoomEnemySystem
         if (state.SpawnResourceToken == 0)
             return;
 
-        for (int index = 0; index < RinkaSpawnResources.Length; index++)
+        for (int index = 0; index < RinkaSpawnPoints.Length; index++)
         {
-            if (RinkaSpawnResources[index].Token == state.SpawnResourceToken)
+            if (RinkaSpawnResourceAt(index).Token == state.SpawnResourceToken)
             {
                 _rinkaOccupiedSpawnResources[index] = false;
                 break;

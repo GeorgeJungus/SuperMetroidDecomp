@@ -1,13 +1,8 @@
 namespace SuperMetroid.Core.Rooms;
 
-/// <summary>One resident door header and the secondary list used while entering its room.</summary>
-internal readonly record struct ResidentDoorClosingDefinition(
-    ushort Header,
-    ushort ClosingInstructionList);
-
 /// <summary>
 /// Fixed secondary-list metadata selected by <c>$82:E8EB Spawn_Door_Closing_PLM</c>
-/// for resident grey/coloured doors and the Mother Brain escape gate.
+/// for resident grey/coloured/eye doors and the Mother Brain escape gate.
 /// </summary>
 /// <remarks>
 /// These dispatcher identities select bounded compiled timer, sound, draw and branch
@@ -15,8 +10,6 @@ internal readonly record struct ResidentDoorClosingDefinition(
 /// </remarks>
 public static class ResidentDoorClosingDefinitions
 {
-    /// <summary>Number of retail resident door/gate headers with a secondary closing list.</summary>
-    public const int Count = 18;
 
     /// <summary>$84:BA4C, Bomb Torizo's Bomb-gated right-facing closing program.</summary>
     internal const ushort BombTorizoGreyDoor = 0xba4c;
@@ -69,35 +62,9 @@ public static class ResidentDoorClosingDefinitions
     /// <summary>$84:C427, red door facing down closing program.</summary>
     internal const ushort RedFacingDown = 0xc427;
 
-    /// <summary>Enumerates the eighteen supported identities in original header order without cached records.</summary>
-    internal static IEnumerable<ResidentDoorClosingDefinition> All
-    {
-        get
-        {
-            yield return new(RoomPlmHeaders.BombTorizoGreyDoor, Resolve(RoomPlmHeaders.BombTorizoGreyDoor));
-            yield return new(RoomPlmHeaders.GreyDoorFacingLeft, Resolve(RoomPlmHeaders.GreyDoorFacingLeft));
-            yield return new(RoomPlmHeaders.GreyDoorFacingRight, Resolve(RoomPlmHeaders.GreyDoorFacingRight));
-            yield return new(RoomPlmHeaders.GreyDoorFacingUp, Resolve(RoomPlmHeaders.GreyDoorFacingUp));
-            yield return new(RoomPlmHeaders.GreyDoorFacingDown, Resolve(RoomPlmHeaders.GreyDoorFacingDown));
-            yield return new(RoomPlmHeaders.YellowDoorFacingLeft, Resolve(RoomPlmHeaders.YellowDoorFacingLeft));
-            yield return new(RoomPlmHeaders.YellowDoorFacingRight, Resolve(RoomPlmHeaders.YellowDoorFacingRight));
-            yield return new(RoomPlmHeaders.YellowDoorFacingUp, Resolve(RoomPlmHeaders.YellowDoorFacingUp));
-            yield return new(RoomPlmHeaders.YellowDoorFacingDown, Resolve(RoomPlmHeaders.YellowDoorFacingDown));
-            yield return new(RoomPlmHeaders.GreenDoorFacingLeft, Resolve(RoomPlmHeaders.GreenDoorFacingLeft));
-            yield return new(RoomPlmHeaders.GreenDoorFacingRight, Resolve(RoomPlmHeaders.GreenDoorFacingRight));
-            yield return new(RoomPlmHeaders.GreenDoorFacingUp, Resolve(RoomPlmHeaders.GreenDoorFacingUp));
-            yield return new(RoomPlmHeaders.GreenDoorFacingDown, Resolve(RoomPlmHeaders.GreenDoorFacingDown));
-            yield return new(RoomPlmHeaders.RedDoorFacingLeft, Resolve(RoomPlmHeaders.RedDoorFacingLeft));
-            yield return new(RoomPlmHeaders.RedDoorFacingRight, Resolve(RoomPlmHeaders.RedDoorFacingRight));
-            yield return new(RoomPlmHeaders.RedDoorFacingUp, Resolve(RoomPlmHeaders.RedDoorFacingUp));
-            yield return new(RoomPlmHeaders.RedDoorFacingDown, Resolve(RoomPlmHeaders.RedDoorFacingDown));
-            yield return new(RoomPlmHeaders.MotherBrainEscapeRoomGate, Resolve(RoomPlmHeaders.MotherBrainEscapeRoomGate));
-        }
-    }
-
     /// <summary>
     /// Semantic header cases select the original bank-84 header+4 word consumed
-    /// by bank-82 E91C. Only these eighteen resident grey/coloured/gate identities
+    /// by bank-82 E91C. Only these twenty resident grey/coloured/eye-door/gate identities
     /// are supported; all other ushort values throw, including blue collision PLMs.
     /// </summary>
     internal static ushort Resolve(ushort header) => header switch
@@ -120,6 +87,10 @@ public static class ResidentDoorClosingDefinitions
         RoomPlmHeaders.RedDoorFacingUp => RedFacingUp,
         RoomPlmHeaders.RedDoorFacingDown => RedFacingDown,
         RoomPlmHeaders.MotherBrainEscapeRoomGate => RoomPlmInstructionLists.MotherBrainEscapeRoomGateClosing,
+        // $84:DB4C/DB5A carry $84:AAE3 as their secondary list: $82:E91C deletes a resident
+        // eye door on entry instead of animating a closing cap.
+        RoomPlmHeaders.EyeDoorFacingRight => RoomPlmInstructionLists.Delete,
+        RoomPlmHeaders.EyeDoorFacingLeft => RoomPlmInstructionLists.Delete,
         _ => throw new InvalidDataException(
             $"Resident door header $84:{header:X4} has no compiled closing definition."),
     };

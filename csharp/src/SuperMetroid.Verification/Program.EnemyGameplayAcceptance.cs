@@ -16,15 +16,15 @@ internal static partial class Program
     /// </summary>
     private static void VerifyEnemyGameplayAcceptance()
     {
-        var source = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        VerifyCompiledEnemyDefinitions();
-        VerifyCompiledEnemyRoomLists();
-        VerifyEnemyVulnerabilityDefinitions(source);
-        VerifyEnemyDropChanceDefinitions(source);
-        VerifyEnemyDefinitionReferenceClosure();
-        VerifyEnemyVulnerabilityDispatch(source);
-        VerifyEnemyPopulationPresentationIsolation(source);
-        VerifyEnemyDrops();
+        var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        Suite(nameof(VerifyCompiledEnemyDefinitions), () => VerifyCompiledEnemyDefinitions());
+        Suite(nameof(VerifyCompiledEnemyRoomLists), () => VerifyCompiledEnemyRoomLists());
+        Suite(nameof(VerifyEnemyVulnerabilityDefinitions), () => VerifyEnemyVulnerabilityDefinitions(source));
+        Suite(nameof(VerifyEnemyDropChanceDefinitions), () => VerifyEnemyDropChanceDefinitions(source));
+        Suite(nameof(VerifyEnemyDefinitionReferenceClosure), () => VerifyEnemyDefinitionReferenceClosure());
+        Suite(nameof(VerifyEnemyVulnerabilityDispatch), () => VerifyEnemyVulnerabilityDispatch(source));
+        Suite(nameof(VerifyEnemyPopulationPresentationIsolation), () => VerifyEnemyPopulationPresentationIsolation(source));
+        Suite(nameof(VerifyEnemyDrops), () => VerifyEnemyDrops());
         Console.WriteLine("Enemy gameplay acceptance: complete stock definitions, reference closure, " +
             "vulnerability selection, linked population initialization and editable-art isolation pass.");
     }
@@ -42,15 +42,13 @@ internal static partial class Program
                 _ = EnemyVulnerabilityDefinitions.Read(vulnerability, field);
             if (definition.ItemDropChancesPointer != 0)
                 EnemyDropChanceDefinitions.Copy(definition.ItemDropChancesPointer, drop);
-            if (definition.NamePointer != 0)
-                _ = RoomEnemySpawnNameDefinitions.Get(definition.NamePointer);
         }
-        Console.WriteLine("Enemy reference closure: all 153 headers resolve compiled vulnerabilities, drops and spawn names.");
+        Console.WriteLine("Enemy reference closure: all 153 headers resolve compiled vulnerabilities and drops.");
     }
 
     private static void VerifyEnemyPopulationPresentationIsolation(CartridgeImportAddressSpace source)
     {
-        using var temporary = new MapCatalogTestDirectory();
+        using var temporary = new TestTempDirectory("map-catalog");
         string stockPath = Path.Combine(temporary.Root, "stock");
         string overridePath = Path.Combine(temporary.Root, "overrides");
         EnemyTileArtworkFiles.Extract(source, stockPath, SupportedCartridge.Sha256);

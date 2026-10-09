@@ -5,14 +5,14 @@ internal static partial class Program
 {
     private static void VerifyGrappleEnemyDeath()
     {
-        VerifyGrappleDeathCleanupOrdinaryPoses();
+        Suite(nameof(VerifyGrappleDeathCleanupOrdinaryPoses), () => VerifyGrappleDeathCleanupOrdinaryPoses());
         var samus = CreateDropTestSamus();
         samus.Health = 50;
         samus.XPosition = 220;
         samus.YPosition = 180;
         var fixture = CreateEnemyDropFixture(samus, [1]);
-        fixture.System.TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles();
-        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        fixture.System.TileArtwork = RepositoryInstallation.EnemyTiles;
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         foreach (int bank in new[] { 0x860000, 0x8d0000 })
         {
             var data = new byte[0x8000];
@@ -73,7 +73,7 @@ internal static partial class Program
 
     private static void VerifyGrappleDeathCleanupOrdinaryPoses()
     {
-        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         foreach (byte pose in new[] { SamusPoseIds.StandingAimDiagonalDownRightPose,
             SamusPoseIds.NormalJumpForwardRightPose, SamusPoseIds.FacingRightNormalPose })
         {
@@ -86,7 +86,7 @@ internal static partial class Program
             samus.XPosition = 220;
             samus.YPosition = 100;
             var fixture = CreateEnemyDropFixture(samus, [1]);
-        fixture.System.TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles();
+        fixture.System.TileArtwork = RepositoryInstallation.EnemyTiles;
             var enemy = fixture.System.Slots[0];
             enemy.EnemyDefinitionPointer = 0x9000;
             enemy.Definition = default(RoomEnemyDefinition) with
@@ -103,7 +103,7 @@ internal static partial class Program
             AssertEqual(GrapplePhase.Dropped, samus.Grapple.Phase, "enemy death queues drop while ordinary pose remains active");
             var movementRoom = CreateRoom(32, 32, new ushort[32 * 32], new byte[32 * 32]);
             var result = SamusGrappleMovement.Step(retail, movementRoom, samus, 0, 0);
-            AssertTrue(result.Dropped, $"reported ordinary pose {pose:X2} completes grapple cleanup");
+            AssertEqual(GrapplePhase.Inactive, result.Phase, $"reported ordinary pose {pose:X2} completes grapple cleanup");
             AssertEqual(GrapplePhase.Inactive, samus.Grapple.Phase, "cleanup releases grapple ownership");
             AssertEqual(pose == SamusPoseIds.StandingAimDiagonalDownRightPose ? pose : SamusPoseIds.FacingRightNormalPose,
                 samus.Pose, "native dropped table selects aim or standing body");

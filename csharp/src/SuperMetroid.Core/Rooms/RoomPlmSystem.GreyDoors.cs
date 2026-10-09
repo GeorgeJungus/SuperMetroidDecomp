@@ -10,44 +10,6 @@ public sealed partial class RoomPlmSystem
     private AreaId _greyDoorArea;
     private Func<bool>? _isTourianStatueFinished;
 
-    /// <summary>Debugger-stable views of every resident grey-door PLM.</summary>
-    public IReadOnlyList<GreyDoorPlmSnapshot> GreyDoors => _slots
-        .Where(slot => slot.Active && slot.GreyDoor is not null)
-        .Select(slot => new GreyDoorPlmSnapshot(
-            slot.HeaderPointer,
-            slot.BlockIndex,
-            slot.RoomArgument,
-            slot.GreyDoor!.Orientation,
-            slot.GreyDoor.Condition,
-            slot.GreyDoor.Phase,
-            slot.GreyDoor.InitialList,
-            slot.GreyDoor.FlashList,
-            slot.GreyDoor.OpeningList))
-        .ToArray();
-
-    /// <summary>Publishes the native projectile word to a resident grey-door actor.</summary>
-    private bool TryNotifyGreyDoorHit(int blockIndex, SamusProjectileTypeWord projectileType)
-    {
-        foreach (PlmSlot slot in _slots)
-        {
-            if (!slot.Active || slot.BlockIndex != blockIndex || slot.GreyDoor is null)
-                continue;
-
-            // Once the one-hit instruction selects the opening stream, native clears the
-            // shot pre-instruction. Further impacts cannot restart or duplicate the sound.
-            if (slot.GreyDoor.Phase is
-                GreyDoorPhase.Opening or
-                GreyDoorPhase.ConvertToBlue or
-                GreyDoorPhase.Closing)
-                return false;
-
-            slot.GreyDoor.PendingProjectileType = projectileType;
-            slot.GreyDoor.HasPendingHit = true;
-            return true;
-        }
-        return false;
-    }
-
     private bool TryStepGreyDoor(
         ISnesAddressSpace bus,
         RoomLevelData level,
@@ -131,6 +93,7 @@ public sealed partial class RoomPlmSystem
                     _soundRequests.Add(CreateSoundRequest(SoundEffectLibrary2Sounds.DoorOpening, MaximumQueued: 6));
                 door.HasPendingHit = false;
                 door.PendingProjectileType = default;
+                slot.LoopTimer = 0;
                 return true;
             }
 
@@ -217,7 +180,7 @@ public sealed partial class RoomPlmSystem
     }
 
     /// <summary>Runs Setup_GreyDoor on a slot allocated in native record order.</summary>
-    private void SetupGreyDoorSlot(
+    private static void SetupGreyDoorSlot(
         ISnesAddressSpace bus,
         RoomLevelData level,
         Bank80SystemState system,
@@ -289,36 +252,36 @@ public sealed partial class RoomPlmSystem
 /// <summary>The seven entries in <c>$84:BE4B</c>'s grey-door condition table.</summary>
 public enum GreyDoorCondition : byte
 {
+    /// <summary>Condition-table index 0: the current area's major-boss bit must be set.</summary>
     AreaBossDefeated,
+    /// <summary>Condition-table index 1: the current area's miniboss bit must be set.</summary>
     AreaMiniBossDefeated,
+    /// <summary>Condition-table index 2: the current area's Torizo boss bit must be set.</summary>
     AreaTorizoDefeated,
+    /// <summary>Condition-table index 3: room enemy deaths must reach the configured quota; satisfying it also sets the Zebes-awake event.</summary>
     EnemyDeathQuota,
+    /// <summary>Condition-table index 4: this door remains locked regardless of shots or progression.</summary>
     Never,
+    /// <summary>Condition-table index 5: the live Tourian statue owner must report its sequence finished.</summary>
     TourianStatueFinished,
+    /// <summary>Condition-table index 6: the persistent critters-escaped event must be set.</summary>
     CrittersEscaped,
 }
 
 /// <summary>Debugger-visible phase of one resident grey-door PLM.</summary>
 public enum GreyDoorPhase : byte
 {
+    /// <summary>The closed grey cap polls its condition and consumes rejected hits; the hit present on the unlock pass is also cleared.</summary>
     Locked,
+    /// <summary>The condition has unlocked the door and its flash list repeats until a later projectile trigger starts opening.</summary>
     Flashing,
+    /// <summary>A post-unlock hit has recorded the persistent door bit and handed opening sound, timed draws, and deletion to the shared interpreter.</summary>
     Opening,
+    /// <summary>Room setup found the door already opened and will install the closed blue cap and BTS, then release the resident slot.</summary>
     ConvertToBlue,
+    /// <summary>The room-entry closing list runs in the shared interpreter before returning this resident actor to its locked initial list.</summary>
     Closing,
 }
-
-/// <summary>Stable debugger view over a resident grey-door PLM slot.</summary>
-public readonly record struct GreyDoorPlmSnapshot(
-    ushort Header,
-    int BlockIndex,
-    ushort RoomArgument,
-    ColoredDoorOrientation Orientation,
-    GreyDoorCondition Condition,
-    GreyDoorPhase Phase,
-    ushort InitialList,
-    ushort FlashList,
-    ushort OpeningList);
 
 internal sealed class GreyDoorPlmState(
     ColoredDoorOrientation orientation,

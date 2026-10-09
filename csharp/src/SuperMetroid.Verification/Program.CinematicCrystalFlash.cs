@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private static void VerifyCinematicCrystalFlash(string nativeTracePath)
     {
-        VerifyNativeCinematicFlashOwnership(nativeTracePath);
+        Suite(nameof(VerifyNativeCinematicFlashOwnership), () => VerifyNativeCinematicFlashOwnership(nativeTracePath));
 
         // Mother Brain command `$18` preserves the Flash pointer but replaces frame-handler
         // beta with a no-op. The movement owner must therefore remain visible without being
@@ -54,8 +54,12 @@ internal static partial class Program
                 motherSamus,
                 enemyFrameCounter: frame,
                 mainEnemyExecutionCounter: frame);
+            // `$90:F117` command one clears the input lock as the beam installs LetSamusFall.
+            bool unlockedSamus = !motherSamus.InputLocked &&
+                step.PhaseBefore != MotherBrainRainbowBeamAttackPhase.LetSamusFall &&
+                step.PhaseAfter == MotherBrainRainbowBeamAttackPhase.LetSamusFall;
             motherRuntime.StepFrame(0);
-            if (!step.UnlockedSamus)
+            if (!unlockedSamus)
                 continue;
 
             motherUnlocked = true;
@@ -155,13 +159,10 @@ internal static partial class Program
         foreach (int movementCalls in new[] { 0, 5, 12 })
         {
             (_, _, SamusState ceresSamus) = CreateCinematicFlashRuntime(movementCalls);
-            ceresSamus.CeresRidleyEjection.Request();
-            AssertTrue(ceresSamus.CeresRidleyEjection.IsPending,
-                "Ceres request remains delayed until the next frame boundary");
             AssertTrue(ceresSamus.CrystalFlash.Phase != CrystalFlashPhase.Inactive,
-                "request frame still owns Flash movement");
+                "Flash owns movement before the room-main request");
 
-            ceresSamus.CeresRidleyEjection.BeginFrame(ceresSamus);
+            ceresSamus.CeresRidleyEjection.Request(ceresSamus);
             AssertEqual(CrystalFlashPhase.Inactive, ceresSamus.CrystalFlash.Phase,
                 $"Ceres ejection replaces Flash movement after {movementCalls} calls");
             AssertEqual(SamusSpecialPaletteType.CrystalFlash,
@@ -174,8 +175,7 @@ internal static partial class Program
         (_, _, SamusState noFlash) = CreateCinematicFlashRuntime(
             movementCalls: 0,
             admitFlash: false);
-        noFlash.CeresRidleyEjection.Request();
-        noFlash.CeresRidleyEjection.BeginFrame(noFlash);
+        noFlash.CeresRidleyEjection.Request(noFlash);
         AssertEqual(SamusSpecialPaletteType.None, noFlash.CrystalFlash.SpecialPaletteKind,
             "adjacent no-Flash Ceres route invents no retained palette");
         AssertTrue(!noFlash.CrystalFlashPoseInputLocked,
@@ -245,7 +245,7 @@ internal static partial class Program
     private static (SuperMetroidAddressSpace Bus, SuperMetroidRuntime Runtime, SamusState Samus)
         CreateCinematicFlashRuntime(int movementCalls, bool admitFlash = true)
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();

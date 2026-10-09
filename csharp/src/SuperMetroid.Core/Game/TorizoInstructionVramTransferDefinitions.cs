@@ -11,7 +11,6 @@ internal readonly record struct TorizoInstructionVramTransferDefinition(
 /// </summary>
 internal static class TorizoInstructionVramTransferDefinitions
 {
-    internal const byte Bank = 0xaa;
 
     private static readonly TorizoInstructionVramTransferDefinition[] Entries =
     [
@@ -68,8 +67,6 @@ internal static class TorizoInstructionVramTransferDefinitions
         new(0xd1bf, 0x0040, 0xaab2f9, 0x7d80),
         new(0xd1cc, 0x0040, 0xaab339, 0x7d80),
     ];
-
-    internal static ReadOnlySpan<TorizoInstructionVramTransferDefinition> All => Entries;
 
     internal static bool TryGet(ushort instruction,
         out TorizoInstructionVramTransferDefinition transfer)

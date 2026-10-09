@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -14,8 +13,7 @@ namespace SuperMetroid.ResourceAudit;
 /// </summary>
 internal static class EnemyVisualProgramAudit
 {
-    private const BindingFlags Flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-    internal sealed record ProgramRow(string Owner, int? Bank, string Shape, int Operands, int MechanicsWords);
+    internal sealed record ProgramRow(int Operands);
 
     internal static int Run(string root, string output)
     {
@@ -31,40 +29,40 @@ internal static class EnemyVisualProgramAudit
         foreach (string owner in owners.Order(StringComparer.Ordinal))
         {
             ClassDeclarationSyntax[] parts = declarations.Where(type => type.Identifier.ValueText == owner).ToArray();
-            Type? type = typeof(RoomEnemySystem).Assembly.GetType("SuperMetroid.Core.Game." + owner);
+            ClassDeclarationSyntax[] adapterParts = declarations.Where(type => type.Identifier.ValueText == owner + "Tooling").ToArray();
+            Type? type = ConsumerAudit.ProgramOwnerType("SuperMetroid.Core.Game." + owner);
             if (type is null || parts.Length == 0)
             {
                 report.Gap(ResourceDomains.CompiledSelector, owner, "source inventory", "Program has no matched compiled/source owner.");
                 continue;
             }
             string source = parts[0].SyntaxTree.FilePath;
-            int? bank = ResolveBank(type, parts, compilation);
+            var catalog = InstructionProgramCatalog.Of(type);
+            int? bank = ResolveBank(type, catalog, [.. parts, .. adapterParts], compilation);
             var addresses = new HashSet<ushort>();
             string shape = "unrecognized";
-            int? count = PresentationCount(type);
-            MethodInfo? at = type.GetMethod("PresentationWordAddress", Flags, [typeof(int)]);
-            if (count is not null && at is not null)
+            if (catalog.PresentationOperands is { } indexed)
             {
                 shape = "indexed";
-                for (int i = 0; i < count.Value; i++) addresses.Add((ushort)at.Invoke(null, [i])!);
+                addresses.UnionWith(indexed);
             }
-            else if (type.GetField("PresentationWord", Flags) is { IsLiteral: true } single)
+            else if (catalog.SinglePresentationOperand is { } single)
             {
                 shape = "single";
-                addresses.Add(Convert.ToUInt16(single.GetRawConstantValue()));
+                addresses.Add(single);
             }
             else if (type == typeof(DeadTourianCorpseInstructionProgramDefinitions))
             {
                 shape = "corpse-programs";
                 for (int i = 0; i < DeadTourianCorpseInstructionProgramDefinitions.ProgramCount; i++)
-                    addresses.Add(DeadTourianCorpseInstructionProgramDefinitions.PresentationWordAddress(i));
+                    addresses.Add(DeadTourianCorpseInstructionProgramDefinitionsTooling.PresentationWordAddress(i));
             }
             else if (type == typeof(SkreeMetareeInstructionProgramDefinitions))
             {
                 shape = "two-families";
                 foreach (bool metaree in new[] { false, true })
-                for (int i = 0; i < SkreeMetareeInstructionProgramDefinitions.PresentationWordCount(metaree); i++)
-                    addresses.Add(SkreeMetareeInstructionProgramDefinitions.PresentationWordAddress(metaree, i));
+                for (int i = 0; i < SkreeMetareeInstructionProgramDefinitionsTooling.PresentationWordCount(metaree); i++)
+                    addresses.Add(SkreeMetareeInstructionProgramDefinitionsTooling.PresentationWordAddress(metaree, i));
             }
             else if (type == typeof(CeresBabyInstructionProgramDefinitions))
             {
@@ -83,7 +81,7 @@ internal static class EnemyVisualProgramAudit
             else if (EnemyVisualProgramSpecializations.IsReviewedControlOnly(type, root))
                 shape = "control-only";
 
-            Dictionary<ushort, ushort> words = ReadWords(type);
+            Dictionary<ushort, ushort> words = ReadWords(type, catalog);
             // A compiled duration followed by a hole (including at the catalog end)
             // independently exposes interleaved operands, including missing declarations.
             addresses.UnionWith(InterleavedOperands(words));
@@ -97,7 +95,7 @@ internal static class EnemyVisualProgramAudit
             else
                 foreach (ushort operand in addresses.Order())
                     Require(type, (byte)bank.Value, operand, source, exports, report);
-            rows.Add(new(owner, bank, shape, addresses.Count, words.Count));
+            rows.Add(new(addresses.Count));
         }
         EnemyVisualTypedProgramAudit.Inspect(root, compilation, exports, report, rows);
         report.Sort();
@@ -108,13 +106,6 @@ internal static class EnemyVisualProgramAudit
         foreach (AuditFinding finding in report.Findings.DistinctBy(item => (item.Owner, item.Resource, item.Message)))
             Console.WriteLine($"{finding.Code} {finding.Owner} {finding.Resource}: {finding.Message}");
         return report.Findings.Count == 0 ? 0 : 1;
-    }
-
-    internal static int? PresentationCount(Type type)
-    {
-        if (type.GetProperty("PresentationWordCount", Flags)?.GetValue(null) is int count) return count;
-        return type.GetField("PresentationWordCount", Flags) is { IsLiteral: true } field
-            ? (int)field.GetRawConstantValue()! : null;
     }
 
     internal static IEnumerable<ushort> InterleavedOperands(Dictionary<ushort, ushort> words) =>
@@ -144,43 +135,40 @@ internal static class EnemyVisualProgramAudit
         return owners;
     }
 
-    private static Dictionary<ushort, ushort> ReadWords(Type type)
+    private static Dictionary<ushort, ushort> ReadWords(Type type, InstructionProgramCatalog catalog)
     {
         var result = new Dictionary<ushort, ushort>();
         if (type == typeof(MotherBrainBodyInstructionProgramDefinitions))
-            return MotherBrainBodyInstructionProgramDefinitions.AllWords.ToDictionary(word => word.Address, word => word.Word);
+            return MotherBrainBodyInstructionProgramDefinitionsTooling.AllWords.ToDictionary(word => word.Address, word => word.Word);
         if (type == typeof(SkreeMetareeInstructionProgramDefinitions))
         {
             foreach (bool metaree in new[] { false, true })
-            for (int i = 0; i < SkreeMetareeInstructionProgramDefinitions.MechanicsWordCount(metaree); i++)
+            for (int i = 0; i < SkreeMetareeInstructionProgramDefinitionsTooling.MechanicsWordCount(metaree); i++)
             {
                 var word = SkreeMetareeInstructionProgramDefinitions.MechanicsWord(metaree, i);
                 result.Add(word.Address, word.Value);
             }
             return result;
         }
-        PropertyInfo? count = type.GetProperty("MechanicsWordCount", Flags) ?? type.GetProperty("NativeWordCount", Flags);
-        MethodInfo? at = type.GetMethod("MechanicsWord", Flags, [typeof(int)]) ?? type.GetMethod("NativeWord", Flags, [typeof(int)]);
-        object? countValue = count?.GetValue(null) ?? type.GetField("MechanicsWordCount", Flags)?.GetRawConstantValue();
-        if (countValue is null || at is null) return result;
-        for (int i = 0; i < (int)countValue; i++)
+        if (type == typeof(MotherBrainHandBeamInstructionProgramDefinitions))
         {
-            object word = at.Invoke(null, [i])!;
-            Type wordType = word.GetType();
-            result.Add(Convert.ToUInt16(wordType.GetProperty("Address")!.GetValue(word)),
-                Convert.ToUInt16(wordType.GetProperty("Value")!.GetValue(word)));
+            for (int i = 0; i < MotherBrainHandBeamInstructionProgramDefinitionsTooling.NativeWordCount; i++)
+            {
+                var word = MotherBrainHandBeamInstructionProgramDefinitionsTooling.NativeWord(i);
+                result.Add(word.Address, word.Value);
+            }
+            return result;
         }
+        foreach (var word in catalog.MechanicsWords ?? [])
+            result.Add(word.Address, word.Value);
         return result;
     }
 
-    private static int? ResolveBank(Type type, ClassDeclarationSyntax[] parts, CSharpCompilation compilation)
+    private static int? ResolveBank(Type type, InstructionProgramCatalog catalog, ClassDeclarationSyntax[] parts, CSharpCompilation compilation)
     {
         if (EnemyVisualProgramSpecializations.IsMotherBrain(type)) return MotherBrainVisualDefinitions.Bank;
-        if (type.GetField("Bank", Flags) is { IsLiteral: true } field)
-        {
-            int value = Convert.ToInt32(field.GetRawConstantValue());
-            return value <= byte.MaxValue ? value : value >> 16;
-        }
+        if (catalog.DeclaredBank is { } declared)
+            return declared <= byte.MaxValue ? declared : declared >> 16;
         var banks = new HashSet<int>();
         foreach (var part in parts)
         {
@@ -217,8 +205,8 @@ internal static class EnemyVisualProgramAudit
             pointer = DeadTourianCorpseVisualDefinitions.FrameAt(operand);
         else if (type == typeof(SkreeMetareeInstructionProgramDefinitions))
             pointer = EnemySpritemapDefinitions.SkreeMetareeFrameAt(
-                Enumerable.Range(0, SkreeMetareeInstructionProgramDefinitions.PresentationWordCount(true))
-                    .Any(i => SkreeMetareeInstructionProgramDefinitions.PresentationWordAddress(true, i) == operand), operand);
+                Enumerable.Range(0, SkreeMetareeInstructionProgramDefinitionsTooling.PresentationWordCount(true))
+                    .Any(i => SkreeMetareeInstructionProgramDefinitionsTooling.PresentationWordAddress(true, i) == operand), operand);
         else if (!CompiledEnemyVisualSelectors.TryGet(bank, operand, out pointer))
         {
             RequireResolvedOperand(bank, operand, null, owner, source, exports, report);
@@ -241,8 +229,7 @@ internal static class EnemyVisualProgramAudit
             report.Findings.Add(new(AuditReport.Missing, ResourceDomains.CompiledSelector, owner, key, source,
                 "Instruction visual operand has no compiled selector or specialized resolver."));
         }
-        report.Consumers.Add(new(ResourceDomains.CompiledSelector, owner, source, key,
-            pointer is ushort target ? ResourceIndex.Address(bank == ResourceBanks.EnemyProjectilePrograms
+        report.Consumers.Add(new(owner, source,             pointer is ushort target ? ResourceIndex.Address(bank == ResourceBanks.EnemyProjectilePrograms
                 ? ResourceBanks.ProjectileOamAndPaletteFx : bank, target) : "installed operand binding or missing selector"));
     }
 }

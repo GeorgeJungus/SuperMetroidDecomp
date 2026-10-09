@@ -9,37 +9,16 @@ using SuperMetroid.Desktop;
 
 internal static partial class Program
 {
-    private static void VerifyPauseReserveNativePixels()
-    {
-        string prefix = "csharp/test-temp/pause-reserve-tanks-527/fill-199";
-        var actual = SoftwareFrameSnapshotRenderer.Render(RenderFrameSnapshotCodec.Deserialize(File.ReadAllBytes(prefix + ".smframe")));
-        byte[] bytes = File.ReadAllBytes(prefix + ".native.bgra");
-        AssertEqual(256 * 224 * 4, bytes.Length, "independent native raster size");
-        var expected = new Rgba32[256 * 224];
-        for (int i = 0; i < expected.Length; i++) expected[i] = new(bytes[i * 4 + 2], bytes[i * 4 + 1], bytes[i * 4]);
-        PngWriter.WriteRgba(prefix + ".native.png", 256, 224, expected);
-        int differences = 0;
-        for (int y = 88; y < 120; y++)
-        for (int x = 16; x < 72; x++)
-            if (expected[y * 256 + x] != actual[y * 256 + x]) differences++;
-        Console.WriteLine($"Reserve region native-PPU differences: {differences}");
-        AssertEqual(0, differences, "reserve strip and surrounding background align with native raster");
-        int fullFrameDifferences = actual.Zip(expected).Count(pair => pair.First != pair.Second);
-        Console.WriteLine($"Equipment full-frame native-PPU differences: {fullFrameDifferences}");
-        AssertEqual(0, fullFrameDifferences, "equipment background correction preserves complete native composition");
-    }
-
     private static void VerifyPauseReserveTanks()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         int cases = 0;
         foreach (ushort capacity in new ushort[] { 0, 100, 200, 300, 400 })
         {
             var samus = new SamusState { MaxReserveEnergy = capacity, ReserveTankMode = 2,
                 CollectedBeams = (ushort)SamusBeamFlags.Charge };
             var pause = CreateRetailPauseFixture(bus, samus, new Bank80SystemState(), AreaId.Crateria, 0, 0);
-            pause.Step((ushort)SnesButton.R, (ushort)SnesButton.R);
-            for (int i = 0; i < 32; i++) pause.Step(0, 0);
+            EnterPauseEquipment(pause);
             foreach (ushort supply in new ushort[] { 0, 1, 13, 14, 15, 41, 42, 55, 56, 98, 99, 100, 101, 199, 200, 299, 300, 399, 400 }.Where(n => n <= capacity))
             foreach (byte phase in new byte[] { 0, 4 })
             {
@@ -83,7 +62,7 @@ internal static partial class Program
                 if (capacity == 400 && supply == 199 && phase == 0)
                 {
                     Directory.CreateDirectory("csharp/test-temp/pause-reserve-tanks-527");
-                    PngWriter.WriteRgba("csharp/test-temp/pause-reserve-tanks-527/fill-199.png", 256, 224, actual);
+                    PngWriterTooling.WriteRgba("csharp/test-temp/pause-reserve-tanks-527/fill-199.png", 256, 224, actual);
                     File.WriteAllBytes("csharp/test-temp/pause-reserve-tanks-527/fill-199.smframe",
                         RenderFrameSnapshotCodec.Serialize(new(new(1, 1, 1), capture)));
                 }

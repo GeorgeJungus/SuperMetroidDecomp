@@ -6,10 +6,10 @@ internal static partial class Program
 {
     private static void VerifyObjSubscreenAddition()
     {
-        VerifyMode7ObjSubtraction();
-        VerifyMode7Bg1Addition();
-        VerifyBg4SubscreenAddition();
-        VerifyObjFixedColor();
+        Suite(nameof(VerifyMode7ObjSubtraction), () => VerifyMode7ObjSubtraction());
+        Suite(nameof(VerifyMode7Bg1Addition), () => VerifyMode7Bg1Addition());
+        Suite(nameof(VerifyBg4SubscreenAddition), () => VerifyBg4SubscreenAddition());
+        Suite(nameof(VerifyObjFixedColor), () => VerifyObjFixedColor());
         byte[] vram = new byte[SnesPpuLayout.VramByteCount];
         for (int row = 0; row < 8; row++) vram[row * 2] = 255;
         ushort[] colors = new ushort[256];
@@ -134,7 +134,7 @@ internal static partial class Program
         byte[] oldPriority = RenderFrameSnapshotCodec.Serialize(legacyPriority)[..^1];
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(oldPriority.AsSpan(RenderPacketFormat.Signature.Length), 19);
         AssertTrue(SoftwareFrameSnapshotRenderer.Render(RenderFrameSnapshotCodec.Deserialize(oldPriority)).AsSpan()
-            .SequenceEqual(SoftwareFrameSnapshotRenderer.Render(legacyPriority)), "legacy priority packets remain readable without color payload");
+            .SequenceEqual(RenderForComparison(legacyPriority)), "legacy priority packets remain readable without color payload");
     }
 
     private static void VerifyBg4SubscreenAddition()

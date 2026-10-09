@@ -15,17 +15,15 @@ internal static partial class Program
     private static int VerifyTourianStatueWater()
     {
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
-        string fixtureRoot = Path.GetFullPath("out/workbook-investigation/crocomire-install");
-        var installation = GameAssetInstaller.EnsureInstalled(fixtureRoot) ??
-            GameAssetInstaller.Install(Path.GetFullPath("Super Metroid.smc"), fixtureRoot);
+        var installation = RepositoryInstallation.Installation;
         var bus=installation.OpenRuntimeAddressSpace();
         var game=new SuperMetroidGame(bus);
-        var maps = installation.LoadMaps();
+        var maps = RepositoryInstallation.Maps;
         game.BindMapPresentation(maps);
         game.BindGameplayBasePalettes(installation.LoadGameplayBasePalettes());
         game.BindStandardObjectArt(installation.LoadStandardObjects());
-        game.BindIntroCinematicArt(installation.LoadIntroCinematicArt());
-        game.BindSamusBodyArt(installation.LoadSamusBodyArt());
+        game.BindIntroCinematicArt(RepositoryInstallation.IntroArtwork);
+        game.BindSamusBodyArt(RepositoryInstallation.SamusBody);
         game.BindEndingMode7Art(installation.LoadEndingMode7Art());
         game.BindEndingObjectArt(installation.LoadEndingObjectArt());
         game.BindEndingPaletteArt(installation.LoadEndingPalettes());
@@ -63,11 +61,11 @@ internal static partial class Program
         game.BindXrayRevealVisuals(installation.LoadXrayRevealVisuals());
         game.BindRoomBackgroundTilemapArt(installation.LoadRoomBackgroundTilemaps());
         game.BindRoomSkyTilemapArt(installation.LoadRoomSkyTilemaps());
-        var projectiles=installation.LoadProjectiles();
+        var projectiles=RepositoryInstallation.Projectiles;
         game.BindProjectileCompositions(projectiles.Catalog);
         game.BindProjectileFrameBindings(projectiles.FrameBindings);
         game.BindBeamArtwork(projectiles.BeamTiles);
-        game.BindEnemyTileArtwork(installation.LoadEnemyTiles());
+        game.BindEnemyTileArtwork(RepositoryInstallation.EnemyTiles);
         game.BindTrailArtwork(projectiles.Trails);
         game.BindChargeFlarePlacement(projectiles.FlarePlacement);
         game.BindChargeFlareCompositions(projectiles.FlareCompositions);
@@ -136,7 +134,7 @@ internal static partial class Program
         AssertEqual<RoomFxEarthquakeRequest?>(null, runtime.RoomLayer3Fx.EarthquakeRequest,
             "Water motion does not invoke the lava/acid earthquake branch");
         AssertEqual(0, runtime.RoomLayer3Fx.SoundRequests.Count, "Water motion does not invoke lava/acid sound feedback");
-        runtime.RoomLayer3Fx.Step(bus, runtime.Vram, 0, 0, timeIsFrozen: true);
+        runtime.RoomLayer3Fx.Step(bus, runtime.Vram, 0, 0, timeIsFrozen: true, mainGameLoopCarry: true);
         AssertEqual((ushort)0xb1, runtime.RoomLayer3Fx.CurrentYPosition, "Frozen HDMA retains the current water surface");
         Console.WriteLine("Four-statues water: actual FX, liquid publication, visible BG3 pixels and independent statue descent verified.");
         return 0;

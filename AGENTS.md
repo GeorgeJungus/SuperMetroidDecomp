@@ -33,7 +33,7 @@
   this loop until it returns `caught-up`. Do not stop after one update. Catch-up
   requests resume the existing tracker; never restart from the first commit.
   If already caught up, no post is needed.
-- Install the tracked push reminder with `git config core.hooksPath .githooks`
+- Install the tracked push reminder with `core.hooksPath` set to the main checkout's absolute `.githooks` path
   as described in `tools/discord-updates.md`. Its `pre-push` output reminds the
   model to perform this loop AFTER the push succeeds; it does not post itself.
 - Do not enumerate later commits, skip ahead, or use raw webhooks to bypass the
@@ -42,6 +42,30 @@
 - Keep webhook credentials in `DISCORD_WEBHOOK_URL` and tracker state in the Git
   common directory. Never commit either. If delivery is uncertain, reconcile the
   existing attempt before posting again.
+
+## Gameplay parity and hardware lag
+
+- The standing project goal is functionally exact cartridge gameplay with hardware
+  lag eliminated. Preserve the cartridge's gameplay-update order, state changes,
+  collision rules, RNG behavior, and actual input consumption. Smooth execution is
+  an intended improvement, not a parity defect.
+- Compare every gameplay update across a supplied recording, including entry,
+  transitions, combat, and the recorded ending. Do not require reproducing SNES
+  CPU stalls, repeated video refreshes, or elapsed wall-clock slowdown. Do not add
+  artificial lag merely to match an SMV's video-frame numbers.
+- Preserve behaviorally meaningful timers, deliberate waits, animation cadence,
+  and input edges. Hardware lag elimination does not authorize speeding up or
+  skipping authored gameplay behavior.
+- Keep original SMVs immutable. A reusable converter may derive a separate port
+  replay and source-frame-to-update map from a verified native input-consumption
+  trace. Never infer removable frames merely from duplicate inputs, unchanged
+  images, or unchanged actor positions. See [the replay contract](docs/smv-gameplay-parity.md).
+- Full-movie parity requires a single initial-state import followed by the
+  converted input timeline. Do not feed recorded Samus state, RNG, enemy state,
+  or expected results back into the port during replay. Isolated subsystem
+  comparisons remain useful diagnostics but do not establish full-movie parity.
+- Report the original movie coverage, compared update count, input alignment,
+  compared properties, and any remaining mismatch or unverified coverage.
 
 ## Diagnostic references
 
@@ -70,6 +94,19 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   recoverable-error report. It never means a focus-stealing dialog. Tests for expected
   failures must catch them inside the test harness rather than leaking them from the
   process.
+
+## Recorded-movie acceptance scope
+
+- For requested SMV/movie parity, replay the entire supplied recording through
+  production gameplay without desynchronization, excluding evidenced hardware
+  lag. Initialize once; never inject later native state to repair divergence.
+- A passing end-to-end replay is the requested game-logic check. Do not turn it
+  into an exhaustive internal-state audit, rendering/audio parity campaign, or
+  unrelated whole-game validation. Missing additional coverage is not a blocker.
+- Apply this scope to larger future recordings as well. Diagnose actual replay
+  divergences and finish when the full replay passes; expand scope only when asked.
+- See [the replay contract](docs/smv-gameplay-parity.md) for timing and conversion
+  details. Passing one movie does not establish correctness of every game path.
 
 ## Testing ownership and scope
 

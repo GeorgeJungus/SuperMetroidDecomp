@@ -8,8 +8,8 @@ internal static partial class Program
 {
     private static void VerifyKraidRoomVisuals()
     {
-        VerifyKraidRoomVisualSelection();
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        Suite(nameof(VerifyKraidRoomVisualSelection), () => VerifyKraidRoomVisualSelection());
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         string testRoot = Path.GetFullPath(Path.Combine("csharp", "test-temp",
             "kraid-room-visual-" + Guid.NewGuid().ToString("N")));
@@ -110,18 +110,18 @@ internal static partial class Program
         var tube = new RoomPlmMaridiaElevatubeVisualCatalog(
             [new RoomPlmMaridiaElevatubeVisualEntry(
                 MaridiaElevatubePlmDefinitions.VisualId, [0x005b])]);
-        VerifyKraidDraw(RoomPlmHeaders.CrumbleKraidCeilingIntoBackground1,
+        Suite(nameof(VerifyKraidDraw), () => VerifyKraidDraw(RoomPlmHeaders.CrumbleKraidCeilingIntoBackground1,
             KraidRoomPlmDrawDefinitions.CrumbleFirst, 0,
-            0x8180, 0x0058, edited, tube, layer1X: 0);
-        VerifyKraidDraw(RoomPlmHeaders.ClearKraidCeiling,
+            0x8180, 0x0058, edited, tube, layer1X: 0));
+        Suite(nameof(VerifyKraidDraw), () => VerifyKraidDraw(RoomPlmHeaders.ClearKraidCeiling,
             KraidRoomPlmDrawDefinitions.ClearCeiling, 14,
-            0x0130, 0x0059, edited, tube, layer1X: 64);
-        VerifyKraidDraw(RoomPlmHeaders.ClearKraidSpikes,
+            0x0130, 0x0059, edited, tube, layer1X: 64));
+        Suite(nameof(VerifyKraidDraw), () => VerifyKraidDraw(RoomPlmHeaders.ClearKraidSpikes,
             KraidRoomPlmDrawDefinitions.ClearSpikes, 21,
-            0x0110, 0x005a, edited, tube, layer1X: 192);
-        VerifyKraidDraw(RoomPlmHeaders.CrumbleKraidCeilingIntoBackground1,
+            0x0110, 0x005a, edited, tube, layer1X: 192));
+        Suite(nameof(VerifyKraidDraw), () => VerifyKraidDraw(RoomPlmHeaders.CrumbleKraidCeilingIntoBackground1,
             KraidRoomPlmDrawDefinitions.CrumbleFirst, 0,
-            0x8180, 0x0180, null, tube, layer1X: 0);
+            0x8180, 0x0180, null, tube, layer1X: 0));
 
         RoomLevelData tubeLevel = CreateRoom(4, 4, new ushort[16], new byte[16],
             blockDefinitions: new byte[0x400 * 8]);
@@ -142,8 +142,11 @@ internal static partial class Program
         AssertEqual((ushort)0x8180,
             tubeLevel.GetCollisionBlockByIndex(tubeBlock).LevelWord,
             "elevatube retains shared native physical word");
+        // A PLM redraw identifies its block by the BG1 ring destination of that block.
+        ushort tubeDestination = tubeLevel.CreateBackgroundStreamer()
+            .BuildPlmLevelBlockUpdate(tubeBlock, 0).TopRowDestination;
         AssertTrue(tubePlms.TilemapUpdates.Any(update =>
-                update.BlockIndex == tubeBlock && update.TopRow[0] == 0x005b),
+                update.TopRowDestination == tubeDestination && update.TopRow[0] == 0x005b),
             "elevatube retains its own edited appearance, not Kraid's first frame");
         AssertEqual(0, tubeGuard.ForbiddenReadAttempts,
             "elevatube does not read migrated Kraid source data");
@@ -183,8 +186,10 @@ internal static partial class Program
             level.CreateBackgroundStreamer().BuildPlmLevelBlockUpdate(
                 blockIndex, 0).TopRow[0],
             $"Kraid draw ${drawPointer:X4} edit survives streaming");
+        ushort blockDestination = level.CreateBackgroundStreamer()
+            .BuildPlmLevelBlockUpdate(blockIndex, 0).TopRowDestination;
         AssertTrue(plms.TilemapUpdates.Any(update =>
-                update.BlockIndex == blockIndex &&
+                update.TopRowDestination == blockDestination &&
                 update.TopRow[0] == visualWord),
             $"Kraid draw ${drawPointer:X4} uses owner-specific visible block {blockOffset}");
         AssertEqual(0, guard.ForbiddenReadAttempts,

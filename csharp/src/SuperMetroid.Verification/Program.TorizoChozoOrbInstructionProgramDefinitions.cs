@@ -6,8 +6,8 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyTorizoChozoOrbInstructionProgramDefinitions() =>
-        VerifyTorizoChozoOrbInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyTorizoChozoOrbInstructionProgramDefinitions), () => VerifyTorizoChozoOrbInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyTorizoChozoOrbInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -17,7 +17,7 @@ internal static partial class Program
              index < TorizoChozoOrbInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            TorizoChozoOrbInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 TorizoChozoOrbInstructionProgramDefinitions.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
@@ -102,8 +102,8 @@ internal static partial class Program
         AssertTrue(!floor.IsActive,
             "Torizo orb floor impact deletes after exact 4/5/6/7/8/9-frame poses");
 
-        VerifyShotDrop(golden: false);
-        VerifyShotDrop(golden: true);
+        Suite(nameof(VerifyShotDrop), () => VerifyShotDrop(golden: false));
+        Suite(nameof(VerifyShotDrop), () => VerifyShotDrop(golden: true));
 
         AssertEqual(0, guard.ObservedPresentationWords.Count,
             "compiled Torizo orb visuals require no cartridge reads");
@@ -167,15 +167,23 @@ internal static partial class Program
                 $"{(golden ? "Golden" : "Bomb")} Torizo orb shot deletes after drop callback");
             AssertEqual(1, enemies.TorizoOrbDropRequests.Count,
                 $"{(golden ? "Golden" : "Bomb")} Torizo orb shot publishes one drop");
-            TorizoOrbDropRequest request = enemies.TorizoOrbDropRequests[0];
-            AssertEqual(golden
-                    ? TorizoChozoOrbInstructionProgramDefinitions.GoldenOrbEnemyHeader
-                    : TorizoChozoOrbInstructionProgramDefinitions.BombOrbEnemyHeader,
-                request.EnemyDefinitionPointer,
+            // The drop callback spawns its pickup from the selected header's chance table at
+            // the orb's position; that pickup is the observable trace of header and placement.
+            ushort expectedHeader = golden
+                ? TorizoChozoOrbInstructionProgramDefinitions.GoldenOrbEnemyHeader
+                : TorizoChozoOrbInstructionProgramDefinitions.BombOrbEnemyHeader;
+            RoomEnemyDefinition expectedDefinition =
+                RoomEnemyAuxiliaryDefinitionCatalog.TryGet(expectedHeader, out RoomEnemyDefinition auxiliary)
+                    ? auxiliary
+                    : RoomEnemyDefinitionCatalog.Get(expectedHeader);
+            RoomEnemyProjectileSlot pickup = enemies.EnemyProjectiles.Single(slot =>
+                slot.Kind == RoomEnemyProjectileKind.EnemyDeathPickup);
+            AssertEqual(expectedDefinition.ItemDropChancesPointer,
+                pickup.ItemDropChancesPointerOverride,
                 $"{(golden ? "Golden" : "Bomb")} Torizo orb shot drop header");
-            AssertEqual((ushort)0x0350, request.X,
+            AssertEqual((ushort)0x0350, pickup.XPosition,
                 $"{(golden ? "Golden" : "Bomb")} Torizo orb shot drop X");
-            AssertEqual((ushort)0x0260, request.Y,
+            AssertEqual((ushort)0x0260, pickup.YPosition,
                 $"{(golden ? "Golden" : "Bomb")} Torizo orb shot drop Y");
         }
 
@@ -225,7 +233,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (TorizoChozoOrbInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (TorizoChozoOrbInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

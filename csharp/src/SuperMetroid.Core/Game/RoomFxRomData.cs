@@ -14,30 +14,19 @@ public static class RoomFxRomData
     /// <summary>SNES banks that own the translated room-FX data and bytecode.</summary>
     public static class Banks
     {
-        public const int RoomDefinitions = 0x830000;
+        /// <summary>SNES bank base containing animated-tile object definitions and bytecode.</summary>
         public const int AnimatedTiles = 0x870000;
-        public const int EffectCode = 0x880000;
-        public const int PaletteBlendData = 0x890000;
+        /// <summary>SNES bank base containing shared room-effect tilemaps.</summary>
         public const int Tilemaps = 0x8a0000;
+        /// <summary>SNES bank base containing palette-effect objects and bytecode.</summary>
         public const int PaletteFx = 0x8d0000;
     }
 
     /// <summary>Layout of one bank-$83 <c>FxDef</c> entry.</summary>
     public static class Record
     {
+        /// <summary>Size in bytes of one bank-$83 room-FX definition.</summary>
         public const int ByteCount = 16;
-        public const int DoorPointerOffset = 0;
-        public const int BaseYPositionOffset = 2;
-        public const int TargetYPositionOffset = 4;
-        public const int YVelocityOffset = 6;
-        public const int TimerOffset = 8;
-        public const int TypeOffset = 9;
-        public const int DefaultLayerBlendConfigurationOffset = 10;
-        public const int Layer3LayerBlendConfigurationOffset = 11;
-        public const int LiquidOptionsOffset = 12;
-        public const int PaletteFxBitsetOffset = 13;
-        public const int AnimatedTileBitsetOffset = 14;
-        public const int PaletteBlendOffset = 15;
 
         /// <summary>Door word that terminates an FX list without selecting a record.</summary>
         public const ushort TerminatorDoorPointer = ushort.MaxValue;
@@ -46,9 +35,9 @@ public static class RoomFxRomData
     /// <summary>Fixed pointer tables shared by room loading and effect interpreters.</summary>
     public static class Tables
     {
+        /// <summary>$83:ABF0, table of layer-three effect tilemap pointers.</summary>
         public const int Layer3TilemapPointers = 0x83abf0;
-        public const int TypeFunctionPointers = 0x83ac18;
-        public const int AreaPaletteFxObjectListPointers = 0x83ac46;
+        /// <summary>$89:AA02, color words blended into the temporary FX palette entries.</summary>
         public const int PaletteBlendColors = 0x89aa02;
     }
 
@@ -100,10 +89,13 @@ public static class RoomFxRomData
         /// <summary>Words cleared from $5880 through $5FFF on every room load.</summary>
         public const int ClearWordCount = 0x0780;
 
+        /// <summary>VRAM word destination of a room effect's layer-three tilemap.</summary>
         public const ushort TilemapDestinationWord = 0x5be0;
-        public const ushort TilemapByteCount = 0x0840;
+        /// <summary>CGRAM index cleared when no room-effect palette is selected.</summary>
         public const int EmptyPaletteColorIndex = 27;
+        /// <summary>First CGRAM index receiving the shared three-color FX blend.</summary>
         public const int PaletteBlendDestinationIndex = 25;
+        /// <summary>Number of colors copied by the shared room-effect palette blend.</summary>
         public const int PaletteBlendColorCount = 3;
     }
 
@@ -119,14 +111,8 @@ public static class RoomFxRomData
         /// <summary>First lava instruction-list entry at $87:8293.</summary>
         public const ushort LavaFirstInstruction = 0x8293;
 
-        /// <summary>First lava character frame at $87:A564.</summary>
-        public const ushort LavaFirstFrame = 0xa564;
-
         /// <summary>First acid instruction-list entry at $87:82B1.</summary>
         public const ushort AcidFirstInstruction = 0x82b1;
-
-        /// <summary>First acid character frame at $87:A6A4.</summary>
-        public const ushort AcidFirstFrame = 0xa6a4;
 
         /// <summary>Rain transfer destination from object $87:82E7.</summary>
         public const ushort RainDestinationWord = 0x4280;
@@ -136,14 +122,12 @@ public static class RoomFxRomData
 
         /// <summary>First rain instruction-list entry at $87:82CF.</summary>
         public const ushort RainFirstInstruction = 0x82cf;
-
-        /// <summary>First rain character frame at $87:A874.</summary>
-        public const ushort RainFirstFrame = 0xa874;
     }
 
     /// <summary>Landing Site rain tile animation and fixed-point velocities.</summary>
     public static class Rain
     {
+        /// <summary>Positive six-pixel vertical rain velocity in signed 8.8 units.</summary>
         public const ushort VerticalVelocity = 0x0600;
 
         /// <summary>Calculates rain's signed 8.8 horizontal velocity for selector 0..3.</summary>
@@ -232,6 +216,28 @@ public static class RoomFxRomData
         /// <summary>Number of one-scanline entries in either circular HDMA waveform.</summary>
         public const int WaveDisplacementCount = 16;
 
+        /// <summary>
+        /// Frames between lava's ambient sounds: <c>Instruction_LavaSoundTimer_70</c>
+        /// ($88:B3A9) and its reload at $88:B433.
+        /// </summary>
+        public const ushort AmbientSoundPeriod = 0x70;
+
+        /// <summary>Most library-two sounds queued when lava requests an ambient sound.</summary>
+        public const byte AmbientSoundMaximumQueued = 6;
+
+        /// <summary>
+        /// <c>Lava_SoundEffects</c> ($88:B3A1): library-two sounds chosen by the low three
+        /// RNG bits.
+        /// </summary>
+        public static SoundEffectId AmbientSound(int randomIndex) => SoundEffectId.FromCartridge(
+            SoundEffectLibrary.Library2,
+            (randomIndex & 7) switch
+            {
+                0 or 3 or 6 => 0x12,
+                1 or 4 or 7 => 0x13,
+                _ => 0x14,
+            });
+
         /// <summary>Calculates the vertical heat-haze displacement for index 0..15.</summary>
         /// <remarks>Native $88:B60A is independently verified as the same mirrored,
         /// sign-alternating integer wave as $88:C46E. Reuse that exact bounded mapping;
@@ -263,9 +269,6 @@ public static class RoomFxRomData
         /// <summary>Liquid-options bit six selects the ±32-pixel tide.</summary>
         public const ushort LargeTideOption = 0x0040;
 
-        /// <summary>Sign-extended 8-bit sine words beginning at $A0:B443.</summary>
-        public const int SignedSineTableAddress = 0xa0b443;
-
         /// <summary>Small-tide sine scale before the native byte-shifted fixed add.</summary>
         public const int SmallTideScale = 8;
 
@@ -288,7 +291,9 @@ public static class RoomFxRomData
     /// <summary>Climb fog fixed-point BG3 velocities.</summary>
     public static class Fog
     {
+        /// <summary>Positive one-quarter-pixel vertical fog velocity in signed 8.8 units.</summary>
         public const ushort VerticalVelocity = 0x0040;
+        /// <summary>Positive five-sixteenths-pixel horizontal fog velocity in signed 8.8 units.</summary>
         public const ushort HorizontalVelocity = 0x0050;
     }
 
@@ -324,18 +329,29 @@ public static class RoomFxRomData
                 index == 17 ? 0x7000 : index < 20 ? 0xc000 - (index - 18) * 0x4000 : 0);
             return new(top, subspeed, 0, index == 11 ? 8 : index);
         }
+        /// <summary>VRAM word base of the scrolling-sky BG2 tilemap.</summary>
         public const ushort Bg2TilemapBaseWord = 0x4800;
+        /// <summary>$88:AD9C, land sky chunk pointers used by the scrolling-sky room main.</summary>
         public const int LandChunkPointerTableAddress = 0x88ad9c;
         /// <summary>$88:ADA6, ocean sky chunk pointers passed by RoomMainAsm_ScrollingSkyOcean ($88:AF99).</summary>
         public const int OceanChunkPointerTableAddress = 0x88ada6;
+        /// <summary>Number of horizontal-scroll accumulator and HDMA data slots.</summary>
         public const int DataSlotCount = 23;
+        /// <summary>Exclusive vertical world position of the authored sky-band table.</summary>
         public const ushort WorldEndPosition = 0x0500;
+        /// <summary>First gameplay scanline below the 32-pixel HUD.</summary>
         public const ushort GameplayFirstScanline = 32;
+        /// <summary>Byte stride of one 32-word BG tilemap row.</summary>
         public const ushort TilemapRowByteCount = 0x0040;
+        /// <summary>Word count of one 32-tile BG tilemap row.</summary>
         public const ushort TilemapHalfRowWordCount = 0x0020;
+        /// <summary>Camera Y offset selecting the upper circular tilemap row.</summary>
         public const ushort UpperRowCameraOffset = 16;
+        /// <summary>Camera Y offset selecting the lower circular tilemap row.</summary>
         public const ushort LowerRowCameraOffset = 240;
+        /// <summary>Mask aligning the circular tilemap position to an eight-pixel row.</summary>
         public const ushort TilemapPositionMask = 0x01f8;
+        /// <summary>Mask aligning a sky source position within its 2048-pixel wrap.</summary>
         public const ushort SourcePositionMask = 0x07f8;
 
 
@@ -344,15 +360,13 @@ public static class RoomFxRomData
     /// <summary>Bank-$A0 room-shake displacement data and type boundaries.</summary>
     public static class Earthquake
     {
-        /// <summary>$86:846B, kScreenShakeOffsets: signed XY offsets added to enemy projectile draw origins.</summary>
-        public const int ProjectileDisplacementTableAddress = 0x86846b;
-        /// <summary>$86:8427 indexes one pair of signed words for each earthquake type.</summary>
-        public const int ProjectileBytesPerType = 4;
+        /// <summary>First earthquake type that also shakes enemy positions.</summary>
         public const ushort FirstEnemyShakingType = 0x0012;
+        /// <summary>First earthquake type whose displacement is not applied to rendering.</summary>
         public const ushort FirstNonRenderedType = 0x0024;
-        public const int BgDisplacementTableAddress = 0xa0872d;
-        public const int BytesPerType = 8;
+        /// <summary>Timer bit selecting the alternating shake direction.</summary>
         public const ushort AlternatingDirectionTimerMask = 2;
+        /// <summary>Updates for which an enemy retains one applied shake displacement.</summary>
         public const ushort EnemyShakeDuration = 2;
 
         /// <summary>Room-shake type written every active lava/acid rise frame.</summary>

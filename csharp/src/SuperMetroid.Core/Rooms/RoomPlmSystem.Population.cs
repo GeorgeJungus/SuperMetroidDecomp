@@ -10,37 +10,6 @@ namespace SuperMetroid.Core.Rooms;
 public sealed partial class RoomPlmSystem
 {
     /// <summary>
-    /// Returns whether a room-authored header has a setup owner in the sequential loader.
-    /// This is a read-only inventory seam for private-ROM audits; production still performs
-    /// dispatch and contextual failure from <see cref="LoadRoomPopulation"/> itself.
-    /// </summary>
-    public static bool IsSupportedRoomPopulationHeader(ushort header)
-    {
-        if (header is RoomPlmHeaders.ScrollTrigger or
-            RoomPlmHeaders.RightwardsScrollExtension or
-            RoomPlmHeaders.LeftwardsScrollExtension or
-            RoomPlmHeaders.DownwardsScrollExtension or
-            RoomPlmHeaders.UpwardsScrollExtension or
-            RoomPlmHeaders.MotherBrainGlass or RoomPlmHeaders.BombTorizoHand or
-            RoomPlmHeaders.MapStation or RoomPlmHeaders.EnergyStation or
-            RoomPlmHeaders.MissileStation or RoomPlmHeaders.ElevatorPlatform or
-            RoomPlmHeaders.SaveStation or
-            RoomPlmHeaders.SpeedBoosterEscape or
-            RoomPlmHeaders.WreckedShipAttic or
-            RoomPlmHeaders.NoobTube or
-            RoomPlmHeaders.SetMetroidsClearedStatesWhenRequired or
-            RoomPlmHeaders.MotherBrainEscapeRoomGate or
-            RoomPlmHeaders.DownwardGate or RoomPlmHeaders.DownwardGateShotBlock ||
-            IsEyeDoorHeader(header) || IsDraygonCannonHeader(header))
-        {
-            return true;
-        }
-        if (IsColoredDoorHeader(header) || TryIdentifyGreyDoor(header, out _))
-            return true;
-        return TryIdentifyPermanentCollectible(header, out _, out _);
-    }
-
-    /// <summary>
     /// Allocates one decoded room population exactly once, in increasing source-record
     /// order. Each record is allocated before its setup routine runs, matching
     /// <c>Spawn_Room_PLM</c> at <c>$84:846A</c>. A setup may immediately delete its slot;
@@ -66,6 +35,7 @@ public sealed partial class RoomPlmSystem
         Action<ushort>? setEarthquakeType = null,
         Action<NoobTubeProjectileRequest>? spawnNoobTubeProjectile = null,
         Action<EyeDoorProjectileRequest>? spawnEyeDoorProjectile = null,
+        Action? spawnOldTourianEscapeShaftWallExplosion = null,
         Action<ushort>? disableDraygonCannon = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
@@ -101,6 +71,7 @@ public sealed partial class RoomPlmSystem
         _eyeDoorSystem = system;
         _eyeDoorSamus = getSamus;
         _spawnEyeDoorProjectile = spawnEyeDoorProjectile;
+        _spawnOldTourianEscapeShaftWallExplosion = spawnOldTourianEscapeShaftWallExplosion;
         _disableDraygonCannon = disableDraygonCannon;
 
         ushort populationPointer = population.Pointer;
@@ -110,7 +81,7 @@ public sealed partial class RoomPlmSystem
             RoomPlmPlacement placement = population.Placements.Span[recordIndex];
             ushort header = placement.Header.Header;
             var record = new RoomPlmPopulationRecord(
-                populationPointer, recordIndex,
+recordIndex,
                 unchecked((ushort)(populationPointer + recordIndex * RoomPlmPopulationFormat.RecordByteCount)),
                 header, placement.BlockX, placement.BlockY, placement.RoomArgument);
 
@@ -170,23 +141,6 @@ public sealed partial class RoomPlmSystem
 
         return spawnedRecordCount;
     }
-
-    /// <summary>Physical-slot views in cartridge handler order, highest ID first.</summary>
-    public IReadOnlyList<RoomPlmSlotSnapshot> PopulationSlots => _slots
-        .Select((slot, index) => (slot, index))
-        .Where(entry => entry.slot.Active)
-        .OrderByDescending(entry => entry.index)
-        .Select(entry => new RoomPlmSlotSnapshot(
-            NativeSlotIndex: entry.index,
-            HeaderPointer: entry.slot.HeaderPointer,
-            BlockIndex: entry.slot.BlockIndex,
-            RoomArgument: entry.slot.RoomArgument,
-            InstructionPointer: entry.slot.InstructionPointer,
-            PreInstruction: entry.slot.PreInstruction,
-            InstructionTimer: entry.slot.InstructionTimer,
-            LinkInstruction: entry.slot.LinkInstruction,
-            LoopTimer: entry.slot.LoopTimer))
-        .ToArray();
 
     private PlmSlot? AllocateRoomPopulationSlot(
         RoomPlmPopulationRecord record,
@@ -368,22 +322,9 @@ public sealed partial class RoomPlmSystem
 
 /// <summary>One immutable six-byte record decoded from a bank-$8F room population.</summary>
 public readonly record struct RoomPlmPopulationRecord(
-    ushort PopulationPointer,
     int RecordIndex,
     ushort RecordPointer,
     ushort HeaderPointer,
     byte BlockX,
     byte BlockY,
     ushort RoomArgument);
-
-/// <summary>Debugger/test view of one occupied physical PLM slot.</summary>
-public readonly record struct RoomPlmSlotSnapshot(
-    int NativeSlotIndex,
-    ushort HeaderPointer,
-    int BlockIndex,
-    ushort RoomArgument,
-    ushort InstructionPointer,
-    ushort PreInstruction,
-    ushort InstructionTimer,
-    ushort LinkInstruction,
-    ushort LoopTimer);

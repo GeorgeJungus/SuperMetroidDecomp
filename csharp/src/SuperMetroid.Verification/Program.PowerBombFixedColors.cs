@@ -15,7 +15,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         PowerBombFixedColorCatalog catalog = PowerBombFixedColorCatalog.Load(
             new MemoryStream(PowerBombFixedColorExtractor.Extract(rom)));
         int compared = 0;
@@ -36,9 +36,9 @@ internal static partial class Program
             }
         }
 
-        VerifyPowerBombColorAnimation(rom, catalog, crystalFlash: false);
-        VerifyPowerBombColorAnimation(rom, catalog, crystalFlash: true);
-        VerifyCeresExplosionTimeline(catalog);
+        Suite(nameof(VerifyPowerBombColorAnimation), () => VerifyPowerBombColorAnimation(rom, catalog, crystalFlash: false));
+        Suite(nameof(VerifyPowerBombColorAnimation), () => VerifyPowerBombColorAnimation(rom, catalog, crystalFlash: true));
+        Suite(nameof(VerifyCeresExplosionTimeline), () => VerifyCeresExplosionTimeline(catalog));
         AssertThrows<InvalidDataException>(() => PowerBombFixedColorCatalog.Load(
             new MemoryStream([1, 2, 3])), "corrupt Power Bomb colors fail loudly");
         AssertThrows<InvalidDataException>(() => PowerBombFixedColorCatalog.Load(

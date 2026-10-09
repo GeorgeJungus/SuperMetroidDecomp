@@ -7,6 +7,231 @@ using SuperMetroid.Core.Hardware;
 
 internal static partial class Program
 {
+    private static void VerifyLookupStream2YardGroups()
+    {
+        var frames = YardVisualDefinitions.Frames();
+        AssertEqual(104, frames.Length, "Yard semantic groups preserve complete registry");
+        string identity = string.Join("\n", frames.Select(frame => $"{frame.Bank:X2}:{frame.Pointer:X4}:{frame.Name}"));
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
+        AssertEqual("2E09CB87CB8C4106F823834D08281C250FB4294981A52F4FE9F83BD983732954", hash,
+            "Yard exact pre-change native bank/pointer/name/order identity");
+        Console.WriteLine("Yard groups: 38 semantic program roles preserve all104 native frame identities/names/order.");
+    }
+
+    private static void VerifyLookupStream2ChozoFootGeometry(SuperMetroidAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        int[] nativeIdentities = [0xaae943, 0xaae9ae, 0xaaea1e, 0xaaea8e, 0xaaeafe, 0xaaeb69, 0xaaebd9, 0xaaec49];
+        var definitions = EnemySpritemapDefinitions.Frames.ToArray();
+        var document = new EnemySpritemapDocument
+        {
+            Version = EnemySpritemapDefinitions.Version,
+            Frames = definitions.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>(), StringComparer.Ordinal),
+            DisplayFrames = definitions.ToDictionary(frame => frame.Name, frame => frame.Name, StringComparer.Ordinal),
+        };
+        var selected = definitions.Where(frame => nativeIdentities.Contains((frame.Bank << 16) | frame.Pointer)).ToArray();
+        AssertEqual(8, selected.Length, "Eight native Chozo stride composition identities");
+        for (int pose = 0; pose < nativeIdentities.Length; pose++)
+            AssertEqual(nativeIdentities[pose], ChozoStrideGeometryDefinitions.NativePoseIdentity(pose), "Chozo counted-record identity geometry");
+        foreach (var frame in selected)
+        {
+            int source = (frame.Bank << 16) | frame.Pointer;
+            document.Frames[frame.Name] = Enumerable.Range(0, Word(source)).Select(index =>
+            {
+                int entry = source + 2 + index * 5;
+                var x = new SnesSpritemapXWord(Word(entry));
+                var attributes = new SnesObjAttributeWord(Word(entry + 3));
+                return new SpriteVisualPart
+                {
+                    OffsetX = x.SignedOffset, OffsetY = unchecked((sbyte)rom.ReadByte(entry + 2)), Size = x.IsLarge ? 16 : 8,
+                    TileColumn = attributes.TileNumber % 16, TileRow = attributes.TileNumber / 16,
+                    Palette = attributes.PaletteIndex, Priority = attributes.Priority,
+                    FlipX = attributes.FlipHorizontally, FlipY = attributes.FlipVertically,
+                };
+            }).ToArray();
+        }
+        EnemySpritemapCatalog Load() => EnemySpritemapCatalog.Load(new MemoryStream(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, MapPresentationFormat.JsonOptions)));
+        void Check(EnemySpritemapCatalog catalog)
+        {
+            foreach (var frame in selected)
+            {
+                AssertTrue(catalog.TryGetDisplay(frame.Bank, frame.Pointer, out var parts), "Chozo actual installed display binding");
+                AssertTrue(parts.SequenceEqual(EnemySpritemapCatalog.CompileParts(document.Frames[frame.Name], frame.Name)),
+                    "Chozo source/supplied part ordering and every visual field remain exact");
+            }
+            string expected = SelectedPresentationHash.Create("enemy-oam-v1", content =>
+            {
+                foreach (var frame in definitions.OrderBy(frame => (frame.Bank << 16) | frame.Pointer))
+                {
+                    content.Append("frame", (frame.Bank << 16) | frame.Pointer);
+                    content.AppendEnemyParts(EnemySpritemapCatalog.CompileParts(document.Frames[frame.Name], frame.Name));
+                }
+                foreach (var frame in definitions.OrderBy(frame => (frame.Bank << 16) | frame.Pointer))
+                {
+                    content.Append("native-binding", (frame.Bank << 16) | frame.Pointer);
+                    content.Append("selected-binding", (frame.Bank << 16) | frame.Pointer);
+                }
+            });
+            AssertEqual(expected, catalog.ContentIdentity, "Chozo calculated foot fields retain canonical presentation hash");
+        }
+        var stock = Load();
+        Check(stock);
+        foreach (var frame in selected)
+        {
+            AssertTrue(stock.TryGet(frame.Bank, frame.Pointer, out var parts), "Chozo stock frame exists");
+            AssertEqual("FootParts", parts.GetType().Name, "Chozo stock foot coordinates use shared calculated owner");
+            var visual = document.Frames[frame.Name];
+            for (int index = 0; index < visual.Length; index++)
+            {
+                var original = visual[index];
+                if (original.TileRow * 16 + original.TileColumn is not (0x170 or 0x171)) continue;
+                visual[index] = original with { OffsetX = original.OffsetX + 1 };
+                Check(Load());
+                visual[index] = original;
+                // Gameplay geometry must not follow an independently edited display anchor.
+                AssertEqual(ChozoCarryMotionDefinitions.Read(10).Velocity, (short)-0x300, "Chozo edited art does not move carry mechanics");
+                AssertEqual(ChozoCarryMotionDefinitions.Read(12).Velocity, (short)-0xe00, "Chozo edited art does not alter late support displacement");
+            }
+        }
+        Suite(nameof(VerifyCompiledStatueWalking), () => VerifyCompiledStatueWalking(rom));
+        AssertThrows<ArgumentOutOfRangeException>(() => ChozoStrideGeometryDefinitions.SupportFootX(4), "Chozo support-phase upper bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => ChozoStrideGeometryDefinitions.NativePoseIdentity(-1), "Chozo pose lower bound");
+        Console.WriteLine("Chozo shared geometry:174 native parts,eight stock views,16 independent foot-X edits,hash/display order and existing96-word/actual carry checks pass; shape and two movement-policy inputs remain documented.");
+    }
+    private static void VerifyLookupStream2GhostPalette(SuperMetroidAddressSpace rom)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var enemies = new RoomEnemySystem();
+        var cgram = new SnesCgram();
+        typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, cgram);
+        RoomEnemySlot slot = enemies.Slots[0];
+        slot.PaletteIndex = 0;
+        var state = new WreckedShipGhostEnemyState(slot) { PhaseTimer = 2 };
+        var brightening = typeof(RoomEnemySystem).GetMethod("RunWreckedShipGhostBrightening", flags)!
+            .CreateDelegate<Action<RoomEnemySlot, WreckedShipGhostEnemyState>>(enemies);
+        var fade = typeof(RoomEnemySystem).GetMethod("StepWreckedShipGhostPaletteTowardTarget", flags)!
+            .CreateDelegate<Func<RoomEnemySlot, WreckedShipGhostEnemyState, int>>(enemies);
+        var native = new ushort[16];
+        for (int color = 0; color < native.Length; color++)
+        {
+            native[color] = ReadVerificationWord(rom, 0xa899ac + color * 2);
+            AssertEqual(native[color], WreckedShipGhostAppearanceDefinitions.PaletteColor(color), "Calculated ghost channels preserve native target words");
+            AssertEqual(native[color], ReadVerificationWord(rom, 0xa8aafe + color * 2), "Kago shares exactly the same native palette inputs");
+            if (color < 9) AssertEqual(native[color], ReadVerificationWord(rom, 0xa89f4f + color * 2), "Yapping Maw shares olive target inputs");
+            cgram.SetColor(128 + color, 0x7fff);
+        }
+        brightening(slot, state);
+        AssertEqual(WreckedShipGhostAiFunction.FadingToGhostPalette, state.Function, "White flash installs native target palette phase");
+        AssertTrue(state.TargetPalette.Span.SequenceEqual(native), "Actual target buffer includes unused sprite slots");
+        for (int tick = 1; tick <= 32; tick++)
+        {
+            int expectedChanges = 0;
+            for (int color = 0; color < native.Length; color++)
+            for (int shift = 0; shift < 15; shift += 5)
+                if (31 - (tick - 1) > (native[color] >> shift & 31)) expectedChanges++;
+            AssertEqual(expectedChanges, fade(slot, state), "Native component-change count preserves fade completion");
+            for (int color = 0; color < native.Length; color++)
+            {
+                int expected = 0;
+                for (int shift = 0; shift < 15; shift += 5)
+                    expected |= Math.Max(31 - tick, native[color] >> shift & 31) << shift;
+                AssertEqual((ushort)expected, cgram.Colors[128 + color], "Every actual fade step preserves visible and unused target slots");
+            }
+        }
+        var usage = new int[16];
+        for (int tile = 0; tile < 32; tile++)
+        for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
+        {
+            int address = 0xb1a600 + tile * 32 + y * 2, bit = 7 - x;
+            int color = (rom.ReadByte(address) >> bit & 1) | (rom.ReadByte(address + 1) >> bit & 1) << 1 |
+                (rom.ReadByte(address + 16) >> bit & 1) << 2 | (rom.ReadByte(address + 17) >> bit & 1) << 3;
+            usage[color]++;
+        }
+        AssertEqual(0, usage[1], "Ghost source pixels never select unused highlight slot1");
+        for (int color = 9; color < usage.Length; color++) AssertEqual(0, usage[color], "Ghost source pixels never select copied warm-color slots");
+        for (int color = 2; color <= 8; color++) AssertTrue(usage[color] > 0, "Every visible olive shade is used by ghost artwork");
+        int[] expectedKagoUsage = [1344,38,63,426,918,45,156,237,312,28,75,110,208,36,63,37];
+        var kagoUsage = new int[16];
+        for (int tile = 0; tile < 64; tile++)
+        for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++)
+        {
+            int address = 0xb1ae00 + tile * 32 + y * 2, bit = 7 - x;
+            int color = (rom.ReadByte(address) >> bit & 1) | (rom.ReadByte(address + 1) >> bit & 1) << 1 |
+                (rom.ReadByte(address + 16) >> bit & 1) << 2 | (rom.ReadByte(address + 17) >> bit & 1) << 3;
+            kagoUsage[color]++;
+        }
+        AssertTrue(kagoUsage.SequenceEqual(expectedKagoUsage), "Exact native Kago pixel-label usage supports each shared paint role; slot0 is transparent");
+        AssertThrows<ArgumentOutOfRangeException>(() => WreckedShipGhostAppearanceDefinitions.PaletteColor(-1), "Ghost color lower bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => WreckedShipGhostAppearanceDefinitions.PaletteColor(16), "Ghost color upper bound");
+        Console.WriteLine("Ghost palette:16 native targets and shared-source words,actual white-flash target copy,32 full component-fade steps,and native pixel-slot usage pass; calculated channels preserve the specified source paint and transparent payload.");
+    }
+
+    private static void VerifyLookupStream2TourianAccentCadence(CartridgeImportAddressSpace rom)
+    {
+        Suite(nameof(VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions), () => VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions(rom));
+        foreach (var definition in OldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions.All)
+        {
+            ushort[] nativeDurations = new ushort[15];
+            int cycle = 0;
+            for (int frame = 0; frame < 15; frame++)
+            {
+                nativeDurations[frame] = ReadVerificationWord(rom, 0x8d0000 | definition.FramePointer(frame));
+                AssertEqual(nativeDurations[frame], OldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions.Duration(frame), "Exact native authored pass dwell");
+                cycle += nativeDurations[frame];
+                for (int color = 0; color < 3; color++)
+                    AssertEqual(ReadVerificationWord(rom, 0x8d0000 | definition.ColorPointer(frame % 5, color)),
+                        ReadVerificationWord(rom, 0x8d0000 | definition.ColorPointer(frame, color)), "Three sweeps select identical RGB stages despite distinct cadence");
+            }
+            AssertEqual(64, cycle, "Native pass cadence sums to its exact loop period");
+            var guarded = new PaletteFxMechanicsForbiddenBus(rom);
+            var actual = new RoomPaletteFxSystem();
+            actual.SpawnDefinition(guarded, definition.DefinitionPointer, equippedItems: 0);
+            var cgram = new SnesCgram();
+            var colors = new ReferencePaletteFxColorSource(guarded);
+            int frameIndex = 0, elapsed = 0;
+            for (int tick = 0; tick <= cycle; tick++)
+            {
+                if (elapsed == nativeDurations[frameIndex]) { frameIndex = (frameIndex + 1) % 15; elapsed = 0; }
+                actual.Step(guarded, cgram, colors, 0, 0, false, false);
+                for (int color = 0; color < 3; color++)
+                    AssertEqual(ReadVerificationWord(rom, 0x8d0000 | definition.ColorPointer(frameIndex, color)),
+                        cgram.Colors[definition.ColorByteIndex / 2 + color], "Actual CGRAM follows each exact native hold and loop boundary");
+                elapsed++;
+            }
+            AssertEqual(0, guarded.ForbiddenReadAttempts, "Cadence execution avoids native mechanics reads");
+        }
+        AssertThrows<IndexOutOfRangeException>(() => OldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions.Duration(-1), "Accent duration lower domain");
+        AssertThrows<IndexOutOfRangeException>(() => OldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions.Duration(15), "Accent duration upper domain");
+        Console.WriteLine("Old Tourian accent cadence:30 native durations,90 repeated color words,68 mechanics words and130 actual per-tick CGRAM/loop states pass with mechanics reads blocked.");
+    }
+    private static void VerifyLookupStream2NinjaProgramLayout()
+    {
+        AssertEqual(308, NinjaSpacePirateInstructionProgramDefinitions.MechanicsWordCount, "Complete native Ninja mechanics count");
+        AssertEqual(140, NinjaSpacePirateInstructionProgramDefinitions.PresentationWordCount, "Complete native Ninja visual count");
+        ushort previous = 0;
+        for (int index = 0; index < 308; index++)
+        {
+            ushort address = NinjaSpacePirateInstructionProgramDefinitions.MechanicsWord(index).Address;
+            AssertTrue(address > previous, "Calculated Ninja controls preserve strict unique native order");
+            previous = address;
+        }
+        previous = 0;
+        for (int index = 0; index < 140; index++)
+        {
+            ushort address = NinjaSpacePirateInstructionProgramDefinitions.PresentationWordAddress(index);
+            AssertTrue(address > previous, "Calculated Ninja selectors preserve strict unique native order");
+            previous = address;
+        }
+        AssertThrows<IndexOutOfRangeException>(() => NinjaSpacePirateInstructionProgramDefinitions.MechanicsWord(-1), "Ninja control lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => NinjaSpacePirateInstructionProgramDefinitions.MechanicsWord(308), "Ninja control upper bound");
+        AssertThrows<IndexOutOfRangeException>(() => NinjaSpacePirateInstructionProgramDefinitions.PresentationWordAddress(-1), "Ninja selector lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => NinjaSpacePirateInstructionProgramDefinitions.PresentationWordAddress(140), "Ninja selector upper bound");
+        Suite(nameof(VerifyNinjaSpacePirateInstructionProgramDefinitions), () => VerifyNinjaSpacePirateInstructionProgramDefinitions());
+    }
+
     private static void VerifyLookupStream2ProjectileIdentityGeometry(ISnesAddressSpace rom)
     {
         var expected = new SortedSet<ushort>();
@@ -233,8 +458,8 @@ internal static partial class Program
         AssertThrows<ArgumentOutOfRangeException>(() => { _ = norfair[4]; }, "Norfair upper owner bound");
         AssertThrows<ArgumentOutOfRangeException>(() => { _ = accents[-1]; }, "Accent lower owner bound");
         AssertThrows<ArgumentOutOfRangeException>(() => { _ = accents[2]; }, "Accent upper owner bound");
-        VerifyNorfairEnvironmentalPaletteFxProgramMechanicsDefinitions(rom);
-        VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions(rom);
+        Suite(nameof(VerifyNorfairEnvironmentalPaletteFxProgramMechanicsDefinitions), () => VerifyNorfairEnvironmentalPaletteFxProgramMechanicsDefinitions(rom));
+        Suite(nameof(VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions), () => VerifyOldTourianEscapeAccentPaletteFxProgramMechanicsDefinitions(rom));
         Console.WriteLine("Environmental catalogs:six native definition/color/loop bindings,292mechanics words,16heat phase bytes,actual complete/repeating cycles,live colors,enumeration/order and bounds pass; accent timing and independent colors remain pending.");
     }
     private static void VerifyLookupStream2BackdropGeometry(SuperMetroidAddressSpace rom)
@@ -331,21 +556,14 @@ internal static partial class Program
             if (x is >= 12 and < 20 && y is >= 7 and < 24)
             {
                 int local = (y - 7) * 8 + x - 12;
-                if (PauseWireframeDefinitions.TryStockTile(PauseWireframeKind.PowerSuit, local, out int tile))
-                    calculated = (ushort)(0x2400 | tile);
-                else if (x >= 16)
-                {
-                    ushort left = ReadVerificationWord(rom, 0xb6e800 + (y * 32 + 31 - x) * 2);
-                    calculated = left == 0 ? (ushort)0 : (ushort)(left ^ 0x4000);
-                }
-                else calculated = 0;
+                calculated = PauseWireframeDefinitions.StockWord(PauseWireframeKind.PowerSuit, local);
             }
             else calculated = PauseEquipmentBaseDefinitions.StockWord(cell);
             AssertEqual(expected != calculated, residuals.ContainsKey(cell), "Exact equipment base residual membership");
             if (residuals.TryGetValue(cell, out ushort retained)) AssertEqual(expected, retained, "Required stock input remains exact");
         }
-        AssertEqual(23, residuals.Count, "Exact required equipment base residual count" );
-        Console.WriteLine("Equipment base required residuals: " + string.Join(", ", residuals.Select(pair => $"({pair.Key % 32},{pair.Key / 32})={pair.Value:X4}")));
+        AssertEqual(0, residuals.Count, "Zero unexplained stock equipment-base words" );
+
         ConfirmRebind(stock, native);
         foreach (int cell in new[] { 0, 5 * 32 + 13, 9 * 32 + 2, 4 * 32 + 1, 12 * 32 + 3, 16 * 32 + 4, 7 * 32 + 15, 7 * 32 + 16 })
         {
@@ -363,7 +581,7 @@ internal static partial class Program
         AssertTrue(native.AsSpan().SequenceEqual(stock.CreateTilemap()), "Mutable menu state does not alter immutable template");
         AssertThrows<ArgumentException>(() => stock.RebindBaseInto(new byte[1]), "Base rebind length bound");
         AssertThrows<ArgumentException>(() => stock.RebindBeforeInventoryRefreshInto(new byte[1]), "Inventory rebind length bound");
-        Console.WriteLine($"Equipment template:1024native words, exact{residuals.Count}required residuals,8independent edits,18actual rebinds,mutable-state independence and bounds pass; selected layout/style/glyph inputs remain required.");
+        Console.WriteLine($"Equipment template:1024native words, exact{residuals.Count}stock overrides,8independent edits,18actual rebinds,mutable-state independence and bounds pass; approved specific page composition retained, glyph pixels separately accounted.");
 
         static void ConfirmRebind(PauseEquipmentBasePresentation presentation, byte[] selected)
         {
@@ -398,7 +616,7 @@ internal static partial class Program
         var document = System.Text.Json.JsonSerializer.Deserialize<PauseWireframeDocument>(json,
             MapPresentationFormat.JsonOptions)!;
         var stock = PauseWireframePresentation.Load(new MemoryStream(json));
-        int pieceCells = 0, leftResiduals = 0, rightResiduals = 0;
+        int pieceCells = 0, stockOverrides = 0;
         foreach (PauseWireframeKind kind in Enum.GetValues<PauseWireframeKind>())
         {
             int pointer = Word(PauseWireframeDefinitions.Pointers + (int)kind * 2) | 0x820000;
@@ -408,37 +626,21 @@ internal static partial class Program
             Confirm(stock, kind, native, "Actual mirrored stock wireframe preserves every native tile word");
             const BindingFlags privateFields = BindingFlags.Instance | BindingFlags.NonPublic;
             object frame = ((Array)typeof(PauseWireframePresentation).GetField("frames", privateFields)!.GetValue(stock)!).GetValue((int)kind)!;
-            var left = (Dictionary<int, ushort>)frame.GetType().GetField("leftCells", privateFields)!.GetValue(frame)!;
-            var right = (Dictionary<int, ushort>)frame.GetType().GetField("rightDifferences", privateFields)!.GetValue(frame)!;
-            leftResiduals += left.Count; rightResiduals += right.Count;
+            var edits = (Dictionary<int, ushort>)frame.GetType().GetField("edits", privateFields)!.GetValue(frame)!;
+            stockOverrides += edits.Count;
             for (int cell = 0; cell < PauseWireframeDefinitions.Cells; cell++)
             {
                 ushort actualNative = Word(pointer + cell * 2);
-                bool piece = PauseWireframeDefinitions.TryStockTile(kind, cell, out int tile);
-                if (piece)
+                AssertEqual(actualNative, PauseWireframeDefinitions.StockWord(kind, cell), $"Complete native composition word {kind}/{cell}");
+                if (PauseWireframeDefinitions.TryStockTile(kind, cell, out int tile))
                 {
                     AssertEqual(actualNative & 0x03ff, tile, "Native body-piece tile progression");
                     pieceCells++;
                 }
-                if (cell % 8 < 4)
-                {
-                    ushort calculated = piece ? (ushort)(PauseWireframeDefinitions.CommonPieceAttributes | tile) : (ushort)0;
-                    AssertEqual(actualNative != calculated, left.ContainsKey(cell), "Exact required left residual membership");
-                    if (left.TryGetValue(cell, out ushort input)) AssertEqual(actualNative, input, "Required left input preserved exactly");
-                }
-                else
-                {
-                    int paired = cell / 8 * 8 + 7 - cell % 8;
-                    ushort pairedWord = Word(pointer + paired * 2);
-                    ushort reflected = piece ? (ushort)(PauseWireframeDefinitions.CommonPieceAttributes | tile)
-                        : pairedWord == 0 ? (ushort)0 : (ushort)(pairedWord ^ 0x4000);
-                    AssertEqual(actualNative != reflected, right.ContainsKey(cell), "Exact asymmetric right residual membership");
-                    if (right.TryGetValue(cell, out ushort input)) AssertEqual(actualNative, input, "Required right input preserved exactly");
-                }
             }
             // Confirm independent edits to an empty cell, either side of the
             // helmet pair, and the asymmetric lower-right artwork/connector cell.
-            foreach (int cell in new[] { 0, 3, 4, 6 * PauseWireframeDefinitions.Columns + 6, PauseWireframeDefinitions.Cells - 1 })
+            foreach (int cell in new[] { 0, 3, 4, 6 * PauseWireframeDefinitions.Columns + 6, PauseWireframeDefinitions.Cells - 1, 13 * 8 + 3, 14 * 8 + 7 })
             {
                 var frames = document.Frames.ToDictionary(pair => pair.Key, pair => pair.Value);
                 PauseBackdropCell[] cells = frames[kind.ToString()].ToArray();
@@ -446,6 +648,8 @@ internal static partial class Program
                 {
                     TileColumn = (cells[cell].TileColumn + 1) % PauseBackdropDefinitions.AtlasColumns,
                     FlipX = !cells[cell].FlipX,
+                    Palette = (cells[cell].Palette + 1) % 8,
+                    Priority = !cells[cell].Priority,
                 };
                 frames[kind.ToString()] = cells;
                 using var output = new MemoryStream();
@@ -456,11 +660,10 @@ internal static partial class Program
             }
         }
         AssertEqual(266, pieceCells, "Native glyph cells calculated from named body pieces");
-        AssertEqual(19, leftResiduals, "Independent left shape/priority residual count");
-        AssertEqual(17, rightResiduals, "Independent right asymmetry residual count");
+        AssertEqual(0, stockOverrides, "All stock words derive without unexplained overrides");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ApplyTo(new byte[2048], (PauseWireframeKind)4), "Wireframe kind bound");
         AssertThrows<ArgumentException>(() => stock.ApplyTo(new byte[1], PauseWireframeKind.PowerSuit), "Wireframe page bound");
-        Console.WriteLine("Wireframe reflection/body pieces:544 native words,266 calculated glyph cells, exact19left/17right residual membership, four actual full stock patches,20 independent empty/left/right/cannon/asymmetric edits and untouched-page/bounds checks pass; independent shape inputs remain required.");
+        Console.WriteLine("Wireframe composition:544 native words,266 atlas-strip cells,zero stock overrides,four full native patches,28 independent glyph/flip/palette/priority edits and untouched-page/bounds checks pass. Only the approved specific diagram composition is retained; glyph pixels remain separately accounted.");
 
         static void Confirm(PauseWireframePresentation presentation, PauseWireframeKind kind, byte[] words, string context)
         {
@@ -715,8 +918,7 @@ internal static partial class Program
             int extent = (Word(address) & 0x8000) == 0 ? 1 : 2;
             int nativeX = Word(address) & 0x1ff;
             if (nativeX >= 256) nativeX -= 512;
-            AssertEqual(new DeadTorizoStockPart(tile + 0x100, nativeX,
-                    unchecked((sbyte)rom.ReadByte(address + 2)), extent),
+            AssertEqual(new DeadTorizoStockPart(tile + 0x100, extent),
                 DeadTorizoStationaryCompositionDefinitions.Part(part),
                 "Immutable stock part preserves native tile/size/visible origin");
             for (int y = 0; y < extent; y++)
@@ -873,7 +1075,7 @@ internal static partial class Program
     }
     private static void VerifyLookupStream2LavaJumperLayout(SuperMetroidAddressSpace rom)
     {
-        VerifyNorfairLavaJumperInstructionProgramDefinitions(rom);
+        Suite(nameof(VerifyNorfairLavaJumperInstructionProgramDefinitions), () => VerifyNorfairLavaJumperInstructionProgramDefinitions(rom));
         int visual = 0;
         int cursor = 0xbe3c;
         while (cursor < 0xbe86)
@@ -895,7 +1097,7 @@ internal static partial class Program
     }
     private static void VerifyLookupStream2ChozoLayout(SuperMetroidAddressSpace rom)
     {
-        VerifyChozoStatueInstructionProgramDefinitions(rom);
+        Suite(nameof(VerifyChozoStatueInstructionProgramDefinitions), () => VerifyChozoStatueInstructionProgramDefinitions(rom));
         int visual = 0;
         int mechanics = 0;
         foreach ((int start, int end) in new[] { (0xe39d, 0xe429), (0xe457, 0xe57f) })
@@ -1073,7 +1275,7 @@ internal static partial class Program
             AssertEqual(expected, fixture.System.SelectRandomEnemyDrop(projectile),
                 "Actual cumulative selection preserves each semantic column");
         }
-        VerifyEnemyDropSelectionRules();
+        Suite(nameof(VerifyEnemyDropSelectionRules), () => VerifyEnemyDropSelectionRules());
         AssertThrows<IndexOutOfRangeException>(() => EnemyDropSelectionDefinitions.ForProbabilityColumn(-1),
             "Drop column lower bound");
         AssertThrows<IndexOutOfRangeException>(() => EnemyDropSelectionDefinitions.ForProbabilityColumn(6),
@@ -1082,16 +1284,16 @@ internal static partial class Program
     }
     private static void VerifyLookupStream2PipeBugVisualGeometry(SuperMetroidAddressSpace rom)
     {
-        VerifyBrinstarPipeBugInstructionProgramDefinitions(rom);
-        VerifyNorfairPipeBugInstructionProgramDefinitions(rom);
-        VerifyYellowPipeBugInstructionProgramDefinitions(rom);
-        for (int index = 0; index < BrinstarPipeBugInstructionProgramDefinitions.PresentationWordCount; index++)
+        Suite(nameof(VerifyBrinstarPipeBugInstructionProgramDefinitions), () => VerifyBrinstarPipeBugInstructionProgramDefinitions(rom));
+        Suite(nameof(VerifyNorfairPipeBugInstructionProgramDefinitions), () => VerifyNorfairPipeBugInstructionProgramDefinitions(rom));
+        Suite(nameof(VerifyYellowPipeBugInstructionProgramDefinitions), () => VerifyYellowPipeBugInstructionProgramDefinitions(rom));
+        for (int index = 0; index < BrinstarPipeBugInstructionProgramDefinitionsTooling.PresentationWordCount; index++)
             Check(index < 28 ? PipeBugDefinitions.BrinstarEnemyDefinition : PipeBugDefinitions.StrongBrinstarEnemyDefinition,
-                BrinstarPipeBugInstructionProgramDefinitions.PresentationWordAddress(index));
-        for (int index = 0; index < NorfairPipeBugInstructionProgramDefinitions.PresentationWordCount; index++)
-            Check(PipeBugDefinitions.NorfairEnemyDefinition, NorfairPipeBugInstructionProgramDefinitions.PresentationWordAddress(index));
-        for (int index = 0; index < YellowPipeBugInstructionProgramDefinitions.PresentationWordCount; index++)
-            Check(PipeBugDefinitions.YellowEnemyDefinition, YellowPipeBugInstructionProgramDefinitions.PresentationWordAddress(index));
+                BrinstarPipeBugInstructionProgramDefinitionsTooling.PresentationWordAddress(index));
+        for (int index = 0; index < NorfairPipeBugInstructionProgramDefinitionsTooling.PresentationWordCount; index++)
+            Check(PipeBugDefinitions.NorfairEnemyDefinition, NorfairPipeBugInstructionProgramDefinitionsTooling.PresentationWordAddress(index));
+        for (int index = 0; index < YellowPipeBugInstructionProgramDefinitionsTooling.PresentationWordCount; index++)
+            Check(PipeBugDefinitions.YellowEnemyDefinition, YellowPipeBugInstructionProgramDefinitionsTooling.PresentationWordAddress(index));
         Console.WriteLine("Pipe Bug visual geometry:88 native selectors/single-part headers, adjacent mechanics rejection and existing actual variant program checks pass.");
 
         void Check(ushort enemy, ushort address)
@@ -1157,11 +1359,11 @@ internal static partial class Program
     }
     private static void VerifyLookupStream2GoldenControl(SuperMetroidAddressSpace rom)
     {
-        VerifyGoldenTorizoJumpLandingDefinitions(rom);
+        Suite(nameof(VerifyGoldenTorizoJumpLandingDefinitions), () => VerifyGoldenTorizoJumpLandingDefinitions(rom));
         int address = 0xc9cb;
         for (int index = 0; index < 7; index++)
         {
-            GoldenTorizoInitialMechanicsWord actual =
+            InstructionMechanicsWord actual =
                 GoldenTorizoInitialInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual((ushort)address, actual.Address, "Golden initial native instruction cursor");
             ushort native = (ushort)(rom.ReadByte(0xaa0000 | address) |
@@ -1229,7 +1431,7 @@ internal static partial class Program
             }
         }
         AssertThrows<InvalidDataException>(() => stock.Resolve(0), "Unknown trail frame rejected");
-        VerifyLookupStream2TrailPrograms(rom);
+        Suite(nameof(VerifyLookupStream2TrailPrograms), () => VerifyLookupStream2TrailPrograms(rom));
         Console.WriteLine("Trail appearance:42 native words,252 independent field edits and existing real OAM/lifetime/freeze proof pass; ice phase boundaries remain pending.");
     }
     private static void VerifyLookupStream2TrailPrograms(ISnesAddressSpace bus)
@@ -1287,7 +1489,7 @@ internal static partial class Program
         }
         AssertEqual(67, programWords, "All 42 durations, 20 movement commands and five terminators are compiled");
         AssertThrows<InvalidDataException>(() => ProjectileTrailProgramDefinitions.Read(bus, 0x91b4c9), "Trail program rejects a wrong-bank alias");
-        VerifyTrailMutableAlias();
+        Suite(nameof(VerifyTrailMutableAlias), () => VerifyTrailMutableAlias());
         AssertThrows<IndexOutOfRangeException>(() => _ = ProjectileTrailVisualDefinitions.Frames[-1], "Calculated trail frame lower bound");
         AssertThrows<IndexOutOfRangeException>(() => _ = ProjectileTrailVisualDefinitions.Frames[42], "Calculated trail frame upper bound");
         Console.WriteLine("Stream 2 trail programs: 67 native mechanics words,42 visual record addresses, all four actual paired trail lifetimes/freeze states and mutable alias pass.");
@@ -1366,7 +1568,10 @@ internal static partial class Program
         Check(stock, original);
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         AssertEqual(8, ((ushort[])typeof(ChozoAndTubeColorCatalog).GetField("tubeColorSeeds", flags)!.GetValue(stock)!).Length,
-            "tube stores only eight unresolved independent colors");
+            "tube stores only its eight authored seed colors");
+        foreach (string statue in new[] { "wreckedShipEdits", "lowerNorfairEdits" })
+            AssertEqual(0, ((System.Collections.IDictionary)typeof(ChozoAndTubeColorCatalog).GetField(statue, flags)!.GetValue(stock)!).Count,
+                $"stock {statue} store no colors beyond the calculated statue paint");
         AssertEqual(0, ((System.Collections.IDictionary)typeof(ChozoAndTubeColorCatalog).GetField("tubeColorEdits", flags)!.GetValue(stock)!).Count,
             "stock tube ramp and repeated half need no residuals");
         for (int color = 0; color < 32; color++)
@@ -1375,10 +1580,21 @@ internal static partial class Program
             changed[color] = changed[color] with { Red = (changed[color].Red + 1) % 32 };
             var document = original with { TubeCracks = changed };
             Check(Load(document), document);
+            foreach (bool wrecked in new[] { true, false })
+            {
+                var statue = (PaletteRgb5[])(wrecked ? original.WreckedShip : original.LowerNorfair).Clone();
+                statue[color] = statue[color] with { Red = (statue[color].Red + 1) % 32 };
+                var statueDocument = wrecked ? original with { WreckedShip = statue } : original with { LowerNorfair = statue };
+                var edited = Load(statueDocument);
+                Check(edited, statueDocument);
+                int stored = ((System.Collections.IDictionary)typeof(ChozoAndTubeColorCatalog).GetField("wreckedShipEdits", flags)!.GetValue(edited)!).Count
+                    + ((System.Collections.IDictionary)typeof(ChozoAndTubeColorCatalog).GetField("lowerNorfairEdits", flags)!.GetValue(edited)!).Count;
+                AssertEqual(1, stored, "a statue edit stores only that color");
+            }
         }
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveTubeCracks(-1), "tube negative color");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveTubeCracks(32), "tube past last color");
-        Console.WriteLine("Tube palette:32 native colors, full CGRAM writes,32 independent edits, unchanged statue palettes and canonical identity pass; eight seed colors remain unresolved.");
+        Console.WriteLine("Tube and statue palettes: 96 native colors, statue paint with no stored stock colors, full CGRAM writes, 96 independent edits and canonical identity pass; the eight tube seeds are authored.");
 
         static void Check(ChozoAndTubeColorCatalog catalog, ChozoAndTubeColorDocument document)
         {
@@ -1393,6 +1609,13 @@ internal static partial class Program
                 AssertEqual(Word(document.WreckedShip[color]), catalog.ResolveWreckedShip(color), "Wrecked Ship palette preserved");
                 AssertEqual(Word(document.LowerNorfair[color]), catalog.ResolveLowerNorfair(color), "Lower Norfair palette preserved");
             }
+            var statues = new SnesCgram();
+            catalog.ApplyWreckedShip(statues);
+            for (int color = 0; color < 32; color++)
+                AssertEqual(Word(document.WreckedShip[color]), statues.Colors[ChozoAndTubeColorRomData.Destination + color], "Wrecked Ship color reaches CGRAM");
+            catalog.ApplyLowerNorfair(statues);
+            for (int color = 0; color < 32; color++)
+                AssertEqual(Word(document.LowerNorfair[color]), statues.Colors[ChozoAndTubeColorRomData.Destination + color], "Lower Norfair color reaches CGRAM");
             string expected = SelectedPresentationHash.Create("ChozoAndTubeColorCatalog-v1", content =>
             {
                 content.AppendWords("tubeCracks", document.TubeCracks.Select(Word).ToArray());
@@ -1505,7 +1728,7 @@ internal static partial class Program
         var stock = PauseReserveUiPresentation.Load(new MemoryStream(source));
         var edits = (Dictionary<int, ushort>)typeof(PauseReserveUiPresentation)
             .GetField("arrowColorEdits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
-        AssertEqual(12, edits.Count, "Only six mirrored native residual color cells remain stored");
+        AssertEqual(0, edits.Count, "Native channel choices plus calculated ramps need no unexplained color overrides");
         var cgram = new SnesCgram();
         for (int frame = 0; frame < 32; frame++)
         {
@@ -1533,7 +1756,18 @@ internal static partial class Program
             encoded.Position = 0;
             Check(PauseReserveUiPresentation.Load(encoded), changed);
         }
-        Console.WriteLine("Reserve arrow ramps: all64 native colors,192 independent channel edits, solid/animated CGRAM writes and frame wrapping pass; endpoint and residual choices remain pending.");
+        for (int selected = 0; selected < 2; selected++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            PaletteRgb5 original = selected == 0 ? document.Arrow.SolidColor6 : document.Arrow.SolidColor11;
+            var changedColor = new PaletteRgb5 { Red = channel == 0 ? original.Red ^ 31 : original.Red,
+                Green = channel == 1 ? original.Green ^ 31 : original.Green, Blue = channel == 2 ? original.Blue ^ 31 : original.Blue };
+            var arrow = selected == 0 ? document.Arrow with { SolidColor6 = changedColor } : document.Arrow with { SolidColor11 = changedColor };
+            var changed = document with { Arrow = arrow };
+            using var encoded = new MemoryStream(); PauseReserveUiPresentation.Write(encoded, changed); encoded.Position = 0;
+            Check(PauseReserveUiPresentation.Load(encoded), changed);
+        }
+        Console.WriteLine("Reserve arrow ramps: all64 native colors,192 independent frame-channel edits,6 solid-color edits,zero stock color overrides,actual CGRAM and wrapping pass; mixed source paint/hold disposition documented.");
 
         static void Check(PauseReserveUiPresentation presentation, PauseReserveUiDocument expected)
         {
@@ -1642,7 +1876,7 @@ internal static partial class Program
             AssertEqual(original < 0 ? (ushort)0 : (ushort)original, state.PhaseTimer, "Ghost actual next interval");
             AssertEqual(original < 0 ? (ushort)0 : (ushort)(offset + 2), state.FlickerTableOffset, "Ghost actual next offset including odd folding");
             bool remainsInvisible = original < 0 || (offset & 2) != 0;
-            AssertEqual((ushort)(EnemyProperties.ProcessOffScreen | (remainsInvisible ? EnemyProperties.Invisible : EnemyProperties.None)), slot.Properties, "Ghost actual visibility preserves unrelated flags");
+            AssertEqual((ushort)(EnemyProperties.ProcessOffScreen | (remainsInvisible ? EnemyProperties.Invisible : default(EnemyProperties))), slot.Properties, "Ghost actual visibility preserves unrelated flags");
         }
         state.PhaseTimer = 2;
         state.FlickerTableOffset = 2;
@@ -1653,7 +1887,7 @@ internal static partial class Program
         AssertEqual((ushort)EnemyProperties.Invisible, slot.Properties, "Ghost no early visibility change");
         state.PhaseTimer = 0;
         flicker(slot, state);
-        AssertEqual((ushort)EnemyProperties.None, slot.Properties, "Ghost terminal next call clears invisibility");
+        AssertEqual((ushort)0, slot.Properties, "Ghost terminal next call clears invisibility");
         state.PhaseTimer = 1;
         state.FlickerTableOffset = 34;
         AssertThrows<InvalidDataException>(() => flicker(slot, state), "Ghost malformed offset remains rejected");
@@ -1856,8 +2090,16 @@ internal static partial class Program
         object health = typeof(KraidColorCatalog).GetField("health", fields)!.GetValue(stock)!;
         object secondary = typeof(KraidColorCatalog).GetField("secondary", fields)!.GetValue(stock)!;
         AssertTrue(ReferenceEquals(health, secondary), "Identical Kraid secondary colors share calculated primary source");
-        var deviations = (System.Collections.IDictionary)health.GetType().GetField("deviations", fields)!.GetValue(health)!;
-        AssertEqual(2, deviations.Count, "Only the two original color-six deviations remain outside interpolation");
+        foreach (string name in new[] { "health", "roomBackdrop", "initialTarget", "deathArm" })
+        {
+            object band = typeof(KraidColorCatalog).GetField(name, fields)!.GetValue(stock)!;
+            var deviations = (System.Collections.IDictionary)band.GetType().GetField("deviations", fields)!.GetValue(band)!;
+            AssertEqual(0, deviations.Count, $"Stock Kraid {name} stores no colors beyond the calculated paint");
+        }
+        foreach (KraidPaletteSource source in Enum.GetValues<KraidPaletteSource>())
+        for (int index = 0; index < KraidPaletteRomData.ColorCount(source); index++)
+            AssertEqual(ReadVerificationWord(rom, KraidPaletteRomData.SourceAddress(source) + 2 * index),
+                KraidPaintDefinitions.Color(source, index), $"Kraid {source} stock paint {index}");
         Check(stock, document);
         string expectedIdentity = SelectedPresentationHash.Create("enemy-kraid-colors-v1", content =>
         {
@@ -1868,20 +2110,26 @@ internal static partial class Program
             }
         });
         AssertEqual(expectedIdentity, stock.ContentIdentity, "Calculated Kraid colors preserve canonical content identity");
-        foreach (KraidPaletteSource source in new[] { KraidPaletteSource.Health, KraidPaletteSource.Secondary })
+        foreach (KraidPaletteSource source in Enum.GetValues<KraidPaletteSource>())
         for (int index = 0; index < KraidPaletteRomData.ColorCount(source); index++)
         {
             var editedColors = (PaletteRgb5[])Source(document, source).Clone();
             editedColors[index] = editedColors[index] with { Red = (editedColors[index].Red + 1) % 32 };
-            var editedDocument = source == KraidPaletteSource.Health
-                ? document with { Health = editedColors } : document with { Secondary = editedColors };
+            var editedDocument = source switch
+            {
+                KraidPaletteSource.RoomBackdrop => document with { RoomBackdrop = editedColors },
+                KraidPaletteSource.InitialTarget => document with { InitialTarget = editedColors },
+                KraidPaletteSource.Health => document with { Health = editedColors },
+                KraidPaletteSource.Secondary => document with { Secondary = editedColors },
+                _ => document with { DeathArm = editedColors },
+            };
             var edited = KraidColorCatalog.Load(new MemoryStream(KraidColorCatalog.Write(editedDocument)));
             Check(edited, editedDocument);
             AssertTrue(edited.ContentIdentity != stock.ContentIdentity, "Every independent Kraid color edit changes content identity");
         }
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(KraidPaletteSource.Health, -1), "Kraid calculated lower bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(KraidPaletteSource.Secondary, 144), "Kraid calculated upper bound");
-        Console.WriteLine("Stream 2 Kraid health ramps: original336 colors, both288 edited cells, source independence and canonical identity pass; endpoints and2 deviations remain pending.");
+        Console.WriteLine("Stream 2 Kraid colors: all 336 stock words calculate from paint with no stored stock colors; every one of the 336 single-cell edits, source independence and canonical identity pass.");
 
         static ushort Pack(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
         static PaletteRgb5[] Source(KraidColorDocument value, KraidPaletteSource source) => source switch
@@ -2002,5 +2250,119 @@ internal static partial class Program
         AssertThrows<InvalidDataException>(() => stock.Resolve(0x87c3), "Wave self-jump is not accepted as a timed record");
         AssertThrows<InvalidDataException>(() => stock.Resolve(0x86dc), "Program interior is not accepted as a timed record");
         Console.WriteLine("Stream2 Power bindings: 805calculated beam/effect selectors,805native operands,zero stored stock operands and805actual handler/edit paths pass.");
+    }
+    private static void VerifyLookupStream2GoldenTorizoFootGeometry(SuperMetroidAddressSpace rom)
+    {
+        ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+        var definitions = EnemyExtendedFrameDefinitions.Frames.ToArray();
+        var document = new EnemyIdentityFixture().ExtendedDocument();
+        var selected = new EnemyExtendedFrameDefinition[10];
+        int nativeBodyParts = 0;
+        for (int phase = 0; phase < 10; phase++)
+        {
+            int identity = 0xaaa4fa + 34 * phase;
+            AssertEqual(identity, GoldenTorizoStrideGeometryDefinitions.NativeFrameIdentity(phase), "Golden Torizo native extended-record geometry");
+            var frame = definitions.Single(frame => ((frame.Bank << 16) | frame.Pointer) == identity);
+            selected[phase] = frame;
+            AssertEqual((ushort)4, Word(identity), "Golden Torizo four native visual components");
+            var components = new EnemyExtendedVisualComponent[4];
+            for (int component = 0; component < 4; component++)
+            {
+                int record = identity + 2 + component * 8;
+                int source = 0xaa0000 | Word(record + 4);
+                if (component == 2) nativeBodyParts += Word(source);
+                var parts = Enumerable.Range(0, Word(source)).Select(index =>
+                {
+                    int entry = source + 2 + index * 5;
+                    var x = new SnesSpritemapXWord(Word(entry));
+                    var attributes = new SnesObjAttributeWord(Word(entry + 3));
+                    return new SpriteVisualPart
+                    {
+                        OffsetX = x.SignedOffset, OffsetY = unchecked((sbyte)rom.ReadByte(entry + 2)), Size = x.IsLarge ? 16 : 8,
+                        TileColumn = attributes.TileNumber % 16, TileRow = attributes.TileNumber / 16,
+                        Palette = attributes.PaletteIndex, Priority = attributes.Priority,
+                        FlipX = attributes.FlipHorizontally, FlipY = attributes.FlipVertically,
+                    };
+                }).ToArray();
+                components[component] = new EnemyExtendedVisualComponent
+                { OffsetX = unchecked((short)Word(record)), OffsetY = unchecked((short)Word(record + 2)), Parts = parts };
+            }
+            document.Frames[frame.Name] = components;
+        }
+        AssertEqual(220, nativeBodyParts, "Golden Torizo ten native body-composition extents");
+        EnemyExtendedFrameCatalog Load() => EnemyExtendedFrameCatalog.Load(new MemoryStream(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, MapPresentationFormat.JsonOptions)));
+        void Check(EnemyExtendedFrameCatalog catalog)
+        {
+            foreach (var frame in selected)
+            {
+                AssertTrue(catalog.TryGetDisplay(frame.Bank, frame.Pointer, out var actual), "Golden Torizo installed display binding");
+                var expected = document.Frames[document.DisplayFrames![frame.Name]];
+                AssertEqual(expected.Length, actual.Length, "Golden Torizo component order/extent");
+                var expectedOam = new OamBuffer(); expectedOam.BeginFrame();
+                var actualOam = new OamBuffer(); actualOam.BeginFrame();
+                for (int component = 0; component < expected.Length; component++)
+                {
+                    var wanted = expected[component];
+                    var found = actual.Span[component];
+                    var parts = EnemySpritemapCatalog.CompileParts(wanted.Parts, frame.Name);
+                    AssertEqual((short)wanted.OffsetX, found.OffsetX, "Golden Torizo independent component X");
+                    AssertEqual((short)wanted.OffsetY, found.OffsetY, "Golden Torizo independent component Y");
+                    AssertTrue(found.Parts.SequenceEqual(parts), "Golden Torizo exact supplied part order and fields");
+                    ushort x = unchecked((ushort)(128 + wanted.OffsetX)), y = unchecked((ushort)(96 + wanted.OffsetY));
+                    expectedOam.AddEnemySpritemap(parts.AsSpan(), x, y, 0, 0);
+                    actualOam.AddEnemySpritemap(found.Parts, x, y, 0, 0);
+                }
+                AssertEqual(expectedOam.NextByteOffset, actualOam.NextByteOffset, "Golden Torizo packed OBJ count");
+                AssertTrue(expectedOam.LowTable.SequenceEqual(actualOam.LowTable) && expectedOam.HighTable.SequenceEqual(actualOam.HighTable),
+                    "Golden Torizo calculated stock/supplied parts produce exact packed OAM");
+            }
+            var identities = definitions.ToDictionary(frame => frame.Name, frame => (frame.Bank << 16) | frame.Pointer, StringComparer.Ordinal);
+            string expectedHash = SelectedPresentationHash.Create("enemy-extended-oam-v1", content =>
+            {
+                foreach (var frame in definitions.OrderBy(frame => (frame.Bank << 16) | frame.Pointer))
+                {
+                    content.Append("frame", (frame.Bank << 16) | frame.Pointer);
+                    var components = document.Frames[frame.Name];
+                    content.Append("components", components.Length);
+                    foreach (var component in components)
+                    {
+                        content.Append("offset-x", component.OffsetX); content.Append("offset-y", component.OffsetY);
+                        content.AppendEnemyParts(EnemySpritemapCatalog.CompileParts(component.Parts, frame.Name));
+                    }
+                }
+                foreach (var frame in definitions.OrderBy(frame => (frame.Bank << 16) | frame.Pointer))
+                {
+                    content.Append("native-binding", (frame.Bank << 16) | frame.Pointer);
+                    content.Append("selected-binding", identities[document.DisplayFrames![frame.Name]]);
+                }
+            });
+            AssertEqual(expectedHash, catalog.ContentIdentity, "Golden Torizo calculated extended-part hash remains canonical");
+        }
+        var stock = Load(); Check(stock);
+        int edits = 0;
+        foreach (var frame in selected)
+        {
+            AssertTrue(stock.TryGet(frame.Bank, frame.Pointer, out var components), "Golden Torizo native identity stays installed");
+            AssertEqual("FootParts", components.Span[2].Parts.GetType().Name, "Golden Torizo stock foot strips use shared geometry");
+            var parts = document.Frames[frame.Name][2].Parts;
+            for (int index = 0; index < parts.Length; index++)
+            {
+                var original = parts[index];
+                if (original.TileRow * 16 + original.TileColumn is < 0x160 or > 0x162) continue;
+                parts[index] = original with { OffsetX = original.OffsetX + 1 };
+                Check(Load());
+                for (ushort offset = 0; offset <= 38; offset++)
+                    AssertEqual(Word(0xaad59a + offset), GoldenTorizoWalkDefinitions.Velocity(offset), "Edited foot artwork does not change native walking words/windows");
+                parts[index] = original;
+                edits++;
+            }
+        }
+        AssertEqual(36, edits, "Golden Torizo all independent calculated foot-X fields edited");
+        document.DisplayFrames![selected[0].Name] = selected[1].Name;
+        Check(Load());
+        Suite(nameof(VerifyCompiledStatueWalking), () => VerifyCompiledStatueWalking(rom));
+        AssertThrows<ArgumentOutOfRangeException>(() => GoldenTorizoStrideGeometryDefinitions.HorizontalAdvance(10), "Golden Torizo phase upper bound");
+        Console.WriteLine("Golden Torizo foot geometry:20derived words,39native byte windows,220body parts/40components,10calculated views,36independent foot-X edits,display rebind/hash/packed OAM and actual walking calls pass; seven artwork origins remain required.");
     }
 }

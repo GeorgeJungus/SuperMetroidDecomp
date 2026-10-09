@@ -3,9 +3,545 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction;
 
 internal static partial class Program
 {
+    private static void VerifyLookupStream5MeltingTilemaps()
+    {
+        var oracle = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        AssertEqual(SuperMetroid.AssetExtraction.SupportedCartridge.Sha256.ToUpperInvariant(),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Melt tilemap source revision");
+        string directory = Path.Combine(Path.GetFullPath("csharp/test-temp"), "lookup-melt-maps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Extract(oracle, directory, SuperMetroid.AssetExtraction.SupportedCartridge.Sha256);
+            EnemyTileArtworkCatalog catalog = SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Load(directory, null);
+            CrocomireMeltingArtwork art = catalog.CrocomireMelting!;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var native = new ushort[2][];
+            for (int phase = 0; phase < 2; phase++)
+            {
+                int source = phase == 0 ? CrocomireMeltingArtworkAddresses.FirstTilemap : CrocomireMeltingArtworkAddresses.SecondTilemap;
+                native[phase] = Enumerable.Range(0, 256).Select(i => ReadVerificationWord(oracle, source + i * 2)).ToArray();
+                var calculated = new CrocomireMeltingTilemap(phase != 0, native[phase]);
+                AssertEqual(0, ((Dictionary<int, ushort>)typeof(CrocomireMeltingTilemap).GetField("edits", flags)!.GetValue(calculated)!).Count,
+                    "Every native melt tilemap word calculates without fallback");
+                AssertTrue(calculated.Words().AsSpan().SequenceEqual(native[phase]), "All native melt words");
+                AssertTrue(art.Tilemap(source).SequenceEqual(native[phase]), "Installed melt words");
+                VerifyInstalledCrocomireMeltingTilemap(oracle, catalog, source, phase == 0
+                    ? CrocomireInstructionProgramDefinitions.MeltingOneTopRow : CrocomireInstructionProgramDefinitions.MeltingTwoTopRow);
+                for (int index = 0; index < 256; index++)
+                {
+                    ushort[] edited = (ushort[])native[phase].Clone(); edited[index] ^= 0xffff;
+                    var independent = new CrocomireMeltingTilemap(phase != 0, edited);
+                    edited[index] = native[phase][index];
+                    ushort[] expected = (ushort[])native[phase].Clone(); expected[index] ^= 0xffff;
+                    AssertTrue(independent.Words().AsSpan().SequenceEqual(expected), "Full-word edit owns input and preserves neighbors");
+                    AssertTrue(calculated.Words().AsSpan().SequenceEqual(native[phase]), "Edited map does not mutate stock");
+                }
+                AssertThrows<InvalidDataException>(() => _ = new CrocomireMeltingTilemap(phase != 0, new ushort[255]), "Short melt map rejects");
+            }
+            var first = (RoomCharacterAtlas)typeof(CrocomireMeltingArtwork).GetField("first", flags)!.GetValue(art)!;
+            var second = (RoomCharacterAtlas)typeof(CrocomireMeltingArtwork).GetField("second", flags)!.GetValue(art)!;
+            string expectedIdentity = SelectedPresentationHash.Create("enemy-crocomire-melt-v1", content =>
+            {
+                content.Append("first", first.Transfer.Span); content.Append("second", second.Transfer.Span);
+                content.AppendWords("first-map", native[0]); content.AppendWords("second-map", native[1]);
+            });
+            AssertEqual(expectedIdentity, art.ContentIdentity, "Original canonical melt identity");
+            AssertThrows<InvalidDataException>(() => { _ = art.Tilemap(0); }, "Unknown map identity rejects");
+            Console.WriteLine("Crocomire melt layouts: 512 native words, 512 isolated full-word edits, input ownership, both actual guarded BG2 uploads and canonical identity pass.");
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+    }
+    private static void VerifyLookupStream5SkeletonTransfers()
+    {
+        var oracle = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
+            Path.GetFullPath("Super Metroid.smc"));
+        AssertEqual(SuperMetroid.AssetExtraction.SupportedCartridge.Sha256.ToUpperInvariant(),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)),
+            "Skeleton transfer oracle revision");
+        string directory = Path.Combine(Path.GetFullPath("csharp/test-temp"),
+            "lookup-skeleton-transfers-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Extract(oracle, directory,
+                SuperMetroid.AssetExtraction.SupportedCartridge.Sha256);
+            VerifyCrocomireSkeletonArtwork(oracle, directory,
+                SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Load(directory, null));
+            AssertThrows<InvalidDataException>(() => CrocomireSkeletonTransferDefinitions.TryGet(-1, out _),
+                "Skeleton negative transfer index rejects");
+            AssertThrows<IndexOutOfRangeException>(() => _ = CrocomireSkeletonTransferDefinitions.Frames[6],
+                "Skeleton view excludes sentinel");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static void VerifyLookupStream5CeresRumble(SuperMetroidAddressSpace rom)
+    {
+        AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes("Super Metroid.smc"))), "Rumble native revision");
+        for (int index = 0; index < 4; index++)
+            AssertEqual((unchecked((short)ReadVerificationWord(rom, 0xa6f840 + 4 * index)),
+                unchecked((short)ReadVerificationWord(rom, 0xa6f842 + 4 * index))),
+                CeresDoorRumbleGeometryDefinitions.Offset(index), "All eight native anchor words");
+        AssertThrows<IndexOutOfRangeException>(() => CeresDoorRumbleGeometryDefinitions.Offset(-1), "Rumble lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => CeresDoorRumbleGeometryDefinitions.Offset(4), "Rumble upper bound");
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (var origin in new[] { (X: (ushort)232, Y: (ushort)631), (X: (ushort)1, Y: (ushort)65530) })
+        {
+            var system = new RoomEnemySystem();
+            var slot = system.Slots[0];
+            slot.XPosition = origin.X; slot.YPosition = origin.Y;
+            slot.VariableD = 48; slot.VariableE = 0; slot.VariableF = 0;
+            system.CeresStatus = 2;
+            int randomCalls = 0;
+            typeof(RoomEnemySystem).GetField("_nextRandom", flags)!.SetValue(system,
+                (Func<ushort>)(() => (ushort)(++randomCalls % 2 == 0 ? 0x4000 : 0)));
+            var tick = typeof(RoomEnemySystem).GetMethod("RunCeresDoorRumbleAndExplosions", flags)!
+                .CreateDelegate<Action<RoomEnemySlot>>(system);
+            for (int call = 1; call <= 49; call++)
+            {
+                tick(slot);
+                int emitted = Math.Min(10, (call + 4) / 5);
+                AssertEqual(emitted, randomCalls, "One RNG call per selected anchor, none between emissions");
+                var particles = system.EnemyProjectiles.Where(p => p.IsActive).ToArray();
+                AssertEqual(emitted, particles.Length, "Exact independent effect allocation count");
+                for (int ordinal = 0; ordinal < emitted; ordinal++)
+                {
+                    int index = 3 - ordinal % 4;
+                    ushort x = unchecked((ushort)(origin.X + (short)ReadVerificationWord(rom, 0xa6f840 + index * 4)));
+                    ushort y = unchecked((ushort)(origin.Y + (short)ReadVerificationWord(rom, 0xa6f842 + index * 4)));
+                    ushort program = MiscDustProjectileDefinitions.InstructionList((ushort)(ordinal % 2 == 0 ? 12 : 3));
+                    // Native pool allocation descends; identify each emission through its unique current ordinal below.
+                    var particle = particles[emitted - ordinal - 1];
+                    AssertEqual(x, particle.XPosition, "Actual produced native X including 16-bit wrap");
+                    AssertEqual(y, particle.YPosition, "Actual produced native Y including 16-bit wrap");
+                    AssertEqual(program, particle.InstructionPointer, "RNG changes animation only");
+                }
+                AssertEqual(call == 49, slot.Properties.HasAny(EnemyProperties.Invisible), "Hide only at destruction expiry");
+            }
+            AssertEqual((ushort)0x8000, system.CeresStatus, "Actual rotation handoff after last anchor");
+            AssertEqual((ushort)0x25, system.LastCeresDoorSoundEffectLibrary2!.Value, "Emission sound preserved");
+        }
+        Console.WriteLine("Ceres rumble: eight native words, bounds, 98 actual calls, 20 emitted native positions/order/animations, wrap and expiry pass.");
+    }
+    private static void VerifyLookupStream5PhantoonRainWait(SuperMetroidAddressSpace rom)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        int totalTicks = 0;
+        const int nextPattern = 3;
+        foreach (int bucket in new[] { 2, 0, 1 })
+        {
+            var system = new RoomEnemySystem();
+            var body = system.Slots[0];
+            var eye = system.Slots[1];
+            var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = system.Slots[2], Mouth = system.Slots[3] };
+            int randomCalls = 0;
+            typeof(RoomEnemySystem).GetField("_nextRandom", flags)!.SetValue(system,
+                (Func<ushort>)(() => (ushort)(++randomCalls == 1 ? bucket : nextPattern)));
+            var fade = typeof(RoomEnemySystem).GetMethod("RunPhantoonFlameRainFadeOut", flags)!
+                .CreateDelegate<Action<RoomEnemySlot, PhantoonEnemyState, byte>>(system);
+            var tick = typeof(RoomEnemySystem).GetMethod("RunPhantoonHiddenFlameRain", flags)!
+                .CreateDelegate<Action<RoomEnemySlot, PhantoonEnemyState>>(system);
+            body.XPosition = 111; body.YPosition = 99; body.VariableA = 42; body.VariableE = 17;
+            body.VariableF = (ushort)PhantoonAiFunction.FadeOutDuringFlameRain;
+            fade(body, state, 1); // Odd NMI leaves the independent fade incomplete.
+            AssertEqual(0, randomCalls, "Incomplete fade does not choose hidden delay");
+            AssertEqual((ushort)17, body.VariableE, "Incomplete fade preserves prior countdown");
+            eye.VariableF = 1;
+            fade(body, state, 0);
+            ushort duration = ReadVerificationWord(rom, 0xa7cd63 + bucket * 2);
+            AssertEqual(duration, body.VariableE, "Completed fade selects exact native hidden duration");
+            AssertEqual((ushort)PhantoonAiFunction.SpawnFlameRain, body.VariableF, "Completed fade starts hidden waiting phase");
+            for (int elapsed = 1; elapsed <= duration; elapsed++)
+            {
+                tick(body, state); totalTicks++;
+                AssertEqual((ushort)(duration - elapsed), body.VariableE, "Hidden wait decrements exactly once");
+                if (elapsed < duration)
+                {
+                    AssertEqual(1, randomCalls, "Next location is not chosen before delay expires");
+                    AssertEqual((ushort)111, body.XPosition, "Hidden wait does not interpolate X");
+                    AssertEqual((ushort)99, body.YPosition, "Hidden wait does not interpolate Y");
+                    AssertEqual((ushort)42, body.VariableA, "Hidden wait does not advance path cursor");
+                    AssertEqual(0, system.EnemyProjectiles.Count(projectile => projectile.IsActive), "No rain launches before expiry");
+                }
+            }
+            AssertEqual(2, randomCalls, "Expiration consumes one separate placement RNG word");
+            AssertEqual(ReadVerificationWord(rom, 0xa7cdad + nextPattern * 8), body.VariableA, "Exact delayed native path cursor");
+            AssertEqual(ReadVerificationWord(rom, 0xa7cdaf + nextPattern * 8), body.XPosition, "Exact delayed native X");
+            AssertEqual(ReadVerificationWord(rom, 0xa7cdb1 + nextPattern * 8), body.YPosition, "Exact delayed native Y");
+            AssertEqual((ushort)PhantoonAiFunction.BecomeSolidAfterFlameRain, body.VariableF, "Native rain appearance handoff");
+            AssertEqual((ushort)0, eye.VariableC, "Rain handoff clears fade counter");
+            var flames = system.EnemyProjectiles.Where(projectile => projectile.IsActive).ToArray();
+            AssertEqual(8, flames.Length, "Actual hidden expiry launches eight rain projectiles");
+            foreach (var flame in flames)
+            {
+                AssertEqual(RoomEnemyProjectileKind.PhantoonDestroyableFlame, flame.Kind, "Actual rain projectile family");
+                AssertEqual((ushort)40, flame.YPosition, "Actual rain starts at ceiling");
+            }
+        }
+        AssertEqual(210, totalTicks, "Three exact native hidden wait lengths");
+        Console.WriteLine("Phantoon rain wait:30/60/120 holds,210actual countdown calls,fade-gated selection/exact expiry RNG-placement and24real rain spawns pass.");
+    }
+    private static void VerifyLookupStream5PhantoonClosedEye(SuperMetroidAddressSpace rom)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        int totalTicks = 0;
+        foreach (int bucket in new[] { 1, 2, 0 })
+        foreach (bool reversed in new[] { false, true })
+        {
+            var system = new RoomEnemySystem();
+            var body = system.Slots[0];
+            var eye = system.Slots[1];
+            var mouth = system.Slots[3];
+            var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = system.Slots[2], Mouth = mouth };
+            int randomCalls = 0;
+            typeof(RoomEnemySystem).GetField("_nextRandom", flags)!.SetValue(system,
+                (Func<ushort>)(() => { randomCalls++; return (ushort)(reversed ? 1 : 0); }));
+            var begin = typeof(RoomEnemySystem).GetMethod("RunPhantoonPickFirstRoundPattern", flags)!
+                .CreateDelegate<Action<RoomEnemySlot, PhantoonEnemyState, byte>>(system);
+            var tick = typeof(RoomEnemySystem).GetMethod("RunPhantoonFirstRoundFigureEight", flags)!
+                .CreateDelegate<Action<RoomEnemySlot, PhantoonEnemyState>>(system);
+            body.XPosition = 128; body.YPosition = 96; body.VariableE = 1; body.Parameter2 = 1;
+            begin(body, state, (byte)(bucket * 2));
+            ushort duration = ReadVerificationWord(rom, 0xa7cd53 + bucket * 2);
+            AssertEqual(duration, eye.VariableA, "Native first-round closed-eye duration");
+            AssertEqual((ushort)(reversed ? 1 : 0), eye.VariableC, "Direction selection remains independent of duration bucket");
+            // A valid unexpired casual-flame hold keeps this fixture specific to
+            // the identified closed-eye countdown and its actual expiry producer.
+            mouth.VariableB = (ushort)(duration + 1);
+            for (int elapsed = 1; elapsed <= duration; elapsed++)
+            {
+                tick(body, state); totalTicks++;
+                AssertEqual((ushort)(duration - elapsed), eye.VariableA, "Closed-eye timer decrements once despite movement speed/cursor");
+                if (elapsed < duration)
+                {
+                    AssertEqual((ushort)PhantoonAiFunction.MoveInFigureEightThenOpenEye, body.VariableF, "No early eye opening");
+                    AssertEqual(0, system.EnemyProjectiles.Count(projectile => projectile.IsActive), "No expiry spiral before selected duration");
+                }
+            }
+            AssertEqual((ushort)PhantoonAiFunction.NoOperation, body.VariableF, "Selected duration stops moving phase");
+            AssertEqual(PhantoonInstructionProgramDefinitions.EyeOpen, eye.CurrentInstruction, "Expiration starts exact eye-opening program");
+            AssertEqual((ushort)1, eye.InstructionTimer, "Eye-opening program executes on next instruction step");
+            AssertEqual((ushort)0, body.Parameter2, "Opening clears flame-rain trigger");
+            AssertEqual((ushort)1, mouth.VariableB, "Casual hold still advances on every movement call");
+            AssertEqual(1, randomCalls, "Only independent initial direction consumes RNG in this fixture");
+            var flames = system.EnemyProjectiles.Where(projectile => projectile.IsActive).ToArray();
+            AssertEqual(8, flames.Length, "Exact expiry spawns eight real spiral projectiles");
+            foreach (var flame in flames)
+            {
+                AssertEqual(RoomEnemyProjectileKind.PhantoonDestroyableFlame, flame.Kind, "Expiry produces actual Phantoon flame family");
+                AssertEqual(body.XPosition, flame.XPosition, "Spiral begins at current independently traversed body X");
+                AssertEqual(unchecked((ushort)(body.YPosition + 16)), flame.YPosition, "Spiral begins at current body offset Y");
+            }
+        }
+        AssertEqual(2280, totalTicks, "Three native closed-eye durations in both directions");
+        Console.WriteLine("Phantoon closed eye:60/360/720 native waits,2280 actual moving countdown calls,both directions/exact eye-open handoffs and48 real spiral spawns pass.");
+    }
+    private static void VerifyLookupStream5CeresPlatform(SuperMetroidAddressSpace rom)
+    {
+        var document = new CeresDoorVisualDocument
+        {
+            Version = 1,
+            Normal = Colors(CeresDoorVisualRomData.NormalColors,15),
+            Escape = Colors(CeresDoorVisualRomData.EscapeColors,15),
+            Animation = Enumerable.Range(0,8).Select(row => Colors(CeresDoorVisualRomData.AnimationColors +16*row,6)).ToArray(),
+            Mode7DoorFrames = Enumerable.Range(0,2).Select(frame => Enumerable.Range(0,4)
+                .Select(index => (int)rom.ReadByte(CeresDoorVisualRomData.Mode7FirstFrameSource +4*frame+index)).ToArray()).ToArray(),
+        };
+        byte[] planar = Enumerable.Range(0,CeresDoorVisualRomData.TileByteCount)
+            .Select(index => rom.ReadByte(CeresDoorVisualRomData.TileSource+index)).ToArray();
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar,4,RoomCharacterAtlasFormat.TileColumns,out int width,out int height);
+        using var png = new MemoryStream();
+        IndexedPng.Write(png,width,height,pixels,SnesGraphics.DiagnosticPalette(16));
+        byte[] pngBytes = png.ToArray();
+        CeresDoorVisualCatalog Load(CeresDoorVisualDocument value) => CeresDoorVisualCatalog.Load(
+            new MemoryStream(pngBytes),new MemoryStream(CeresDoorVisualCatalog.Write(value)));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var stock = Load(document);
+        CheckPlatformActor(stock, document);
+        CheckHash(stock, document);
+        AssertEqual(0, ((Dictionary<int,byte>)typeof(CeresDoorVisualCatalog).GetField("platformEdits", flags)!.GetValue(stock)!).Count, "No stored stock platform cells");
+        for (int frame = 0; frame < 2; frame++)
+        for (int cell = 0; cell < 4; cell++)
+        {
+            int[][] frames = document.Mode7DoorFrames.Select(row => row.ToArray()).ToArray();
+            frames[frame][cell] ^= 255;
+            var changed = document with { Mode7DoorFrames = frames };
+            var edited = Load(changed);
+            AssertEqual(1, ((Dictionary<int,byte>)typeof(CeresDoorVisualCatalog).GetField("platformEdits", flags)!.GetValue(edited)!).Count, "One independent platform override");
+            CheckPlatformActor(edited, changed);
+            CheckHash(edited, changed);
+        }
+        AssertThrows<IndexOutOfRangeException>(() => stock.LoadMode7DoorFrame(new SnesVram(), -1), "Platform lower frame domain");
+        AssertThrows<IndexOutOfRangeException>(() => stock.LoadMode7DoorFrame(new SnesVram(), 2), "Platform upper frame domain");
+        AssertThrows<ArgumentNullException>(() => stock.LoadMode7DoorFrame(null!, 0), "Platform preserves root null validation");
+        AssertThrows<IndexOutOfRangeException>(() => CeresMode7TransferDefinitions.PlatformTile(0, -1), "Canonical platform lower column domain");
+        AssertThrows<IndexOutOfRangeException>(() => CeresMode7TransferDefinitions.PlatformTile(0, 4), "Canonical platform upper column domain");
+        Console.WriteLine("Ceres platform: eight native cells/eight independent edits,99 actual phase calls through wrap, high-byte/neighbor preservation, canonical hashes and domains pass.");
+        PaletteRgb5[] Colors(int source,int count) => Enumerable.Range(0,count).Select(index =>
+        {
+            ushort word = ReadVerificationWord(rom,source+2*index);
+            return new PaletteRgb5 { Red = word &31, Green = (word>>5)&31, Blue = (word>>10)&31 };
+        }).ToArray();
+        void CheckPlatformActor(CeresDoorVisualCatalog visual, CeresDoorVisualDocument expected)
+        {
+            var system = new RoomEnemySystem
+            {
+                TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(
+                    new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), ceresDoorVisual: visual),
+            };
+            var vram = new SnesVram();
+            int destination = CeresDoorVisualRomData.Mode7DestinationWord;
+            byte[] initial = Enumerable.Range(0, 12).Select(index => (byte)(index % 2 == 0 ? 0x5d : 0xa7)).ToArray();
+            vram.LoadBytes((destination - 1) * 2, initial);
+            typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(system, vram);
+            typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(system, new SnesCgram());
+            var slots = (RoomEnemySlot[])typeof(RoomEnemySystem).GetField("_slots", flags)!.GetValue(system)!;
+            var animate = typeof(RoomEnemySystem).GetMethod("RunCeresDoorPaletteAnimation", flags)!;
+            foreach (ushort tick in new ushort[] { 0, 1, 2, 3, 4, 5, 6, 7, 0xfffe, 0xffff, 0 })
+            {
+                slots[0].FrameCounter = tick;
+                animate.Invoke(system, null);
+                int frame = (tick & 2) >> 1;
+                for (int cell = 0; cell < 4; cell++)
+                {
+                    AssertEqual((ushort)(0xa700 | expected.Mode7DoorFrames[frame][cell]), vram.ReadWord(destination + cell), "Actual platform phase and character-byte preservation");
+                    AssertEqual(rom.ReadByte(0xa6f918 + frame * 4 + cell), CeresMode7TransferDefinitions.PlatformTile(frame, cell), "Canonical platform cap/atlas geometry matches native");
+                }
+                AssertEqual((ushort)0xa75d, vram.ReadWord(destination - 1), "Platform preceding map/character unchanged");
+                AssertEqual((ushort)0xa75d, vram.ReadWord(destination + 4), "Platform following map/character unchanged");
+            }
+        }        static ushort Pack(PaletteRgb5 color) => (ushort)(color.Red | color.Green<<5 | color.Blue<<10);
+        void CheckHash(CeresDoorVisualCatalog actual, CeresDoorVisualDocument expected)
+        {
+            string identity = SelectedPresentationHash.Create("enemy-ceres-door-v1",content =>
+            {
+                content.Append("tiles",planar);
+                content.AppendWords("normal",expected.Normal.Select(Pack).ToArray());
+                content.AppendWords("escape",expected.Escape.Select(Pack).ToArray());
+                content.AppendWordFrames("animation",expected.Animation.Select(row=>row.Select(Pack).ToArray()).ToArray());
+                content.Append("mode7-frames",expected.Mode7DoorFrames.Length);
+                foreach(var frame in expected.Mode7DoorFrames) content.Append("mode7-frame",frame.Select(value=>(byte)value).ToArray());
+            });
+            AssertEqual(identity,actual.ContentIdentity,"Ceres calculated colors preserve canonical resource identity");
+        }
+    }
+
+    private static void VerifyLookupStream5PhantoonExposure(SuperMetroidAddressSpace rom)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        int ticks = 0;
+        foreach (int bucket in new[] { 2, 1, 0 })
+        foreach (bool shot in new[] { false, true })
+        {
+            var system = new RoomEnemySystem();
+            var body = system.Slots[0];
+            var eye = system.Slots[1];
+            var tentacles = system.Slots[2];
+            var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = tentacles, Mouth = system.Slots[3] };
+            typeof(RoomEnemySystem).GetField("_nextRandom", flags)!.SetValue(system, (Func<ushort>)(() => (ushort)bucket));
+            var open = typeof(RoomEnemySystem).GetMethod("BeginPhantoonEyeTracking", flags)!.CreateDelegate<Action<PhantoonEnemyState>>(system);
+            var tick = typeof(RoomEnemySystem).GetMethod("RunPhantoonEyeTracking", flags)!.CreateDelegate<Action<RoomEnemySlot, PhantoonEnemyState, SamusState>>(system);
+            body.XPosition = 128; body.YPosition = 96;
+            open(state);
+            ushort duration = ReadVerificationWord(rom, 0xa7cd41 + bucket * 2);
+            AssertEqual(duration, body.VariableE, "Native selected vulnerability duration");
+            AssertTrue((body.Properties & (ushort)EnemyProperties.IgnoreSamusCollision) == 0, "Eye opening enables collision");
+            tentacles.VariableA = (ushort)(shot ? 1 : 0);
+            tentacles.VariableB = 37;
+            var samus = new SamusState { XPosition = 192, YPosition = 96 };
+            for (int elapsed = 1; elapsed <= duration; elapsed++)
+            {
+                tick(body, state, samus); ticks++;
+                AssertEqual((ushort)128, body.XPosition, "Exposure duration does not advance a spatial trajectory");
+                AssertEqual((ushort)96, body.YPosition, "Exposure body remains at current Y");
+                if (elapsed < duration)
+                {
+                    AssertEqual((ushort)(duration - elapsed), body.VariableE, "One exact countdown decrement per actor call");
+                    AssertEqual((ushort)PhantoonAiFunction.EyeTracksSamus, body.VariableF, "No early exposure transition");
+                    AssertTrue((body.Properties & (ushort)EnemyProperties.IgnoreSamusCollision) == 0, "Exposure remains collidable before expiry");
+                    AssertEqual((ushort)37, tentacles.VariableB, "Round damage remains until expiration");
+                }
+            }
+            AssertEqual((ushort)0, tentacles.VariableB, "Expiration resets accumulated round damage");
+            if (shot)
+            {
+                AssertEqual((ushort)PhantoonAiFunction.BecomeSolidAndSwoop, body.VariableF, "Shot-triggered expiration selects swoop");
+                AssertEqual(ReadVerificationWord(rom, 0xa7d620), body.VariableE, "Separate native swoop setup hold preserved");
+                AssertEqual((ushort)0, tentacles.VariableA, "Expiration consumes swoop request");
+            }
+            else
+            {
+                AssertEqual((ushort)PhantoonAiFunction.NoOperation, body.VariableF, "Unhit expiration hands off to eye close");
+                AssertEqual(PhantoonInstructionProgramDefinitions.InvulnerableBody, body.CurrentInstruction, "Native invulnerable body handoff");
+                AssertEqual(PhantoonInstructionProgramDefinitions.EyeCloseAndPickNewPattern, eye.CurrentInstruction, "Native close/reselect eye handoff");
+                AssertTrue((body.Properties & (ushort)EnemyProperties.IgnoreSamusCollision) != 0, "Expiration removes open-eye collision");
+                AssertEqual((ushort)1, body.Parameter2, "Unhit expiration requests next rain branch");
+            }
+        }
+        AssertEqual(210, ticks, "All three actual exposure lengths and both expiry branches");
+        Console.WriteLine("Phantoon exposure: three native window lengths,210 actual countdown calls, exact collision/shot/close transitions and separate swoop hold pass.");
+    }
+    private static void VerifyLookupStream5CeresOverlayWords(SuperMetroidAddressSpace rom)
+    {
+        byte[] json = SuperMetroid.AssetExtraction.CeresEscapeOverlayTilemapFiles.Extract(rom);
+        var document = System.Text.Json.JsonSerializer.Deserialize<CeresEscapeOverlayTilemapDocument>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        CeresEscapeOverlayTilemapCatalog stock = Check(document);
+        var edits = (System.Collections.IDictionary)typeof(CeresEscapeOverlayTilemapCatalog).GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        AssertEqual(0, edits.Count, "All native Ceres glyph words calculate without overrides");
+        int words = 0;
+        foreach (var page in CeresEscapeOverlayTilemapDefinitions.All)
+        {
+            for (int index = 0; index < page.WordCount; index++)
+            {
+                ushort native = ReadVerificationWord(rom, page.SourceAddress + index * 2);
+                AssertEqual(native, CeresEscapeOverlayTilemapDefinitions.StockWord(page, index), "Native calculated subtitle glyph/style");
+                document.Pages[page.Name][index] = (ushort)(native ^ ushort.MaxValue);
+                _ = Check(document);
+                document.Pages[page.Name][index] = native;
+                words++;
+            }
+            AssertTrue(!stock.TryResolve(page.SourceAddress, page.WordCount * 2 - 1, out _), "Changed transfer extent rejected");
+            AssertThrows<ArgumentOutOfRangeException>(() => CeresEscapeOverlayTilemapDefinitions.StockWord(page, -1), "Glyph lower bound");
+            AssertThrows<ArgumentOutOfRangeException>(() => CeresEscapeOverlayTilemapDefinitions.StockWord(page, page.WordCount), "Glyph upper bound");
+        }
+        AssertTrue(!stock.TryResolve(0, 2, out _), "Unknown subtitle source rejected");
+        AssertEqual(55, words, "Native subtitle word count");
+        Console.WriteLine("Ceres overlay glyphs: 55 native words, zero stock overrides, 55 independent full-word edits, exact original hash and transfer domains pass.");
+
+        CeresEscapeOverlayTilemapCatalog Check(CeresEscapeOverlayTilemapDocument source)
+        {
+            var result = CeresEscapeOverlayTilemapCatalog.Load(new MemoryStream(CeresEscapeOverlayTilemapCatalog.Write(source)));
+            var system = new RoomEnemySystem
+            {
+                TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(
+                    new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(),
+                    ceresEscapeOverlayTilemaps: result),
+            };
+            var queue = new VramWriteQueue();
+            typeof(RoomEnemySystem).GetMethod("QueueCeresEmergencyText", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(system, [queue]);
+            AssertEqual(1, queue.Entries.Count, "Actual emergency producer queues one installed page");
+            VramWriteEntry entry = queue.Entries[0];
+            AssertEqual(ReadVerificationWord(rom, 0xa6c15d), entry.SizeInBytes, "Native emergency byte extent");
+            AssertEqual(ReadVerificationWord(rom, 0xa6c162), entry.EncodedVramDestination, "Native emergency BG destination");
+            AssertEqual(CeresEscapeOverlayTilemapDefinitions.Emergency.SourceAddress, entry.SourceAddress, "Actual emergency source identity");
+            AssertTrue(result.TryResolve(entry.SourceAddress, entry.SizeInBytes, out var queued), "Actual emergency transfer resolves installed words");
+            for (int index = 0; index < source.Pages["emergency"].Length; index++)
+                AssertEqual(source.Pages["emergency"][index], System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(queued.Span[(index * 2)..]), "Actual queued emergency preserves independent edits");
+            var transfers = new Dictionary<int, byte[]>();
+            foreach (var page in CeresEscapeOverlayTilemapDefinitions.All)
+            {
+                byte[] expected = new byte[page.WordCount * 2];
+                for (int index = 0; index < page.WordCount; index++)
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(expected.AsSpan(index * 2), source.Pages[page.Name][index]);
+                AssertTrue(result.TryResolve(page.SourceAddress, expected.Length, out var actual) && actual.Span.SequenceEqual(expected), "Independent glyph word and neighboring data preservation");
+                transfers.Add(page.SourceAddress, expected);
+            }
+            AssertEqual(SelectedPresentationHash.FromTransfers("enemy-ceres-escape-overlay-v1", transfers, bytes => bytes), result.ContentIdentity, "Original overlay hash framing");
+            return result;
+        }
+    }
+    private static void VerifyLookupStream5CrocomireSharedPaint(SuperMetroidAddressSpace rom)
+    {
+        int[] sources = [CrocomirePaletteRomData.FightBodySource, CrocomirePaletteRomData.InitialWallSource,
+            CrocomirePaletteRomData.InitialProjectileSource, CrocomirePaletteRomData.SkeletonArmSource, CrocomirePaletteRomData.WallSpikesSource];
+        int[] counts = [8, 17, 17, 16, 16];
+        int[] destinations = [112, 160, 208, 144, 176];
+        string[] labels = ["fightBody", "initialWall", "initialProjectile", "skeletonArm", "wallSpikes"];
+        PaletteRgb5[][] bands = new PaletteRgb5[5][];
+        for (int band = 0; band < bands.Length; band++)
+        {
+            bands[band] = new PaletteRgb5[counts[band]];
+            for (int color = 0; color < counts[band]; color++)
+            {
+                ushort native = ReadVerificationWord(rom, sources[band] + color * 2);
+                bands[band][color] = new PaletteRgb5 { Red = native & 31, Green = native >> 5 & 31, Blue = native >> 10 & 31 };
+            }
+        }
+        CrocomireColorCatalog stock = Check();
+        AssertTrue(typeof(CrocomireColorCatalog).GetField("paint", BindingFlags.Instance | BindingFlags.NonPublic) is null, "Stock palette storage has been removed");
+        var edits = (System.Collections.IDictionary)typeof(CrocomireColorCatalog).GetField("edits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
+        AssertTrue(!typeof(CrocomirePaintDefinitions).GetFields(BindingFlags.Static | BindingFlags.NonPublic).Any(field => field.FieldType.IsArray), "Material calculation does not cache an output palette");
+        AssertEqual(0, edits.Count, "All 74 stock inks calculate without overrides");
+        for (int band = 0; band < bands.Length; band++)
+            for (int color = 0; color < counts[band]; color++)
+            {
+                PaletteRgb5 original = bands[band][color];
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    bands[band][color] = new PaletteRgb5 { Red = channel == 0 ? original.Red ^ 31 : original.Red,
+                        Green = channel == 1 ? original.Green ^ 31 : original.Green, Blue = channel == 2 ? original.Blue ^ 31 : original.Blue };
+                    _ = Check();
+                }
+                bands[band][color] = original;
+            }
+        Console.WriteLine("Crocomire material paint: 74 native colors, 222 independent channel edits, zero stock palette/overrides, actual CGRAM, hash and bounds pass.");
+
+        CrocomireColorCatalog Check()
+        {
+            var document = new CrocomireColorDocument { Version = 1, FightBody = bands[0], InitialWall = bands[1], InitialProjectile = bands[2], SkeletonArm = bands[3], WallSpikes = bands[4] };
+            var result = CrocomireColorCatalog.Load(new MemoryStream(CrocomireColorCatalog.Write(document)));
+            Func<int, ushort>[] resolve = [result.ResolveFightBody, result.ResolveInitialWall, result.ResolveInitialProjectile, result.ResolveSkeletonArm, result.ResolveWallSpikes];
+            var cgram = new SnesCgram(); result.ApplyInitial(cgram);
+            for (int band = 1; band <= 2; band++)
+                for (int ink = 0; ink < counts[band]; ink++)
+                    AssertEqual(resolve[band](ink), cgram.Colors[destinations[band] + ink], "Initial seventeen-word copy preserves its independently supplied overlap");
+            result.ApplyFightBody(cgram); result.ApplySkeletonArm(cgram); result.ApplyWallSpikes(cgram);
+            string expectedHash = SelectedPresentationHash.Create("CrocomireColorCatalog-v1", content =>
+            {
+                for (int band = 0; band < bands.Length; band++)
+                {
+                    ushort[] words = new ushort[counts[band]];
+                    for (int color = 0; color < words.Length; color++)
+                    {
+                        PaletteRgb5 rgb = bands[band][color];
+                        words[color] = (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+                        AssertEqual(words[color], resolve[band](color), "Independent native/edit word");
+                        // Wall's overlapping destination176 is subsequently replaced by the spike transfer.
+                        if (band != 1 || color != 16) AssertEqual(words[color], cgram.Colors[destinations[band] + color], "Calculated paint reaches CGRAM");
+                    }
+                    content.AppendWords(labels[band], words);
+                    int selected = band;
+                    AssertThrows<ArgumentOutOfRangeException>(() => resolve[selected](-1), "Paint lower domain");
+                    AssertThrows<ArgumentOutOfRangeException>(() => resolve[selected](counts[selected]), "Paint upper domain");
+                }
+            });
+            AssertEqual(expectedHash, result.ContentIdentity, "Original five-band canonical hash framing");
+            return result;
+        }
+    }
+    private static void VerifyLookupStream5CeresSourcePages()
+    {
+        CeresEscapeTileSheetDefinition[] tilePages = [new(0xb7da00, 0x900, "ceres-escape-warning-tiles.png"), new(0xb0ba00, 0x600, "ceres-escape-door-tiles.png")];
+        AssertTrue(tilePages.SequenceEqual(CeresEscapeTileArtworkDefinitions.All), "Original named character page order/source/extent/file");
+        foreach (var page in tilePages)
+        {
+            AssertTrue(CeresEscapeTileArtworkDefinitions.Contains(page.SourceAddress, page.ByteCount), "Whole page admitted");
+            AssertTrue(CeresEscapeTileArtworkDefinitions.Contains(page.SourceAddress + page.ByteCount - 1, 1), "Last byte admitted");
+            AssertTrue(!CeresEscapeTileArtworkDefinitions.Contains(page.SourceAddress - 1, 1) && !CeresEscapeTileArtworkDefinitions.Contains(page.SourceAddress + page.ByteCount, 1), "Outside page rejected");
+            AssertTrue(!CeresEscapeTileArtworkDefinitions.Contains(page.SourceAddress, 0), "Zero byte page rejected");
+        }
+        CeresEscapeOverlayTilemapDefinition[] overlays = [new("emergency", 0xa6c164, 9), new("japanese_0", 0xa6c3f4, 12), new("japanese_1", 0xa6c40c, 12), new("japanese_2", 0xa6c424, 11), new("japanese_3", 0xa6c43a, 11)];
+        AssertTrue(overlays.SequenceEqual(CeresEscapeOverlayTilemapDefinitions.All), "Original named overlay order/source/extent");
+        foreach (var page in overlays)
+        {
+            AssertTrue(CeresEscapeOverlayTilemapDefinitionsTooling.IsSource(page.SourceAddress, page.WordCount * 2), "Exact overlay extent admitted");
+            AssertTrue(!CeresEscapeOverlayTilemapDefinitionsTooling.IsSource(page.SourceAddress, page.WordCount * 2 - 1), "Partial overlay extent rejected");
+            AssertTrue(CeresEscapeOverlayTilemapDefinitions.ContainsByteAddress(page.SourceAddress) && CeresEscapeOverlayTilemapDefinitions.ContainsByteAddress(page.SourceAddress + page.WordCount * 2 - 1), "Overlay byte endpoints admitted");
+        }
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeTileArtworkDefinitions.All[-1], "Tile page lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeTileArtworkDefinitions.All[2], "Tile page upper bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeOverlayTilemapDefinitions.All[-1], "Overlay lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeOverlayTilemapDefinitions.All[5], "Overlay upper bound");
+        Console.WriteLine("Ceres source page cases: two character sheets/five overlays preserve exact identities, order, extents, enumeration and range domains.");
+    }
     private static void VerifyLookupStream5MapLandmarkCases(SuperMetroidAddressSpace rom)
     {
         byte[] extracted = SuperMetroid.AssetExtraction.MapLandmarkExtractor.Extract(rom);
@@ -183,45 +719,34 @@ internal static partial class Program
             }
             document.FadeOut[color] = new PaletteRgb5 { Red = 0, Green = 0, Blue = 0 };
         }
-        var required = (System.Collections.IDictionary)typeof(PhantoonColorCatalog).GetField("requiredHealthChannels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
         var healthEdits = (System.Collections.IDictionary)typeof(PhantoonColorCatalog).GetField("healthEdits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
-        var greenEdits = (System.Collections.IDictionary)typeof(PhantoonColorCatalog).GetField("healthyGreenEdits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
-        var blueEdits = (System.Collections.IDictionary)typeof(PhantoonColorCatalog).GetField("healthyBlueEdits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
-        AssertEqual(0, blueEdits.Count, "Native selected blue channels share subtractive yellow separation");
-        AssertEqual(0, greenEdits.Count, "Healthy native green channels share exact hue operation");
-        AssertEqual(9, required.Count, "Exactly nine native health channel deviations remain required");
-        AssertEqual(0, healthEdits.Count, "Matched native tint subset has no unexplained overrides");
+        AssertEqual(0, healthEdits.Count, "All health colors calculate without stock overrides");
+        AssertTrue(typeof(PhantoonColorCatalog).GetField("requiredHealthChannels", BindingFlags.Instance | BindingFlags.NonPublic) is null,
+            "No per-channel native residual samples remain");
+        AssertTrue(typeof(PhantoonColorCatalog).GetField("healthyPaint", BindingFlags.Instance | BindingFlags.NonPublic) is null,
+            "No stock healthy palette remains stored");
         for (int band = 0; band < PhantoonColorRomData.HealthBandCount; band++)
         for (int color = 0; color < PhantoonColorRomData.HealthBandColorCount; color++)
         {
-            for (int channel = 0; channel < 3; channel++)
-            {
-                bool isRequired = (band, color, channel) is (5, 6, 2) or (6, 6, 1) or (3, 7, 2) or (5, 8, 1) or
-                    (6, 8, 2) or (6, 9, 1) or (6, 9, 2) or (0, 10, 2) or (0, 11, 1);
-                AssertEqual(isRequired, required.Contains((band * 16 + color) * 3 + channel), "Exact required channel membership");
-            }
             AssertEqual(ReadVerificationWord(rom, PhantoonColorRomData.HealthBandsSource + (band * 16 + color) * 2), stock.ResolveHealth(band, color), "Native health RGB equality");
             PaletteRgb5 original = document.HealthBands[band][color];
             for (int channel = 0; channel < 3; channel++)
             {
                 document.HealthBands[band][color] = new PaletteRgb5
                 {
-                    Red = channel == 0 ? original.Red ^ 1 : original.Red,
-                    Green = channel == 1 ? original.Green ^ 1 : original.Green,
-                    Blue = channel == 2 ? original.Blue ^ 1 : original.Blue,
+                    Red = channel == 0 ? original.Red ^ 31 : original.Red,
+                    Green = channel == 1 ? original.Green ^ 31 : original.Green,
+                    Blue = channel == 2 ? original.Blue ^ 31 : original.Blue,
                 };
                 _ = Check(document);
             }
             document.HealthBands[band][color] = original;
         }
-        var powerRequired = (System.Collections.IDictionary)typeof(PhantoonColorCatalog).GetField("requiredPowerColors", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
         var powerEdits = (System.Collections.IDictionary)typeof(PhantoonColorCatalog).GetField("powerEdits", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(stock)!;
-        AssertEqual(102, powerRequired.Count, "Ten darker shades calculate from required starting colors");
+        AssertTrue(typeof(PhantoonColorCatalog).GetField("requiredPowerColors", BindingFlags.Instance | BindingFlags.NonPublic) is null, "Power targets retain no stock color dictionary");
         AssertEqual(0, powerEdits.Count, "Native power targets have no unexplained overrides");
         for (int color = 0; color < PhantoonColorRomData.PowerOnCount; color++)
         {
-            bool derived = color is 66 or 67 or 69 or 70 or 73 or 74 or 85 or 86 or 89 or 90;
-            AssertEqual(!derived, powerRequired.Contains(color), "Exact required power color membership");
             AssertEqual(ReadVerificationWord(rom, PhantoonColorRomData.PowerOnSource + color * 2), stock.ResolvePowerOn(color), "Native power shade equality");
             PaletteRgb5 original = document.PowerOn[color];
             for (int channel = 0; channel < 3; channel++)
@@ -244,7 +769,7 @@ internal static partial class Program
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveHealth(0, 16), "Health color upper bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveFadeOut(-1), "Fade lower bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.ResolveFadeOut(16), "Fade upper bound");
-        Console.WriteLine("Phantoon colors: 16 native fade targets, 128 health colors, exact nine required channels, zero stock overrides, 112 power colors, 768 independent channel edits, hashes and bounds pass.");
+        Console.WriteLine("Phantoon colors: 16 native fade targets, 128 health colors, zero stored healthy palette/residual samples or stock overrides, 112 power colors, 768 independent channel edits, hashes and bounds pass.");
 
         static PhantoonColorCatalog Check(PhantoonColorDocument source)
         {
@@ -281,38 +806,27 @@ internal static partial class Program
         }
         AssertThrows<ArgumentOutOfRangeException>(() => MapScrollControls.ButtonFor(MapScrollDirection.None), "No direction has no binding");
         AssertThrows<ArgumentOutOfRangeException>(() => MapScrollControls.ButtonFor((MapScrollDirection)5), "Invalid direction");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = MapScrollControls.Buttons[-1], "Lower index bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = MapScrollControls.Buttons[4], "Upper index bound");
         var state = new Bank80SystemState();
         state.MarkExploredMapTile(AreaId.Crateria, 0, 0);
         state.MarkExploredMapTile(AreaId.Crateria, 63, 31);
         var map = new LookupStream5ScrollMap();
-        var field = typeof(FileSelectMapScroll).GetField("customButtons", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        AssertTrue(field.GetValue(new FileSelectMapScroll(rom, map, state, 240, 128)) is null, "Default stores no binding table");
-        AssertTrue(field.GetValue(new FileSelectMapScroll(rom, map, state, 240, 128, native)) is null, "Native injection stores no duplicate table");
-        ushort[] custom = [1, 2, 4, 8];
         for (int selected = 0; selected < 4; selected++)
         {
             var stock = new FileSelectMapScroll(rom, map, state, 240, 128);
-            var edited = new FileSelectMapScroll(rom, map, state, 240, 128, custom);
             ushort startX = stock.Horizontal, startY = stock.Vertical;
             for (int tick = 1; tick <= 8; tick++)
             {
                 AssertEqual(tick == 8, stock.Step(tick == 1 ? native[selected] : (ushort)0), "Stock sound boundary");
-                AssertEqual(tick == 8, edited.Step(tick == 1 ? custom[selected] : (ushort)0), "Custom sound boundary");
-                AssertEqual((stock.Horizontal, stock.Vertical, stock.Direction), (edited.Horizontal, edited.Vertical, edited.Direction), "Custom actual direction and trajectory");
                 int delta = tick >= 4 ? 8 : 0;
                 AssertEqual(unchecked((ushort)(startX + (selected == 0 ? -delta : selected == 1 ? delta : 0))), stock.Horizontal, "Horizontal pulse");
                 AssertEqual(unchecked((ushort)(startY + (selected == 2 ? -delta : selected == 3 ? delta : 0))), stock.Vertical, "Vertical pulse");
                 AssertEqual(tick == 8 ? MapScrollDirection.None : (MapScrollDirection)(selected + 1), stock.Direction, "Accepted direction survives release");
             }
         }
-        var priority = new FileSelectMapScroll(rom, map, state, 240, 128, custom);
-        custom[0] = 0;
-        _ = priority.Step(15);
-        AssertEqual(MapScrollDirection.Left, priority.Direction, "Injected bindings copied; left takes priority");
-        AssertThrows<ArgumentException>(() => _ = new FileSelectMapScroll(rom, map, state, 240, 128, new ushort[3]), "Binding extent");
-        Console.WriteLine("Map buttons: four native semantic cases, domain bounds, no stock storage, actual default/custom four-direction pulses, release and priority pass.");
+        var priority = new FileSelectMapScroll(rom, map, state, 240, 128);
+        _ = priority.Step((ushort)(native[0] | native[1] | native[2] | native[3]));
+        AssertEqual(MapScrollDirection.Left, priority.Direction, "Left takes priority among simultaneous directions");
+        Console.WriteLine("Map buttons: four native semantic cases, domain bounds, four-direction pulses, release and priority pass.");
     }
 
     private sealed class LookupStream5ScrollMap : IAreaMapView
@@ -408,27 +922,36 @@ internal static partial class Program
         var document = System.Text.Json.JsonSerializer.Deserialize<TourianStatueColorDocument>(nativeJson,
             new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         var stock = Check(document);
-        CheckResidualCount("baseColors", 0);
-        CheckResidualCount("greyColors", 1);
-        foreach (bool grey in new[] { false, true })
+        foreach (string field in new[] { "baseColors", "statueColors", "eyeColors", "greyColors" }) CheckResidualCount(field, 0);
+        for (int domain = 0; domain < 4; domain++)
         {
-            PaletteRgb5[] source = grey ? document.Grey : document.Base;
+            PaletteRgb5[] source = domain switch
+            {
+                0 => document.Base, 1 => document.Statue, 2 => document.Eye.SelectMany(row => row).ToArray(), _ => document.Grey,
+            };
             for (int color = 0; color < source.Length; color++)
             for (int channel = 0; channel < 3; channel++)
             {
                 var changed = (PaletteRgb5[])source.Clone();
                 changed[color] = channel switch
                 {
-                    0 => changed[color] with { Red = changed[color].Red ^ 1 },
-                    1 => changed[color] with { Green = changed[color].Green ^ 1 },
-                    _ => changed[color] with { Blue = changed[color].Blue ^ 1 },
+                    0 => changed[color] with { Red = changed[color].Red ^ 31 },
+                    1 => changed[color] with { Green = changed[color].Green ^ 31 },
+                    _ => changed[color] with { Blue = changed[color].Blue ^ 31 },
                 };
-                Check(grey ? document with { Grey = changed } : document with { Base = changed });
+                Check(domain switch
+                {
+                    0 => document with { Base = changed },
+                    1 => document with { Statue = changed },
+                    2 => document with { Eye = Enumerable.Range(0, 4).Select(row => changed.Skip(row * 4).Take(4).ToArray()).ToArray() },
+                    _ => document with { Grey = changed },
+                });
             }
         }
-        AssertThrows<IndexOutOfRangeException>(() => stock.ResolveBase(-1), "Base ramp lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ResolveEye(0, 4), "Eye color cannot cross into next row");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ResolveStatue(16), "Statue upper bound");        AssertThrows<IndexOutOfRangeException>(() => stock.ResolveBase(-1), "Base ramp lower bound");
         AssertThrows<IndexOutOfRangeException>(() => stock.ResolveGrey(8), "Grey ramp upper bound");
-        Console.WriteLine("Tourian statue ramps: all56 native palette colors,72 independent channel edits, actual CGRAM and canonical identities pass; one grey residual color and independent endpoints/outside colors remain pending.");
+        Console.WriteLine("Tourian statue ramps: all56 native palette colors,168 independent full-range channel edits, zero stock overrides, actual CGRAM and canonical identities pass; selected material paint scope complete.");
 
         void CheckResidualCount(string field, int expected)
         {
@@ -577,9 +1100,9 @@ internal static partial class Program
             PaletteRgb5 before = rows[frame][color];
             rows[frame][color] = channel switch
             {
-                0 => before with { Red = before.Red ^ 1 },
-                1 => before with { Green = before.Green ^ 1 },
-                _ => before with { Blue = before.Blue ^ 1 },
+                0 => before with { Red = before.Red ^ 31 },
+                1 => before with { Green = before.Green ^ 31 },
+                _ => before with { Blue = before.Blue ^ 31 },
             };
             Check(native with { Frames = rows });
         }
@@ -587,7 +1110,7 @@ internal static partial class Program
             "Zebetite pulse lower frame bound");
         AssertThrows<ArgumentOutOfRangeException>(() => stock.Apply(new SnesCgram(), 8, 0),
             "Zebetite pulse upper frame bound");
-        Console.WriteLine("Zebetite pulse:16 native colors,48 independent RGB edits, actual CGRAM, canonical identity and frame bounds pass; endpoint color choices remain pending.");
+        Console.WriteLine("Zebetite pulse:16 native colors,48 independent RGB edits, actual CGRAM, canonical identity and frame bounds pass; selected barrier-core paint disposition complete.");
 
         static ZebetiteColorCatalog Check(ZebetiteColorDocument expected)
         {
@@ -609,7 +1132,6 @@ internal static partial class Program
             return actual;
         }
     }
-
     private static void VerifyLookupStream5YappingMawOffsets(SuperMetroidAddressSpace rom)
     {
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
@@ -968,13 +1490,14 @@ internal static partial class Program
         var stock = Load(document);
         Check(stock,document);
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        AssertEqual(6,((ushort[])typeof(CeresDoorVisualCatalog).GetField("animationSeeds",flags)!.GetValue(stock)!).Length,"Ceres animation retains six unresolved seeds");
-        AssertEqual(4,((Dictionary<int,ushort>)typeof(CeresDoorVisualCatalog).GetField("animationPhaseResiduals",flags)!.GetValue(stock)!).Count,"Ceres animation retains four unresolved phase colors");
-        AssertEqual(0,((Dictionary<int,ushort>)typeof(CeresDoorVisualCatalog).GetField("animationRowEdits",flags)!.GetValue(stock)!).Count,"stock reverse phases require no row storage");
-        AssertEqual(9, ((ushort[])typeof(CeresDoorVisualCatalog).GetField("escapeUniqueColors", flags)!
-            .GetValue(stock)!).Length, "Nine independent escape colors remain pending");
-        AssertEqual(0, ((Dictionary<int, ushort>)typeof(CeresDoorVisualCatalog).GetField("escapeSharedEdits", flags)!
-            .GetValue(stock)!).Count, "Stock escape colors share six normal palette slots");
+        object animation = typeof(CeresDoorVisualCatalog).GetField("animation", flags)!.GetValue(stock)!;
+        object escape = typeof(CeresDoorVisualCatalog).GetField("escape", flags)!.GetValue(stock)!;
+        AssertEqual(0, ((Dictionary<int, ushort>)animation.GetType().GetField("seedEdits", flags)!.GetValue(animation)!).Count,
+            "stock animation seeds derive from the normal paint");
+        AssertEqual(0, ((Dictionary<int, ushort>)animation.GetType().GetField("edits", flags)!.GetValue(animation)!).Count,
+            "stock animation phases require no cell storage");
+        AssertEqual(0, ((Dictionary<int, ushort>)escape.GetType().GetField("edits", flags)!.GetValue(escape)!).Count,
+            "stock escape colors derive from the normal paint");
         for (int palette = 0; palette < 2; palette++)
         for (int color = 0; color < 15; color++)
         for (int channel = 0; channel < 3; channel++)
@@ -1000,7 +1523,7 @@ internal static partial class Program
         }
         AssertThrows<IndexOutOfRangeException>(() => stock.LoadAnimationColors(new SnesCgram(),-1),"Ceres animation lower bound");
         AssertThrows<IndexOutOfRangeException>(() => stock.LoadAnimationColors(new SnesCgram(),8),"Ceres animation upper bound");
-        Console.WriteLine("Stream 5 Ceres door ramp:48 native colors,48 independently edited cells, actual CGRAM,90 independent setup-channel edits, six shared setup slots and canonical identities pass; seed colors and four phase residuals remain pending.");
+        Console.WriteLine("Stream 5 Ceres door ramp:48 native colors,48 independently edited cells, actual CGRAM,90 independent setup-channel edits, six shared setup slots and canonical identities pass; stock seeds, phases and escape colors store no edits.");
 
         PaletteRgb5[] Colors(int source,int count) => Enumerable.Range(0,count).Select(index =>
         {
@@ -1048,7 +1571,7 @@ internal static partial class Program
             AssertThrows<IndexOutOfRangeException>(() => { _ = rows[-1]; }, "corpse DMA negative index");
             AssertThrows<IndexOutOfRangeException>(() => { _ = rows[rows.Length]; }, "corpse DMA past end");
         }
-        AssertTrue(expected.SequenceEqual(DeadMonsterRottingDefinitions.AllTransfers), "audit DMA order matches all native lists");
+        AssertTrue(expected.SequenceEqual(DeadMonsterRottingDefinitionsTooling.AllTransfers), "audit DMA order matches all native lists");
         AssertThrows<InvalidDataException>(() => DeadMonsterRottingDefinitions.ForTransferTable(0xe0e1), "unaligned DMA list rejected");
         AssertThrows<InvalidDataException>(() => DeadMonsterRottingDefinitions.RotationOffset(0xe227, 0), "unknown corpse row layout rejected");
         AssertThrows<ArgumentOutOfRangeException>(() => DeadMonsterRottingDefinitions.RotationOffset(0xe226, 104), "corpse row past end rejected");
@@ -1172,19 +1695,33 @@ internal static partial class Program
         AssertThrows<InvalidDataException>(() => CeresSteamDefinitions.Initialization((CeresSteamVariant)ushort.MaxValue), "Ceres steam full-word rejection");
         AssertThrows<InvalidDataException>(() => MagdollitePhaseDefinitions.Phase(-1), "Magdollite lower bound");
         AssertThrows<InvalidDataException>(() => MagdollitePhaseDefinitions.Phase(9), "Magdollite upper bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => { _ = CeresEscapeVramTransferDefinitions.All[-1]; }, "Ceres DMA list lower bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => { _ = CeresEscapeVramTransferDefinitions.All[19]; }, "Ceres DMA list upper bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => { _ = CeresEscapeVramTransferDefinitionsTooling.All[-1]; }, "Ceres DMA list lower bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => { _ = CeresEscapeVramTransferDefinitionsTooling.All[19]; }, "Ceres DMA list upper bound");
         Console.WriteLine("Stream 5 initialization: all 53 native selector/phase words and rejected domains pass.");
     }
     private static void VerifyLookupStream5PaletteEntries(ISnesAddressSpace rom)
     {
-        CheckEntries(CeresCinematicLightPaletteFxProgramMechanicsDefinitions.All,
-            entry => (entry.DefinitionPointer, entry.ProgramStart), 3);
+        // Ceres light entries carry no identity; their native definition/program pairs are
+        // the compiled owner constants, checked against the original definition list.
+        CheckEntryCount(CeresCinematicLightPaletteFxProgramMechanicsDefinitionsTooling.All, 3);
+        foreach ((ushort definition, ushort program) in new[]
+        {
+            (CeresCinematicLightPaletteFxProgramMechanicsDefinitions.GunshipEngineDefinitionPointer,
+                CeresCinematicLightPaletteFxProgramMechanicsDefinitions.GunshipEngineProgramStart),
+            (CeresCinematicLightPaletteFxProgramMechanicsDefinitions.SpriteNavigationLightsDefinitionPointer,
+                CeresCinematicLightPaletteFxProgramMechanicsDefinitions.SpriteNavigationLightsProgramStart),
+            (CeresCinematicLightPaletteFxProgramMechanicsDefinitions.BackgroundNavigationLightsDefinitionPointer,
+                CeresCinematicLightPaletteFxProgramMechanicsDefinitions.BackgroundNavigationLightsProgramStart),
+        })
+        {
+            AssertEqual(ReadVerificationWord(rom, 0x8d0000 | definition + 2), program,
+                "Original palette definition list pointer");
+        }
         CheckEntries(CinematicGlowPaletteFxProgramMechanicsDefinitions.All,
             entry => (entry.DefinitionPointer, entry.ProgramStart), 2);
-        CheckEntries(TourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitions.All,
+        CheckEntries(TourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefinitionsTooling.All,
             entry => (entry.DefinitionPointer, entry.ProgramStart), 2);
-        CheckEntries(TourianStatueGreyPaletteFxProgramMechanicsDefinitions.All,
+        CheckEntries(TourianStatueGreyPaletteFxProgramMechanicsDefinitionsTooling.All,
             entry => (entry.DefinitionPointer, entry.ProgramStart), 4);
         int lightWords = 0, glowWords = 0, redWords = 0, greyWords = 0;
         for (int address = 0; address <= ushort.MaxValue; address++)
@@ -1232,9 +1769,22 @@ internal static partial class Program
             AssertThrows<ArgumentOutOfRangeException>(() => { _ = entries[-1]; }, "Palette entries lower bound");
             AssertThrows<ArgumentOutOfRangeException>(() => { _ = entries[expectedCount]; }, "Palette entries upper bound");
         }
+        void CheckEntryCount<T>(IReadOnlyList<T> entries, int expectedCount)
+        {
+            AssertEqual(expectedCount, entries.Count, "Palette entry count");
+            int index = 0;
+            foreach (T entry in entries)
+            {
+                AssertEqual(entry, entries[index], "Palette entry enumeration order");
+                index++;
+            }
+            AssertEqual(expectedCount, index, "All palette entries enumerated");
+            AssertThrows<ArgumentOutOfRangeException>(() => { _ = entries[-1]; }, "Palette entries lower bound");
+            AssertThrows<ArgumentOutOfRangeException>(() => { _ = entries[expectedCount]; }, "Palette entries upper bound");
+        }
     }    private static void VerifyLookupStream5DoorQuakeDecoding(SuperMetroidAddressSpace rom)
     {
-        VerifyCeresDoorQuakeDefinitions(rom);
+        Suite(nameof(VerifyCeresDoorQuakeDefinitions), () => VerifyCeresDoorQuakeDefinitions(rom));
         byte[] stockJson = SuperMetroid.AssetExtraction.EnemySpritemapFiles.Extract(rom);
         var installed = EnemySpritemapCatalog.Load(new MemoryStream(stockJson, writable: false));
         var enemies = new RoomEnemySystem
@@ -1335,6 +1885,202 @@ internal static partial class Program
                 AssertEqual(expected, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(index * sizeof(ushort))), "Serialized colors retain exact native byte order");
             }
             return actual;
+        }
+    }
+    private static void VerifyLookupStream5CeresNormalPaint(SuperMetroidAddressSpace rom)
+    {
+        PaletteRgb5[] Colors(int source, int count) => Enumerable.Range(0, count).Select(i =>
+        {
+            ushort w = ReadVerificationWord(rom, source + 2 * i);
+            return new PaletteRgb5 { Red = w & 31, Green = w >> 5 & 31, Blue = w >> 10 };
+        }).ToArray();
+        var document = new CeresDoorVisualDocument
+        {
+            Version = 1, Normal = Colors(CeresDoorVisualRomData.NormalColors, 15), Escape = Colors(CeresDoorVisualRomData.EscapeColors, 15),
+            Animation = Enumerable.Range(0, 8).Select(row => Colors(CeresDoorVisualRomData.AnimationColors + 16 * row, 6)).ToArray(),
+            Mode7DoorFrames = Enumerable.Range(0, 2).Select(frame => Enumerable.Range(0, 4).Select(i => (int)rom.ReadByte(CeresDoorVisualRomData.Mode7FirstFrameSource + frame * 4 + i)).ToArray()).ToArray(),
+        };
+        byte[] planar = Enumerable.Range(0, CeresDoorVisualRomData.TileByteCount).Select(i => rom.ReadByte(CeresDoorVisualRomData.TileSource + i)).ToArray();
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, RoomCharacterAtlasFormat.TileColumns, out int width, out int height);
+        using var png = new MemoryStream(); IndexedPng.Write(png, width, height, pixels, SnesGraphics.DiagnosticPalette(16));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        CeresDoorNormalPaintDefinitions stock = Check();
+        AssertEqual(13, ((Dictionary<int, int>)typeof(CeresDoorNormalPaintDefinitions).GetField("paint", flags)!.GetValue(stock)!).Count, "Thirteen local material seeds remain after shared warm extraction");
+        string[] warmSeeds = ["highlightBlue", "amberRed", "amberGreen", "red", "goldRed", "goldGreen", "goldBlue"];
+        AssertTrue(warmSeeds.Order(StringComparer.Ordinal).SequenceEqual(typeof(CeresDoorWarmTargetPaintDefinitions).GetFields(flags)
+            .Where(field => field.FieldType == typeof(int)).Select(field => field.Name).Order(StringComparer.Ordinal)), "Seven exact shared warm material inputs");
+        AssertEqual(0, ((Dictionary<int, ushort>)typeof(CeresDoorWarmTargetPaintDefinitions).GetField("edits", flags)!.GetValue(stock.WarmTargets)!).Count, "Shared native warm shades need no overrides");
+        AssertEqual(0, ((Dictionary<int, ushort>)typeof(CeresDoorNormalPaintDefinitions).GetField("edits", flags)!.GetValue(stock)!).Count, "Native calculated channels need no unexplained overrides");
+        for (int color = 0; color < 15; color++)
+        {
+            PaletteRgb5 before = document.Normal[color];
+            for (int channel = 0; channel < 3; channel++)
+            {
+                document.Normal[color] = new PaletteRgb5 { Red = channel == 0 ? before.Red ^ 31 : before.Red, Green = channel == 1 ? before.Green ^ 31 : before.Green, Blue = channel == 2 ? before.Blue ^ 31 : before.Blue };
+                _ = Check();
+            }
+            document.Normal[color] = before;
+        }
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(-1), "Normal lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(15), "Normal upper bound");
+        Console.WriteLine("Ceres normal: fifteen native colors, thirteen local plus seven shared seeds/zero overrides,45 independent channel edits,92 actual initializer palette copies, hash and bounds pass.");
+
+        CeresDoorNormalPaintDefinitions Check()
+        {
+            ushort Pack(PaletteRgb5 c) => (ushort)(c.Red | c.Green << 5 | c.Blue << 10);
+            var basis = new CeresDoorNormalPaintDefinitions(document.Normal.Select(Pack).ToArray());
+            var visual = CeresDoorVisualCatalog.Load(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualCatalog.Write(document)));
+            for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Normal[color]), basis.ColorAt(color), "Every supplied normal channel remains independent");
+            foreach (ushort variant in new ushort[] { 0, 3 })
+            {
+                var system = new RoomEnemySystem { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), ceresDoorVisual: visual) };
+                var cgram = new SnesCgram();
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(system, cgram);
+                var slot = system.Slots[0]; slot.Parameter1 = variant;
+                typeof(RoomEnemySystem).GetMethod("InitializeCeresDoor", flags)!.CreateDelegate<Action<RoomEnemySlot>>(system)(slot);
+                int destination = variant == 3 ? CeresDoorVisualRomData.NormalTargetColor : CeresDoorVisualRomData.ActiveTargetColor;
+                for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Normal[color]), cgram.Colors[destination + color], "Actual normal/target initializer copy");
+            }
+            string identity = SelectedPresentationHash.Create("enemy-ceres-door-v1", content =>
+            {
+                content.Append("tiles", planar); content.AppendWords("normal", document.Normal.Select(Pack).ToArray()); content.AppendWords("escape", document.Escape.Select(Pack).ToArray());
+                content.AppendWordFrames("animation", document.Animation.Select(row => row.Select(Pack).ToArray()).ToArray());
+                content.Append("mode7-frames", 2); foreach (var frame in document.Mode7DoorFrames) content.Append("mode7-frame", frame.Select(value => (byte)value).ToArray());
+            });
+            AssertEqual(identity, visual.ContentIdentity, "Normal changes preserve independently installed escape/animation and canonical hash");
+            return basis;
+        }
+    }
+    private static void VerifyLookupStream5CeresEscapePaint(SuperMetroidAddressSpace rom)
+    {
+        PaletteRgb5[] Colors(int source, int count) => Enumerable.Range(0, count).Select(i =>
+        {
+            ushort w = ReadVerificationWord(rom, source + 2 * i);
+            return new PaletteRgb5 { Red = w & 31, Green = w >> 5 & 31, Blue = w >> 10 };
+        }).ToArray();
+        var document = new CeresDoorVisualDocument
+        {
+            Version = 1, Normal = Colors(CeresDoorVisualRomData.NormalColors, 15), Escape = Colors(CeresDoorVisualRomData.EscapeColors, 15),
+            Animation = Enumerable.Range(0, 8).Select(row => Colors(CeresDoorVisualRomData.AnimationColors + 16 * row, 6)).ToArray(),
+            Mode7DoorFrames = Enumerable.Range(0, 2).Select(frame => Enumerable.Range(0, 4).Select(i => (int)rom.ReadByte(CeresDoorVisualRomData.Mode7FirstFrameSource + frame * 4 + i)).ToArray()).ToArray(),
+        };
+        byte[] planar = Enumerable.Range(0, CeresDoorVisualRomData.TileByteCount).Select(i => rom.ReadByte(CeresDoorVisualRomData.TileSource + i)).ToArray();
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, RoomCharacterAtlasFormat.TileColumns, out int width, out int height);
+        using var png = new MemoryStream(); IndexedPng.Write(png, width, height, pixels, SnesGraphics.DiagnosticPalette(16));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        CeresDoorEscapePaintDefinitions stock = Check();
+        // The highlight/edge/outline levels live in the surface paint the escape palette composes.
+        object surface = typeof(CeresDoorEscapePaintDefinitions).GetField("surface", flags)!.GetValue(stock)!;
+        AssertEqual(4, ((int[])typeof(CeresDoorEscapeSurfacePaintDefinitions).GetField("highlightAndEdgeLevels", flags)!.GetValue(surface)!).Length, "Four selected highlight/edge/outline levels");
+        AssertEqual(0, ((Dictionary<int, ushort>)typeof(CeresDoorEscapePaintDefinitions).GetField("edits", flags)!.GetValue(stock)!).Count, "Native calculated channels need no unexplained overrides");
+        AssertEqual(0, ((Dictionary<int, ushort>)typeof(CeresDoorEscapeSurfacePaintDefinitions).GetField("edits", flags)!.GetValue(surface)!).Count, "Native calculated surface channels need no unexplained overrides");
+        for (int color = 0; color < 15; color++)
+        {
+            PaletteRgb5 before = document.Escape[color];
+            for (int channel = 0; channel < 3; channel++)
+            {
+                document.Escape[color] = new PaletteRgb5 { Red = channel == 0 ? before.Red ^ 31 : before.Red, Green = channel == 1 ? before.Green ^ 31 : before.Green, Blue = channel == 2 ? before.Blue ^ 31 : before.Blue };
+                _ = Check();
+            }
+            document.Escape[color] = before;
+        }
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(-1), "Escape lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(15), "Escape upper bound");
+        Console.WriteLine("Ceres escape: fifteen native colors, eight paint seeds/zero overrides,45 independent channel edits,92 actual escape initializer palette copies, hash and bounds pass.");
+
+        CeresDoorEscapePaintDefinitions Check()
+        {
+            ushort Pack(PaletteRgb5 c) => (ushort)(c.Red | c.Green << 5 | c.Blue << 10);
+            var basis = new CeresDoorEscapePaintDefinitions(document.Escape.Select(Pack).ToArray(), new CeresDoorNormalPaintDefinitions(document.Normal.Select(Pack).ToArray()));
+            var visual = CeresDoorVisualCatalog.Load(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualCatalog.Write(document)));
+            for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Escape[color]), basis.ColorAt(color), "Every supplied escape channel remains independent");
+            foreach (ushort variant in new ushort[] { 0, 3 })
+            {
+                var system = new RoomEnemySystem { CeresStatus = 2, TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), ceresDoorVisual: visual) };
+                var cgram = new SnesCgram();
+                typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(system, cgram);
+                var slot = system.Slots[0]; slot.Parameter1 = variant;
+                typeof(RoomEnemySystem).GetMethod("InitializeCeresDoor", flags)!.CreateDelegate<Action<RoomEnemySlot>>(system)(slot);
+                int destination = CeresDoorVisualRomData.ActiveTargetColor;
+                for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Escape[color]), cgram.Colors[destination + color], "Actual escape initializer copy");
+            }
+            string identity = SelectedPresentationHash.Create("enemy-ceres-door-v1", content =>
+            {
+                content.Append("tiles", planar); content.AppendWords("normal", document.Normal.Select(Pack).ToArray()); content.AppendWords("escape", document.Escape.Select(Pack).ToArray());
+                content.AppendWordFrames("animation", document.Animation.Select(row => row.Select(Pack).ToArray()).ToArray());
+                content.Append("mode7-frames", 2); foreach (var frame in document.Mode7DoorFrames) content.Append("mode7-frame", frame.Select(value => (byte)value).ToArray());
+            });
+            AssertEqual(identity, visual.ContentIdentity, "Escape changes preserve independently installed normal/animation and canonical hash");
+            return basis;
+        }
+    }
+    private static void VerifyLookupStream5CeresBeaconPaint(SuperMetroidAddressSpace rom)
+    {
+        PaletteRgb5[] Colors(int source, int count) => Enumerable.Range(0, count).Select(i =>
+        {
+            ushort w = ReadVerificationWord(rom, source + 2 * i);
+            return new PaletteRgb5 { Red = w & 31, Green = w >> 5 & 31, Blue = w >> 10 };
+        }).ToArray();
+        var document = new CeresDoorVisualDocument
+        {
+            Version = 1, Normal = Colors(CeresDoorVisualRomData.NormalColors, 15), Escape = Colors(CeresDoorVisualRomData.EscapeColors, 15),
+            Animation = Enumerable.Range(0, 8).Select(row => Colors(CeresDoorVisualRomData.AnimationColors + 16 * row, 6)).ToArray(),
+            Mode7DoorFrames = Enumerable.Range(0, 2).Select(frame => Enumerable.Range(0, 4).Select(i => (int)rom.ReadByte(CeresDoorVisualRomData.Mode7FirstFrameSource + frame * 4 + i)).ToArray()).ToArray(),
+        };
+        byte[] planar = Enumerable.Range(0, CeresDoorVisualRomData.TileByteCount).Select(i => rom.ReadByte(CeresDoorVisualRomData.TileSource + i)).ToArray();
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, RoomCharacterAtlasFormat.TileColumns, out int width, out int height);
+        using var png = new MemoryStream(); IndexedPng.Write(png, width, height, pixels, SnesGraphics.DiagnosticPalette(16));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        CeresDoorAnimationPaintDefinitions stock = Check(-1);
+        AssertEqual(17, (int)typeof(CeresDoorAnimationPaintDefinitions).GetField("firstSeedBlue", flags)!.GetValue(stock)!, "Selected beacon blue");
+        AssertEqual(14, (int)typeof(CeresDoorAnimationPaintDefinitions).GetField("dimMiddleAmberRed", flags)!.GetValue(stock)!, "Selected dim amber red");
+        foreach (string field in new[] { "seedEdits", "edits" })
+            AssertEqual(0, ((Dictionary<int, ushort>)typeof(CeresDoorAnimationPaintDefinitions).GetField(field, flags)!.GetValue(stock)!).Count, "All native beacon dependencies calculate without overrides");
+        for (int row = 0; row < 8; row++)
+        for (int color = 0; color < 6; color++)
+        {
+            PaletteRgb5 before = document.Animation[row][color];
+            for (int channel = 0; channel < 3; channel++)
+            {
+                document.Animation[row][color] = new PaletteRgb5 { Red = channel == 0 ? before.Red ^ 31 : before.Red, Green = channel == 1 ? before.Green ^ 31 : before.Green, Blue = channel == 2 ? before.Blue ^ 31 : before.Blue };
+                _ = Check(row);
+            }
+            document.Animation[row][color] = before;
+        }
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(-1, 0), "Beacon row lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(8, 0), "Beacon row upper bound");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(0, -1), "Beacon color lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => stock.ColorAt(0, 6), "Beacon color upper bound");
+        Console.WriteLine("Ceres beacon:48native colors/zero stock overrides,144independent RGB edits,208actual row selections including64-tick cycle, untouched neighbors/hash/bounds pass.");
+
+        CeresDoorAnimationPaintDefinitions Check(int editedRow)
+        {
+            ushort Pack(PaletteRgb5 c) => (ushort)(c.Red | c.Green << 5 | c.Blue << 10);
+            var basis = new CeresDoorAnimationPaintDefinitions(document.Animation.Select(row => row.Select(Pack).ToArray()).ToArray(), new CeresDoorNormalPaintDefinitions(document.Normal.Select(Pack).ToArray()));
+            var visual = CeresDoorVisualCatalog.Load(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualCatalog.Write(document)));
+            for (int row = 0; row < 8; row++) for (int color = 0; color < 6; color++)
+                AssertEqual(Pack(document.Animation[row][color]), basis.ColorAt(row, color), "Every supplied beacon channel remains independent");
+            var system = new RoomEnemySystem { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new Dictionary<ushort, RoomCharacterAtlas>(), new Dictionary<ushort, EnemyPaletteSheet>(), ceresDoorVisual: visual) };
+            var cgram = new SnesCgram();
+            typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(system, cgram);
+            typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(system, new SnesVram());
+            var tick = typeof(RoomEnemySystem).GetMethod("RunCeresDoorPaletteAnimation", flags)!.CreateDelegate<Action>(system);
+            foreach (int counter in editedRow < 0 ? Enumerable.Range(0, 64) : new[] { editedRow * 8 })
+            {
+                system.Slots[0].FrameCounter = (ushort)counter; tick();
+                int row = (counter & 0x38) >> 3;
+                for (int color = 0; color < 6; color++) AssertEqual(Pack(document.Animation[row][color]), cgram.Colors[41 + color], "Actual native eight-tick row selection and six CGRAM writes");
+                AssertEqual((ushort)0, cgram.Colors[40], "Beacon lower neighbor unchanged");
+                AssertEqual((ushort)0, cgram.Colors[47], "Beacon upper neighbor unchanged");
+            }
+            string identity = SelectedPresentationHash.Create("enemy-ceres-door-v1", content =>
+            {
+                content.Append("tiles", planar); content.AppendWords("normal", document.Normal.Select(Pack).ToArray()); content.AppendWords("escape", document.Escape.Select(Pack).ToArray());
+                content.AppendWordFrames("animation", document.Animation.Select(row => row.Select(Pack).ToArray()).ToArray());
+                content.Append("mode7-frames", 2); foreach (var frame in document.Mode7DoorFrames) content.Append("mode7-frame", frame.Select(value => (byte)value).ToArray());
+            });
+            AssertEqual(identity, visual.ContentIdentity, "Beacon edits preserve normal/escape/platform and canonical hash");
+            return basis;
         }
     }
 }

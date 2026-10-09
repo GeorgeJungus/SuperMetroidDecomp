@@ -14,8 +14,8 @@ internal static partial class Program
     private static void VerifyLibraryBackgroundInstalledParity(
         string sourceRom, GameInstallation installed)
     {
-        SuperMetroidAddressSpace inventoryBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
-        VerifyCompiledLibraryBackgroundPrograms(inventoryBus);
+        SuperMetroidAddressSpace inventoryBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
+        Suite(nameof(VerifyCompiledLibraryBackgroundPrograms), () => VerifyCompiledLibraryBackgroundPrograms(inventoryBus));
         IReadOnlyList<LibraryBackgroundSource> sources =
             LibraryBackgroundSourceInventory.Scan(inventoryBus);
         RoomBackgroundTilemapCatalog backgrounds = installed.LoadRoomBackgroundTilemaps();
@@ -33,13 +33,13 @@ internal static partial class Program
             foreach (ushort door in list.Where(source => source.DoorPointer.HasValue)
                 .Select(source => source.DoorPointer!.Value).Append((ushort)0).Distinct())
             {
-                SuperMetroidAddressSpace nativeBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+                SuperMetroidAddressSpace nativeBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
                 var nativeVram = new SnesVram();
                 LibraryBackgroundExecutionResult native =
                     LibraryBackgroundProgramImporter.ExecuteReference(
                         nativeBus, nativeVram, program.Pointer, door);
 
-                SuperMetroidAddressSpace selectedBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+                SuperMetroidAddressSpace selectedBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
                 var guarded = new LibraryBackgroundVisualReadGuard(selectedBus, sources);
                 var selectedVram = new SnesVram();
                 LibraryBackgroundExecutionResult selected = LibraryBackgroundLoader.Execute(
@@ -89,7 +89,7 @@ internal static partial class Program
         }
         AssertEqual(0, unknownListBus.ForbiddenReadAttempts,
             "installed background rejects unknown list before any cartridge read");
-        VerifyInstalledBackgroundTransferFailures(backgrounds, skies, hud, characters);
+        Suite(nameof(VerifyInstalledBackgroundTransferFailures), () => VerifyInstalledBackgroundTransferFailures(backgrounds, skies, hud, characters));
         Console.WriteLine($"  Library backgrounds: {cases} ordinary and door-selected cases " +
             "match installed VRAM/WRAM without command-list or visual ROM-source reads.");
     }

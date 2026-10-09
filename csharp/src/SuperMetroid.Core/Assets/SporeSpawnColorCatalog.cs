@@ -14,7 +14,9 @@ public sealed class SporeSpawnColorCatalog
     public string ContentIdentity => SelectedPresentationHash.Create("SporeSpawnColorCatalog-v1", content =>
         {
             content.AppendWords("spores", Enumerable.Range(0, SporeSpawnColorRomData.ColorsPerFrame).Select(ResolveSpore).ToArray());
-            content.AppendWordFrames("health", health);
+            content.AppendWordFrames("health", Enumerable.Range(0, SporeSpawnColorRomData.HealthFrameCount)
+                .Select(frame => Enumerable.Range(0, SporeSpawnColorRomData.ColorsPerFrame)
+                    .Select(color => health.Resolve(frame, color)).ToArray()).ToArray());
             content.AppendWordFrames("deathSprite", Enumerable.Range(0, SporeSpawnColorRomData.DeathSpriteFrameCount)
                 .Select(frame => Enumerable.Range(0, SporeSpawnColorRomData.ColorsPerFrame)
                     .Select(color => ResolveDeathSprite(frame, color)).ToArray()).ToArray());
@@ -27,7 +29,7 @@ public sealed class SporeSpawnColorCatalog
         });
 
     private readonly Dictionary<int, ushort> spores = new();
-    private readonly ushort[][] health;
+    private readonly HealthRows health;
     // Endpoint colors remain required inputs; intermediate entries store independent edits only.
     private readonly Dictionary<int, ushort> deathSprite = new();
     private readonly Dictionary<int, ushort> deathLevel = new();
@@ -38,7 +40,7 @@ public sealed class SporeSpawnColorCatalog
     {
         for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
             if (spores[color] != health[0][color]) this.spores[color] = spores[color];
-        this.health = health;
+        this.health = new HealthRows(health);
         int last = SporeSpawnColorRomData.DeathSpriteFrameCount - 1;
         for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
@@ -84,10 +86,75 @@ public sealed class SporeSpawnColorCatalog
     {
         if ((uint)color >= SporeSpawnColorRomData.ColorsPerFrame)
             throw new ArgumentOutOfRangeException(nameof(color));
-        return spores.TryGetValue(color, out ushort selected) ? selected : health[0][color];
+        return spores.TryGetValue(color, out ushort selected) ? selected : health.Resolve(0, color);
     }
-    public ushort ResolveHealth(int frame, int color) => Get(health[CheckFrame(
-        frame, SporeSpawnColorRomData.HealthFrameCount)], color);
+    /// <summary>Gets packed RGB5 ink 0–15 from health row 0–3 at $A5:E379–$E3F8, selected by boss health and copied to OBJ palette 1 at CGRAM 144–159.</summary>
+    public ushort ResolveHealth(int frame, int color)
+    {
+        _ = CheckFrame(frame, SporeSpawnColorRomData.HealthFrameCount);
+        if ((uint)color >= SporeSpawnColorRomData.ColorsPerFrame)
+            throw new ArgumentOutOfRangeException(nameof(color));
+        return health.Resolve(frame, color);
+    }
+
+    /// <summary>
+    /// $A5:E379..E3F8, the four health rows. The healthy and critical rows are authored paint.
+    /// In the two intermediate rows the shell and glow colors nine to fifteen interpolate those
+    /// rows to nearest integer over three intervals and the transparent slot repeats the
+    /// critical row's; colors one to eight are painted per row. Only supplied deviations from
+    /// the calculation are stored, so edited endpoint rows drive every intermediate step.
+    /// </summary>
+    private sealed class HealthRows
+    {
+        private const int FirstInterpolatedColor = 9;
+        private const int LastPaintedColor = 8;
+        private readonly ushort[] healthy;
+        private readonly ushort[] critical;
+        private readonly ushort[][] intermediatePaint;
+        private readonly Dictionary<int, ushort> intermediateEdits = new();
+
+        internal HealthRows(ushort[][] supplied)
+        {
+            int last = SporeSpawnColorRomData.HealthFrameCount - 1;
+            healthy = supplied[0];
+            critical = supplied[last];
+            intermediatePaint = new ushort[last - 1][];
+            for (int frame = 1; frame < last; frame++)
+            {
+                intermediatePaint[frame - 1] = supplied[frame].AsSpan(1, LastPaintedColor).ToArray();
+                for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
+                    if (IsCalculated(color) && supplied[frame][color] != Calculate(frame, color))
+                        intermediateEdits.Add(frame * SporeSpawnColorRomData.ColorsPerFrame + color, supplied[frame][color]);
+            }
+        }
+
+        internal ushort Resolve(int frame, int color)
+        {
+            int last = SporeSpawnColorRomData.HealthFrameCount - 1;
+            if (frame == 0) return healthy[color];
+            if (frame == last) return critical[color];
+            if (!IsCalculated(color)) return intermediatePaint[frame - 1][color - 1];
+            return intermediateEdits.TryGetValue(frame * SporeSpawnColorRomData.ColorsPerFrame + color, out ushort edit)
+                ? edit : Calculate(frame, color);
+        }
+
+        private static bool IsCalculated(int color) => color == 0 || color >= FirstInterpolatedColor;
+
+        private ushort Calculate(int frame, int color)
+        {
+            if (color == 0) return critical[0];
+            int intervals = SporeSpawnColorRomData.HealthFrameCount - 1;
+            int result = 0;
+            for (int shift = 0; shift <= 10; shift += 5)
+            {
+                int start = (healthy[color] >> shift) & 31;
+                int end = (critical[color] >> shift) & 31;
+                result |= (start * (intervals - frame) + end * frame + intervals / 2) / intervals << shift;
+            }
+            return (ushort)result;
+        }
+    }
+    /// <summary>Gets packed RGB5 ink 0–15 from sprite-death phase 0–7 at $A5:E3F9–$E4F8; independently supplied samples override the calculated fade from critical-health colors to the final row.</summary>
     public ushort ResolveDeathSprite(int frame, int color)
     {
         _ = CheckFrame(frame, SporeSpawnColorRomData.DeathSpriteFrameCount);
@@ -96,7 +163,7 @@ public sealed class SporeSpawnColorCatalog
         if (deathSprite.TryGetValue(frame * SporeSpawnColorRomData.ColorsPerFrame + color, out ushort selected))
             return selected;
         ushort first = deathSprite.TryGetValue(color, out ushort suppliedFirst)
-            ? suppliedFirst : health[SporeSpawnColorRomData.HealthFrameCount - 1][color];
+            ? suppliedFirst : health.Resolve(SporeSpawnColorRomData.HealthFrameCount - 1, color);
         return CalculateDeathSpriteColor(first, deathSprite[
             (SporeSpawnColorRomData.DeathSpriteFrameCount - 1) * SporeSpawnColorRomData.ColorsPerFrame + color], frame);
     }
@@ -120,6 +187,7 @@ public sealed class SporeSpawnColorCatalog
         }
         return (ushort)result;
     }
+    /// <summary>Gets packed RGB5 ink 0–15 from level-graphics death phase 0–6 at $A5:E4F9–$E5D8, assigned to BG palette 4 at CGRAM 64–79 by the death-script owner.</summary>
     public ushort ResolveDeathLevel(int frame, int color)
     {
         _ = CheckFrame(frame, SporeSpawnColorRomData.DeathSceneFrameCount);
@@ -132,6 +200,7 @@ public sealed class SporeSpawnColorCatalog
             return calculated;
         throw new InvalidOperationException("Required Spore Spawn level color is absent.");
     }
+    /// <summary>Gets packed RGB5 ink 0–15 from background death phase 0–6 at $A5:E5D9–$E6B8, assigned to BG palette 7 at CGRAM 112–127 by the death-script owner.</summary>
     public ushort ResolveDeathBackground(int frame, int color)
     {
         _ = CheckFrame(frame, SporeSpawnColorRomData.DeathSceneFrameCount);
@@ -143,6 +212,10 @@ public sealed class SporeSpawnColorCatalog
         return SporeSpawnDeathColorDefinitions.BackgroundColor(finalColor, frame, color);
     }
 
+    /// <summary>Resolves one death-script layer's packed RGB5 ink without writing a palette; the caller chooses current CGRAM or target-image ownership.</summary>
+    /// <param name="layer">Mutually exclusive sprite, level, or background palette row.</param>
+    /// <param name="frame">Zero-based phase, not a native byte offset: 0–7 for sprite, 0–6 for level/background.</param>
+    /// <param name="color">Ink index 0–15, including the row's retained transparent-slot word.</param>
     public ushort ResolveDeath(SporeSpawnDeathPaletteLayer layer, int frame, int color) =>
         layer switch
         {
@@ -152,6 +225,9 @@ public sealed class SporeSpawnColorCatalog
             _ => throw new ArgumentOutOfRangeException(nameof(layer)),
         };
 
+    /// <summary>Loads version-1 <c>spore-spawn-colors.json</c>, validating exact palette-row dimensions and RGB5 channels from 0 through 31 while keeping health thresholds and death timing in boss code.</summary>
+    /// <param name="json">Caller-owned stream consumed from its current position and left open; unknown and duplicate properties are rejected.</param>
+    /// <returns>Compiled colors retaining independent edits and using calculated shared colors or fade samples only where supplied values agree.</returns>
     public static SporeSpawnColorCatalog Load(Stream json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -180,6 +256,7 @@ public sealed class SporeSpawnColorCatalog
                 "death background"));
     }
 
+    /// <summary>Serializes the editable palette document as indented camel-case UTF-8 JSON, validating its version, dimensions, and RGB5 channel bounds before returning the bytes.</summary>
     public static byte[] Write(SporeSpawnColorDocument document)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
@@ -189,11 +266,6 @@ public sealed class SporeSpawnColorCatalog
 
     private static int CheckFrame(int frame, int count) =>
         (uint)frame < count ? frame : throw new ArgumentOutOfRangeException(nameof(frame));
-
-    private static ushort Get(ushort[] colors, int color) =>
-        (uint)color < colors.Length
-            ? colors[color]
-            : throw new ArgumentOutOfRangeException(nameof(color));
 
     private static ushort[][] CompileFrames(PaletteRgb5[][]? source, int count, string name)
     {
@@ -221,36 +293,33 @@ public sealed class SporeSpawnColorCatalog
         return compiled;
     }
 
-    private static void RejectDuplicates(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonProperty property in value.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                    throw new InvalidDataException(
-                        $"Duplicate Spore Spawn color property {property.Name}.");
-                RejectDuplicates(property.Value);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement child in value.EnumerateArray()) RejectDuplicates(child);
-    }
+    private static void RejectDuplicates(JsonElement value) =>
+        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
+            name => new InvalidDataException($"Duplicate Spore Spawn color property {name}."));
 }
 
+/// <summary>Editable Spore Spawn RGB5 images for spores, health stages, and three death-scene layers; every row retains all sixteen native palette slots.</summary>
 public sealed record SporeSpawnColorDocument
 {
+    /// <summary>Color schema revision; loading currently requires version 1.</summary>
     public required int Version { get; init; }
+    /// <summary>Sixteen spore colors corresponding to $A5:E359, installed in OBJ palette 7 at CGRAM 240–255; stock values share the healthy boss row.</summary>
     public required PaletteRgb5[] Spores { get; init; }
+    /// <summary>Four ordered sixteen-color boss rows from healthy to critical, corresponding to $A5:E379–$E3F8; health thresholds remain compiled AI behavior.</summary>
     public required PaletteRgb5[][] Health { get; init; }
+    /// <summary>Eight ordered sixteen-color OBJ-palette-1 death phases corresponding to $A5:E3F9–$E4F8, beginning with the critical-health row in stock content.</summary>
     public required PaletteRgb5[][] DeathSprite { get; init; }
+    /// <summary>Seven ordered sixteen-color level-graphics BG-palette-4 death phases corresponding to $A5:E4F9–$E5D8.</summary>
     public required PaletteRgb5[][] DeathLevel { get; init; }
+    /// <summary>Seven ordered sixteen-color background BG-palette-7 death phases corresponding to $A5:E5D9–$E6B8, independent of the level palette.</summary>
     public required PaletteRgb5[][] DeathBackground { get; init; }
 }
 
+/// <summary>Installed filename and supported schema revision for the boss's bounded editable palette images.</summary>
 public static class SporeSpawnColorFormat
 {
+    /// <summary>Installed editable JSON filename for spore, health, sprite-death, level-death, and background-death colors.</summary>
     public const string FileName = "spore-spawn-colors.json";
+    /// <summary>Supported schema revision, requiring the native frame counts and sixteen RGB5 colors per row.</summary>
     public const int Version = 1;
 }

@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyDragonInstructionProgramDefinitions()
     {
-        VerifyDragonInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyDragonInstructionProgramDefinitions), () => VerifyDragonInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyDragonInstructionProgramDefinitions(
@@ -20,7 +20,7 @@ internal static partial class Program
              index < DragonInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            DragonInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 DragonInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadDragonInstructionWord(rom, 0xa20000 | definition.Address),
@@ -147,7 +147,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (DragonInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (DragonInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

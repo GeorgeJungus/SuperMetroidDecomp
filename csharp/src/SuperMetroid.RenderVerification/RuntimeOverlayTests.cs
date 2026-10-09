@@ -10,8 +10,8 @@ internal static class RuntimeOverlayTests
 {
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var runtime = new SuperMetroidRuntime(bus);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var runtime = RepositoryInstallation.CreateRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RunNmi(0, true);
         runtime.InitializeStartingCeresRoom();
@@ -28,7 +28,7 @@ internal static class RuntimeOverlayTests
         runtime.BombProjectiles.PowerBombExplosion.Arm();
         runtime.BombProjectiles.PowerBombExplosion.Spawn(128, 120);
         for (int tick = 0; tick < 50; tick++) runtime.BombProjectiles.PowerBombExplosion.StepFrame(bus);
-        runtime.MessageBox.Begin(bus, GameplayMessageIds.MapDataAccessCompleted);
+        runtime.MessageBox.Begin(bus, GameplayMessageIds.MapDataAccessCompleted, 0);
         for (int tick = 0; tick < 13; tick++) runtime.MessageBox.Step(0);
         runtime.SuitPickup.Begin(bus, runtime.Samus!, 0, 0, SamusSuitPickupKind.Varia);
         runtime.SuitPickup.Step(bus, runtime.Samus!, runtime.Cgram);
@@ -55,7 +55,7 @@ internal static class RuntimeOverlayTests
 
         (RenderFrameSnapshot Packet, Rgba32[] Pixels) Check(string context)
         {
-            Rgba32[] expected = SuperMetroidRuntimeFrameRenderer.Render(runtime);
+            Rgba32[] expected = SuperMetroidRuntimeFrameRenderer.Render(runtime).ToArray();
             var packet = new RenderFrameSnapshot(new(++sequence, 1, 0), GameplayDisplayCapture.TryCaptureFrame(runtime)!);
             packet = RenderFrameSnapshotCodec.Deserialize(RenderFrameSnapshotCodec.Serialize(packet));
             PixelComparison.Verify(packet, expected, SoftwareFrameSnapshotRenderer.Render(packet), $"software: {context}");

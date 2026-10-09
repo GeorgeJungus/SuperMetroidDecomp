@@ -3,8 +3,6 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>Bank-$8B reward gesture constructors and their jump handoffs.</summary>
 internal static class EndingRewardActorDefinitions
 {
-    /// <summary>Bank containing the native six-byte cinematic-object definitions.</summary>
-    public const int NativeDefinitionBank = 0x8b0000;
 
     /// <summary>$8B:EF33/EF39 are the suitless upper/lower hair-release actors spawned by E342.</summary>
     public const ushort SuitlessUpper = 0xef33, SuitlessLower = 0xef39;
@@ -28,22 +26,6 @@ internal static class EndingRewardActorDefinitions
     public const ushort SpawnSuitlessJump = 0xf51d;
     /// <summary>$8B:F554 requests the suited jumping body/head after the thumbs-up gesture.</summary>
     public const ushort SpawnSuitedJump = 0xf554;
-
-    /// <summary>Resolve a semantic gesture/jump actor role to its native record identity.</summary>
-    internal static ushort Pointer(EndingRewardActorRole role) => role switch
-    {
-        EndingRewardActorRole.HairUpper => SuitlessUpper,
-        EndingRewardActorRole.HairLower => SuitlessLower,
-        EndingRewardActorRole.ThumbsUpBody => SuitedBody,
-        EndingRewardActorRole.ThumbsUpArm => SuitedArm,
-        EndingRewardActorRole.ThumbsUpHelmet => HelmetedHead,
-        EndingRewardActorRole.ThumbsUpHead => HelmetlessHead,
-        EndingRewardActorRole.SuitlessJump => EndingRewardJumpDefinitions.SuitlessBody,
-        EndingRewardActorRole.SuitedJump => EndingRewardJumpDefinitions.SuitedBody,
-        EndingRewardActorRole.JumpHelmet => EndingRewardJumpDefinitions.HelmetedHead,
-        EndingRewardActorRole.JumpHead => EndingRewardJumpDefinitions.HelmetlessHead,
-        _ => throw new ArgumentOutOfRangeException(nameof(role)),
-    };
 
     /// <summary>
     /// Resolves one complete native initialization/pre-instruction/list record. The
@@ -85,10 +67,3 @@ internal readonly record struct EndingRewardActorDefinition(
     ushort Initialization,
     ushort PreInstruction,
     ushort InstructionList);
-
-/// <summary>Mutually exclusive gesture/jump actor roles; idle actors are a separate owner.</summary>
-internal enum EndingRewardActorRole
-{
-    HairUpper, HairLower, ThumbsUpBody, ThumbsUpArm, ThumbsUpHelmet, ThumbsUpHead,
-    SuitlessJump, SuitedJump, JumpHelmet, JumpHead,
-}

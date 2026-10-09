@@ -13,11 +13,14 @@ public readonly record struct CartridgeAudioSmokeTestResult(
 /// <summary>Runs the real title music path without opening an audio device or game window.</summary>
 public static class CartridgeAudioSmokeTest
 {
+    /// <summary>Renders title music for the requested update count, then checks the isolated power-beam sound's request/clear handshake and nonzero PCM.</summary>
+    /// <param name="romPath">Retail cartridge loaded for the cartridge audio-queue path.</param>
+    /// <param name="frames">Positive number of title-music audio updates, separate from the thirty-update power-beam check.</param>
     public static CartridgeAudioSmokeTestResult Run(string romPath, int frames = 240)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         var queue = new CartridgeAudioState();
         queue.QueueMusicDelayed8(MusicCommand.LoadData(0x03));
         queue.QueueMusicDelayed8(MusicCommand.SelectTrack(5));
@@ -25,7 +28,7 @@ public static class CartridgeAudioSmokeTest
         int nonZeroSamples = 0;
         int peakAmplitude = 0;
         CartridgeAudioAcknowledgements acknowledgements = default;
-        using var engine = new SpcAudioEngine();
+        using var engine = DesktopAccess.CreateAudioEngine();
         for (int frame = 0; frame < frames; frame++)
         {
             IReadOnlyList<CartridgeAudioCommand> commands =
@@ -73,7 +76,7 @@ public static class CartridgeAudioSmokeTest
         bool requestAcknowledged = false;
         bool clearAcknowledgedAfterRequest = false;
         int nonZeroSamples = 0;
-        using var soundEngine = new SpcAudioEngine();
+        using var soundEngine = DesktopAccess.CreateAudioEngine();
 
         for (int frame = 0; frame < auditFrames; frame++)
         {

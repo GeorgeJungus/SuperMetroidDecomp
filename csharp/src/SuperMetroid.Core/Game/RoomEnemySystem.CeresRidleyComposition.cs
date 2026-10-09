@@ -69,15 +69,8 @@ public sealed partial class RoomEnemySystem
                 TickRidleyPogoTail(slot, state, samus);
         }
 
-        // Tail function zero suppresses angular *motion* before $A6:A4C5 activates every
-        // segment; it does not suppress the position solver. The seven initial angles and
-        // distances installed by $A6:D2D6 already describe Ridley's resting tail. Leaving
-        // their offsets at zero collapsed every piece onto the hip throughout the body fade,
-        // then made the complete tail appear abruptly when the pre-liftoff timer expired.
-        // Rebuild geometry unconditionally while retaining the native activation boundary.
-        for (int index = 0; index < state.TailSegments.Length; index++)
-            UpdateRidleyTailSegmentOffset(state, index);
-
+        // $CAF5 always composes positions, but only the selected tail controller
+        // updates offsets. Function zero and stagger/stop returns retain them.
         RidleyTailSegment first = state.TailSegments[0];
         first.YPosition = unchecked((ushort)(slot.YPosition + first.YOffset + 16));
         first.XPosition = state.FacingDirection switch
@@ -100,6 +93,8 @@ public sealed partial class RoomEnemySystem
         }
 
         UpdateRidleyTailDistances(state);
+        if (samus is not null)
+            ResolveRidleyTailSamusContact(samus);
     }
 
     /// <summary>
@@ -239,12 +234,18 @@ public sealed partial class RoomEnemySystem
                     int next = segment.Angle - state.TailAngleDelta - 1;
                     if (next < state.TailWhipTargetClockwiseAngle)
                     {
-                        segment.Angle = state.TailWhipTargetClockwiseAngle;
-                        DeactivateRidleyTailSegment(segment);
+                        if (index == 0 || !state.TailSegments[index - 1].Active)
+                        {
+                            segment.Angle = state.TailWhipTargetClockwiseAngle;
+                            DeactivateRidleyTailSegment(segment);
+                            return;
+                        }
+                        segment.MovementDirection = 0;
+                        segment.Angle = state.TailMinimumClockwiseAngle;
                     }
                     else
                     {
-                        segment.Angle = unchecked((ushort)next);
+                        segment.Angle = unchecked((ushort)(next + 1));
                     }
                 }
                 else
@@ -257,7 +258,7 @@ public sealed partial class RoomEnemySystem
                     }
                     else
                     {
-                        segment.Angle = unchecked((ushort)next);
+                        segment.Angle = unchecked((ushort)(next + 1));
                     }
                 }
             }
@@ -270,8 +271,14 @@ public sealed partial class RoomEnemySystem
                     segment.TargetDistance = 0x0c00;
                     if (next >= state.TailWhipTargetCounterClockwiseAngle)
                     {
-                        segment.Angle = state.TailWhipTargetCounterClockwiseAngle;
-                        DeactivateRidleyTailSegment(segment);
+                        if (index == 0 || !state.TailSegments[index - 1].Active)
+                        {
+                            segment.Angle = state.TailWhipTargetCounterClockwiseAngle;
+                            DeactivateRidleyTailSegment(segment);
+                            return;
+                        }
+                        segment.MovementDirection = 0x8000;
+                        segment.Angle = state.TailMaximumCounterClockwiseAngle;
                     }
                     else
                     {
@@ -293,6 +300,7 @@ public sealed partial class RoomEnemySystem
             }
         }
 
+        UpdateRidleyTailSegmentOffset(state, index);
     }
 
     /// <summary>
@@ -307,10 +315,12 @@ public sealed partial class RoomEnemySystem
         if (index != 0)
             angle = unchecked((byte)(angle + state.TailSegments[index - 1].Angle));
         ushort distanceInPixels = unchecked((ushort)(segment.Distance >> 8));
-        segment.XOffset = MultiplyCartridgeSinCos(distanceInPixels, angle);
-        segment.YOffset = MultiplyCartridgeSinCos(
-            distanceInPixels,
-            unchecked((byte)(angle + 64)));
+        // $A9:C46C reads the middle/high bytes of the signed Mode 7 product.
+        // An arithmetic shift preserves its floor for negative fractional pixels.
+        segment.XOffset = unchecked((ushort)(
+            distanceInPixels * EnemyTrigonometryTables.SignedSine(angle) >> 8));
+        segment.YOffset = unchecked((ushort)(
+            distanceInPixels * EnemyTrigonometryTables.SignedSine(unchecked((byte)(angle + 64))) >> 8));
     }
 
     private static void DeactivateRidleyTailSegment(RidleyTailSegment segment)
@@ -498,24 +508,31 @@ public sealed partial class RoomEnemySystem
     private ushort AdvanceCeresBabyDrawInstruction(RidleyEnemyState state)
     {
         ushort cursor = state.BabyInstruction;
+        ushort current = CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(cursor);
+        if ((current & 0x8000) == 0)
+        {
+            // $A6:DBE7 compares the current frame's duration with the elapsed timer. Any
+            // other value ticks the timer ($A6:DC0A) and keeps the current map.
+            if (current != state.BabyInstructionTimer)
+            {
+                state.BabyInstructionTimer = unchecked((ushort)(state.BabyInstructionTimer + 1));
+                state.BabyCurrentSpritemap =
+                    CeresBabyInstructionProgramDefinitions.ReadSpritemapOperand(
+                        unchecked((ushort)(cursor + 2)));
+                return state.BabyCurrentSpritemap;
+            }
+            cursor = unchecked((ushort)(cursor + 4));
+        }
+
+        // $A6:DBEF: run ASM instructions until the next frame, which `.specialInstruction`
+        // installs with an elapsed timer of one and returns without comparing its duration.
         for (int commandCount = 0; commandCount < 64; commandCount++)
         {
             ushort word = CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(cursor);
             if ((word & 0x8000) == 0)
             {
-                // $A6:DBE7 compares the frame duration with the private elapsed timer. A
-                // match advances four bytes and immediately selects the next frame; all
-                // other calls increment the timer and retain the current map.
-                if (word == state.BabyInstructionTimer)
-                {
-                    cursor = unchecked((ushort)(cursor + 4));
-                    state.BabyInstruction = cursor;
-                    state.BabyInstructionTimer = 1;
-                    continue;
-                }
-
                 state.BabyInstruction = cursor;
-                state.BabyInstructionTimer = unchecked((ushort)(state.BabyInstructionTimer + 1));
+                state.BabyInstructionTimer = 1;
                 state.BabyCurrentSpritemap =
                     CeresBabyInstructionProgramDefinitions.ReadSpritemapOperand(
                         unchecked((ushort)(cursor + 2)));
@@ -526,19 +543,16 @@ public sealed partial class RoomEnemySystem
             switch (word)
             {
                 case CeresEnemyCodePointers.Instruction_BabyMetroidCutscene_PlayCrySFXOrGotoX:
-                    // BabyMetroid_Instr_2 calls QueueSfx3_Max6($24) on every execution,
-                    // including the random branch that immediately jumps to another list.
-                    // Publish before reproducing that branch so its control flow cannot
-                    // accidentally suppress the chirp.
+                    // $A6:BFC9: while the baby is falling ($880C nonzero) it always cries and
+                    // continues. Otherwise it samples the live RNG word's low bit without
+                    // calling GenerateRandomNumber; a set bit jumps silently ($A6:BFD5).
+                    if (state.BabyVerticalVelocity == 0 && (_readRandomNumber!() & 1) != 0)
+                    {
+                        cursor = CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(argument);
+                        break;
+                    }
                     QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x0024), maximumQueued: 6);
-                    // The native “moving” word is the same $8808 velocity accumulator
-                    // advanced by TickCeresBaby. While stationary, the cartridge RNG may
-                    // branch to the expressive palette-animation list with 50% probability.
-                    cursor = state.BabyVerticalVelocity != 0
-                        ? unchecked((ushort)(argument + 2))
-                        : (_nextRandom!() & 1) != 0
-                            ? CeresBabyInstructionProgramDefinitions.ReadMechanicsWord(argument)
-                            : unchecked((ushort)(argument + 2));
+                    cursor = unchecked((ushort)(argument + 2));
                     break;
 
                 case CeresEnemyCodePointers.Instruction_BabyMetroidCutscene_UpdateColors:
@@ -630,14 +644,7 @@ public sealed partial class RoomEnemySystem
             originYIsOnScreen: screenY < 0x0100);
     }
 
-    /// <summary>
-    /// Replays $A0:9A5A's extended-spritemap Samus collision walk for either Ridley. The
-    /// shared bank-$A6 tail handler tests the solved tip first; only when that misses does
-    /// bank $A0 dispatch the active body's authored $DF59 rectangles. This ordering is
-    /// important because the tail has encounter-specific damage and must produce at most
-    /// one contact reaction in the frame.
-    /// </summary>
-    public bool ResolveRidleySamusContact(SamusState samus, ushort controllerInput)
+    private bool ResolveRidleyBodySamusContact(SamusState samus, ushort controllerInput)
     {
         ArgumentNullException.ThrowIfNull(samus);
         EnsureLoaded();
@@ -661,28 +668,6 @@ public sealed partial class RoomEnemySystem
                 EnemyProperties.IgnoreSamusCollision))
         {
             return false;
-        }
-
-        if (_ridleyState.MovementAnimationEnabled != 0 &&
-            _ridleyState.TailSegments.Length == 7)
-        {
-            // Ridley_Func_127 at $A6:DFD9 checks a radius-14 rectangle centered on the
-            // solved tail tip before the common extended-body collision pass. Ceres writes
-            // damage $000F and Lower Norfair writes $0078; neither value comes from the
-            // body's enemy header.
-            RidleyTailSegment tip = _ridleyState.TailSegments[6];
-            int xDistance = Math.Abs(unchecked((short)(samus.XPosition - tip.XPosition)));
-            int yDistance = Math.Abs(unchecked((short)(samus.YPosition - tip.YPosition)));
-            if (xDistance < samus.Kinematics.XRadius + 14 &&
-                yDistance < samus.Kinematics.YRadius + 14)
-            {
-                ApplyNormalEnemyTouchDamage(
-                    samus,
-                    controllerInput,
-                    _ridleyState.TailDamage,
-                    tip.XPosition);
-                return true;
-            }
         }
 
         if (!TryFindExtendedHitboxCallback(
@@ -717,14 +702,24 @@ public sealed partial class RoomEnemySystem
         return true;
     }
 
-    /// <summary>
-    /// Compatibility entry point retained for the focused Ceres debugger. New runtime code
-    /// calls <see cref="ResolveRidleySamusContact"/> so the shared cartridge routine also
-    /// covers the real boss without a second bespoke geometry implementation.
-    /// </summary>
-    public bool ResolveCeresRidleySamusContact(SamusState samus, ushort controllerInput) =>
-        _slots[0].EnemyDefinitionPointer == CeresRidleyDefinition &&
-        ResolveRidleySamusContact(samus, controllerInput);
+    private bool ResolveRidleyTailSamusContact(SamusState samus)
+    {
+        RoomEnemySlot body = _slots[0];
+        RidleyEnemyState? state = _ridleyState;
+        // $A6:CAF5 checks the newly solved tail, independently of the earlier
+        // extended-body contact pass, and never damages Samus while carrying her.
+        if (state is null || state.GrabState != 0 || samus.InvincibilityTimer != 0 ||
+            body.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) ||
+            state.MovementAnimationEnabled == 0 || state.TailSegments.Length != 7)
+            return false;
+        RidleyTailSegment tip = state.TailSegments[6];
+        int dx = Math.Abs(unchecked((short)(samus.XPosition - tip.XPosition)));
+        int dy = Math.Abs(unchecked((short)(samus.YPosition - tip.YPosition)));
+        if (dx >= samus.Kinematics.XRadius + 14 || dy >= samus.Kinematics.YRadius + 14)
+            return false;
+        ApplyNormalEnemyTouchDamage(samus, 0, state.TailDamage, tip.XPosition);
+        return true;
+    }
 
     /// <summary>
     /// Shared port of the rectangle walk used by $A0:9A5A (Samus contact) and $A0:9B7F

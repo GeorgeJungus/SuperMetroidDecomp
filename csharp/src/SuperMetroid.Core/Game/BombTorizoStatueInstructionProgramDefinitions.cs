@@ -1,18 +1,12 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct BombTorizoStatueInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control for the sixteen Bomb Torizo statue-fragment programs at
 /// $86:A4C3-$A5D3. Their thirty-two interleaved spritemap operands use extracted
 /// presentation art. The packed sound-ID byte has its own typed sound decoder.
 /// </summary>
-internal static class BombTorizoStatueInstructionProgramDefinitions
+internal abstract class BombTorizoStatueInstructionProgramDefinitions
 {
-    /// <summary><c>InitAI_EnemyProj_BombTorizoChozoBreaking</c> at $86:A764.</summary>
-    internal const ushort InitializationAi = 0xa764;
     /// <summary>First program, <c>InstList_EnemyProjectile_BombTorizoChozoBreaking_Index0</c>, at $86:A4C3.</summary>
     internal const ushort FirstProgram = 0xa4c3;
     /// <summary>Byte distance between consecutive fragment programs.</summary>
@@ -30,9 +24,7 @@ internal static class BombTorizoStatueInstructionProgramDefinitions
 
     // Fragment release delays decrease by eight ticks, with a sixty-four-tick floor.
     private static ushort InitialDuration(int programIndex) => (ushort)Math.Max(64, 128 - 8 * programIndex);
-
-    internal static int MechanicsWordCount => ProgramCount * 6;
-    internal static int PresentationWordCount => ProgramCount * 2;
+    public static int PresentationWordCount => ProgramCount * 2;
 
     internal static ushort Program(int index)
     {
@@ -40,27 +32,7 @@ internal static class BombTorizoStatueInstructionProgramDefinitions
             throw new ArgumentOutOfRangeException(nameof(index));
         return unchecked((ushort)(FirstProgram + index * ProgramStride));
     }
-
-    internal static BombTorizoStatueInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        int programIndex = index / 6;
-        ushort program = Program(programIndex);
-        int word = index % 6;
-        // First timed frame, three-byte sound command, callback plus argument,
-        // second timed frame, then delete. Reuse the direct reader for values.
-        int offset = word switch
-        {
-            0 => 0,
-            1 => 4,
-            2 or 3 or 4 => 7 + 2 * (word - 2),
-            _ => 15,
-        };
-        ushort address = (ushort)(program + offset);
-        return new(address, ReadMechanicsWord(address));
-    }
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount)
             throw new ArgumentOutOfRangeException(nameof(index));
@@ -91,19 +63,7 @@ internal static class BombTorizoStatueInstructionProgramDefinitions
         };
     }
 
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != EnemyProjectileCodePointers.BankBase) return false;
-        ushort bankAddress = unchecked((ushort)address);
-        return IsMechanicsWordStart(bankAddress) ||
-            IsMechanicsWordStart(unchecked((ushort)(bankAddress - 1)));
-    }
-
-    private static bool IsMechanicsWordStart(ushort address) =>
-        TryDecodeProgramOffset(address, out _, out int offset) &&
-        offset is 0 or 4 or 7 or 9 or 11 or 15;
-
-    private static bool TryDecodeProgramOffset(
+    internal static bool TryDecodeProgramOffset(
         ushort address,
         out int programIndex,
         out int offset)

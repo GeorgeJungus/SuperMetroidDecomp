@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyEyeDoorProjectileInstructionProgramDefinitions()
     {
-        VerifyEyeDoorProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyEyeDoorProjectileInstructionProgramDefinitions), () => VerifyEyeDoorProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyEyeDoorProjectileInstructionProgramDefinitions(
@@ -19,7 +19,7 @@ internal static partial class Program
              index < EyeDoorProjectileInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            EyeDoorProjectileInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 EyeDoorProjectileInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
@@ -198,7 +198,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (EyeDoorProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (EyeDoorProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

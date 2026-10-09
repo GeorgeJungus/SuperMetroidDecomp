@@ -6,14 +6,14 @@ internal static partial class Program
 {
     private static void VerifyGoldenTorizoRightSonicDefinitions(ISnesAddressSpace rom)
     {
-        const byte bank = GoldenTorizoRightSonicCollisionDefinitions.Bank;
+        const byte bank = TorizoCollisionDefinitions.Bank;
         var mechanicsAddresses = new HashSet<ushort>();
         for (int index = 0;
-             index < GoldenTorizoRightSonicInstructionProgramDefinitions.MechanicsWordCount;
+             index < GoldenTorizoRightSonicInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            GoldenTorizoRightSonicMechanicsWord word =
-                GoldenTorizoRightSonicInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord word =
+                GoldenTorizoRightSonicInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertTrue(mechanicsAddresses.Add(word.Address),
                 $"Golden Torizo right-sonic control $AA:{word.Address:X4} is unique");
             AssertTrue(word.Address >= GoldenTorizoRightSonicInstructionProgramDefinitions.Start &&
@@ -25,9 +25,9 @@ internal static partial class Program
                     .TryReadMechanicsWord(word.Address, out ushort selected) &&
                        selected == word.Value,
                 $"Golden Torizo right-sonic control $AA:{word.Address:X4} lookup");
-            AssertTrue(GoldenTorizoRightSonicInstructionProgramDefinitions
+            AssertTrue(GoldenTorizoRightSonicInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte((bank << 16) | word.Address) &&
-                       GoldenTorizoRightSonicInstructionProgramDefinitions
+                       GoldenTorizoRightSonicInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte((bank << 16) |
                         unchecked((ushort)(word.Address + 1))),
                 $"Golden Torizo right-sonic control $AA:{word.Address:X4} owns both bytes");
@@ -55,26 +55,23 @@ internal static partial class Program
         AssertEqual(22, selectedFrames.Count,
             "Golden Torizo paired right-sonic selects 22 distinct frames");
         AssertTrue(selectedFrames.Contains(0xac88) &&
-                   GoldenTorizoRightOrbCollisionDefinitions.HasFrame(0xac88),
+                   TorizoCollisionDefinitions.HasFrame(0xac88),
             "right-sonic list shares the right-orb frame AC88 without duplicating its owner");
-        AssertEqual(selectedFrames.Count - 1,
-            GoldenTorizoRightSonicCollisionDefinitions.FrameCount,
-            "Golden Torizo right-sonic has 21 new compiled physical frames");
 
         var hitboxLists = new HashSet<ushort>();
-        for (int index = 0; index < GoldenTorizoRightSonicCollisionDefinitions.FrameCount; index++)
+        // 0xac88 is the shared frame checked above; these are this program's own frames.
+        foreach (ushort frame in selectedFrames.Order().Where(frame => frame != 0xac88))
         {
-            ushort frame = GoldenTorizoRightSonicCollisionDefinitions.FramePointer(index);
             AssertTrue(selectedFrames.Contains(frame),
                 $"Golden Torizo right-sonic frame $AA:{frame:X4} is selected");
-            AssertTrue(GoldenTorizoRightSonicCollisionDefinitions.TryGetComponents(
-                    frame, out ReadOnlyMemory<GoldenTorizoCollisionComponent> components),
+            AssertTrue(TorizoCollisionDefinitions.TryGetComponents(
+                    frame, out TorizoCollisionComponents components),
                 $"Golden Torizo right-sonic frame $AA:{frame:X4} is compiled");
             AssertEqual((ushort)components.Length, ReadWord(frame),
                 $"Golden Torizo right-sonic frame $AA:{frame:X4} component count");
             for (int componentIndex = 0; componentIndex < components.Length; componentIndex++)
             {
-                GoldenTorizoCollisionComponent component = components.Span[componentIndex];
+                GoldenTorizoCollisionComponent component = components[componentIndex];
                 ushort address = unchecked((ushort)(frame + 2 + componentIndex * 8));
                 AssertEqual(unchecked((ushort)component.X), ReadWord(address),
                     $"Golden Torizo right-sonic frame $AA:{frame:X4} X {componentIndex}");
@@ -92,7 +89,7 @@ internal static partial class Program
         foreach (ushort pointer in hitboxLists)
         {
             ReadOnlySpan<GoldenTorizoCollisionHitbox> hitboxes =
-                GoldenTorizoRightSonicCollisionDefinitions.HitboxesAt(pointer);
+                TorizoCollisionDefinitions.HitboxesAt(pointer);
             AssertEqual((ushort)hitboxes.Length, ReadWord(pointer),
                 $"Golden Torizo right-sonic hitbox $AA:{pointer:X4} count");
             for (int index = 0; index < hitboxes.Length; index++)

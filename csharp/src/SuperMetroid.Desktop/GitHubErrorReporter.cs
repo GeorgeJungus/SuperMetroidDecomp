@@ -44,6 +44,8 @@ public sealed class GitHubErrorReporter : IDisposable
     private readonly Task worker;
     private int disposed;
 
+    /// <summary>Starts a single-reader reporting queue backed by the authenticated GitHub CLI.</summary>
+    /// <param name="repository">Nonblank GitHub repository identifier, in owner/repository form, receiving queued reports.</param>
     public GitHubErrorReporter(string repository)
         : this(repository, new GhCliGitHubIssueClient())
     {
@@ -112,15 +114,7 @@ public sealed class GitHubErrorReporter : IDisposable
         return fingerprint;
     }
 
-    /// <summary>Waits until every report queued so far has completed its remote check.</summary>
-    internal async Task FlushAsync()
-    {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!queue.Writer.TryWrite(new QueuedError(completion)))
-            throw new ObjectDisposedException(nameof(GitHubErrorReporter));
-        await completion.Task.ConfigureAwait(false);
-    }
-
+    /// <summary>Stops accepting reports and synchronously waits for the existing queue to finish; repeated calls do nothing.</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
@@ -301,11 +295,6 @@ public sealed class GitHubErrorReporter : IDisposable
     {
         public QueuedError(string fingerprint, Exception exception, GitHubErrorContext context)
             : this(fingerprint, exception, context, null)
-        {
-        }
-
-        public QueuedError(TaskCompletionSource completion)
-            : this(null, null, null, completion)
         {
         }
     }

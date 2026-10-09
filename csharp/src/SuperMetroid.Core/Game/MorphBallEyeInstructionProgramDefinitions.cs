@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Morph Ball eye mechanics word at its bank-$A8 address.</summary>
-internal readonly record struct MorphBallEyeInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled frame timing and terminal control for the Morph Ball eye body and mount.
 /// Interleaved spritemap operands select separately installed presentation data.
 /// </summary>
-internal static class MorphBallEyeInstructionProgramDefinitions
+internal abstract class MorphBallEyeInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Eye_Active</c> at $A8:8FAC.</summary>
     internal const ushort Active = 0x8fac;
@@ -33,19 +28,17 @@ internal static class MorphBallEyeInstructionProgramDefinitions
     internal const ushort MountFacingLeft = 0x9044;
     /// <summary><c>InstList_Eye_Mount_FacingUp</c> at $A8:904A.</summary>
     internal const ushort MountFacingUp = 0x904a;
-    /// <summary><c>EyeConstants</c>, adjacent non-instruction data at $A8:9050.</summary>
-    internal const ushort AdjacentProximityDefinitions = 0x9050;
 
     internal const int ActiveFrameCount = 16;
 
-    // Still unresolved authored eyelid cadence: closing uses these holds forward,
-    // opening reverses them after its activation delay. No exception is claimed.
+    // Authored eyelid cadence (reviewed under #1165): closing uses these holds forward,
+    // opening reverses them after its activation delay; the reversal is calculated.
     private static readonly ushort[] EyelidDurations = [8, 48, 5];
 
-    internal static int MechanicsWordCount => 46;
-    internal static int PresentationWordCount => 36;
+    public static int MechanicsWordCount => 46;
+    public static int PresentationWordCount => 36;
 
-    internal static MorphBallEyeInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new ArgumentOutOfRangeException(nameof(index));
         if (index < 18)
@@ -80,7 +73,7 @@ internal static class MorphBallEyeInstructionProgramDefinitions
     /// sequences, two four-frame opening sequences and four one-frame mount programs.
     /// Sleep/goto control widths determine the gaps between their visual operands.
     /// </summary>
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new ArgumentOutOfRangeException(nameof(index));
         if (index < 16) return (ushort)(Active + index * 4 + 2);
@@ -107,7 +100,7 @@ internal static class MorphBallEyeInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            MorphBallEyeInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (candidate.Address == address)
                 return candidate.Value;
             if (candidate.Address < address)
@@ -118,23 +111,6 @@ internal static class MorphBallEyeInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Morph Ball eye instruction mechanics pointer $A8:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa80000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress ||
-                bankAddress == unchecked((ushort)(wordAddress + 1)))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
 }

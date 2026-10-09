@@ -78,7 +78,11 @@ public sealed class SamusBombProjectileSystem
     /// Advances bank-$88 blast HDMA independently of Samus's alpha/input handler.
     /// Scripted carries suppress alpha but do not stop the outer HDMA object pass.
     /// </summary>
-    public void AdvancePowerBombHdma(ISnesAddressSpace bus, SamusState samus, ushort controllerInput)
+    public void AdvancePowerBombHdma(
+        ISnesAddressSpace bus,
+        SamusState samus,
+        ushort controllerInput,
+        ushort gameState = (ushort)Frontend.SuperMetroidGameState.MainGameplay)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(samus);
@@ -105,6 +109,10 @@ public sealed class SamusBombProjectileSystem
             if (!crystalFlashStarted)
                 PowerBombExplosion.ReleaseFlag();
         }
+        // $88:8B78 runs Samus command $1E at the end of every cleanup, including the
+        // Crystal Flash window's own.
+        if (powerBombCleanup)
+            ResumeSoundsAfterPowerBombExplosion(bus, samus, gameState);
 
         SoundSuppressedBeforeProjectileHandling = PowerBombExplosion.IsActive;
     }
@@ -134,14 +142,16 @@ public sealed class SamusBombProjectileSystem
         // therefore reaches zero in time for a new Shoot edge during this same frame.
         // The forward-facing branch at $90:DCE3/$90:DCE8 skips this call as well
         // as the HUD producer, but must still run the existing projectile slots below.
-        if (!SamusState.IsForwardFacingPose(samus.Pose))
-            StepCooldown();
+        // Command-zero alpha calls HandleProjectile directly, skipping the HUD
+        // dispatcher that owns cooldown and new bomb placement.
+        if (!samus.StationaryScriptControlLocked && !SamusState.IsForwardFacingPose(samus.Pose))
+            StepCooldown(samus.Xray.TimeIsFrozen);
 
         int? placedSlot = null;
         bool bombSpreadStarted = false;
         bool beamChargeConsumed = false;
         var soundRequests = new List<SamusSoundRequest>();
-        if (SamusState.IsStableBallPose(samus.Pose))
+        if (!samus.StationaryScriptControlLocked && SamusState.IsStableBallPose(samus.Pose))
         {
             BombSpreadAdmission spread = HandleBombSpreadInput(bus, samus, controllerInput);
             bombSpreadStarted = spread == BombSpreadAdmission.Spawned;
@@ -236,12 +246,7 @@ public sealed class SamusBombProjectileSystem
         byte publishedDirection = deferSamusOverlap ? (byte)0 : PublishBombJumpOverlap(samus);
 
         LastFrameResult = new BombProjectileFrameResult(
-            placedSlot,
-            explosionStarted,
-            projectileDeleted,
             publishedDirection,
-            blockReactions.ToArray(),
-            bombSpreadStarted,
             beamChargeConsumed,
             soundRequests.ToArray());
         return LastFrameResult;
@@ -313,8 +318,40 @@ public sealed class SamusBombProjectileSystem
         LastFrameResult = default;
     }
 
-    private void StepCooldown()
+    /// <summary>
+    /// Samus command $1E ($90:F4A2). In main gameplay a spinning Samus re-queues her spin
+    /// sound through command $1C; otherwise a flare of at least $10 resumes the charge loop.
+    /// </summary>
+    private static void ResumeSoundsAfterPowerBombExplosion(
+        ISnesAddressSpace bus,
+        SamusState samus,
+        ushort gameState)
     {
+        if (gameState != (ushort)Frontend.SuperMetroidGameState.MainGameplay)
+            return;
+        if (samus.ReadMovementType(bus) is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
+        {
+            if (SamusSpinSoundCommand.Select(bus, samus) is { } spinSound)
+                samus.LiquidPhysics.QueueMovementSound(spinSound, maximumQueued: 9);
+            return;
+        }
+        if (samus.ProjectileFlareCounter >= ChargeSoundFlareThreshold)
+            samus.LiquidPhysics.QueueMovementSound(SoundEffectLibrary1Sounds.ResumeChargingBeam, maximumQueued: 9);
+    }
+
+    /// <summary>$90:F4C2: the flare count from which a charging beam's loop is audible.</summary>
+    private const ushort ChargeSoundFlareThreshold = 0x10;
+
+    private void StepCooldown(bool timeIsFrozen)
+    {
+        // $90:AC32: while time is frozen the cooldown is held at $20 instead of counting
+        // down, so the first shot after X-ray waits out the full delay.
+        if (timeIsFrozen)
+        {
+            CooldownTimer = SamusProjectileCooldownDefinitions.FrozenTime;
+            return;
+        }
+
         if (CooldownTimer == 0)
             return;
 
@@ -856,11 +893,7 @@ public sealed class SamusBombProjectileSystem
         ushort projectileType)
     {
         RoomCollisionBlock visitedBlock = level.GetCollisionBlock(x, y);
-        reactions.Add(new BombBlockReaction(
-            x,
-            y,
-            visitedBlock.CollisionType,
-            visitedBlock.Bts));
+        reactions.Add(new BombBlockReaction());
 
         // `$94:9411/$9447` do not react to an extension block directly. A nonzero signed
         // BTS redirects CurrentBlockIndex horizontally (type $5) or by whole room rows
@@ -1187,23 +1220,33 @@ public sealed class SamusBombProjectileSlot
     /// <summary>Logical bomb index zero through four; physical projectile index is 5+Index.</summary>
     public int Index { get; }
 
+    /// <summary>Whole room-pixel X coordinate, the high word of the slot's 16.16 position; native <c>SamusProjectile_XPositions</c> at <c>$0B6E + 2*Index</c>.</summary>
     public ushort XPosition { get; internal set; }
+    /// <summary>Whole room-pixel Y coordinate, the high word of the slot's 16.16 position; native <c>SamusProjectile_YPositions</c> at <c>$0B82 + 2*Index</c>.</summary>
     public ushort YPosition { get; internal set; }
+    /// <summary>Raw native <c>SamusProjectile_BombDirections</c> word at <c>$0C0E + 2*Index</c>; any <c>$F0</c> kill-request bit clears the slot before its pre-instruction, and the <c>$10</c> collision marker also excludes Samus overlap.</summary>
     public ushort Direction { get; internal set; }
+    /// <summary>Packed native projectile family/type word at <c>$0C22 + 2*Index</c>, preserving bomb, Power Bomb, spread, and status bits; use <see cref="PackedType"/> for semantic decoding.</summary>
     public ushort Type { get; internal set; }
     /// <summary>Lossless semantic view of the native projectile family/type word.</summary>
     public SamusProjectileTypeWord PackedType => new(Type);
+    /// <summary>Native damage word at <c>$0C36 + 2*Index</c>, initialized from bank-$93 projectile data; zero excludes the slot from damage-bearing overlap tests.</summary>
     public ushort Damage { get; internal set; }
+    /// <summary>Bank-$93 instruction-list cursor at <c>$0C4A + 2*Index</c>; zero marks an inactive slot, and a consumed timed frame advances the cursor to its following record.</summary>
     public ushort InstructionPointer { get; internal set; }
+    /// <summary>Wrapping sixteen-bit duration countdown at <c>$0C5E + 2*Index</c>, decremented once per unfrozen projectile update; reaching zero runs the next bank-$93 instruction.</summary>
     public ushort InstructionTimer { get; internal set; }
+    /// <summary>Current bank-$93 spritemap identity at <c>$0CC2 + 2*Index</c>, selected by the timed-frame interpreter or installed frame binding and resolved through the sprite catalog when drawing.</summary>
     public ushort SpritemapPointer { get; internal set; }
+    /// <summary>Horizontal collision half-extent in whole pixels, loaded from a timed-frame byte and stored in native <c>SamusProjectile_XRadii</c> at <c>$0BBE + 2*Index</c>; not the global Power Bomb blast radius.</summary>
     public ushort XRadius { get; internal set; }
+    /// <summary>Vertical collision half-extent in whole pixels, loaded from a timed-frame byte and stored in native <c>SamusProjectile_YRadii</c> at <c>$0BD2 + 2*Index</c>; used with Samus's radius for strict overlap tests.</summary>
     public ushort YRadius { get; internal set; }
 
-    /// <summary>Fractional X position at WRAM <c>$0B64+slot</c>.</summary>
+    /// <summary>Fractional low word of the 16.16 X position, native <c>SamusProjectile_XSubPositions</c> at <c>$0B96 + 2*Index</c>.</summary>
     public ushort XSubposition { get; internal set; }
 
-    /// <summary>Fractional Y position at WRAM <c>$0B78+slot</c>.</summary>
+    /// <summary>Fractional low word of the 16.16 Y position, native <c>SamusProjectile_YSubPositions</c> at <c>$0BAA + 2*Index</c>.</summary>
     public ushort YSubposition { get; internal set; }
 
     /// <summary>Whether bank-$90 installed <c>ProjectilePreInstruction_BombSpread</c>.</summary>
@@ -1233,12 +1276,6 @@ public sealed class SamusBombProjectileSlot
     /// <summary>Instruction pointer is the native active-slot sentinel.</summary>
     public bool IsActive => InstructionPointer != 0;
 
-    /// <summary>
-    /// True after a normal bomb selects `$93:A06B`, or while a Power Bomb's timer-zero
-    /// slot owns the expanding bank-$88 terrain scan, and before native-style deletion.
-    /// </summary>
-    public bool IsExploding => IsActive && BombTimer == 0;
-
     internal void ClearFields()
     {
         XPosition = 0;
@@ -1264,13 +1301,11 @@ public sealed class SamusBombProjectileSlot
 }
 
 /// <summary>One frame's debugger-visible bomb lifecycle transitions.</summary>
+/// <param name="PublishedBombJumpDirection">Overlap direction written this pass: zero for no publication, one for left, two for straight up, or three for right; later overlapping slots overwrite earlier ones.</param>
+/// <param name="BeamChargeConsumed">Whether spread admission or rejected placement consumed/cancelled beam charge; runtime clears ordinary charge state and restores Samus's suit colors when true.</param>
+/// <param name="SoundRequests">Ordered sound requests from this bomb pass, including per-call queue limits and suppression witnesses; the usual result owns a newly created array, while the default result has null.</param>
 public readonly record struct BombProjectileFrameResult(
-    int? PlacedSlot,
-    bool ExplosionStarted,
-    bool ProjectileDeleted,
     byte PublishedBombJumpDirection,
-    IReadOnlyList<BombBlockReaction>? BlockReactions,
-    bool BombSpreadStarted = false,
     bool BeamChargeConsumed = false,
     IReadOnlyList<SamusSoundRequest>? SoundRequests = null);
 
@@ -1285,8 +1320,4 @@ internal enum BombSpreadAdmission
 /// <summary>
 /// One block visited by `$94:9CF4`'s normal-bomb cross or `$94:9D68`'s Power Bomb border.
 /// </summary>
-public readonly record struct BombBlockReaction(
-    int BlockX,
-    int BlockY,
-    RoomCollisionType CollisionType,
-    RoomBlockBehavior Behavior);
+public readonly record struct BombBlockReaction();

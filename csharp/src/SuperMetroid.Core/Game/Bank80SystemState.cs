@@ -114,6 +114,14 @@ public sealed class Bank80SystemState
         RandomNumber = randomNumberSeed;
     }
 
+    /// <summary>
+    /// Carry flag inside every <c>MainGameLoop</c> iteration ($82:8948). The loop brackets
+    /// each pass with <c>PHP</c>/<c>PLP</c>, so it keeps the carry left by boot's
+    /// <c>DetermineNumberOfDemoSets</c> ($80:8261) when $80:856E jumps to the loop.
+    /// Code that adds or subtracts without first setting carry observes it.
+    /// </summary>
+    public bool MainGameLoopCarry { get; set; }
+
     /// <summary>Restores the raw cartridge word loaded from one checksummed save slot.</summary>
     public void LoadSavedLoadingGameState(ushort value) => SavedLoadingGameState = value;
 
@@ -232,11 +240,20 @@ public sealed class Bank80SystemState
     public ushort TimedHeldInputPrevious { get; private set; }
 
     /// <summary>
-    /// Advances Super Metroid's 16-bit pseudo-random sequence exactly as routine
-    /// <c>$80:8111</c> does and returns the new seed.
+    /// Diagnostic-only observer of each <see cref="NextRandom"/> call, used by movie-replay
+    /// tracing to attribute RNG consumers. Never part of gameplay state.
     /// </summary>
+    [field: NonSerialized] internal Action? RandomCallObserver { get; set; }
+
+    /// <summary>
+    /// Advances the shared RNG word at <c>$7E:05E5</c> exactly as <c>$80:8111</c>
+    /// does, preserving the two byte-multiply results, high-byte addition carry,
+    /// and final 16-bit wrapping addition. Every caller observes the updated seed.
+    /// </summary>
+    /// <returns>The new 16-bit RNG state, also stored in <see cref="RandomNumber"/>.</returns>
     public ushort NextRandom()
     {
+        RandomCallObserver?.Invoke();
         // The ROM performs two separate 8x8 multiplies through the SNES hardware
         // multiplier ($4202/$4203). This first product is retained as a 16-bit word.
         int lowByteProduct = (RandomNumber & 0xff) * 5;
@@ -481,33 +498,6 @@ public sealed class Bank80SystemState
         return (_collectedItemBits[byteIndex] & bitMask) != 0;
     }
 
-    /// <summary>
-    /// Tests whether the Chozo orb at a room argument has already been opened, matching
-    /// PLM instruction <c>$84:8848</c>. Negative PLM arguments are handled by the PLM
-    /// owner before reaching this native 512-bit allocation.
-    /// </summary>
-    public bool HasRoomChozoBit(int bitIndex)
-    {
-        (int byteIndex, byte bitMask) = ResolvePersistentRoomBit(
-            bitIndex,
-            RoomChozoBitByteCount,
-            "Chozo-room bit index must fit the native 64-byte table.");
-        return (_roomChozoBits[byteIndex] & bitMask) != 0;
-    }
-
-    /// <summary>
-    /// Persists a destroyed Chozo orb, matching PLM instruction <c>$84:8865</c>.
-    /// This does not set the corresponding picked-up-item bit.
-    /// </summary>
-    public void SetRoomChozoBit(int bitIndex)
-    {
-        (int byteIndex, byte bitMask) = ResolvePersistentRoomBit(
-            bitIndex,
-            RoomChozoBitByteCount,
-            "Chozo-room bit index must fit the native 64-byte table.");
-        _roomChozoBits[byteIndex] |= bitMask;
-    }
-
     /// <summary>Returns one raw Chozo-state byte for cartridge-compatible SRAM encoding.</summary>
     public byte GetRoomChozoByteRaw(int byteIndex)
     {
@@ -669,10 +659,6 @@ public sealed class Bank80SystemState
         return _exploredMapTiles[areaIndex * ExploredMapBytesPerArea + byteIndex];
     }
 
-    /// <summary>Typed retail-area overload for live room and gameplay callers.</summary>
-    public byte GetExploredMapByteRaw(AreaId areaIndex, int byteIndex) =>
-        GetExploredMapByteRaw(AreaIds.ToIndex(areaIndex), byteIndex);
-
     /// <summary>Restores all seven unpacked WRAM explored-map planes from a save snapshot.</summary>
     public void LoadExploredMapBytes(ReadOnlySpan<byte> bytes)
     {
@@ -752,13 +738,6 @@ public sealed class Bank80SystemState
             throw new ArgumentException("A map-station snapshot must contain exactly 12 bytes.", nameof(bytes));
         bytes.CopyTo(_mapStations);
     }
-
-    /// <summary>
-    /// Unsigned <c>16 x 16 -> 32</c> multiplication from <c>$80:82D6</c>.
-    /// The widening casts must happen before multiplication or C# would discard the high
-    /// word before returning it.
-    /// </summary>
-    public static uint Multiply16By16(ushort left, ushort right) => (uint)left * right;
 
     /// <summary>
     /// C# equivalent of <c>$80:818E</c>: split a bit number into a byte index and mask.
@@ -841,6 +820,7 @@ public sealed class Bank80SystemState
 [Flags]
 public enum BossBits : byte
 {
+    /// <summary>Empty boss-state mask: setting or clearing it leaves the area unchanged, and querying it reports no matching boss.</summary>
     None = 0,
 
     /// <summary>Kraid, Phantoon, Draygon, or either Ridley.</summary>
@@ -857,28 +837,55 @@ public enum BossBits : byte
 /// Known story/progression event numbers consumed by <c>$80:81FA-$80:824E</c>.
 /// The backing table has room for 64 event bits, but the original game names only these.
 /// </summary>
+/// <remarks>
+/// These values are bit indices in the persistent eight-byte event table at
+/// <c>$7E:D820-$7E:D827</c>, not composable masks. <c>MarkEvent_inA</c> sets the
+/// corresponding bit; save/load preserves it independently of the area boss bits.
+/// </remarks>
 public enum EventNumber
 {
+    /// <summary>Native event $00: Zebes is awake, set when the initial enemy-death quota unlocks its grey door and used by room progression.</summary>
     ZebesAwake = 0x00,
+    /// <summary>Native event $01: the giant Metroid has drained the Sidehopper, preserving that Tourian encounter milestone.</summary>
     ShitroidAteSidehopper = 0x01,
+    /// <summary>Native event $02: Mother Brain's glass-breaking PLM has completed destruction; room setup and Mother Brain initialization observe the broken-glass state.</summary>
     MotherBrainGlassDestroyed = 0x02,
+    /// <summary>Native event $03: bit 0 of the persistent Zebetite destruction counter, set for counts 1 and 3 and rewritten as the counter advances.</summary>
     ZebetiteDestroyedBit0 = 0x03,
+    /// <summary>Native event $04: bit 1 of the persistent Zebetite destruction counter, set for counts 2 and 3 and rewritten as the counter advances.</summary>
     ZebetiteDestroyedBit1 = 0x04,
+    /// <summary>Native event $05: bit 2 of the persistent Zebetite destruction counter, set when all four Zebetites have been destroyed.</summary>
     ZebetiteDestroyedBit2 = 0x05,
+    /// <summary>Native event $06: Phantoon's entrance statue has completed its grey transformation; one of four retained prerequisites for Tourian descent.</summary>
     PhantoonStatueGrey = 0x06,
+    /// <summary>Native event $07: Ridley's entrance statue has completed its grey transformation; one of four retained prerequisites for Tourian descent.</summary>
     RidleyStatueGrey = 0x07,
+    /// <summary>Native event $08: Draygon's entrance statue has completed its grey transformation; one of four retained prerequisites for Tourian descent.</summary>
     DraygonStatueGrey = 0x08,
+    /// <summary>Native event $09: Kraid's entrance statue has completed its grey transformation; one of four retained prerequisites for Tourian descent.</summary>
     KraidStatueGrey = 0x09,
+    /// <summary>Native event $0A: the statue descent has opened Tourian access; later room entries enable the completed sequence's scrolling.</summary>
     TourianUnlocked = 0x0a,
+    /// <summary>Native event $0B: the Maridia glass-tube destruction PLM has broken the Noob Tube, selecting its permanently broken room state on later visits.</summary>
     MaridiaNoobTubeBroken = 0x0b,
+    /// <summary>Native event $0C: the Lower Norfair Chozo sequence has lowered the acid, allowing its PLM and enemy owners to recognize the completed activation.</summary>
     LowerNorfairChozoLoweredAcid = 0x0c,
+    /// <summary>Native event $0D: Shaktool's room mutation has cleared the sand path, selecting the cleared room layout on subsequent visits.</summary>
     ShaktoolClearedPath = 0x0d,
+    /// <summary>Native event $0E: Zebes's escape timebomb is armed; escape setup persists it and room selection uses the resulting escape states.</summary>
     ZebesTimebombSet = 0x0e,
+    /// <summary>Native event $0F: the animal-rescue PLM has released the critters; their enemy behavior, grey-door condition, and ending observe this rescue.</summary>
     CrittersEscaped = 0x0f,
+    /// <summary>Native event $10: the first Tourian Metroid hall has met its clear condition; the metroids-cleared PLM records it for later room-state selection.</summary>
     FirstMetroidHallCleared = 0x10,
+    /// <summary>Native event $11: the first Tourian Metroid shaft has met its clear condition; the metroids-cleared PLM records it for later room-state selection.</summary>
     FirstMetroidShaftCleared = 0x11,
+    /// <summary>Native event $12: the second Tourian Metroid hall has met its clear condition; the metroids-cleared PLM records it for later room-state selection.</summary>
     SecondMetroidHallCleared = 0x12,
+    /// <summary>Native event $13: the second Tourian Metroid shaft has met its clear condition; the metroids-cleared PLM records it for later room-state selection.</summary>
     SecondMetroidShaftCleared = 0x13,
+    /// <summary>Native event $14: unused in the bank-$80 event list, but retained because three Tourian room-state selectors still test this persistent bit.</summary>
     Unused14 = 0x14,
+    /// <summary>Native event $15: the Speed Booster escape PLM has detected that Samus outran the rising-lava earthquake sequence, suppressing that hazard on later activation.</summary>
     OutranSpeedBoosterLavaquake = 0x15,
 }

@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyZebetiteInstructionProgramDefinitions()
     {
-        VerifyZebetiteInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyZebetiteInstructionProgramDefinitions), () => VerifyZebetiteInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyZebetiteInstructionProgramDefinitions(
@@ -29,7 +29,7 @@ internal static partial class Program
              index < ZebetiteInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            ZebetiteInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 ZebetiteInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadZebetiteInstructionWord(rom, definition.Address),
@@ -74,10 +74,12 @@ internal static partial class Program
             executedOperands.Add(expected.Presentation);
             AssertEqual(ReadZebetiteInstructionWord(rom, expected.Presentation), slot.SpritemapPointer,
                 $"Zebetite program {programIndex} selected sprite matches the cartridge");
-            AssertEqual(expected.Sleep, slot.CurrentInstruction,
+            // The sleep instruction immediately follows the two-word timed frame record.
+            ushort sleep = unchecked((ushort)(expected.Entry + 4));
+            AssertEqual(sleep, slot.CurrentInstruction,
                 $"Zebetite program {programIndex} frame handoff");
             process.Invoke(enemies, arguments);
-            AssertEqual(expected.Sleep, slot.CurrentInstruction,
+            AssertEqual(sleep, slot.CurrentInstruction,
                 $"Zebetite program {programIndex} terminal sleep");
         }
 
@@ -153,7 +155,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (ZebetiteInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (ZebetiteInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

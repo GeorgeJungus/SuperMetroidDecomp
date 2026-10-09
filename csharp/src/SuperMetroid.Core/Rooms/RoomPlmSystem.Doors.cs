@@ -8,51 +8,6 @@ public sealed partial class RoomPlmSystem
 {
     private Bank80SystemState? _coloredDoorSystem;
 
-    /// <summary>Every resident colored-door actor in the shared native PLM pool.</summary>
-    public IReadOnlyList<ColoredDoorPlmSnapshot> ColoredDoors => _slots
-        .Where(slot => slot.Active && slot.ColoredDoor is not null)
-        .Select(slot => new ColoredDoorPlmSnapshot(
-            slot.HeaderPointer,
-            slot.BlockIndex,
-            slot.RoomArgument,
-            slot.ColoredDoor!.Color,
-            slot.ColoredDoor.Orientation,
-            slot.ColoredDoor.Phase,
-            slot.ColoredDoor.HitCounter))
-        .ToArray();
-
-    /// <summary>
-    /// Publishes the projectile word observed by a resident type-$C/BTS-$44 door. The
-    /// resident actor, not the collision table, decides whether that family is accepted.
-    /// </summary>
-    public bool TryNotifyColoredDoorHit(int blockIndex, SamusProjectileTypeWord projectileType)
-    {
-        if (TryNotifyEyeDoorHit(blockIndex, projectileType))
-            return true;
-
-        foreach (PlmSlot slot in _slots)
-        {
-            if (!slot.Active || slot.BlockIndex != blockIndex || slot.ColoredDoor is null)
-                continue;
-
-            // Once the threshold branch has selected the opening list, native clears the
-            // pre-instruction pointer. Later projectiles therefore cannot enqueue another
-            // family check or restart the animation while the cap is disappearing.
-            if (slot.ColoredDoor.Phase is
-                ColoredDoorPhase.Opening or
-                ColoredDoorPhase.Closing)
-                return false;
-
-            slot.ColoredDoor.PendingProjectileType = projectileType;
-            slot.ColoredDoor.HasPendingHit = true;
-            return true;
-        }
-        // Keep the established public name for projectile/bomb callers, but route the
-        // same generic shot-trigger collision to grey doors. In native code BTS $44 finds
-        // the resident PLM by block index; it does not distinguish the door's color here.
-        return TryNotifyGreyDoorHit(blockIndex, projectileType);
-    }
-
     private static void ApplyColoredDoorSetup(RoomLevelData level, int blockIndex)
     {
         // Setup `$84:C7B1` preserves the visual twelve bits, installs shootable-solid
@@ -69,7 +24,7 @@ public sealed partial class RoomPlmSystem
     /// sequential room-population loader. Allocation deliberately does not live here:
     /// native <c>Spawn_Room_PLM</c> chooses the physical ID before calling this routine.
     /// </summary>
-    private void SetupColoredDoorSlot(
+    private static void SetupColoredDoorSlot(
         ISnesAddressSpace bus,
         RoomLevelData level,
         Bank80SystemState system,
@@ -228,14 +183,6 @@ public sealed partial class RoomPlmSystem
         return false;
     }
 
-    private static bool IsColoredDoorHeader(ushort header) => header is
-        RoomPlmHeaders.YellowDoorFacingLeft or RoomPlmHeaders.YellowDoorFacingRight or
-        RoomPlmHeaders.YellowDoorFacingUp or RoomPlmHeaders.YellowDoorFacingDown or
-        RoomPlmHeaders.GreenDoorFacingLeft or RoomPlmHeaders.GreenDoorFacingRight or
-        RoomPlmHeaders.GreenDoorFacingUp or RoomPlmHeaders.GreenDoorFacingDown or
-        RoomPlmHeaders.RedDoorFacingLeft or RoomPlmHeaders.RedDoorFacingRight or
-        RoomPlmHeaders.RedDoorFacingUp or RoomPlmHeaders.RedDoorFacingDown;
-
     private static bool TryIdentifyColoredDoor(
         ushort header,
         out ColoredDoorColor color,
@@ -360,36 +307,38 @@ public sealed partial class RoomPlmSystem
 /// <summary>The three projectile-gated door families in header order.</summary>
 public enum ColoredDoorColor : byte
 {
+    /// <summary>Yellow cap, which accepts Power Bomb hits.</summary>
     Yellow,
+    /// <summary>Green cap, which accepts Super Missile hits.</summary>
     Green,
+    /// <summary>Red cap, which accepts Missile or Super Missile hits; a Super Missile immediately satisfies its hit threshold.</summary>
     Red,
 }
 
 /// <summary>Door-cap orientation shared by colored and blue BTS tables.</summary>
 public enum ColoredDoorOrientation : byte
 {
+    /// <summary>Left-facing cap; orientation index 0 corresponds to blue-door BTS $40.</summary>
     Left,
+    /// <summary>Right-facing cap; orientation index 1 corresponds to blue-door BTS $41.</summary>
     Right,
+    /// <summary>Upward-facing cap; orientation index 2 corresponds to blue-door BTS $42.</summary>
     Up,
+    /// <summary>Downward-facing cap; orientation index 3 corresponds to blue-door BTS $43.</summary>
     Down,
 }
 
 /// <summary>Debugger-visible phase of one resident colored-door actor.</summary>
 public enum ColoredDoorPhase : byte
 {
+    /// <summary>Resident cap has drawn its closed color and waits for projectile triggers while its instruction list sleeps.</summary>
     Waiting,
+    /// <summary>A nonfatal accepted hit runs the shared blue/colored flash list before returning the resident actor to its sleeping wait.</summary>
     Flashing,
+    /// <summary>The accepted-hit threshold has been reached; the shared interpreter runs the opening list after recording the door's persistent opened bit.</summary>
     Opening,
+    /// <summary>Room setup found the persistent opened bit and will replace the colored cap with the closed blue-door draw and BTS, then release the slot.</summary>
     ConvertToBlue,
+    /// <summary>Room-entry closing draws run through the shared interpreter before handing the same resident slot back to its initial waiting list.</summary>
     Closing,
 }
-
-/// <summary>Stable debugger view over a resident colored-door PLM slot.</summary>
-public readonly record struct ColoredDoorPlmSnapshot(
-    ushort Header,
-    int BlockIndex,
-    ushort RoomArgument,
-    ColoredDoorColor Color,
-    ColoredDoorOrientation Orientation,
-    ColoredDoorPhase Phase,
-    byte HitCounter);

@@ -12,7 +12,7 @@ internal static class EndingShootingStarsTests
 {
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var rom = CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         for (int index = 0; index < 40; index++)
         {
             var definition = EndingShootingStarDefinitions.Records[index];
@@ -59,8 +59,7 @@ internal static class EndingShootingStarsTests
         }
 
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
-        string root = Path.GetFullPath("out/workbook-investigation/crocomire-install");
-        var installed = GameAssetInstaller.EnsureInstalled(root) ?? GameAssetInstaller.Install("Super Metroid.smc", root);
+        var installed = RepositoryInstallation.Installation;
         var maps = installed.LoadMaps();
         var scene = new EndingCreditsState(installed.OpenRuntimeAddressSpace(), new CartridgeAudioState(), 2, 0);
         scene.BindObjectArtwork(installed.LoadEndingObjectArt());

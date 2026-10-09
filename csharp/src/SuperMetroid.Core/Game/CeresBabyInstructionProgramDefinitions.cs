@@ -1,10 +1,5 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled mechanics word in the Ceres Baby's bank-$A6 draw program.</summary>
-internal readonly record struct CeresBabyInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Engine-owned control words from the Ceres Baby's mixed draw instruction program.
 /// </summary>
@@ -13,7 +8,7 @@ internal readonly record struct CeresBabyInstructionMechanicsWord(
 /// and control flow. Fixed spritemap and palette selectors are compiled; their
 /// OAM compositions and RGB5 colors live in editable presentation assets.
 /// </remarks>
-internal static class CeresBabyInstructionProgramDefinitions
+internal abstract class CeresBabyInstructionProgramDefinitions
 {
     /// <summary>Bank $A6 owns the Ceres Baby's private draw program and OAM frames.</summary>
     internal const byte Bank = 0xa6;
@@ -64,9 +59,9 @@ internal static class CeresBabyInstructionProgramDefinitions
     /// its pointer is $BFFD + $001B*q using the same four-pose cycle
     /// q = {0, 1, 2, 1} repeated three times.
     /// </summary>
-    internal static int MechanicsWordCount => 43;
+    public static int MechanicsWordCount => 43;
 
-    internal static CeresBabyInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new ArgumentOutOfRangeException(nameof(index));
         if (index < 12)
@@ -166,34 +161,6 @@ internal static class CeresBabyInstructionProgramDefinitions
             $"Ceres Baby spritemap operand $A6:{address:X4} is not compiled.");
     }
 
-    internal static bool IsCompiledSpritemapByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa60000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < SpritemapOperandCount; index++)
-        {
-            ushort operand = SpritemapOperandAddress(index);
-            if (bankAddress == operand || bankAddress == unchecked((ushort)(operand + 1)))
-                return true;
-        }
-        return false;
-    }
-
-    internal static bool IsCompiledPaletteByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa60000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < PaletteOperandCount; index++)
-        {
-            ushort operand = PaletteOperandAddress(index);
-            if (bankAddress == operand || bankAddress == unchecked((ushort)(operand + 1)))
-                return true;
-        }
-        return false;
-    }
-
     /// <summary>
     /// Reads one compiled control word and rejects presentation or adjacent code addresses.
     /// </summary>
@@ -204,7 +171,7 @@ internal static class CeresBabyInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            CeresBabyInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (candidate.Address == address)
                 return candidate.Value;
             if (candidate.Address < address)
@@ -215,20 +182,6 @@ internal static class CeresBabyInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Ceres Baby instruction mechanics pointer $A6:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa60000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress || bankAddress == unchecked((ushort)(wordAddress + 1)))
-                return true;
-        }
-        return false;
     }
 
 }

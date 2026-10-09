@@ -18,9 +18,13 @@ namespace SuperMetroid.Core.Frontend;
 /// </remarks>
 public sealed partial class IntroCinematicState
 {
+    // Final frame, reused by every render: a returned frame is valid until this scene renders again.
+    [NonSerialized] private Rgba32[]? frameBuffer;
+
     /// <summary>Current host appearance; snapshots retain simulation state, not external overrides.</summary>
     [NonSerialized] private ProjectileTrailCatalog? trailArtwork;
     [NonSerialized] private bool trailArtworkRefreshPending;
+    /// <summary>Gets or sets the host-owned projectile-trail artwork used by flashbacks.</summary>
     public ProjectileTrailCatalog? TrailArtwork
     {
         get => trailArtwork;
@@ -87,7 +91,7 @@ public sealed partial class IntroCinematicState
             var baseline = new SnesCgram();
             value.Palette.LoadTo(baseline);
             baseline.Colors.CopyTo(introPalette);
-            if (Phase == IntroCinematicPhase.WaitForInitialMusicQueue)
+            if (Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.WaitForInitialMusicQueue)
                 value.Palette.LoadTo(cgram);
             if (Phase >= IntroCinematicPhase.WaitForPageOneMusicQueue &&
                 Phase < IntroCinematicPhase.CeresFlight)
@@ -109,7 +113,7 @@ public sealed partial class IntroCinematicState
             objects?.BindEyeArtwork(value.EyeFrames);
             // $8B:A66F replaces the initial BG3 card with live typewriter words
             // when page one begins. Never overwrite that current state on restore.
-            if (Phase < IntroCinematicPhase.WaitForPageOneMusicQueue)
+            if (InitialNarrationCardResident)
                 vram.LoadBytes(IntroCinematicRomData.Vram.NarrationTilemapDestinationByte,
                     value.InitialNarrationTilemap.Span);
             vram.LoadBytes(IntroCinematicRomData.Vram.BackgroundPagesDestinationByte,
@@ -150,6 +154,8 @@ public sealed partial class IntroCinematicState
     private IntroCinematicObjectSystem? objects;
     private CinematicPaletteFader? paletteFader;
     private SamusState? flashbackSamus;
+    /// <summary>$1A57 during the Mother Brain flashback: $8B:AF65 sets it, $8B:B842 clears it.</summary>
+    private IntroSamusDisplay flashbackSamusDisplay;
     private IntroMotherBrainSpriteState? flashbackMotherBrain;
     private IntroMotherBrainExplosionSystem? flashbackMotherBrainExplosions;
     private IntroRinkaSystem? flashbackRinkas;
@@ -161,10 +167,18 @@ public sealed partial class IntroCinematicState
     private ushort crossfadeCounter;
     private ushort introCrossfadeCounter;
     private ushort nmiFrameCounter;
-    private int brightness;
+    /// <summary>$51: the INIDISP byte the cinematic fades; the intro starts in forced blank.</summary>
+    private int inidisp = ScreenFade.ForcedBlank;
+    private readonly ScreenFade fade = new();
     private int timer = 8;
-    private int fadeDelay;
 
+    /// <summary>Creates the opening cinematic and performs its initial native graphics and music setup.</summary>
+    /// <param name="bus">The cartridge address space used by cinematic actors and projectiles.</param>
+    /// <param name="audio">Optional cartridge audio state that owns queued music and sound effects.</param>
+    /// <param name="introFont">The installed opening-cinematic font atlas.</param>
+    /// <param name="characterArtwork">The installed opening-cinematic BG and OBJ artwork.</param>
+    /// <param name="beamArtwork">Optional installed beam graphics used by gameplay flashbacks.</param>
+    /// <param name="samusBodyArtwork">Optional installed Samus body artwork used by gameplay flashbacks.</param>
     public IntroCinematicState(
         ISnesAddressSpace bus,
         CartridgeAudioState? audio = null,
@@ -182,9 +196,6 @@ public sealed partial class IntroCinematicState
             "Opening cinematic requires installed artwork.");
         this.beamArtwork = beamArtwork;
         this.samusBodyArtwork = samusBodyArtwork;
-        audio?.QueueMusicDelayed8(MusicCommand.Stop);
-        audio?.QueueMusicDelayed8(
-            MusicCommand.LoadData(IntroCinematicRomData.Music.OpeningDataIndex));
         characterArtwork.Palette.LoadTo(cgram);
         cgram.Colors.CopyTo(introPalette);
 
@@ -232,7 +243,9 @@ public sealed partial class IntroCinematicState
             equippedBeams: 0, beamArtwork);
         characterArtwork.Palette.LoadTo(cgram);
 
-        Phase = IntroCinematicPhase.WaitForInitialMusicQueue;
+        // The PPU loads above are invisible: the intro stays in forced blank until its fade.
+        // $8B:A395 itself runs as the next dispatch's cinematic function.
+        Phase = IntroCinematicPhase.Initial;
     }
 
     private void ApplyIntroFont(ReadOnlySpan<byte> transfer)
@@ -249,62 +262,16 @@ public sealed partial class IntroCinematicState
         vram.LoadBytes(IntroCinematicRomData.Vram.FontOneDestinationByte, transfer);
     }
 
-    public IntroCinematicPhase Phase { get; private set; }
-
     /// <summary>
-    /// Number of scripted missiles accepted by Mother Brain's intro collision routine.
+    /// True until $8B:A66F replaces the initial BG3 card. The setup phases appended to the
+    /// enum precede it in time even though they follow it numerically.
     /// </summary>
-    /// <remarks>
-    /// This is deliberately a read-only debugger seam over the translated actor word. It
-    /// lets the CLI prove that the ROM demo, ordinary missile producer, and cinematic actor
-    /// agree without teaching the front-end dispatcher a second simulation path.
-    /// </remarks>
-    public ushort MotherBrainHitCount => flashbackMotherBrain?.HitCount ?? 0;
+    private bool InitialNarrationCardResident =>
+        Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.SetupPageOne ||
+        Phase < IntroCinematicPhase.WaitForPageOneMusicQueue;
 
-    /// <summary>Live ordinary-projectile slots in the Mother Brain flashback.</summary>
-    public ushort ActiveFlashbackProjectileCount => flashbackProjectiles.ProjectileCounter;
-
-    /// <summary>Allocated fourth-hit explosion actors that remain visible in this scene.</summary>
-    public int ActiveMotherBrainExplosionCount => flashbackMotherBrainExplosions?.ActiveCount ?? 0;
-
-    /// <summary>Live ring-projectile actors spawned by the retail $8B:CF27 script.</summary>
-    public int ActiveIntroRinkaCount => flashbackRinkas?.ActiveCount ?? 0;
-
-    /// <summary>Total Rinkas allocated so far, including actors already deleted on hit.</summary>
-    public int SpawnedIntroRinkaCount => flashbackRinkas?.SpawnedCount ?? 0;
-
-    /// <summary>Persistent narration-caret Y word, including native off-screen value $F8.</summary>
-    public ushort IntroCaretY => objects?.CaretY ?? 0;
-
-    /// <summary>Live typewriter-block X position updated by each drawn text character.</summary>
-    public ushort IntroCaretX => objects?.CaretX ?? 0;
-
-    /// <summary>Live scripted hit timer used to prove the first Rinka reached Samus.</summary>
-    public ushort FlashbackSamusInvincibilityTimer => flashbackSamus?.InvincibilityTimer ?? 0;
-
-    /// <summary>Current SR388 Samus pose, exposed so tests verify a hit is visibly consumed.</summary>
-    public byte FlashbackSamusPose => flashbackSamus?.Pose ?? 0;
-
-    /// <summary>Current SR388 Samus world X, including the native Rinka knockback motion.</summary>
-    public ushort FlashbackSamusX => flashbackSamus?.XPosition ?? 0;
-
-    /// <summary>Current SR388 Samus world Y across the complete hurt arc and landing.</summary>
-    public ushort FlashbackSamusY => flashbackSamus?.YPosition ?? 0;
-
-    /// <summary>Current ROM delay-list frame, exposed to audit visible hurt animation.</summary>
-    public ushort FlashbackSamusAnimationFrame => flashbackSamus?.AnimationFrame ?? 0;
-
-    /// <summary>Whether the bank-$91 knockback handler owns SR388 Samus this frame.</summary>
-    public bool FlashbackSamusKnockbackActive => flashbackSamus?.KnockbackActive ?? false;
-
-    /// <summary>World X of the live SR388 demo Samus, or zero before that scene.</summary>
-    public ushort BabyDiscoverySamusX => babyDiscovery?.Samus.XPosition ?? 0;
-
-    /// <summary>Whether the egg actor's $A8E8 proximity test has redirected its ROM list.</summary>
-    public bool BabyDiscoveryEggHatchingStarted => babyDiscovery?.EggHatchingStarted ?? false;
-
-    /// <summary>Live shell fragments spawned by the egg's cartridge opcode $8B:A918.</summary>
-    public int ActiveBabyDiscoveryEggParticleCount => babyDiscovery?.ActiveEggParticleCount ?? 0;
+    /// <summary>Gets the current opening-cinematic state-machine phase.</summary>
+    public IntroCinematicPhase Phase { get; private set; }
 
     /// <summary>True after the final narration fade hands control to the Ceres flight.</summary>
     public bool NarrationFinished { get; private set; }
@@ -312,9 +279,8 @@ public sealed partial class IntroCinematicState
     /// <summary>True when the SPACE COLONY caption and its final fade have completed.</summary>
     public bool CeresFlightFinished => ceresFlight?.Finished ?? false;
 
-    /// <summary>Debugger-readable inner phase while the outer dispatcher remains state $1E.</summary>
-    public string CeresFlightPhaseName => ceresFlight?.Phase.ToString() ?? string.Empty;
-
+    /// <summary>Advances the opening cinematic by one gameplay update.</summary>
+    /// <param name="controllerInput">The current raw controller-held word.</param>
     public void Step(ushort controllerInput)
     {
         flashbackProjectiles.BeginImpactAudioFrame(cinematicActive: true);
@@ -322,24 +288,30 @@ public sealed partial class IntroCinematicState
         // this state boundary preserves a one-frame edge and prevents a held A/Start from
         // skipping both the options menu and the first narration page.
         controller.Latch(controllerInput);
-        bool demoWasLoadedBeforeThisFrame = flashbackDemoInput is not null;
         bool explosionsExistedBeforeThisFrame = flashbackMotherBrainExplosions is not null;
-        bool babyDiscoveryExistedBeforeThisFrame = babyDiscovery is not null;
-        bool scientistCutsceneExistedBeforeThisFrame = scientistCutscene is not null;
         nmiFrameCounter++;
         switch (Phase)
         {
+            case IntroCinematicPhase.Initial:
+                // $8B:A59B-$A5A2: stop the music, then load the opening music data.
+                audio?.QueueMusicDelayed8(MusicCommand.Stop);
+                audio?.QueueMusicDelayed8(
+                    MusicCommand.LoadData(IntroCinematicRomData.Music.OpeningDataIndex));
+                Phase = IntroCinematicPhase.WaitForInitialMusicQueue;
+                break;
+
             case IntroCinematicPhase.WaitForInitialMusicQueue:
                 // QueueMusic_Delayed8 owns an eight-frame delay before HasQueuedMusic clears.
                 if (MusicQueueFinished())
                 {
+                    // $8B:A5A7 seeds both fade words with two.
                     Phase = IntroCinematicPhase.FadeInFirstNarration;
-                    fadeDelay = 0;
+                    fade.SetTiming(IntroCinematicRomData.Fade.NarrationSlowFade, IntroCinematicRomData.Fade.NarrationSlowFade);
                 }
                 break;
 
             case IntroCinematicPhase.FadeInFirstNarration:
-                if (StepSlowFade(inward: true, delayReload: 2))
+                if (fade.AdvanceSlowFadeIn(ref inidisp))
                 {
                     Phase = IntroCinematicPhase.LastMetroidIsInCaptivity;
                     timer = 60;
@@ -383,14 +355,20 @@ public sealed partial class IntroCinematicState
             case IntroCinematicPhase.FourSecondHold:
                 if (--timer <= 0)
                 {
+                    // $8B:A64C seeds both fade words with two.
                     Phase = IntroCinematicPhase.FadeOutFirstNarration;
-                    fadeDelay = 0;
+                    fade.SetTiming(IntroCinematicRomData.Fade.NarrationSlowFade, IntroCinematicRomData.Fade.NarrationSlowFade);
                 }
                 break;
 
             case IntroCinematicPhase.FadeOutFirstNarration:
-                if (StepSlowFade(inward: false, delayReload: 2))
-                    SetupFirstIllustratedPage();
+                // $8B:A663 installs $8B:A66F, which sets up page one in the next dispatch.
+                if (fade.AdvanceSlowFadeOut(ref inidisp))
+                    Phase = IntroCinematicPhase.SetupPageOne;
+                break;
+
+            case IntroCinematicPhase.SetupPageOne:
+                SetupFirstIllustratedPage();
                 break;
 
             case IntroCinematicPhase.WaitForPageOneMusicQueue:
@@ -399,13 +377,14 @@ public sealed partial class IntroCinematicState
                 if (MusicQueueFinished())
                 {
                     objects!.StartEnglishPageOne();
+                    // $8B:A82B seeds both fade words with two.
                     Phase = IntroCinematicPhase.FadeInPageOne;
-                    fadeDelay = 0;
+                    fade.SetTiming(IntroCinematicRomData.Fade.NarrationSlowFade, IntroCinematicRomData.Fade.NarrationSlowFade);
                 }
                 break;
 
             case IntroCinematicPhase.FadeInPageOne:
-                if (StepSlowFade(inward: true, delayReload: 2))
+                if (fade.AdvanceSlowFadeIn(ref inidisp))
                     Phase = IntroCinematicPhase.PageOneText;
                 break;
 
@@ -505,7 +484,9 @@ public sealed partial class IntroCinematicState
                 break;
 
             case IntroCinematicPhase.IntroFadeOut:
-                if (StepSlowFade(inward: false, delayReload: 1))
+                // $8B:B72F fades through HandleFadingOut and finishes once forced blank is set.
+                fade.FadeOut(ref inidisp);
+                if (ScreenFade.IsForcedBlank(inidisp))
                 {
                     NarrationFinished = true;
                     // $8B:BCA0 immediately replaces the narration PPU setup with the
@@ -513,7 +494,9 @@ public sealed partial class IntroCinematicState
                     // brightness owner: the narration has just deliberately reached
                     // INIDISP zero, while $8B:BDE4 restores full brightness only after
                     // the fourteen-frame delayed music command has completed.
-                    ceresFlight = new IntroCeresFlightState(bus, characterArtwork?.CeresFlight);
+                    ceresFlight = new IntroCeresFlightState(bus, audio
+                        ?? throw new InvalidOperationException("The Ceres flight waits on the cartridge music queue."),
+                        characterArtwork?.CeresFlight);
                     Phase = IntroCinematicPhase.CeresFlight;
                 }
                 break;
@@ -543,22 +526,26 @@ public sealed partial class IntroCinematicState
             {
                 // $B240 selects the ordinary fade-out owner with delay/counter one. The
                 // framebuffer on this request frame is still full-brightness page six.
-                fadeDelay = 0;
+                fade.SetTiming(IntroCinematicRomData.Fade.FinishFade, IntroCinematicRomData.Fade.FinishFade);
                 Phase = IntroCinematicPhase.IntroFadeOut;
             }
         }
 
-        // Intro-demo alpha refreshes the live radius before projectiles and beta movement.
-        // Pose commits at the end of the previous frame deliberately leave it unchanged.
-        flashbackSamus?.RefreshCollisionRadii(bus);
+        // $8B:8E0D runs Samus's handlers, ahead of the sprite pass, only while $1A57 is set.
+        if (flashbackSamus is not null && flashbackSamusDisplay != IntroSamusDisplay.Hidden)
+        {
+            // Intro-demo alpha refreshes the live radius before projectiles and beta movement.
+            // Pose commits at the end of the previous frame deliberately leave it unchanged.
+            flashbackSamus.RefreshCollisionRadii(bus);
 
-        // DemoInputObjectHandler runs before game state $25. A demo loaded by the cinematic
-        // function therefore starts on the next frame, never on the accepting input frame.
-        if (demoWasLoadedBeforeThisFrame && flashbackDemoInput is not null)
-            StepMotherBrainDemo();
+            // $90:E91D runs DemoInputObjectHandler inside Samus's current-state handler,
+            // after the cinematic function, so a demo loaded by $8B:AEB8 plays its first
+            // entry in the same dispatch, ahead of the Samus pose input that consumes it.
+            if (flashbackDemoInput is not null)
+                StepMotherBrainDemo();
 
-        if (flashbackSamus is not null)
             StepMotherBrainFlashbackSamus();
+        }
 
         // Game state $25 handles cinematic sprites after the active cinematic function and
         // after Samus/projectiles. Mother Brain can therefore consume a missile at its new
@@ -570,6 +557,10 @@ public sealed partial class IntroCinematicState
                 introPalette,
                 nmiFrameCounter,
                 crossfadeCounter);
+            // $8B:B842: deleting Mother Brain after the page-two crossfade hides Samus from
+            // the next dispatch on.
+            if (!flashbackMotherBrain.IsVisible)
+                flashbackSamusDisplay = IntroSamusDisplay.Hidden;
             if (flashbackProjectiles.TryImpactIntroMotherBrainMissile(bus, flashbackBombProjectiles))
             {
                 bool fourthHit = flashbackMotherBrain.RegisterMissileHit();
@@ -586,7 +577,8 @@ public sealed partial class IntroCinematicState
             flashbackRinkas.Step(
                 bus,
                 flashbackSamus,
-                motherBrainExploding: flashbackMotherBrain?.ExplosionStarted == true);
+                motherBrainExploding: flashbackMotherBrain?.ExplosionStarted == true,
+                explosionsAllocated: flashbackMotherBrainExplosions is not null);
         }
 
         // This ordering makes a newly spawned timer-one object select its first spritemap
@@ -600,13 +592,14 @@ public sealed partial class IntroCinematicState
             flashbackMotherBrainExplosions?.Step(bus, crossfadeCounter);
         }
 
-        if (babyDiscoveryExistedBeforeThisFrame)
-            babyDiscovery?.Step(nmiFrameCounter, crossfadeCounter);
-
-        if (scientistCutsceneExistedBeforeThisFrame)
-            scientistCutscene?.Step(bus, crossfadeCounter, introCrossfadeCounter);
+        // Handle_CinematicSpriteObjects ($8B:93EF) runs after the cinematic function, so the
+        // actors a scene setup spawns take their first step in that same dispatch.
+        babyDiscovery?.Step(nmiFrameCounter, crossfadeCounter);
+        scientistCutscene?.Step(bus, crossfadeCounter, introCrossfadeCounter);
     }
 
+    /// <summary>Renders the current cinematic phase into the reusable 256-by-224 RGBA frame buffer.</summary>
+    /// <returns>The current cinematic frame, valid until the next render call.</returns>
     public Rgba32[] Render()
     {
         // The Mode 7 flight owns a fresh PPU setup and INIDISP value. Returning its frame
@@ -685,6 +678,8 @@ public sealed partial class IntroCinematicState
         flashbackDemoInput.Enable();
         flashbackDemoInput.LoadObject(bus, IntroMotherBrainInputDefinitions.HeaderStart,
             definitionWord: IntroMotherBrainInputDefinitions.ReadWord);
+        // $8B:AF62: Samus is processed, and drawn ahead of the cinematic objects.
+        flashbackSamusDisplay = IntroSamusDisplay.SamusFirst;
 
         // $8B:B018 replaces the target palette with kPalettes_Intro, decomposes every
         // component, clears only the incoming gameplay ranges, and immediately composes.
@@ -978,6 +973,12 @@ public sealed partial class IntroCinematicState
                 soundEffect,
                 flashbackProjectiles.LastFrameResult.QueuedSoundMaximum);
         }
+
+        // $90:E70D/$90:E71C: both the demo and locked handlers end with
+        // ResetMovementAndPoseChangeVariables, so a later missile inherits only the
+        // movement recorded in its own dispatch.
+        flashbackSamus!.ClearPoseTransitionShotDirection();
+        SamusProjectileInheritance.ClearMovement(bus);
     }
 
     /// <summary>
@@ -1118,7 +1119,8 @@ public sealed partial class IntroCinematicState
         // observable contract for the remaining Mother Brain explosion frames.
         flashbackSamus!.Pose = SamusPoseIds.FacingLeftNormalPose;
         flashbackSamus.RefreshCollisionRadii(bus);
-        flashbackSamus.InitializeAnimation(bus);
+        // $91:874B: a Samus already in pose two keeps her running animation.
+        flashbackSamus.SetAnimationFrameIfPoseChanged(bus);
         flashbackSamus.CommitPoseHistory(bus);
         demo.Disable();
         return DemoInputInstructionResult.ContinueAt(argumentPointer);
@@ -1149,7 +1151,7 @@ public sealed partial class IntroCinematicState
 
     private Rgba32[] RenderMotherBrainFlashback()
     {
-        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight);
+        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight, frameBuffer ??= new Rgba32[ScreenWidth * ScreenHeight]);
         OamBuffer oam = PrepareMotherBrainOam();
 
         CompositeObjPriority(pixels, oam, 0);
@@ -1177,21 +1179,20 @@ public sealed partial class IntroCinematicState
         }
         var oam = new OamBuffer();
         oam.BeginFrame();
-        if (flashbackMotherBrain!.IsVisible)
+        // $8B:8E2D: a negative $1A57 draws Samus and both projectile passes before the
+        // cinematic objects; once $B842 clears it, only the objects remain.
+        if (flashbackSamusDisplay != IntroSamusDisplay.Hidden)
         {
-            // $B82E clears cinematic_var15 when the reverse crossfade reaches zero. That
-            // suppresses Samus and both projectile passes together; it is not merely a
-            // Mother Brain visibility bit.
             flashbackSamus!.Draw(bus, oam, layer1X: 0, layer1Y: 0, nmiFrameCounter);
             flashbackProjectiles.DrawLiveProjectiles(bus, oam, 0, 0, nmiFrameCounter, ProjectileCompositions);
             flashbackProjectiles.HandleTrailsAndDraw(bus, oam, 0, 0, timeIsFrozen: false, TrailArtwork);
             flashbackProjectiles.DrawExplosions(bus, oam, 0, 0, ProjectileCompositions);
-            flashbackRinkas?.Draw(bus, oam, characterArtwork?.RinkaSprites);
         }
+        flashbackRinkas?.Draw(bus, oam, characterArtwork?.RinkaSprites);
         flashbackMotherBrainExplosions?.Draw(oam,
             (characterArtwork ?? throw new InvalidOperationException(
                 "Intro Mother Brain explosions require installed character artwork.")).MotherBrainExplosionSprites);
-        if (flashbackMotherBrain.IsVisible && flashbackMotherBrain.SpriteMapPointer != 0)
+        if (flashbackMotherBrain!.IsVisible && flashbackMotherBrain.SpriteMapPointer != 0)
         {
             // cinematic_var15=$FFFF makes DrawIntroSprites draw Samus first and cinematic
             // actors afterward. Retaining that OAM insertion order preserves overlap wins.
@@ -1209,7 +1210,7 @@ public sealed partial class IntroCinematicState
 
     private Rgba32[] RenderBabyDiscovery()
     {
-        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight);
+        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight, frameBuffer ??= new Rgba32[ScreenWidth * ScreenHeight]);
         OamBuffer oam = PrepareBabyDiscoveryOam();
 
         CompositeObjPriority(pixels, oam, 0);
@@ -1227,22 +1228,31 @@ public sealed partial class IntroCinematicState
     {
         var oam = new OamBuffer();
         oam.BeginFrame();
-        babyDiscovery!.DrawActors(oam, characterArtwork?.EggEffectSprites,
+        // $8B:8E2D orders Samus against the cinematic objects by $1A57's sign.
+        IntroSamusDisplay display = babyDiscovery!.SamusDisplay;
+        if (display == IntroSamusDisplay.SamusFirst)
+            DrawBabyDiscoverySamus(oam);
+        babyDiscovery.DrawActors(oam, characterArtwork?.EggEffectSprites,
             characterArtwork?.DiscoveryActorSprites);
-
-        // This cinematic deliberately keeps layer1_x_pos at zero. Samus starts at $178,
-        // outside the 256-pixel viewport, and the demo makes her enter from the right; the
-        // $54 BG1 screen-base selects different art, not a hidden +$100 camera coordinate.
-        babyDiscovery.Samus.TileTransfers.TransferToVram(bus, vram);
-        babyDiscovery.Samus.Draw(bus, oam, layer1X: 0, layer1Y: 0, nmiFrameCounter);
+        if (display == IntroSamusDisplay.ObjectsFirst)
+            DrawBabyDiscoverySamus(oam);
         oam.FinalizeFrame();
 
         return oam;
     }
 
+    private void DrawBabyDiscoverySamus(OamBuffer oam)
+    {
+        // This cinematic deliberately keeps layer1_x_pos at zero. Samus starts at $178,
+        // outside the 256-pixel viewport, and the demo makes her enter from the right; the
+        // $54 BG1 screen-base selects different art, not a hidden +$100 camera coordinate.
+        babyDiscovery!.Samus.TileTransfers.TransferToVram(bus, vram);
+        babyDiscovery.Samus.Draw(bus, oam, layer1X: 0, layer1Y: 0, nmiFrameCounter);
+    }
+
     private Rgba32[] RenderScientistCutscene()
     {
-        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight);
+        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight, frameBuffer ??= new Rgba32[ScreenWidth * ScreenHeight]);
         OamBuffer oam = PrepareScientistOam();
 
         // TM=$15 uses the same BG1/BG3/OBJ priority ladder as the gameplay flashbacks.
@@ -1269,7 +1279,9 @@ public sealed partial class IntroCinematicState
 
     private void CompositeScientistRoomPriority(Span<Rgba32> pixels, bool priority)
     {
-        Rgba32[] room = SnesBgTilemapRenderer.Render4BppViewport(
+        // Composited directly; transparent pixels leave the frame untouched, as a plane would.
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            pixels,
             vram,
             cgram,
             tilemapBaseWord: scientistCutscene?.TilemapBaseWord ??
@@ -1282,12 +1294,13 @@ public sealed partial class IntroCinematicState
             tilemapWidthInTiles: 32,
             tilemapHeightInTiles: 32,
             priority: priority);
-        SnesLayerCompositor.Composite(pixels, room);
     }
 
     private void CompositeBabyDiscoveryRoomPriority(Span<Rgba32> pixels, bool priority)
     {
-        Rgba32[] room = SnesBgTilemapRenderer.Render4BppViewport(
+        // Composited directly; transparent pixels leave the frame untouched, as a plane would.
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            pixels,
             vram,
             cgram,
             tilemapBaseWord: IntroCinematicRomData.Layers.SceneBg2TilemapWord,
@@ -1299,12 +1312,13 @@ public sealed partial class IntroCinematicState
             tilemapWidthInTiles: 32,
             tilemapHeightInTiles: 32,
             priority: priority);
-        SnesLayerCompositor.Composite(pixels, room);
     }
 
     private void CompositeMotherBrainRoomPriority(Span<Rgba32> pixels, bool priority)
     {
-        Rgba32[] room = SnesBgTilemapRenderer.Render4BppViewport(
+        // Composited directly; transparent pixels leave the frame untouched, as a plane would.
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            pixels,
             vram,
             cgram,
             tilemapBaseWord: IntroCinematicRomData.Layers.SceneBg1TilemapWord,
@@ -1317,19 +1331,22 @@ public sealed partial class IntroCinematicState
             tilemapWidthInTiles: 32,
             tilemapHeightInTiles: 32,
             priority: priority);
-        SnesLayerCompositor.Composite(pixels, room);
     }
 
     private Rgba32[] RenderFirstNarration()
     {
         // Initial SetupPpu_Intro sets TM=$04: only BG3 is visible. BG3SC=$4C and BG34NBA=$04
         // select tilemap word $4C00 and 2-bpp character word $4000 respectively.
-        return SnesBgTilemapRenderer.Render2Bpp(
+        // Opaque BG3 with no priority filter writes all 28 rows, i.e. the whole frame.
+        Rgba32[] pixels = frameBuffer ??= new Rgba32[ScreenWidth * ScreenHeight];
+        SnesBgTilemapRenderer.Render2Bpp(
+            pixels,
             vram,
             cgram,
             tilemapBaseWord: IntroCinematicRomData.Layers.NarrationTilemapWord,
             characterBaseWord: IntroCinematicRomData.Layers.FontCharacterBaseWord,
             rowCount: IntroCinematicRomData.Layers.NarrationRowCount);
+        return pixels;
     }
 
     private Rgba32[] RenderFirstIllustratedPage()
@@ -1337,7 +1354,7 @@ public sealed partial class IntroCinematicState
         // TM=$16 enables BG2, BG3, and OBJ. BG2 is the 4-bpp Samus portrait at SC=$48;
         // BG3 is the progressively written 2-bpp narration at SC=$4C. Both vertical scroll
         // registers are eight, so source scanline eight is the first visible output line.
-        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight);
+        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, ScreenWidth * ScreenHeight, frameBuffer ??= new Rgba32[ScreenWidth * ScreenHeight]);
         OamBuffer oam = PrepareIllustratedPageOam();
         CompositeObjPriority(pixels, oam, 0);
         CompositeTextPriority(pixels, priority: false);
@@ -1372,7 +1389,9 @@ public sealed partial class IntroCinematicState
 
     private void CompositePortraitPriority(Span<Rgba32> pixels, bool priority)
     {
-        Rgba32[] portrait = SnesBgTilemapRenderer.Render4BppViewport(
+        // Composited directly; transparent pixels leave the frame untouched, as a plane would.
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            pixels,
             vram,
             cgram,
             tilemapBaseWord: IntroCinematicRomData.Layers.PortraitTilemapWord,
@@ -1384,12 +1403,19 @@ public sealed partial class IntroCinematicState
             tilemapWidthInTiles: 32,
             tilemapHeightInTiles: 32,
             priority: priority);
-        SnesLayerCompositor.Composite(pixels, portrait);
     }
+
+    // Raster scratch reused across draws; never part of saved state (restores reallocate it).
+    [NonSerialized] private Rgba32[]? textScratch;
+    [NonSerialized] private Rgba32[]? objScratch;
 
     private void CompositeTextPriority(Span<Rgba32> pixels, bool priority)
     {
-        Rgba32[] fullText = SnesBgTilemapRenderer.Render2Bpp(
+        // The renderer skips tiles of the other priority, so clear the reused plane first.
+        Rgba32[] fullText = textScratch ??= new Rgba32[ScreenWidth * 32 * 8];
+        fullText.AsSpan().Clear();
+        SnesBgTilemapRenderer.Render2Bpp(
+            fullText,
             vram,
             cgram,
             tilemapBaseWord: IntroCinematicRomData.Layers.NarrationTilemapWord,
@@ -1397,18 +1423,20 @@ public sealed partial class IntroCinematicState
             rowCount: 32,
             transparentColorZero: true,
             priority: priority);
-        var visibleText = new Rgba32[ScreenWidth * ScreenHeight];
-        fullText.AsSpan(8 * ScreenWidth, visibleText.Length).CopyTo(visibleText);
-        SnesLayerCompositor.Composite(pixels, visibleText);
+        SnesLayerCompositor.Composite(pixels, fullText.AsSpan(8 * ScreenWidth, ScreenWidth * ScreenHeight));
     }
 
     private void CompositeObjPriority(Span<Rgba32> pixels, OamBuffer oam, int priority)
     {
-        Rgba32[] sprites = SnesObjRenderer.Render(
+        Rgba32[] sprites = objScratch ??= new Rgba32[ScreenWidth * ScreenHeight];
+        SnesObjRenderer.Render(
+            sprites,
             oam,
             vram,
             cgram,
             obsel: 3,
+            width: ScreenWidth,
+            height: ScreenHeight,
             priority: priority);
         SnesLayerCompositor.Composite(pixels, sprites);
     }
@@ -1439,7 +1467,7 @@ public sealed partial class IntroCinematicState
                 IntroCinematicRomData.Text.JapaneseBlank.Raw;
         }
 
-        // $8B:A72B supplies the four-row ornamental divider at rows 24-27.
+        // $8B:A72B maps Japanese subtitle glyph staging into BG3 rows 24-27.
         (characterArtwork ?? throw new InvalidOperationException(
             "Opening cinematic requires installed artwork."))
             .FinalLine.Words.Span.CopyTo(textTilemap.AsSpan(
@@ -1518,6 +1546,7 @@ public sealed partial class IntroCinematicState
         for (int pixel = 0; pixel < pixels.Length; pixel++)
         {
             Rgba32 color = pixels[pixel];
+            int brightness = ScreenFade.Displayed(inidisp);
             if (brightness <= 0)
                 pixels[pixel] = new Rgba32(0, 0, 0, 255);
             else if (brightness < 15)
@@ -1529,18 +1558,6 @@ public sealed partial class IntroCinematicState
         }
     }
 
-    private bool StepSlowFade(bool inward, int delayReload)
-    {
-        // `AdvanceSlowScreenFadeIn/Out` decrements an 8-bit delay first and changes INIDISP
-        // when it reaches zero/wraps. The host integer form below preserves the resulting
-        // one brightness step every delayReload+1 calls without emulating unrelated PPU IO.
-        if (fadeDelay-- > 0)
-            return false;
-        fadeDelay = delayReload;
-        brightness = inward ? Math.Min(15, brightness + 1) : Math.Max(0, brightness - 1);
-        return inward ? brightness == 15 : brightness == 0;
-    }
-
     private static void RequireMinimum(byte[] bytes, int minimum, string name)
     {
         if (bytes.Length < minimum)
@@ -1548,40 +1565,80 @@ public sealed partial class IntroCinematicState
     }
 }
 
+/// <summary>Ordered phases of the opening narration, flashbacks, laboratory scenes, and Ceres flight.</summary>
 public enum IntroCinematicPhase
 {
+    /// <summary>Waits for the initial opening music commands to finish queuing.</summary>
     WaitForInitialMusicQueue,
+    /// <summary>Fades in the first narration card.</summary>
     FadeInFirstNarration,
+    /// <summary>Holds the “last Metroid” narration card.</summary>
     LastMetroidIsInCaptivity,
+    /// <summary>Holds the “galaxy is at peace” narration card.</summary>
     GalaxyIsAtPeace,
+    /// <summary>Waits for the Mother Brain flashback music commands.</summary>
     WaitForSecondMusicQueue,
+    /// <summary>Holds the first narration card for its authored four seconds.</summary>
     FourSecondHold,
+    /// <summary>Fades out the first narration card.</summary>
     FadeOutFirstNarration,
+    /// <summary>Waits for the first illustrated page's music queue.</summary>
     WaitForPageOneMusicQueue,
+    /// <summary>Fades in the first illustrated narration page.</summary>
     FadeInPageOne,
+    /// <summary>Types and displays the first illustrated page.</summary>
     PageOneText,
+    /// <summary>Waits for input after the first illustrated page.</summary>
     PageOneAwaitingInput,
+    /// <summary>Crossfades from page one into the Mother Brain gameplay flashback.</summary>
     MotherBrainCrossfade,
+    /// <summary>Runs the Mother Brain gameplay flashback.</summary>
     MotherBrainFlashback,
+    /// <summary>Crossfades from the Mother Brain flashback to narration page two.</summary>
     PageTwoCrossfade,
+    /// <summary>Types and displays narration page two.</summary>
     PageTwoText,
+    /// <summary>Waits for input after narration page two.</summary>
     PageTwoAwaitingInput,
+    /// <summary>Crossfades from page two into the baby Metroid discovery flashback.</summary>
     BabyDiscoveryCrossfade,
+    /// <summary>Runs the SR388 baby Metroid discovery flashback.</summary>
     BabyDiscovery,
+    /// <summary>Crossfades from the discovery flashback to narration page three.</summary>
     PageThreeCrossfade,
+    /// <summary>Types and displays narration page three.</summary>
     PageThreeText,
+    /// <summary>Waits for input after narration page three.</summary>
     PageThreeAwaitingInput,
+    /// <summary>Crossfades from page three into the baby Metroid delivery scene.</summary>
     BabyMetroidDeliveryCrossfade,
+    /// <summary>Runs the Ceres baby Metroid delivery scene.</summary>
     BabyMetroidDelivery,
+    /// <summary>Crossfades from the delivery scene to narration page four.</summary>
     PageFourCrossfade,
+    /// <summary>Types and displays narration page four.</summary>
     PageFourText,
+    /// <summary>Waits for input after narration page four.</summary>
     PageFourAwaitingInput,
+    /// <summary>Crossfades from page four into the baby Metroid examination scene.</summary>
     BabyMetroidExaminationCrossfade,
+    /// <summary>Runs the Ceres scientist examination scene.</summary>
     BabyMetroidExamination,
+    /// <summary>Crossfades from the examination scene to narration page five.</summary>
     PageFiveCrossfade,
+    /// <summary>Types and displays narration page five.</summary>
     PageFiveText,
+    /// <summary>Waits for input after narration page five.</summary>
     PageFiveAwaitingInput,
+    /// <summary>Types and displays the final narration page.</summary>
     PageSixText,
+    /// <summary>Fades out the completed narration sequence.</summary>
     IntroFadeOut,
+    /// <summary>Runs the SPACE COLONY Ceres approach sequence.</summary>
     CeresFlight,
+    /// <summary>$8B:A395: the setup dispatch that queues the opening music.</summary>
+    /// <remarks>Debugger states store phases numerically, so this follows the existing members.</remarks>
+    Initial,
+    /// <summary>$8B:A66F: the dispatch after the first narration's fade-out that sets up page one.</summary>
+    SetupPageOne,
 }

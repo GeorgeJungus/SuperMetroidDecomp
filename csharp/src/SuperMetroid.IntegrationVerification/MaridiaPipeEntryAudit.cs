@@ -25,8 +25,8 @@ internal static class MaridiaPipeEntryAudit
             }
             // Stage the preceding tube through its real incoming setup callback,
             // then let the frontend own the single tube -> Oasis room boundary.
-            var door = SuperMetroid.AssetExtraction.CartridgeDoorHeaderImporter.Load(loaded.AddressSpace,
-                SuperMetroid.Core.Rooms.DoorPointers.MaridiaElevatubeFromNorth);
+            // The compiled door catalog is gameplay's own ROM-free source for this header.
+            var door = SuperMetroid.Core.Rooms.DoorDefinitions.Get(SuperMetroid.Core.Rooms.DoorPointers.MaridiaElevatubeFromNorth);
             if (incomingDoor)
                 MaridiaPipeIncomingDoorSeed.Apply(runtime, loaded.AddressSpace, door);
             else
@@ -71,7 +71,7 @@ internal static class MaridiaPipeEntryAudit
                 if (fromNorth) MaridiaPipeTerrainAudit.Observe(runtime, snapshot, frame,
                     requireAuthoredTerrain: incomingDoor && game.GameState == SuperMetroidGameState.MainGameplay);
                 SoftwareFrameSnapshotRenderer.Render(snapshot, pixels);
-                PngWriter.WriteRgba($"{output}/frame-{frame:D3}.png", snapshot.Width, snapshot.Height, pixels);
+                PngWriterTooling.WriteRgba($"{output}/frame-{frame:D3}.png", snapshot.Width, snapshot.Height, pixels);
             }
         }
         if (incomingDoor && (game.GameState != SuperMetroidGameState.MainGameplay ||

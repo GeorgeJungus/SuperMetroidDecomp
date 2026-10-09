@@ -3,8 +3,11 @@ namespace SuperMetroid.Core.Game;
 /// <summary>Same-bank dispatch words used by Zoa AI $A3:B482-$B536.</summary>
 public enum ZoaEnemyFunction : ushort
 {
+    /// <summary>$A3:B482, Function_Zoa_WaitForSamusToGetNear: remain hidden until Samus is fewer than 128 horizontal pixels away, then select the facing rise list.</summary>
     WaitForSamus = 0xb482,
+    /// <summary>$A3:B4A8, Function_Zoa_Rising: become visible and move upward 0.5 pixel per NTSC AI update while Samus is above; reaching her height selects horizontal launch.</summary>
     Rising = 0xb4a8,
+    /// <summary>$A3:B4D6, Function_Zoa_Shooting: launch the enemy itself horizontally using instruction-controlled speeds; once its center leaves the camera square, hide and restore its spawn whole coordinates.</summary>
     Shooting = 0xb4d6,
 }
 
@@ -19,12 +22,14 @@ public sealed class ZoaEnemyState
 
     internal ZoaEnemyState(RoomEnemySlot slot) => _slot = slot;
 
+    /// <summary>Whole-pixel room X captured at initialization and restored by offscreen launch reset; the current X subposition is intentionally not captured or reset with it.</summary>
     public ushort SpawnXPosition
     {
         get => _slot.VariableA;
         internal set => _slot.VariableA = value;
     }
 
+    /// <summary>Whole-pixel room Y captured at initialization and restored when launch ends offscreen; fractional Y accumulated during rising survives the reset.</summary>
     public ushort SpawnYPosition
     {
         get => _slot.VariableB;
@@ -38,12 +43,14 @@ public sealed class ZoaEnemyState
         internal set => _slot.VariableC = (ushort)value;
     }
 
+    /// <summary>Last installed animation selector, initially zero; $A3:B537 compares it with the requested selector so unchanged lists keep their timer and loop state.</summary>
     public ZoaAnimationSelector PreviousInstructionListTableIndex
     {
         get => (ZoaAnimationSelector)_slot.VariableD;
         internal set => _slot.VariableD = (ushort)value;
     }
 
+    /// <summary>Same-bank AI dispatch word in slot variable F, initialized to wait and transitioned through rise, horizontal launch, and offscreen return to wait.</summary>
     public ZoaEnemyFunction Function
     {
         get => (ZoaEnemyFunction)_slot.VariableF;
@@ -63,9 +70,6 @@ public sealed partial class RoomEnemySystem
     private const int ZoaRisingSubpixelSpeed = 0x00008000;
 
     private readonly ZoaEnemyState?[] _zoaStates = new ZoaEnemyState?[MaximumEnemyCount];
-
-    /// <summary>Typed state for every physical slot currently owned by a Zoa.</summary>
-    public IReadOnlyList<ZoaEnemyState?> ZoaStates => _zoaStates;
 
     /// <summary>Ports <c>InitAI_Zoa</c> at $A3:B44A.</summary>
     private void InitializeZoa(RoomEnemySlot slot)
@@ -172,7 +176,7 @@ public sealed partial class RoomEnemySystem
             ? -unsignedDisplacement
             : unsignedDisplacement;
         AddZoaDisplacement(slot, xDisplacement, yDisplacement: 0);
-        if (ZoaCenterIsOnScreen(slot, cameraX, cameraY))
+        if (EnemyCenterIsOnScreen(slot, cameraX, cameraY))
         {
             SetZoaInstructionList(slot, state);
             return;
@@ -180,11 +184,11 @@ public sealed partial class RoomEnemySystem
 
         // Once its center leaves the inclusive 256x256 camera square, Zoa teleports to the
         // saved population coordinate and becomes invisible until the next proximity wake.
+        // `$A3:B51E-$B527` stores only the whole words: the subpixel fractions left by the
+        // rise and the shot carry into the next flight.
         slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
         slot.XPosition = state.SpawnXPosition;
         slot.YPosition = state.SpawnYPosition;
-        slot.XSubposition = 0;
-        slot.YSubposition = 0;
         state.InstructionListTableIndex = ZoaAnimationSelector.None;
         SetZoaInstructionList(slot, state);
         state.Function = ZoaEnemyFunction.WaitForSamus;
@@ -210,15 +214,6 @@ public sealed partial class RoomEnemySystem
             slot.YSubposition = unchecked((ushort)y);
         }
     }
-
-    private static bool ZoaCenterIsOnScreen(
-        RoomEnemySlot slot,
-        ushort cameraX,
-        ushort cameraY) =>
-        !IsNegative16(slot.XPosition - cameraX) &&
-        !IsNegative16(cameraX + 0x0100 - slot.XPosition) &&
-        !IsNegative16(slot.YPosition - cameraY) &&
-        !IsNegative16(cameraY + 0x0100 - slot.YPosition);
 
     private static void SetZoaInstructionList(RoomEnemySlot slot, ZoaEnemyState state)
     {

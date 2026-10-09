@@ -33,16 +33,6 @@ public sealed partial class SamusState
         }
     }
 
-    /// <summary>
-    /// Typed view of <see cref="Pose"/> for debugger watches and typed gameplay APIs.
-    /// Explicit casting preserves undefined cartridge bytes for strict diagnostics.
-    /// </summary>
-    public SamusPoseId PoseId
-    {
-        get => (SamusPoseId)_pose;
-        set => Pose = (byte)value;
-    }
-
     /// <summary>Current animation-frame index, corresponding to WRAM <c>$0A96</c>.</summary>
     public ushort AnimationFrame { get; set; }
 
@@ -200,7 +190,11 @@ public sealed partial class SamusState
         set
         {
             field = value;
-            if (!value) StationaryScriptControlLocked = false;
+            if (!value)
+            {
+                StationaryScriptControlLocked = false;
+                RefillStationLocked = false;
+            }
         }
     }
 
@@ -416,6 +410,8 @@ public sealed partial class SamusState
     /// </summary>
     internal bool OrdinarySpikeBlockBtsZeroDamageEnabled { get; set; } = true;
 
+    /// <summary>Creates independent player state and owned movement/special-sequence children, binding live kinematics back to this owner and seeding its collision pose with the standing-right default.</summary>
+    /// <remarks>Construction performs no cartridge reads and does not initialize room position, pose-dependent radii, animation data, or installed artwork; gameplay setup supplies those separately.</remarks>
     public SamusState()
     {
         Kinematics = new SamusKinematicsState(this);
@@ -452,18 +448,6 @@ public sealed partial class SamusState
         set => Kinematics.YPosition = value;
     }
 
-    /// <summary>
-    /// Applies the crouching table's direct `$27/$71/$73/$85 -> $01` and mirrored
-    /// `$28/$72/$74/$86 -> $02` exits. These are real six-byte transition-table records;
-    /// unlike the animated `$F7-$FC` stand-up family, they install the final standing pose
-    /// immediately after pose-change collision has made room for its larger radius. The
-    /// live collision radius remains the crouching radius until the following alpha pass,
-    /// matching the cartridge's previous-pose radius publication during `$91:FDAE`.
-    /// </summary>
-    /// <returns>
-    /// False when the two-sided pose-change collision resolver falls back to stable
-    /// crouch because both the floor and ceiling constrain the larger body.
-    /// </returns>
 
     private enum LargerPoseCollisionOutcome
     {
@@ -598,7 +582,7 @@ public sealed partial class SamusState
         // A zero correction in a collision branch still performs that write;
         // the no-collision branch does not replace the scrolling checkpoint.
         if (upward.Collided || downward.Collided || enemyUp.Collided || enemyDown.Collided)
-            RecordPoseCollisionCameraY(unchecked((ushort)(Kinematics.YPosition + centerAdjustment)));
+            WritePreviousYPosition(unchecked((ushort)(Kinematics.YPosition + centerAdjustment)));
         return LargerPoseCollisionOutcome.Allowed;
 
         LargerPoseCollisionOutcome BothSides() => Kinematics.YRadius < 8
@@ -606,7 +590,7 @@ public sealed partial class SamusState
 
         SolidEnemyCollisionResult ProbeEnemy(SamusCollisionDirection direction, int distance, ushort radius)
         {
-            SamusKinematicsState probe = CopyKinematics(Kinematics);
+            SamusKinematicsState probe = Kinematics.CreateCollisionProbe();
             probe.YRadius = radius;
             SolidEnemyCollisionResult result = SamusSolidEnemyCollision.Probe(
                 probe, probe.InteractiveEnemies, direction, unchecked((ushort)distance), 0);
@@ -654,7 +638,7 @@ public sealed partial class SamusState
 
         BlockMoveResult Probe(int amount)
         {
-            SamusKinematicsState probe = CopyKinematics(Kinematics);
+            SamusKinematicsState probe = Kinematics.CreateCollisionProbe();
             BlockMoveResult result = SamusBlockCollision.MoveVertical(
                 bus, level, probe, amount, scanLeftToRight,
                 includeSolidEnemies: includeSolidEnemies, plms: plms,
@@ -699,31 +683,9 @@ public sealed partial class SamusState
             // move up six pixels when simultaneous initial probes force `$27/$28`.
             Kinematics.YPosition = unchecked((ushort)(
                 Kinematics.YPosition - (fallbackRadius - oldRadius)));
-            RecordPoseCollisionCameraY(Kinematics.YPosition);
+            WritePreviousYPosition(Kinematics.YPosition);
         }
         InitializeAnimation(bus, initialFrame: 0);
     }
 
-    private static SamusKinematicsState CopyKinematics(SamusKinematicsState source) => new()
-    {
-        ProbeContactDamageIndex = source.CollisionContactDamageIndex,
-        CollisionPose = source.CollisionPose,
-        XPosition = source.XPosition,
-        XSubposition = source.XSubposition,
-        YPosition = source.YPosition,
-        YSubposition = source.YSubposition,
-        XRadius = source.XRadius,
-        YRadius = source.YRadius,
-        YSpeed = source.YSpeed,
-        YSubspeed = source.YSubspeed,
-        YDirection = source.YDirection,
-        SandCollisionArea = source.SandCollisionArea,
-        YAcceleration = source.YAcceleration,
-        YSubacceleration = source.YSubacceleration,
-        HorizontalSlopeCollisionEnable = source.HorizontalSlopeCollisionEnable,
-        PositionAdjustedBySlope = source.PositionAdjustedBySlope,
-        // Prospective-pose probes still call the native solid-enemy detector before blocks.
-        // Share the immutable per-frame actor snapshots while copying only Samus's geometry.
-        InteractiveEnemies = source.InteractiveEnemies,
-    };
 }

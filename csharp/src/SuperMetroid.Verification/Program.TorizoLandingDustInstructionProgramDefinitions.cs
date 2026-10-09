@@ -6,19 +6,19 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyTorizoLandingDustInstructionProgramDefinitions() =>
-        VerifyTorizoLandingDustInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyTorizoLandingDustInstructionProgramDefinitions), () => VerifyTorizoLandingDustInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyTorizoLandingDustInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         for (int index = 0;
-             index < TorizoLandingDustInstructionProgramDefinitions.MechanicsWordCount;
+             index < TorizoLandingDustInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            TorizoLandingDustInstructionMechanicsWord definition =
-                TorizoLandingDustInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                TorizoLandingDustInstructionProgramDefinitionsTooling.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase |
@@ -27,7 +27,7 @@ internal static partial class Program
                 $"Torizo landing-dust mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new TorizoLandingDustInstructionReadGuard(rom);
@@ -138,7 +138,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (TorizoLandingDustInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (TorizoLandingDustInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

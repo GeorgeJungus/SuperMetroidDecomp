@@ -37,11 +37,6 @@ internal static class RidleyExplosionDefinitions
 {
     /// <summary><c>EnemyHeaders_RidleyExplosion</c> at <c>$A0:E1BF</c>.</summary>
     public const ushort EnemyDefinition = 0xe1bf;
-
-    /// <summary>$A6:C6FE RidleyExplosionInitialization_0, first of seven tail-fragment initializers.</summary>
-    private const ushort TailInitializerStart = 0xc6fe;
-    /// <summary>$A6:C7DA RidleyExplosionInitialization_E, first of five body-fragment initializers.</summary>
-    private const ushort BodyInitializerStart = 0xc7da;
     /// <summary>$A6:CA95 InstList_RidleyTailTip_PointingDown, first of sixteen orientation programs.</summary>
     private const ushort TailTipProgramStart = 0xca95;
     /// <summary>
@@ -62,29 +57,10 @@ internal static class RidleyExplosionDefinitions
     }
 
     /// <summary>
-    /// Ten signed body-relative positions consumed cyclically by
-    /// <c>SpawnSmallExplosionNearRidley</c> at <c>$A6:C623</c>. The interleaved
-    /// X/Y words occupy <c>$A6:C66E-$A6:C695</c>.
-    /// </summary>
-    private static readonly RidleyDeathExplosionPlacement[] DeathExplosionPlacements =
-    [
-        new(-24, -24),
-        new(-20, 20),
-        new(16, -30),
-        new(30, -3),
-        new(14, -13),
-        new(-2, 18),
-        new(-2, -32),
-        new(-31, 8),
-        new(-4, -10),
-        new(19, 19),
-    ];
-
-    /// <summary>
     /// $A6:C6CE lifetimes and $A6:C6E6 initializer pointers, selected by the even
     /// parameter at $0FB4. Tail segments expire eight frames apart and their
-    /// equal-sized initializers advance by 24 bytes. Chosen lifetime bases72/40,
-    /// shared step8 and torso lifetime128 remain required issue-1165 inputs.
+    /// equal-sized initializers advance by 24 bytes. Lifetime bases 72/40, the shared
+    /// step 8 and torso lifetime 128 are authored breakup timing (see residualScalarInputsReview).
     /// </summary>
     public static RidleyExplosionPartDefinition GetPart(ushort parameter)
     {
@@ -93,7 +69,7 @@ internal static class RidleyExplosionDefinitions
 
         int part = parameter >> 1;
         if (parameter <= RidleyExplosionParts.TailTip)
-            return new(parameter, (ushort)(0x48 + 8 * part), (ushort)(TailInitializerStart + 0x18 * part));
+            return new((ushort)(0x48 + 8 * part));
 
         // Body initializers have the same two-facing layout, so their native
         // addresses advance by 50 bytes. Torso is the last fragment to expire;
@@ -101,15 +77,18 @@ internal static class RidleyExplosionDefinitions
         int body = (parameter - RidleyExplosionParts.Wings) / 2;
         ushort lifetime = parameter == RidleyExplosionParts.Torso ? (ushort)0x80
             : (ushort)(0x28 + 8 * (body - (parameter == RidleyExplosionParts.Claw ? 1 : 0)));
-        return new(parameter, lifetime, (ushort)(BodyInitializerStart + 0x32 * body));
+        return new(lifetime);
     }
 
-    /// <summary>Returns one authored small-explosion position selected by its cyclic index.</summary>
+    /// <summary>
+    /// Returns one of the ten body-relative positions consumed cyclically by
+    /// <c>SpawnSmallExplosionNearRidley</c> at <c>$A6:C623</c> (words $A6:C66E-$A6:C695,
+    /// shared with the Baby Metroid death).
+    /// </summary>
     public static RidleyDeathExplosionPlacement DeathExplosionPlacement(int index)
     {
-        if ((uint)index >= DeathExplosionPlacements.Length)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        return DeathExplosionPlacements[index];
+        (short x, short y) = DeathExplosionScatterDefinitions.Offset(index);
+        return new(x, y);
     }
 
     /// <summary>
@@ -154,9 +133,7 @@ internal static class RidleyExplosionDefinitions
 
 /// <summary>One native Ridley-breakup lifetime and initializer-dispatch record.</summary>
 internal readonly record struct RidleyExplosionPartDefinition(
-    ushort Parameter,
-    ushort Lifetime,
-    ushort InitializationRoutine);
+    ushort Lifetime);
 
 /// <summary>One facing-specific body fragment placement and animation selector.</summary>
 internal readonly record struct RidleyExplosionBodyPartDefinition(

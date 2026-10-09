@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyKagoBugProjectileInstructionProgramDefinitions()
     {
-        VerifyKagoBugProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyKagoBugProjectileInstructionProgramDefinitions), () => VerifyKagoBugProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyKagoBugProjectileInstructionProgramDefinitions(
@@ -19,7 +19,7 @@ internal static partial class Program
              index < KagoBugProjectileInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            KagoBugProjectileInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 KagoBugProjectileInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadKagoBugProjectileInstructionWord(rom, definition.Address),
@@ -180,9 +180,9 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (KagoBugProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                KraidRockProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (KagoBugProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                KraidRockProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled mechanics-owned word at its native bank-$A3 address.</summary>
-internal readonly record struct PlatformInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for Tripper and Kamer's moving and vertically-still loops.
 /// Their thirty-two interleaved spritemap operands select installed presentation frames.
 /// </summary>
-internal static class PlatformInstructionProgramDefinitions
+internal abstract class PlatformInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Kamer2_VerticallyMoving_Left_0</c> at $A3:9BBB.</summary>
     internal const ushort KamerMovingLeft = 0x9bbb;
@@ -34,8 +29,6 @@ internal static class PlatformInstructionProgramDefinitions
     /// is opposite its published rightward horizontal movement.
     /// </summary>
     internal const ushort TripperStillMovingRight = 0x9c55;
-    /// <summary>The first callback implementation immediately after the programs.</summary>
-    internal const ushort FirstAdjacentCallback = 0x9c6b;
 
     /// <summary>Program choice at $A3:9E47-9EBA, called by the zero/nonzero
     /// direction branches at $A3:9ECB and $A3:9EF1. Initialization uses the still cases.</summary>
@@ -51,21 +44,6 @@ internal static class PlatformInstructionProgramDefinitions
             (false, false, true) => TripperStillMovingLeft,
             (false, false, false) => TripperStillMovingRight,
         };
-    internal static int MechanicsWordCount => 56;
-    internal static int PresentationWordCount => 32;
-    internal static PlatformInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        int word = index % 7;
-        int offset = word == 0 ? 0 : word < 5 ? 2 + 4 * (word - 1) : 18 + 2 * (word - 5);
-        ushort address = (ushort)(KamerMovingLeft + 22 * (index / 7) + offset);
-        return new(address, ReadMechanicsWord(address));
-    }
-    internal static ushort PresentationWordAddress(int index)
-    {
-        if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
-        return (ushort)(KamerMovingLeft + 22 * (index / 4) + 4 + 4 * (index % 4));
-    }
     internal static bool IsPresentationWord(ushort address)
     {
         int offset = address - KamerMovingLeft;
@@ -101,13 +79,5 @@ internal static class PlatformInstructionProgramDefinitions
         }
         throw new InvalidDataException(
             $"Tripper/Kamer instruction mechanics pointer $A3:{address:X4} is not compiled.");
-    }
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa30000) return false;
-        int offset = unchecked((ushort)address) - KamerMovingLeft;
-        if ((uint)offset >= 176) return false;
-        int local = offset % 22;
-        return local < 2 || local >= 18 || (local - 2) % 4 < 2;
     }
 }

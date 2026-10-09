@@ -17,7 +17,9 @@ public sealed class TorizoEnemyState
         IsGolden = isGolden;
     }
 
+    /// <summary>The owning room enemy body slot, whose common position, health, properties, and instruction state this extension supplements.</summary>
     public RoomEnemySlot Slot { get; }
+    /// <summary>Whether the owning definition is Golden Torizo ($EF7F), rather than Bomb Torizo ($EEFF); fixed at initialization.</summary>
     public bool IsGolden { get; }
 
     /// <summary>Persistent target colors and numerator shared by awakening and death fades.</summary>
@@ -65,13 +67,19 @@ public sealed class TorizoEnemyState
     /// <summary>Native <c>toriz_var_F</c> active-state pre-instruction pointer.</summary>
     public ushort PreInstruction { get; internal set; }
 
+    /// <summary>Host lifecycle latch set when $AA:C6C6 observes the $D6EA hand-trigger PLM gone and resumes Bomb Torizo's awakening instruction list.</summary>
     public bool AwakeningReleased { get; internal set; }
+    /// <summary>Host latch preventing repeat entry into death list $AA:B1C8 after lethal damage; remains set for this state instance.</summary>
     public bool DeathStarted { get; internal set; }
+    /// <summary>Whether the area's Torizo defeat bit ($04) was already set at initialization or was set by the translated $AA:B24D death instruction.</summary>
     public bool BossBitSet { get; internal set; }
+    /// <summary>Host latch recording the death instruction's 16-pickup scatter request in the variant's arena; does not mean those pickups were collected.</summary>
     public bool ItemDropRequested { get; internal set; }
 }
 
 /// <summary>Music request produced by Bomb Torizo's ROM instruction stream.</summary>
+/// <param name="Command">Track or music-data command to pass to the gameplay music queue.</param>
+/// <param name="Delay">Authored queue delay, expressed by the music command's gameplay-frame delay identifier.</param>
 public readonly record struct BombTorizoMusicRequest(MusicCommand Command, MusicCommandDelay Delay);
 
 /// <summary>
@@ -79,11 +87,7 @@ public readonly record struct BombTorizoMusicRequest(MusicCommand Command, Music
 /// <c>$86:AB8A</c> selects one of two enemy headers by area; the initialized Torizo variant
 /// is the equivalent concrete authority in this room-scoped runtime.
 /// </summary>
-public readonly record struct TorizoOrbDropRequest(
-    ushort X,
-    ushort Y,
-    ushort EnemyDefinitionPointer,
-    ushort ItemDropChancesPointer);
+public readonly record struct TorizoOrbDropRequest();
 
 /// <summary>
 /// Cartridge-faithful translation of enemy definition $EEFF. Bomb Torizo's dormant
@@ -99,8 +103,6 @@ public sealed partial class RoomEnemySystem
     internal const ushort BombTorizoShotAi = EnemyAiCodePointers.BankAA.BombTorizoShot;
     internal const ushort TorizoStandUpSitDownShotAi = EnemyAiCodePointers.BankAA.TorizoStandUpSitDownShot;
     internal const ushort GoldenTorizoShotAi = EnemyAiCodePointers.BankAA.GoldenTorizoShot;
-
-    private const ushort BombTorizoInitialInstruction = 0xb879;
     private const ushort BombTorizoLowHealthInterruptInstruction = 0xb0e5;
     private const ushort BombTorizoLowHealthRecoveryInstruction = 0xb155;
     private const ushort BombTorizoDeathInstruction = 0xb1c8;
@@ -193,10 +195,6 @@ public sealed partial class RoomEnemySystem
     private Func<bool>? _isAreaTorizoDefeated;
     private Action? _setAreaTorizoDefeated;
 
-    /// <summary>Bomb Torizo's state while definition $EEFF owns slot zero.</summary>
-    public TorizoEnemyState? BombTorizo =>
-        _torizoState is { IsGolden: false } ? _torizoState : null;
-
     /// <summary>Golden Torizo's state while definition $EF7F owns slot zero.</summary>
     public TorizoEnemyState? GoldenTorizo =>
         _torizoState is { IsGolden: true } ? _torizoState : null;
@@ -206,10 +204,6 @@ public sealed partial class RoomEnemySystem
 
     /// <summary>Last delayed music request emitted by awakening/death bytecode.</summary>
     public BombTorizoMusicRequest? LastBombTorizoMusicRequest { get; private set; }
-
-    /// <summary>Pickup requests emitted by shot Chozo orbs during this room load.</summary>
-    public IReadOnlyList<TorizoOrbDropRequest> TorizoOrbDropRequests =>
-        _torizoOrbDropRequests;
 
     private void ResetBombTorizoRoomState()
     {
@@ -289,68 +283,29 @@ public sealed partial class RoomEnemySystem
 
     private void LoadTorizoSharedPaletteRows()
     {
-        ReadOnlySpan<ushort> rowEleven =
-        [
-            0x3800, 0x03ff, 0x033b, 0x0216, 0x0113, 0x6b1e, 0x4a16, 0x3591,
-            0x20e9, 0x1580, 0x1580, 0x1580, 0x1580, 0x1580, 0x1580, 0x1580,
-        ];
-        ReadOnlySpan<ushort> rowFifteen =
-        [
-            0x3800, 0x02df, 0x01d7, 0x00ac, 0x5a73, 0x41ad, 0x2d08, 0x1863,
-            0x1486, 0x0145, 0x0145, 0x0145, 0x7fff, 0x0145, 0x0145, 0x0000,
-        ];
+        ReadOnlySpan<ushort> rows = TorizoPaletteDefinitions.SharedRows;
         for (int color = 0; color < 16; color++)
         {
-            _cgram!.SetColor(176 + color, rowEleven[color]);
-            _cgram.SetColor(240 + color, rowFifteen[color]);
+            _cgram!.SetColor(176 + color, rows[color]);
+            _cgram.SetColor(240 + color, rows[16 + color]);
         }
     }
 
-    private void LoadBombTorizoPalette()
-    {
-        // Exact words from kTorizo_Palettes_2/_3 in bank $AA. Palette rows nine and ten
-        // are used by the two extended-spritemap halves of the Bomb Torizo body.
-        ReadOnlySpan<ushort> rowNine =
-        [
-            0x3800, 0x679f, 0x5299, 0x252e, 0x14aa, 0x5efc, 0x4657, 0x35b2,
-            0x2d70, 0x5b7f, 0x3df8, 0x2d0e, 0x5f5f, 0x5e1a, 0x5d35, 0x0c63,
-        ];
-        ReadOnlySpan<ushort> rowTen =
-        [
-            0x3800, 0x4aba, 0x35b2, 0x0847, 0x0003, 0x4215, 0x2970, 0x18cb,
-            0x1089, 0x463a, 0x28b3, 0x1809, 0x6f7f, 0x51fd, 0x4113, 0x0c63,
-        ];
-        for (int color = 0; color < 16; color++)
-        {
-            _cgram!.SetColor(144 + color, rowNine[color]);
-            _cgram.SetColor(160 + color, rowTen[color]);
-        }
-    }
+    // Palette rows nine and ten are used by the two extended-spritemap halves of the body.
+    private void LoadBombTorizoPalette() =>
+        LoadTorizoBodyPalette(TorizoPaletteDefinitions.BombInitial[..16], TorizoPaletteDefinitions.BombInitial[16..]);
 
-    private void LoadGoldenTorizoBasePalette()
-    {
-        // Torizo_C280 is the Golden encounter's initial body pair. Later hurt frames use
-        // bank $84's health-indexed gradient; keeping this initial write separate mirrors
-        // the cartridge's target-palette setup before the first live damage callback.
-        ReadOnlySpan<ushort> rowNine =
-        [
-            0x3800, 0x6ab5, 0x49b0, 0x1c45, 0x0c01, 0x5613, 0x416d, 0x2cc9,
-            0x2066, 0x5714, 0x31cc, 0x14e3, 0x5630, 0x3569, 0x1883, 0x0c66,
-        ];
-        ReadOnlySpan<ushort> rowTen =
-        [
-            0x3800, 0x5610, 0x350b, 0x0800, 0x0000, 0x416e, 0x2cc8, 0x1823,
-            0x0c01, 0x6a31, 0x4caa, 0x2406, 0x7f7b, 0x75f4, 0x4d10, 0x0c63,
-        ];
-        LoadTorizoBodyPalette(rowNine, rowTen);
-    }
+    // Later hurt frames use bank $84's health-indexed gradient; keeping this initial write
+    // separate mirrors the cartridge's target-palette setup before the first live damage callback.
+    private void LoadGoldenTorizoBasePalette() =>
+        LoadTorizoBodyPalette(TorizoPaletteDefinitions.GoldenInitial[..16], TorizoPaletteDefinitions.GoldenInitial[16..]);
 
     private void LoadTorizoDeathPalette() =>
         LoadTorizoBodyPalette(TorizoPaletteDefinitions.Normal[..16], TorizoPaletteDefinitions.Normal[16..]);
 
     private CartridgePaletteTransition GetTorizoPaletteTransition(TorizoEnemyState state) =>
         state.PaletteTransition ??= new CartridgePaletteTransition(
-            _cgram!.Colors, TorizoPaletteDefinitions.FadeDenominator);
+            _cgram!.Colors, TorizoPaletteDefinitions.FadeDenominator, GradualColorChange);
 
     private void SetTorizoPaletteTarget(TorizoEnemyState state, ReadOnlySpan<ushort> colors)
     {

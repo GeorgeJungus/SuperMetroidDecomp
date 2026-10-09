@@ -13,7 +13,7 @@ internal static partial class Program
     /// </summary>
     private static void VerifyNoobTubePlm()
     {
-        VerifyNoobTubeProgramDefinitions();
+        Suite(nameof(VerifyNoobTubeProgramDefinitions), () => VerifyNoobTubeProgramDefinitions());
         var bus = new TestAddressSpace();
         SeedNoobTubeRom(bus);
 
@@ -96,7 +96,8 @@ internal static partial class Program
         SeedStationaryGrappleCollisionProbe(bus, grappleSamus);
         var grappleHit = SamusGrappleMovement.StepFiring(bus, level, grappleSamus,
             (ushort)SnesButton.X, plms);
-        AssertTrue(grappleHit.CancelQueued, "solid resident trigger cancels the grapple endpoint");
+        AssertEqual(GrapplePhase.CancelPending, grappleSamus.Grapple.Phase,
+            "solid resident trigger cancels the grapple endpoint");
         AssertEqual(0x8000, plms.PopulationSlots.Single().LoopTimer,
             "grapple publishes the native hit bit without a missile/power-bomb family");
         StepNoobTube(plms, guarded, level, streamer);
@@ -137,10 +138,10 @@ internal static partial class Program
             SamusBombProjectileSystem.PowerBombType);
         AssertEqual(1, reactions.Count,
             "Power Bomb boundary visits the live n00b-tube origin");
-        AssertEqual(RoomCollisionType.ShootableBlock, reactions[0].CollisionType,
+        AssertEqual(RoomCollisionType.ShootableBlock, level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "Power Bomb observes the intact tube's type-$C collision");
         AssertEqual(RoomBlockBehaviorValues.ResidentPlmProjectileTrigger,
-            reactions[0].Behavior,
+            level.GetCollisionBlockByIndex(blockIndex).Bts,
             "Power Bomb observes the intact tube's BTS-$44 trigger");
         AssertEqual((ushort)0x8300, plms.PopulationSlots.Single().LoopTimer,
             "generic trigger publishes the native marked Power Bomb word");
@@ -160,7 +161,8 @@ internal static partial class Program
             .OrderBy(field => field.MetadataToken).ToArray();
         AssertTrue(fields.Any(field => field.Name == "<InputLocked>k__BackingField"),
             "existing input-lock serialized identity remains unchanged");
-        var legacy = SuperMetroid.Desktop.DebuggerStateFieldMigrations.SelectSerializedFields(typeof(SamusState), fields, fields.Length - 2);
+        var legacy = SuperMetroid.Desktop.DebuggerStateFieldMigrations.WithoutIntroductions(typeof(SamusState), fields,
+            "<StationaryScriptControlLocked>k__BackingField", "<PreviousHealthForHurtCheck>k__BackingField");
         AssertTrue(legacy.SequenceEqual(fields.Where(field => field.Name is not "<StationaryScriptControlLocked>k__BackingField" and not "<PreviousHealthForHurtCheck>k__BackingField")),
             "pre-stationary-command Samus layout retains original fields in order without later draw-time health history");
         using (var saved = new MemoryStream())
@@ -217,26 +219,26 @@ internal static partial class Program
             "fully submerged Samus uses underwater movement after tube break");
         AssertEqual(0, plms.ActiveCount, "completed n00b-tube PLM deletes itself");
 
-        VerifyNoobTubeProjectileInitializers(bus, level, blockIndex, projectiles);
+        Suite(nameof(VerifyNoobTubeProjectileInitializers), () => VerifyNoobTubeProjectileInitializers(bus, level, blockIndex, projectiles));
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "n00b-tube complete break never rereads its program source bytes");
-        VerifyAlreadyBrokenNoobTube(bus, level, streamer, samus);
+        Suite(nameof(VerifyAlreadyBrokenNoobTube), () => VerifyAlreadyBrokenNoobTube(bus, level, streamer, samus));
         Console.WriteLine(
             "  N00b tube: setup, two-stage wake, debris, earthquake, event, water, and reload agree.");
     }
 
     private static void VerifyNoobTubeProgramDefinitions()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Tube oracle revision");
-        VerifyTubeControls(rom);
-        VerifyTubeDraws(rom);
-        VerifyTubeTargets(rom);
-        VerifyTubeCallbacks(rom);
-        VerifyTubeEvents(rom);
-        VerifyTubeSound(rom);
+        Suite(nameof(VerifyTubeControls), () => VerifyTubeControls(rom));
+        Suite(nameof(VerifyTubeDraws), () => VerifyTubeDraws(rom));
+        Suite(nameof(VerifyTubeTargets), () => VerifyTubeTargets(rom));
+        Suite(nameof(VerifyTubeCallbacks), () => VerifyTubeCallbacks(rom));
+        Suite(nameof(VerifyTubeEvents), () => VerifyTubeEvents(rom));
+        Suite(nameof(VerifyTubeSound), () => VerifyTubeSound(rom));
     }
 
     /// <summary>
@@ -394,7 +396,7 @@ internal static partial class Program
     {
         // FX mechanics now come from compiled records. Use the actual Glass Tunnel
         // record and import its presentation dependencies at this verification boundary.
-        var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var roomFx = CreateRetailFxState(rom);
         roomFx.Load(bus, new SnesVram(), new SnesCgram(), 0x9c94, doorPointer: 0,
             randomNumber: 0);

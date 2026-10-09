@@ -1,14 +1,5 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>The mutually exclusive Nintendo-logo fade entry.</summary>
-public enum NintendoLogoFadePaletteFxProgramOwner
-{
-    /// <summary>The unused Nintendo boot-logo fade.</summary>
-    BootLogo,
-    /// <summary>The Nintendo copyright fade.</summary>
-    Copyright,
-}
-
 /// <summary>Immutable mechanics shared by the Nintendo boot-logo and copyright fades.</summary>
 /// <remarks>
 /// Issue #850 / #625: pinned NTSC J/U v1.0 ROM definition <c>$8D:E198</c>
@@ -26,11 +17,6 @@ public enum NintendoLogoFadePaletteFxProgramOwner
 /// </remarks>
 public static class NintendoLogoFadePaletteFxProgramMechanicsDefinitions
 {
-    /// <summary>The unused boot-logo palette-FX definition at <c>$8D:E198</c>.</summary>
-    public const ushort BootLogoDefinitionPointer = 0xe198;
-
-    /// <summary>The copyright palette-FX definition at <c>$8D:E19C</c>.</summary>
-    public const ushort CopyrightDefinitionPointer = 0xe19c;
 
     /// <summary>The unused boot-logo entry at <c>$8D:C7AC</c>.</summary>
     public const ushort BootLogoEntry = 0xc7ac;
@@ -64,32 +50,6 @@ public static class NintendoLogoFadePaletteFxProgramMechanicsDefinitions
 
     /// <summary>Each record lasts three frames.</summary>
     public const ushort FrameDuration = 3;
-
-    /// <summary>Either entry runs the shared fade for 24 frames.</summary>
-    public const int CycleFrames = FrameCount * FrameDuration;
-
-    private static readonly NintendoLogoFadePaletteFxProgramDefinition[] Definitions =
-    [
-        new(
-            NintendoLogoFadePaletteFxProgramOwner.BootLogo,
-            BootLogoDefinitionPointer,
-            BootLogoEntry,
-            BootLogoColorByteIndex,
-            BranchesToSharedBody: false),
-        new(
-            NintendoLogoFadePaletteFxProgramOwner.Copyright,
-            CopyrightDefinitionPointer,
-            CopyrightEntry,
-            CopyrightColorByteIndex,
-            BranchesToSharedBody: true),
-    ];
-    private static readonly IReadOnlyList<NintendoLogoFadePaletteFxProgramDefinition>
-        ReadOnlyDefinitions = Array.AsReadOnly(Definitions);
-
-    /// <summary>The boot-logo and copyright entries in definition order.</summary>
-    public static IReadOnlyList<NintendoLogoFadePaletteFxProgramDefinition> All =>
-        ReadOnlyDefinitions;
-
     /// <summary>Returns one shared timed-record pointer.</summary>
     public static ushort FramePointer(int frame)
     {
@@ -140,11 +100,3 @@ public static class NintendoLogoFadePaletteFxProgramMechanicsDefinitions
         return false;
     }
 }
-
-/// <summary>One entry into the shared Nintendo-logo fade body.</summary>
-public sealed record NintendoLogoFadePaletteFxProgramDefinition(
-    NintendoLogoFadePaletteFxProgramOwner Owner,
-    ushort DefinitionPointer,
-    ushort ProgramStart,
-    ushort ColorByteIndex,
-    bool BranchesToSharedBody);

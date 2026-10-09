@@ -7,8 +7,8 @@ using SuperMetroid.Core.Rooms;
 internal static partial class Program
 {
     private static void VerifyGoldenTorizoEggInstructionProgramDefinitions() =>
-        VerifyGoldenTorizoEggInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyGoldenTorizoEggInstructionProgramDefinitions), () => VerifyGoldenTorizoEggInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyGoldenTorizoEggInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -18,7 +18,7 @@ internal static partial class Program
              index < GoldenTorizoEggInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            GoldenTorizoEggInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 GoldenTorizoEggInstructionProgramDefinitions.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
@@ -245,7 +245,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (GoldenTorizoEggInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (GoldenTorizoEggInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

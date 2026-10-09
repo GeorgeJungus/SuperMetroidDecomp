@@ -7,19 +7,19 @@ using SuperMetroid.Core.Rooms;
 internal static partial class Program
 {
     private static void VerifyGoldenTorizoSuperMissileInstructionProgramDefinitions() =>
-        VerifyGoldenTorizoSuperMissileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyGoldenTorizoSuperMissileInstructionProgramDefinitions), () => VerifyGoldenTorizoSuperMissileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyGoldenTorizoSuperMissileInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         for (int index = 0;
-             index < GoldenTorizoSuperMissileInstructionProgramDefinitions.MechanicsWordCount;
+             index < GoldenTorizoSuperMissileInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            GoldenTorizoSuperMissileInstructionMechanicsWord definition =
-                GoldenTorizoSuperMissileInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                GoldenTorizoSuperMissileInstructionProgramDefinitionsTooling.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase |
@@ -28,7 +28,7 @@ internal static partial class Program
                 $"Golden Torizo Super Missile mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new GoldenTorizoSuperMissileInstructionReadGuard(rom);
@@ -228,7 +228,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (GoldenTorizoSuperMissileInstructionProgramDefinitions.IsCompiledMechanicsByte(
+            if (GoldenTorizoSuperMissileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(
                     address))
             {
                 ForbiddenReadAttempts++;

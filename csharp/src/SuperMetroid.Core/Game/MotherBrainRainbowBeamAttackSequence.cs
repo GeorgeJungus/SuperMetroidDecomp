@@ -21,34 +21,61 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
 {
     // These are literal bank-$A9 instruction-list addresses installed by the AI. Keeping
     // the pointers visible lets the debugger prove which native animation is active.
+    /// <summary>$A9:9C87, neutral phase-two head instruction list.</summary>
     public const ushort HeadNeutralPhase2InstructionList = 0x9c87;
+    /// <summary>$A9:9F6C, rainbow-beam charging head instruction list.</summary>
     public const ushort HeadChargingRainbowInstructionList = 0x9f6c;
+    /// <summary>$A9:9C77, active rainbow-beam firing head instruction list.</summary>
     public const ushort HeadFiringRainbowInstructionList = 0x9c77;
+    /// <summary>$A9:9ECC, phase-two bomb attack head instruction list.</summary>
     public const ushort HeadAttackingBombPhase2InstructionList = 0x9ecc;
+    /// <summary>$A9:9D7F, phase-two two-onion-ring head instruction list.</summary>
     public const ushort HeadAttackingTwoOnionRingsPhase2InstructionList = 0x9d7f;
+    /// <summary>$A9:9B7F, phase-two neck-stretch head instruction list.</summary>
     public const ushort HeadStretchingPhase2InstructionList = 0x9b7f;
+    /// <summary>$A9:9BB3, phase-three neck-stretch head instruction list.</summary>
     public const ushort HeadStretchingPhase3InstructionList = 0x9bb3;
+    /// <summary>$A9:9BE7, Hyper Beam recoil head instruction list.</summary>
     public const ushort HeadHyperBeamRecoilInstructionList = 0x9be7;
+    /// <summary>$A9:9C29, decapitated head instruction list.</summary>
     public const ushort HeadDecapitatedInstructionList = 0x9c29;
+    /// <summary>$A9:9D25, inert Mother Brain corpse head instruction list.</summary>
     public const ushort HeadCorpseInstructionList = 0x9d25;
+    /// <summary>$A9:9DB1, head instruction list attacking the Baby Metroid.</summary>
     public const ushort HeadAttackingBabyMetroidInstructionList = 0x9db1;
+    /// <summary>$A9:9DBB, phase-three four-onion-ring head instruction list.</summary>
     public const ushort HeadAttackingFourOnionRingsPhase3InstructionList = 0x9dbb;
+    /// <summary>$A9:9F00, phase-three bomb attack head instruction list.</summary>
     public const ushort HeadAttackingBombPhase3InstructionList = 0x9f00;
-    public const ushort HeadNeutralPhase3InstructionList = 0x9cb9;
+    /// <summary>$A9:9818, really-slow forward body walk instruction list.</summary>
     public const ushort BodyWalkingForwardReallySlowInstructionList = 0x9818;
+    /// <summary>$A9:9730, really-fast forward body walk instruction list.</summary>
     public const ushort BodyWalkingForwardReallyFastInstructionList = 0x9730;
+    /// <summary>$A9:976A, fast forward body walk instruction list.</summary>
     public const ushort BodyWalkingForwardFastInstructionList = 0x976a;
+    /// <summary>$A9:97A4, medium forward body walk instruction list.</summary>
     public const ushort BodyWalkingForwardMediumInstructionList = 0x97a4;
+    /// <summary>$A9:97DE, slow forward body walk instruction list.</summary>
     public const ushort BodyWalkingForwardSlowInstructionList = 0x97de;
+    /// <summary>$A9:993A, really-slow backward body walk instruction list.</summary>
     public const ushort BodyWalkingBackwardReallySlowInstructionList = 0x993a;
+    /// <summary>$A9:988C, really-fast backward body walk instruction list.</summary>
     public const ushort BodyWalkingBackwardReallyFastInstructionList = 0x988c;
+    /// <summary>$A9:98C6, fast backward body walk instruction list.</summary>
     public const ushort BodyWalkingBackwardFastInstructionList = 0x98c6;
+    /// <summary>$A9:9900, medium backward body walk instruction list.</summary>
     public const ushort BodyWalkingBackwardMediumInstructionList = 0x9900;
+    /// <summary>$A9:9852, slow backward body walk instruction list.</summary>
     public const ushort BodyWalkingBackwardSlowInstructionList = 0x9852;
+    /// <summary>$A9:99C6, fast stand-up-after-crouching body instruction list.</summary>
     public const ushort BodyStandingUpAfterCrouchingFastInstructionList = 0x99c6;
+    /// <summary>$A9:99E2, stand-up-after-leaning body instruction list.</summary>
     public const ushort BodyStandingUpAfterLeaningDownInstructionList = 0x99e2;
+    /// <summary>$A9:99F2, leaning-down body instruction list.</summary>
     public const ushort BodyLeaningDownInstructionList = 0x99f2;
+    /// <summary>$A9:9A26, fast crouching body instruction list.</summary>
     public const ushort BodyCrouchingFastInstructionList = 0x9a26;
+    /// <summary>$A9:9C39, dying-drool head instruction list.</summary>
     public const ushort HeadDyingDroolInstructionList = 0x9c39;
 
     // `$A9:BCA6/$BCB6` are indexed after incrementing the explosion index. Keeping all eight
@@ -72,13 +99,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     /// after <see cref="Step"/>, matching the native AI-then-instruction order.
     /// </summary>
     public MotherBrainBodyAnimationState Body { get; } = new();
-
-    /// <summary>
-    /// Shared row-by-row corpse graphics processor initialized by the brain enemy slot.
-    /// Its WRAM table and graphics buffer remain public debugger evidence rather than being
-    /// hidden behind a host-only opacity value.
-    /// </summary>
-    public MotherBrainCorpseRottingState CorpseRotting => _corpseRotting;
 
     /// <summary>Current body-function equivalent.</summary>
     public MotherBrainRainbowBeamAttackPhase Phase { get; private set; } =
@@ -108,12 +128,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     /// list installed by body AI; this word advances through timed frames and command words.
     /// </summary>
     public ushort HeadInstructionPointer { get; private set; }
-
-    /// <summary>Current Mother Brain head spritemap selected by a timed instruction pair.</summary>
-    public ushort HeadSpritemapPointer { get; private set; }
-
-    /// <summary>Byte-angle used by newly spawned Mother Brain blue-ring projectiles.</summary>
-    public SnesAngle OnionRingTargetAngle { get; private set; }
 
     /// <summary>Native neck angular delta at Mother Brain body extra word `$0FBC`.</summary>
     public ushort NeckAngleDelta { get; private set; }
@@ -189,6 +203,19 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     public bool SmallPurpleBreathGenerationEnabled { get; private set; } = true;
 
     /// <summary>
+    /// Count of body-AI writes to <see cref="SmallPurpleBreathGenerationEnabled"/>. The live
+    /// flag has a second native writer, the brain-list opcode $A9:9F8E, so the live state
+    /// publishes this flag only when the body actually wrote it.
+    /// </summary>
+    public uint SmallPurpleBreathGenerationWriteCount { get; private set; }
+
+    private void WriteSmallPurpleBreathGeneration(bool enabled)
+    {
+        SmallPurpleBreathGenerationEnabled = enabled;
+        SmallPurpleBreathGenerationWriteCount++;
+    }
+
+    /// <summary>
     /// Native Mother Brain health-based body-palette flag. Revival writes one only after
     /// the walk to X `$50` has really completed; it is not synonymous with the separate
     /// brain-slot palette handler above.
@@ -220,12 +247,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     /// visible instead of silently deriving a count from the host projectile collection.
     /// </remarks>
     public ushort BombCounter { get; private set; }
-
-    /// <summary>Applies the wrapping 16-bit increment performed by <c>$86:C4BE-C4C3</c>.</summary>
-    public void RegisterBombSpawn() => BombCounter = unchecked((ushort)(BombCounter + 1));
-
-    /// <summary>Applies the wrapping 16-bit decrement shared by both bomb deletion paths.</summary>
-    public void RegisterBombDeletion() => BombCounter = unchecked((ushort)(BombCounter - 1));
 
     /// <summary>Brain-slot health rewritten to 36,000 when corpse state one is published.</summary>
     public ushort BrainHealth { get; private set; } = 0x0bb8;
@@ -299,18 +320,26 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     /// <summary>Shared Mother Brain hitbox-enable word cleared at both death boundaries.</summary>
     public bool HitboxesEnabled { get; private set; } = true;
 
-    /// <summary>Death-explosion interval timer at the body extra word used by `$A9:B03E`.</summary>
+    /// <summary>
+    /// Native word <c>$0FF0</c>: the explosion interval timer of <c>$A9:B03E</c> and
+    /// <c>$A9:B346</c>, aliased with the body sub-function pointer.
+    /// </summary>
     public ushort DeathExplosionIntervalTimer { get; private set; }
 
-    /// <summary>Backward-cycling seven-record death-explosion index used by `$A9:B046`.</summary>
-    public ushort DeathExplosionIndex { get; private set; }
+    /// <summary>
+    /// Native word <c>$0FF2</c>, one word under three names: the ascent dust's body
+    /// sub-function timer, the seven-record death-explosion index (<c>$A9:B046</c>) and the
+    /// four-record escape-door dust index (<c>$A9:B355</c>). Each effect inherits the value
+    /// the previous one left unless native code explicitly clears it.
+    /// </summary>
+    public ushort DeathAndEscapeExplosionIndex { get; private set; }
 
     /// <summary>
-    /// Backward-cycling four-record escape-door dust index at <c>$A9:B355</c>.
-    /// This is a different native word from <see cref="DeathExplosionIndex"/> even though
-    /// both effects reuse <see cref="DeathExplosionIntervalTimer"/>.
+    /// Inherits word <c>$0FF2</c> from the room's encounter state when the live sequence
+    /// attaches; the fake-death ascent dust last wrote it.
     /// </summary>
-    public ushort EscapeDoorIndex { get; private set; }
+    internal void InheritDeathAndEscapeExplosionIndex(ushort bodySubFunctionTimer) =>
+        DeathAndEscapeExplosionIndex = bodySubFunctionTimer;
 
     /// <summary>Palette selector forced to `$0E00` when the dying brain effects shut down.</summary>
     public ushort BrainPaletteIndex { get; private set; }
@@ -422,19 +451,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     internal ushort RequestedBodyInstructionList => Body.InstructionPointer;
 
     /// <summary>
-    /// Starts at the low-health handoff in `$A9:BB1A`, including its immediate really-slow
-    /// forward-walk request. This is the exact debugger entry point reached after the `$BB06`
-    /// decision timer; it does not skip the later `$BD45` health-selection loop.
-    /// </summary>
-    public void StartFinishOffSequence()
-    {
-        RequestWalkForwardReallySlow(unchecked((ushort)(Body.XPosition + 0x0010)));
-        BabyMetroidTileTransferIndex = 0;
-        BabyMetroidSpawned = false;
-        Phase = MotherBrainRainbowBeamAttackPhase.FinishSamusOff;
-    }
-
-    /// <summary>
     /// Starts at `$A9:B983`, immediately after the power-bomb gate and charge countdown.
     /// </summary>
     public void StartActiveBeam(ISnesAddressSpace bus, SamusState samus)
@@ -521,22 +537,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     }
 
     /// <summary>
-    /// Applies damage already calculated by the ordinary enemy-shot engine. Bank `$A0` owns
-    /// beam/item damage multipliers, invulnerability, projectile deletion, and hit flashing;
-    /// this actor owns only the resulting health word and the phase-three zero-health branch.
-    /// Keeping that boundary explicit lets a live projectile producer call the real actor
-    /// without duplicating the room enemy system's translated generic damage routine.
-    /// </summary>
-    public void ApplyCalculatedBrainDamage(ushort damage)
-    {
-        // Generic enemy damage saturates at zero. A host subtraction with ushort wrapping
-        // would resurrect a nearly dead boss, so perform the borrow test before the write.
-        BrainHealth = damage >= BrainHealth
-            ? (ushort)0
-            : unchecked((ushort)(BrainHealth - damage));
-    }
-
-    /// <summary>
     /// Applies the movement/recoil half of Mother Brain's shared phase-two/three shot
     /// reaction at <c>$A9:B562-$B5C4</c>. The ordinary enemy-shot routine owns damage,
     /// projectile deletion, and flash time; this method intentionally does not duplicate
@@ -547,52 +547,16 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
         // `$B58E` masks the projectile type to three bits before indexing an eight-byte
         // table. Validate the host enum so a caller cannot accidentally smuggle a larger
         // value past that native domain.
-        if ((uint)projectileType > 7)
-            throw new ArgumentOutOfRangeException(nameof(projectileType));
-
-        // The table returns two for beams, one for missiles/supers, and zero for every
-        // remaining projectile class. Form four gives only reaction type two the special
-        // Hyper Beam path; ordinary phase-two beams continue through the generic branch.
-        ushort reactionType = projectileType switch
+        MotherBrainShotReactionResult reaction =
+            MotherBrainShotReaction.Resolve(Body.Form, projectileType, Phase3WalkCounter);
+        Phase3WalkCounter = reaction.WalkCounter;
+        if (reaction.HyperBeamRecoil)
         {
-            MotherBrainProjectileType.Beam => 2,
-            MotherBrainProjectileType.Missile or MotherBrainProjectileType.SuperMissile => 1,
-            _ => 0,
-        };
-        if (Body.Form == 4 && reactionType == 2)
-        {
-            ushort candidate = unchecked((ushort)(Phase3WalkCounter - 0x010a));
-            if ((candidate & 0x8000) == 0)
-            {
-                // BPL at `$B5B1` keeps the nonnegative remainder and does not recoil. This
-                // is why sustained Hyper Beam fire first consumes accumulated walk credit.
-                Phase3WalkCounter = candidate;
-                return;
-            }
-
-            // On underflow the native accumulator is replaced by zero before the common
-            // store: do not retain the wrapped subtraction. The neck function itself runs
-            // on Mother Brain's next ordinary phase-three main call.
+            // The neck function itself runs on Mother Brain's next ordinary phase-three
+            // main call.
             Phase3NeckPhase = MotherBrainPhase3NeckPhase.SetupHyperBeamRecoil;
             FunctionTimer = 0;
-            Phase3WalkCounter = 0;
-            return;
         }
-
-        // DEC turns reaction one into zero, sending either missile kind directly to the
-        // zero label. Reaction zero wraps to `$FFFF`; reaction two outside form four leaves
-        // one. Both nonzero cases subtract `$0100` and clamp signed underflow to zero.
-        reactionType = unchecked((ushort)(reactionType - 1));
-        if (reactionType == 0)
-        {
-            Phase3WalkCounter = 0;
-            return;
-        }
-
-        ushort genericCandidate = unchecked((ushort)(Phase3WalkCounter - 0x0100));
-        Phase3WalkCounter = (genericCandidate & 0x8000) == 0
-            ? genericCandidate
-            : (ushort)0;
     }
 
     /// <summary>
@@ -602,228 +566,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
     public bool RequestBabyStumbleBackward()
     {
         ushort targetX = unchecked((ushort)(Body.XPosition - 1));
-        if (HasReachedBackwardTarget(targetX) || Body.Pose != 0)
-            return false;
-        Body.SetInstructionList(BodyWalkingBackwardReallyFastInstructionList);
-        return true;
+        return MakeBodyWalkBackwards(targetX, BodyWalkingBackwardReallyFastInstructionList).Requested;
     }
-
-    /// <summary>
-    /// Executes the movement half of <c>$A9:9072-$91B7</c> on Mother Brain's later brain
-    /// enemy slot. Call this after the body AI/body instruction stage and before the still
-    /// later Baby slot, matching the retail increasing-slot enemy loop.
-    /// </summary>
-    public void StepNeckMovement(ISnesAddressSpace bus, SamusState samus)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(samus);
-        if (NeckMovementEnabled != 0)
-        {
-            ushort lowerAngle = LowerNeckAngle;
-            ushort upperAngle = UpperNeckAngle;
-            ushort lowerIndex = LowerNeckMovementIndex;
-            ushort upperIndex = UpperNeckMovementIndex;
-            MotherBrainNeckKinematics.StepAngles(
-                ref lowerAngle,
-                ref upperAngle,
-                ref lowerIndex,
-                ref upperIndex,
-                NeckAngleDelta,
-                BrainYPosition,
-                samus.YPosition);
-            LowerNeckAngle = lowerAngle;
-            UpperNeckAngle = upperAngle;
-            LowerNeckMovementIndex = lowerIndex;
-            UpperNeckMovementIndex = upperIndex;
-        }
-
-        MotherBrainNeckGeometry geometry = MotherBrainNeckKinematics.CalculateGeometry(
-            Body.XPosition,
-            Body.YPosition,
-            LowerNeckAngle,
-            UpperNeckAngle);
-        BrainXPosition = geometry.Segment4.X;
-        BrainYPosition = geometry.Segment4.Y;
-    }
-
-    /// <summary>
-    /// Executes the translated retail head instruction stage for the Baby-murder, phase-three
-    /// bomb, and phase-three neutral lists.
-    /// Call after the brain-slot neck AI and before the later Baby enemy slot. Commands run
-    /// without consuming a frame until a duration/spritemap pair is loaded, matching the
-    /// common enemy-instruction processor's old-timer-equals-one rule.
-    /// </summary>
-    public MotherBrainHeadAnimationStepResult StepHeadAnimation(
-        ISnesAddressSpace bus,
-        SamusState samus,
-        BabyMetroidCutsceneState? baby,
-        ushort randomNumberSeed = 0)
-    {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(samus);
-
-        ushort pointerBefore = HeadInstructionPointer;
-        ushort timerBefore = HeadInstructionTimer;
-        bool loadedFrame = false;
-        bool attackCounterIncremented = false;
-        bool attackCounterReset = false;
-        ushort? queuedSoundLibraryTwo = null;
-        ushort? queuedSoundLibraryThree = null;
-        MotherBrainOnionRingSpawnRequest? onionRing = null;
-        MotherBrainBombSpawnRequest? bomb = null;
-        bool purpleBreathBigSpawnRequested = false;
-
-        // Other rainbow/corpse lists are still represented only by their installed pointer.
-        // Accept precisely the three contiguous native ranges translated here. In particular,
-        // `$9F00` must run even after the cutscene Baby has deleted itself: phase-three bombs
-        // are ordinary combat attacks and have no Baby dependency.
-        if (!MotherBrainHeadInstructionProgramDefinitions.IsActivePointer(
-                HeadInstructionPointer))
-            return CreateResult();
-
-        ushort oldTimer = HeadInstructionTimer;
-        HeadInstructionTimer = unchecked((ushort)(HeadInstructionTimer - 1));
-        if (oldTimer != 1)
-            return CreateResult();
-
-        for (int commandCount = 0; commandCount < 24; commandCount++)
-        {
-            ushort word = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                HeadInstructionPointer);
-            if ((word & 0x8000) == 0)
-            {
-                HeadInstructionTimer = word;
-                HeadSpritemapPointer = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                    unchecked((ushort)(HeadInstructionPointer + 2)));
-                HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 4));
-                loadedFrame = true;
-                return CreateResult();
-            }
-
-            ushort commandAddress = HeadInstructionPointer;
-            HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
-            switch (word)
-            {
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_IncBabyMetroidAttackCounter:
-                    BabyMetroidAttackCounter = Math.Min(
-                        unchecked((ushort)(BabyMetroidAttackCounter + 1)),
-                        (ushort)0x000c);
-                    attackCounterIncremented = true;
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_ResetBabyMetroidAttackCounter:
-                    BabyMetroidAttackCounter = 0;
-                    attackCounterReset = true;
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_DisableNeckMovement:
-                    NeckMovementEnabled = 0;
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_AimOnionRingsAtBabyMetroid:
-                    if (baby is null)
-                    {
-                        throw new InvalidOperationException(
-                            "Mother Brain's Baby-targeting head opcode ran without the Baby enemy slot.");
-                    }
-                    AimOnionRings(
-                        unchecked((short)(baby.XPosition - BrainXPosition - 0x000a)),
-                        unchecked((short)(baby.YPosition - BrainYPosition - 0x0010)));
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_AimOnionRingsAtSamus:
-                    AimOnionRings(
-                        unchecked((short)(samus.XPosition - BrainXPosition - 0x000a)),
-                        unchecked((short)(samus.YPosition - BrainYPosition - 0x0010)));
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrain_GotoX:
-                    HeadInstructionPointer = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                        HeadInstructionPointer);
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_EnableNeckMovement_GotoX:
-                    NeckMovementEnabled = 1;
-                    HeadInstructionPointer = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                        HeadInstructionPointer);
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueBabyMetroidAttackSFX:
-                    if (BabyMetroidAttackCounter != 0x000b)
-                        queuedSoundLibraryTwo = 0x006f;
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_SpawnOnionRingsProjectile:
-                    onionRing = new MotherBrainOnionRingSpawnRequest(OnionRingTargetAngle);
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueSoundX_Lib3_Max6:
-                    queuedSoundLibraryThree = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                        HeadInstructionPointer);
-                    HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_QueueSoundX_Lib2_Max6:
-                    queuedSoundLibraryTwo = MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                        HeadInstructionPointer);
-                    HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_SpawnBombProjectileWithParamX:
-                    bomb = new MotherBrainBombSpawnRequest(
-                        MotherBrainHeadInstructionProgramDefinitions.ReadWord(
-                            HeadInstructionPointer));
-                    HeadInstructionPointer = unchecked((ushort)(HeadInstructionPointer + 2));
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_SpawnPurpleBreathBigProjectile:
-                    purpleBreathBigSpawnRequested = true;
-                    break;
-
-                case MotherBrainInstructionCodes.Instruction_MotherBrainHead_MaybeGotoNeutralPhase3:
-                    // The processor has already advanced X past the opcode to `$9CDB`.
-                    // Only low-twelve-bit values below `$EC0` replace X with `$9CD1`.
-                    if ((randomNumberSeed & 0x0fff) < 0x0ec0)
-                        HeadInstructionPointer = 0x9cd1;
-                    break;
-
-                default:
-                    throw new InvalidOperationException(
-                        $"Unsupported translated Mother Brain head instruction ${word:X4} " +
-                        $"at $A9:{commandAddress:X4}.");
-            }
-        }
-
-        throw new InvalidOperationException(
-            "Mother Brain head list did not reach a timed frame within 24 commands.");
-
-        MotherBrainHeadAnimationStepResult CreateResult() => new(
-            pointerBefore,
-            HeadInstructionPointer,
-            timerBefore,
-            HeadInstructionTimer,
-            HeadSpritemapPointer,
-            loadedFrame,
-            attackCounterIncremented,
-            attackCounterReset,
-            OnionRingTargetAngle,
-            onionRing,
-            bomb,
-            purpleBreathBigSpawnRequested,
-            queuedSoundLibraryTwo,
-            queuedSoundLibraryThree);
-    }
-
-    /// <summary>
-    /// Executes the body-owned shake countdown consumed while the later graphics hook draws
-    /// Mother Brain's brain at <c>$A9:9382-$939A</c>. Call after all enemy slots, matching the
-    /// renderer: `$BE96` can then observe zero and reseed fifty on the following frame.
-    /// </summary>
-    public ushort StepBrainShakeForDraw()
-    {
-        if (BrainMainShakeTimer != 0)
-            BrainMainShakeTimer = unchecked((ushort)(BrainMainShakeTimer - 1));
-        return unchecked((ushort)(BrainMainShakeTimer & 6));
-    }
-
 }

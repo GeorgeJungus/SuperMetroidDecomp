@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyEscapeDachoraInstructionProgramDefinitions()
     {
-        VerifyEscapeDachoraInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyEscapeDachoraInstructionProgramDefinitions), () => VerifyEscapeDachoraInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyEscapeDachoraInstructionProgramDefinitions(
@@ -18,7 +18,7 @@ internal static partial class Program
              index < EscapeDachoraInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            EscapeDachoraInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 EscapeDachoraInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadEscapeDachoraInstructionWord(rom, 0xb30000 | definition.Address),
@@ -156,7 +156,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (EscapeDachoraInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (EscapeDachoraInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

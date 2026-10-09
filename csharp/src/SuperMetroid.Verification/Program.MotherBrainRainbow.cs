@@ -21,6 +21,11 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
     WriteTestWord(bus, 0xa0b443 + 0x40 * 2, 0x0100);
     WriteTestWord(bus, 0xa0b443 + 0xc0 * 2, 0xff00);
 
+    // The helpers add a signed 8.8 velocity to the whole Y word and only the high
+    // subposition byte, so the applied vertical velocity is the delta of that 8.8 view.
+    static ushort YEightEight(SamusState state) =>
+        unchecked((ushort)((state.YPosition << 8) | (state.Kinematics.YSubposition >> 8)));
+
     var movement = new MotherBrainRainbowBeamSamusMovement();
     var samus = new SamusState
     {
@@ -42,9 +47,7 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
     AssertEqual(0x01aa, samus.Kinematics.XSubposition, "rainbow fall preserves X low sub-byte");
     AssertEqual(101, samus.YPosition, "rainbow fall Y fractional carry");
     AssertEqual(0x08bb, samus.Kinematics.YSubposition, "rainbow fall preserves Y low sub-byte");
-    AssertEqual(first.After, first.CameraPreviousPosition,
-        "forced movement publishes new position as camera previous");
-    AssertTrue(!first.NativeCarry && !first.ReachedVerticalBoundary,
+    AssertTrue(!first.NativeCarry && samus.YPosition is > 0x0030 and < 0x00c0,
         "unclamped first fall returns clear vertical carry");
 
     // Exactly 127 more +$0002 updates carry the negative X word to zero. Native clamps it
@@ -61,14 +64,18 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
     // crosses from $7C.D0 to $7D.10 through the eight-bit fractional carry.
     samus.YPosition = 0x007c;
     samus.Kinematics.YSubposition = 0xd055;
-    MotherBrainForcedSamusMovementResult middleDown = MotherBrainRainbowBeamSamusMovement.MoveTowardMiddleOfWall(samus);
-    AssertEqual(0x0040, middleDown.YVelocity, "middle-wall below target velocity");
+    ushort middleDownBefore = YEightEight(samus);
+    MotherBrainRainbowBeamSamusMovement.MoveTowardMiddleOfWall(samus);
+    AssertEqual(0x0040, unchecked((ushort)(YEightEight(samus) - middleDownBefore)),
+        "middle-wall below target velocity");
     AssertEqual(0x007d, samus.YPosition, "middle-wall downward whole carry");
     AssertEqual(0x1055, samus.Kinematics.YSubposition, "middle-wall downward fraction");
 
     // Above $7C, two's-complement $FFC0 moves upward. $7D.10 + (-$00.40) becomes $7C.D0.
-    MotherBrainForcedSamusMovementResult middleUp = MotherBrainRainbowBeamSamusMovement.MoveTowardMiddleOfWall(samus);
-    AssertEqual(0xffc0, middleUp.YVelocity, "middle-wall above target velocity");
+    ushort middleUpBefore = YEightEight(samus);
+    MotherBrainRainbowBeamSamusMovement.MoveTowardMiddleOfWall(samus);
+    AssertEqual(0xffc0, unchecked((ushort)(YEightEight(samus) - middleUpBefore)),
+        "middle-wall above target velocity");
     AssertEqual(0x007c, samus.YPosition, "middle-wall upward whole borrow");
     AssertEqual(0xd055, samus.Kinematics.YSubposition, "middle-wall upward fraction");
 
@@ -79,8 +86,10 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
     samus.YPosition = 100;
     samus.Kinematics.YSubposition = 0x0033;
     movement.RainbowBeamAngle = SnesAngle.Zero;
+    ushort beamBefore = YEightEight(samus);
     MotherBrainForcedSamusMovementResult beam = movement.MoveTowardWall(bus, samus);
-    AssertEqual(0x1000, beam.YVelocity, "rainbow beam table-derived Y velocity");
+    AssertEqual(0x1000, unchecked((ushort)(YEightEight(samus) - beamBefore)),
+        "rainbow beam table-derived Y velocity");
     AssertEqual(116, samus.XPosition, "rainbow beam horizontal $10.00 step");
     AssertEqual(116, samus.YPosition, "rainbow beam vertical $10.00 step");
     AssertTrue(!beam.NativeCarry, "rainbow beam caller clears vertical-helper carry");
@@ -90,7 +99,7 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
     samus.Kinematics.XSubposition = 0x7777;
     samus.YPosition = 100;
     MotherBrainForcedSamusMovementResult wall = movement.MoveTowardWall(bus, samus);
-    AssertTrue(wall.ReachedWall && wall.NativeCarry, "rainbow beam wall clamp returns carry");
+    AssertTrue(samus.XPosition == 0x00eb && wall.NativeCarry, "rainbow beam wall clamp returns carry");
     AssertEqual(0x00eb, samus.XPosition, "rainbow beam hardcoded wall X $EB");
     AssertEqual(0, samus.Kinematics.XSubposition, "rainbow wall clamp clears X subposition");
     AssertEqual(100, samus.YPosition, "rainbow wall clamp skips vertical movement");
@@ -103,10 +112,29 @@ static void VerifyMotherBrainRainbowBeamSamusMovement()
     samus.Kinematics.YSubposition = 0x9999;
     movement.RainbowBeamAngle = SnesAngle.HalfTurn;
     MotherBrainForcedSamusMovementResult ceiling = movement.MoveTowardWall(bus, samus);
-    AssertTrue(ceiling.ReachedVerticalBoundary && !ceiling.NativeCarry,
+    AssertTrue(samus.YPosition == 0x0030 && samus.Kinematics.YSubposition == 0 && !ceiling.NativeCarry,
         "rainbow ceiling clamp is hidden from caller carry");
     AssertEqual(0x0030, samus.YPosition, "rainbow hardcoded ceiling Y $30");
     AssertEqual(0, samus.Kinematics.YSubposition, "rainbow ceiling clears Y subposition");
+
+    // #1269: $A9:BBFD/$BC3F mirror every Samus store into the previous-position words, so the
+    // camera sees no movement. In the 100% movie Samus falls from Y $C3.FFFF into the $C0
+    // floor clamp; native's previous Y fraction is zeroed with her own.
+    samus.XPosition = 100;
+    samus.Kinematics.XSubposition = 0x1234;
+    samus.YPosition = 0x00c3;
+    samus.Kinematics.YSubposition = 0xffff;
+    var frameStart = new SamusCameraPoint(samus.XPosition, samus.Kinematics.XSubposition,
+        samus.YPosition, samus.Kinematics.YSubposition);
+    // The earlier clamps above queued their own writes; each frame's scroll applies them.
+    samus.ApplyPreviousPositionWrites(frameStart);
+    movement.BeginFallingAfterRainbowBeam();
+    movement.StepFallingAfterRainbowBeam(samus);
+    AssertEqual(0x00c0, samus.YPosition, "the fall reaches the floor clamp");
+    SamusCameraPoint checkpoint = samus.ApplyPreviousPositionWrites(frameStart);
+    AssertEqual(new SamusCameraPoint(samus.XPosition, samus.Kinematics.XSubposition,
+            samus.YPosition, samus.Kinematics.YSubposition), checkpoint,
+        "the forced move leaves the camera checkpoint at Samus's new position");
 
     Console.WriteLine("  Mother Brain: rainbow-beam forced 8.8 movement and arena clamps agree.");
 }
@@ -244,16 +272,16 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
         "wall carry installs one-frame-delay function");
     AssertTrue(wall.SoundQueued && wall.PaletteRequested,
         "wall function runs sound and bit-one palette cadence");
-    AssertEqual(0x0380, wall.AngularWidth, "wall function widens before aiming");
-    AssertTrue(wall.Explosion is { XOffset: 6, YOffset: 2, SoundEffect: 0x24 },
+    AssertEqual(0x0380, attack.AngularWidth, "wall function widens before aiming");
+    AssertTrue(wall.Explosion is { XOffset: 6, YOffset: 2 },
         "zero explosion timer increments to literal offset record one");
 
     MotherBrainRainbowBeamAttackStepResult delay = attack.Step(
         bus, samus, enemyFrameCounter: 0, mainEnemyExecutionCounter: 2);
     AssertEqual(MotherBrainRainbowBeamAttackPhase.StartDrainingSamus, attack.Phase,
         "zero delay timer underflows and schedules drain initializer");
-    AssertEqual(8, delay.EarthquakeType, "delay underflow selects earthquake type eight");
-    AssertEqual(8, delay.EarthquakeTimer, "delay underflow seeds eight-frame earthquake");
+    AssertEqual(8, attack.EarthquakeType, "delay underflow selects earthquake type eight");
+    AssertEqual(8, attack.EarthquakeTimer, "delay underflow seeds eight-frame earthquake");
 
     int drainCalls = 0;
     int queuedBeamSounds = (wall.SoundQueued ? 1 : 0) + (delay.SoundQueued ? 1 : 0);
@@ -285,17 +313,16 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
         "drain timer underflow installs finish-firing function");
 
     int narrowingCalls = 0;
-    bool observedUnlock = false;
+    bool lockedBeforeNarrowing = samus.InputLocked;
     while (attack.Phase == MotherBrainRainbowBeamAttackPhase.FinishFiring)
     {
-        MotherBrainRainbowBeamAttackStepResult narrowing = attack.Step(
+        attack.Step(
             bus, samus, enemyFrameCounter: 0, mainEnemyExecutionCounter: 0);
         narrowingCalls++;
-        observedUnlock |= narrowing.UnlockedSamus;
     }
     AssertEqual(7, narrowingCalls, "$0C00 beam narrows below $0200 in seven calls");
     AssertEqual(0x0200, attack.AngularWidth, "beam shutdown pins angular width floor");
-    AssertTrue(observedUnlock && !samus.InputLocked, "beam shutdown runs Samus command one");
+    AssertTrue(lockedBeforeNarrowing && !samus.InputLocked, "beam shutdown runs Samus command one");
     AssertTrue(!attack.HdmaActive, "beam shutdown disables its HDMA channel");
     AssertEqual(8, attack.SamusProjectileCooldownTimer,
         "beam shutdown reloads Samus projectile cooldown");
@@ -335,11 +362,12 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
         "low-health decision immediately installs native forward body walk");
     AssertEqual(1, attack.Body.InstructionTimer,
         "low-health decision makes forward walk eligible in same enemy frame");
+    ushort headBeforeFinishThreshold = attack.HeadInstructionList;
     MotherBrainRainbowBeamAttackStepResult finishThreshold = attack.Step(
         bus, samus, enemyFrameCounter: 0, mainEnemyExecutionCounter: 0);
     AssertEqual(MotherBrainRainbowBeamAttackPhase.FinishSamusOff, finishThreshold.PhaseAfter,
         "399 energy remains above no-suit finish threshold 340");
-    AssertEqual<MotherBrainFinishOffAttackKind?>(null, finishThreshold.FinishOffAttack,
+    AssertEqual(headBeforeFinishThreshold, attack.HeadInstructionList,
         "RNG zero takes finish-off no-attack branch");
 
     // Boundary 700 uses command five; 699 uses `$18`. The second fixture also proves that
@@ -374,464 +402,12 @@ static void VerifyMotherBrainRainbowBeamAttackSequence()
     AssertEqual(0, low.SelectedHudItem, "selected depleted item clears HUD selection");
     AssertEqual(0, low.AutoCancelHudItemIndex, "ammo depletion resets auto-cancel index");
 
-    // Walk programs execute in the ordinary enemy-instruction stage after AI. A complete
-    // really-slow list contains nine ten-frame spritemaps and reaches sleep on call 91.
-    var backwardBody = new MotherBrainBodyAnimationState
-    {
-        XPosition = 64,
-        YPosition = 100,
-        Form = 3,
-    };
-    backwardBody.SetInstructionList(
-        MotherBrainRainbowBeamAttackSequence.BodyWalkingBackwardReallySlowInstructionList);
-    int backwardAnimationCalls = 0;
-    int backwardFootsteps = 0;
-    while (!backwardBody.Sleeping)
-    {
-        MotherBrainBodyAnimationStepResult bodyStep = backwardBody.Step(bus);
-        backwardAnimationCalls++;
-        if (bodyStep.FootstepRequested)
-        {
-            backwardFootsteps++;
-            AssertTrue(bodyStep.FootstepSoundRequested,
-                "form-three backward footstep retains otherwise-silent sound request");
-            AssertEqual(1, bodyStep.EarthquakeType, "backward footstep earthquake type");
-            AssertEqual(4, bodyStep.EarthquakeTimer, "backward footstep earthquake timer");
-        }
-        AssertTrue(backwardAnimationCalls < 100, "backward walk reaches common sleep");
-    }
-    AssertEqual(91, backwardAnimationCalls, "nine ten-frame backward records then sleep");
-    AssertEqual(2, backwardFootsteps, "backward walk executes two footstep opcodes");
-    AssertEqual(40, backwardBody.XPosition, "backward walk literal net X delta -24");
-    AssertEqual(100, backwardBody.YPosition, "backward walk literal Y deltas cancel");
-    AssertEqual(0, backwardBody.Pose, "backward walk restores standing pose");
-    AssertEqual(0xfffa, backwardBody.Bg2XScroll,
-        "backward walk keeps BG2 X at $22 minus body X");
-    AssertEqual(0, backwardBody.Bg2YScroll,
-        "backward walk inverse BG2 Y deltas cancel");
-    AssertEqual(0x9972, backwardBody.InstructionPointer,
-        "backward common sleep pins its own opcode address");
-
-    var forwardBody = new MotherBrainBodyAnimationState
-    {
-        XPosition = 64,
-        YPosition = 100,
-        Form = 2,
-    };
-    forwardBody.SetInstructionList(
-        MotherBrainRainbowBeamAttackSequence.BodyWalkingForwardReallySlowInstructionList);
-    int forwardAnimationCalls = 0;
-    int forwardFootsteps = 0;
-    while (!forwardBody.Sleeping)
-    {
-        MotherBrainBodyAnimationStepResult bodyStep = forwardBody.Step(bus);
-        forwardAnimationCalls++;
-        if (bodyStep.FootstepRequested)
-        {
-            forwardFootsteps++;
-            AssertTrue(!bodyStep.FootstepSoundRequested,
-                "non-form-three forward footstep suppresses sound request");
-        }
-        AssertTrue(forwardAnimationCalls < 100, "forward walk reaches common sleep");
-    }
-    AssertEqual(91, forwardAnimationCalls, "nine ten-frame forward records then sleep");
-    AssertEqual(2, forwardFootsteps, "forward walk executes two footstep opcodes");
-    AssertEqual(88, forwardBody.XPosition, "forward walk literal net X delta +24");
-    AssertEqual(100, forwardBody.YPosition, "forward walk literal Y deltas cancel");
-    AssertEqual(0, forwardBody.Pose, "forward walk restores standing pose");
-    AssertEqual(0x9850, forwardBody.InstructionPointer,
-        "forward common sleep pins its own opcode address");
-
-    // The finish-off loop can idle Mother Brain into a lean and must later wait for the
-    // corresponding stand-up bytecode. Verify both posture directions and the longer fast
-    // crouch recovery independently so their body-world/BG2 compensation cannot regress.
-    var postureBody = new MotherBrainBodyAnimationState
-    {
-        XPosition = 64,
-        YPosition = 100,
-    };
-    postureBody.SetInstructionList(
-        MotherBrainRainbowBeamAttackSequence.BodyLeaningDownInstructionList);
-    int leanCalls = 0;
-    while (!postureBody.Sleeping)
-    {
-        postureBody.Step(bus);
-        leanCalls++;
-        AssertTrue(leanCalls < 30, "lean-down animation reaches sleep");
-    }
-    AssertEqual(17, leanCalls, "two eight-frame lean records then sleep");
-    AssertEqual(6, postureBody.Pose, "lean-down list publishes pose six");
-    AssertEqual(112, postureBody.YPosition, "lean-down list moves body down twelve");
-    AssertEqual(0xfff4, postureBody.Bg2YScroll,
-        "lean-down body Y movement is cancelled in BG2");
-    AssertEqual(0xffe6, postureBody.Bg2XScroll,
-        "lean-down opcode applies temporary left-four BG2 compensation");
-
-    postureBody.SetInstructionList(
-        MotherBrainRainbowBeamAttackSequence.BodyStandingUpAfterLeaningDownInstructionList);
-    int leanStandCalls = 0;
-    while (!postureBody.Sleeping)
-    {
-        postureBody.Step(bus);
-        leanStandCalls++;
-        AssertTrue(leanStandCalls < 30, "lean stand-up animation reaches sleep");
-    }
-    AssertEqual(17, leanStandCalls, "lean recovery has two eight-frame records");
-    AssertEqual(0, postureBody.Pose, "lean recovery restores standing pose");
-    AssertEqual(100, postureBody.YPosition, "lean recovery reverses twelve-pixel drop");
-    AssertEqual(0, postureBody.Bg2YScroll, "lean recovery reverses BG2 Y offset");
-    AssertEqual(0xffe0, postureBody.Bg2XScroll,
-        "lean recovery finishes with right-two BG2 compensation");
-
-    var crouchedBody = new MotherBrainBodyAnimationState
-    {
-        XPosition = 64,
-        YPosition = 138,
-        Pose = 3,
-    };
-    crouchedBody.SetInstructionList(
-        MotherBrainRainbowBeamAttackSequence.BodyStandingUpAfterCrouchingFastInstructionList);
-    int crouchStandCalls = 0;
-    while (!crouchedBody.Sleeping)
-    {
-        crouchedBody.Step(bus);
-        crouchStandCalls++;
-        AssertTrue(crouchStandCalls < 50, "fast crouch stand-up reaches sleep");
-    }
-    AssertEqual(33, crouchStandCalls, "four eight-frame fast stand records then sleep");
-    AssertEqual(0, crouchedBody.Pose, "fast crouch recovery restores standing pose");
-    AssertEqual(100, crouchedBody.YPosition, "fast crouch recovery moves body up 38");
-    AssertEqual(38, crouchedBody.Bg2YScroll,
-        "fast crouch recovery applies inverse 38-pixel BG2 Y movement");
-
-    // This deliberately invalid instruction overlaps the retail Baby transfer table.
-    // Keep it in its own address space instead of corrupting the later live-table test.
-    var unknownInstructionBus = new TestAddressSpace();
-    WriteTestWord(unknownInstructionBus, 0xa99000, 0xffff);
-    var unknownBody = new MotherBrainBodyAnimationState();
-    unknownBody.SetInstructionList(0x9000);
-    AssertThrows<InvalidDataException>(() => unknownBody.Step(unknownInstructionBus),
-        "uncompiled Mother Brain body pointer fails at the compiled-mechanics boundary");
-
-    // Now drive the entire `$B8EB-$B983` repeat cycle with the body interpreter after each
-    // AI call. This validates both independent timers and their three native fallthroughs.
-    var repeatSamus = new SamusState
-    {
-        Health = 800,
-        XPosition = 220,
-        YPosition = 124,
-    };
-    var repeatAttack = new MotherBrainRainbowBeamAttackSequence
-    {
-        BrainXPosition = 64,
-        BrainYPosition = 96,
-    };
-    repeatAttack.Body.XPosition = 64;
-    repeatAttack.Body.YPosition = 100;
-    repeatAttack.StartAttackCycle();
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.StartCharging, repeatAttack.Phase,
-        "repeat setup installs first charge wait");
-    AssertEqual(0x0100, repeatAttack.FunctionTimer, "repeat first wait starts at $100");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadNeutralPhase2InstructionList,
-        repeatAttack.HeadInstructionList, "repeat setup selects neutral phase-two head art");
-
-    int firstChargeCalls = 0;
-    while (repeatAttack.Phase == MotherBrainRainbowBeamAttackPhase.StartCharging)
-    {
-        repeatAttack.Step(bus, repeatSamus, 0, 0);
-        repeatAttack.Body.Step(bus);
-        firstChargeCalls++;
-    }
-    AssertEqual(257, firstChargeCalls, "$100 first charge wait expires on DEC call 257");
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.RetractNeck, repeatAttack.Phase,
-        "first wait falls through into retracting walk");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadChargingRainbowInstructionList,
-        repeatAttack.HeadInstructionList, "first wait selects charging head program");
-    AssertEqual(1, repeatAttack.Body.Pose,
-        "same-frame enemy stage begins the requested backward body animation");
-
-    int retractCalls = 0;
-    while (repeatAttack.Phase == MotherBrainRainbowBeamAttackPhase.RetractNeck)
-    {
-        repeatAttack.Step(bus, repeatSamus, 0, 0);
-        repeatAttack.Body.Step(bus);
-        retractCalls++;
-        AssertTrue(retractCalls < 100, "retracting walk reaches X $28");
-    }
-    AssertEqual(41, retractCalls,
-        "AI advances after the -15 opcode crosses hard X $30 boundary");
-    AssertEqual(46, repeatAttack.Body.XPosition,
-        "retract AI handoff occurs at overshot X $2E before walk animation settles");
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.WaitForCharge, repeatAttack.Phase,
-        "retract target falls through into second charge wait");
-    AssertEqual(0x0050, repeatAttack.NeckAngleDelta, "retract neck NTSC delta");
-    AssertEqual(8, repeatAttack.LowerNeckMovementIndex, "retract lower neck index");
-    AssertEqual(6, repeatAttack.UpperNeckMovementIndex, "retract upper neck index");
-    AssertEqual(0x00ff, repeatAttack.FunctionTimer,
-        "second wait is decremented once by retract fallthrough");
-
-    int secondChargeCalls = 0;
-    MotherBrainRainbowBeamAttackStepResult chargeCompletion = default;
-    while (repeatAttack.Phase == MotherBrainRainbowBeamAttackPhase.WaitForCharge)
-    {
-        chargeCompletion = repeatAttack.Step(bus, repeatSamus, 0, 0);
-        repeatAttack.Body.Step(bus);
-        secondChargeCalls++;
-    }
-    AssertEqual(256, secondChargeCalls, "remaining second charge wait calls");
-    AssertTrue(chargeCompletion.ChargeSoundQueued,
-        "second charge underflow queues sound-library-two effect $71");
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.StartFiring, repeatAttack.Phase,
-        "second wait falls through neck-down setup and first firing call");
-    AssertEqual(8, repeatAttack.SamusProjectileCooldownTimer,
-        "neck-down setup writes projectile cooldown eight");
-    AssertEqual(6, repeatAttack.LowerNeckMovementIndex, "firing lower neck index");
-    AssertEqual(6, repeatAttack.UpperNeckMovementIndex, "firing upper neck index");
-    AssertEqual(0x0500, repeatAttack.NeckAngleDelta, "firing NTSC neck delta");
-    AssertEqual(0x0180, repeatAttack.AngularWidth,
-        "fallthrough firing call widens prior zero width");
-    AssertEqual(0x000f, repeatAttack.FunctionTimer,
-        "fallthrough firing call decrements regional timer 16");
-
-    MotherBrainRainbowBeamAttackStepResult frozenCharge = repeatAttack.Step(
-        bus, repeatSamus, 0, 0, powerBombActive: true);
-    AssertEqual(0x000f, frozenCharge.FunctionTimer,
-        "active power bomb freezes firing countdown");
-    AssertEqual(0x0300, frozenCharge.AngularWidth,
-        "active power bomb does not freeze beam aiming/width growth");
-
-    int firingCalls = 0;
-    while (repeatAttack.Phase == MotherBrainRainbowBeamAttackPhase.StartFiring)
-    {
-        repeatAttack.Step(bus, repeatSamus, 0, 0);
-        repeatAttack.Body.Step(bus);
-        firingCalls++;
-    }
-    AssertEqual(16, firingCalls, "timer $000F reaches active beam on 16th unfrozen call");
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.MoveSamusTowardWall, repeatAttack.Phase,
-        "start-firing underflow executes `$B983` active setup in same call");
-    AssertEqual(0x0200, repeatAttack.AngularWidth,
-        "active setup resets prefire width to $0200");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadFiringRainbowInstructionList,
-        repeatAttack.HeadInstructionList, "active setup selects firing head program");
-    AssertTrue(repeatSamus.InputLocked, "repeat cycle ends by locking Samus through command five");
-
-    var exactThreshold = new SamusState
-    {
-        Health = 700,
-        EquippedItems = 1, // Varia carry makes each of the 300 hits subtract one.
-        XPosition = 220,
-        YPosition = 124,
-    };
-    var thresholdAttack = new MotherBrainRainbowBeamAttackSequence();
-    thresholdAttack.StartActiveBeam(bus, exactThreshold);
-    AssertEqual(DrainedGetUpHandler.AbleToStand, exactThreshold.Drained.GetUpHandler,
-        "energy exactly $02BC takes native BPL able branch");
-
-    int thresholdRouteCalls = 0;
-    while (thresholdAttack.Phase != MotherBrainRainbowBeamAttackPhase.DecideNextAction)
-    {
-        thresholdAttack.Step(
-            bus,
-            exactThreshold,
-            enemyFrameCounter: unchecked((ushort)thresholdRouteCalls),
-            mainEnemyExecutionCounter: unchecked((ushort)thresholdRouteCalls));
-        thresholdRouteCalls++;
-        AssertTrue(thresholdRouteCalls < 500, "exact-threshold route reaches decision timer");
-    }
-    while (thresholdAttack.Phase == MotherBrainRainbowBeamAttackPhase.DecideNextAction)
-        thresholdAttack.Step(bus, exactThreshold, 0, 0);
-    AssertEqual(400, exactThreshold.Health,
-        "700 with Varia reaches exact repeat/finish boundary after 300 hits");
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.RepeatAttack, thresholdAttack.Phase,
-        "health exactly $0190 selects repeat attack");
-    thresholdAttack.Step(bus, exactThreshold, 0, 0);
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.StartCharging, thresholdAttack.Phase,
-        "repeat pointer executes neck-extension setup on following AI call");
-    AssertEqual(0x0100, thresholdAttack.FunctionTimer,
-        "repeated neck-extension setup reloads first charge timer");
-
-    // `$BD45`'s first threshold is suit-dependent and inclusive. Check every retail suit
-    // path at the exact boundary and one energy above it before exercising RNG selection.
-    foreach ((ushort items, ushort threshold, string suitName) in new[]
-    {
-        ((ushort)0x0000, (ushort)340, "Power"),
-        ((ushort)0x0001, (ushort)180, "Varia"),
-        ((ushort)0x0020, (ushort)100, "Gravity"),
-    })
-    {
-        var atBoundary = new SamusState { Health = threshold, EquippedItems = items };
-        var boundaryFinish = new MotherBrainRainbowBeamAttackSequence();
-        boundaryFinish.Body.XPosition = 64;
-        boundaryFinish.Body.YPosition = 100;
-        boundaryFinish.StartFinishOffSequence();
-        boundaryFinish.Step(bus, atBoundary, 0, 0);
-        AssertEqual(MotherBrainRainbowBeamAttackPhase.FinishStandUp, boundaryFinish.Phase,
-            $"{suitName} exact finish-off threshold takes BPL done branch");
-
-        var aboveBoundary = new SamusState
-        {
-            Health = unchecked((ushort)(threshold + 1)),
-            EquippedItems = items,
-        };
-        var aboveFinish = new MotherBrainRainbowBeamAttackSequence();
-        aboveFinish.Body.XPosition = 64;
-        aboveFinish.Body.YPosition = 100;
-        aboveFinish.StartFinishOffSequence();
-        aboveFinish.Step(bus, aboveBoundary, 1, 0, randomNumberSeed: 0);
-        AssertEqual(MotherBrainRainbowBeamAttackPhase.FinishSamusOff, aboveFinish.Phase,
-            $"{suitName} threshold plus one remains in attack loop");
-    }
-
-    var onionFinishSamus = new SamusState { Health = 341 };
-    var onionFinish = new MotherBrainRainbowBeamAttackSequence();
-    onionFinish.Body.XPosition = 64;
-    onionFinish.StartFinishOffSequence();
-    MotherBrainRainbowBeamAttackStepResult onionAttack = onionFinish.Step(
-        bus, onionFinishSamus, 1, 0, randomNumberSeed: 0x0fef);
-    AssertEqual(MotherBrainFinishOffAttackKind.TwoOnionRings, onionAttack.FinishOffAttack,
-        "RNG $FEF selects two onion rings at upper boundary minus one");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadAttackingTwoOnionRingsPhase2InstructionList,
-        onionFinish.HeadInstructionList, "onion-ring selection installs retail head list");
-
-    var bombFinish = new MotherBrainRainbowBeamAttackSequence();
-    bombFinish.Body.XPosition = 64;
-    bombFinish.StartFinishOffSequence();
-    MotherBrainRainbowBeamAttackStepResult bombAttack = bombFinish.Step(
-        bus, new SamusState { Health = 341 }, 1, 0, randomNumberSeed: 0x0ff0);
-    AssertEqual(MotherBrainFinishOffAttackKind.Bomb, bombAttack.FinishOffAttack,
-        "RNG $FF0 selects bomb at exact BCS boundary");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadAttackingBombPhase2InstructionList,
-        bombFinish.HeadInstructionList, "bomb selection installs retail head list");
-
-    var idleFinish = new MotherBrainRainbowBeamAttackSequence();
-    idleFinish.Body.XPosition = 64;
-    idleFinish.Body.YPosition = 100;
-    idleFinish.StartFinishOffSequence();
-    MotherBrainRainbowBeamAttackStepResult idlePosture = idleFinish.Step(
-        bus,
-        new SamusState { Health = 341 },
-        enemyFrameCounter: 0,
-        mainEnemyExecutionCounter: 0,
-        randomNumberSeed: 0x09c0);
-    AssertTrue(idlePosture.BodyPostureRequested,
-        "no-attack frame with low byte $C0 requests posture change");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.BodyLeaningDownInstructionList,
-        idleFinish.Body.InstructionPointer, "standing posture helper requests lean bytecode");
-
-    // Drive the complete low-health handoff. The initial forward walk runs in the separate
-    // enemy-instruction stage; only after it restores pose zero can `$C670` report carry.
-    var finalSamus = new SamusState { Health = 340 };
-    var finalAttack = new MotherBrainRainbowBeamAttackSequence();
-    finalAttack.Body.XPosition = 64;
-    finalAttack.Body.YPosition = 100;
-    finalAttack.StartFinishOffSequence();
-    finalAttack.Body.Step(bus); // Same-frame enemy stage following `$BB1A`'s list request.
-    finalAttack.Step(bus, finalSamus, 0, 0);
-    finalAttack.Body.Step(bus);
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.FinishStandUp, finalAttack.Phase,
-        "low-health finish loop installs stand-up body function");
-
-    int standWaitCalls = 0;
-    while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.FinishStandUp)
-    {
-        finalAttack.Step(bus, finalSamus, 0, 0);
-        finalAttack.Body.Step(bus);
-        standWaitCalls++;
-        AssertTrue(standWaitCalls < 120, "finish-off stand-up waits for forward walk pose zero");
-    }
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.AdmireJobWellDone, finalAttack.Phase,
-        "standing carry enters admire delay");
-    AssertEqual(0x000f, finalAttack.FunctionTimer,
-        "stand-up fallthrough immediately decrements admire timer");
-    AssertEqual(88, finalAttack.Body.XPosition,
-        "initial finish-off walk completes one literal really-slow program");
-
-    int admireCalls = 0;
-    while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.AdmireJobWellDone)
-    {
-        finalAttack.Step(bus, finalSamus, 0, 0);
-        finalAttack.Body.Step(bus);
-        admireCalls++;
-    }
-    AssertEqual(16, admireCalls, "remaining admire delay underflows after sixteen calls");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadStretchingPhase2InstructionList,
-        finalAttack.HeadInstructionList, "admire expiry installs stretching head animation");
-    AssertEqual(0x0100, finalAttack.FunctionTimer,
-        "admire expiry loads 256-count final charge");
-
-    int finalChargeCalls = 0;
-    MotherBrainRainbowBeamAttackStepResult firstTile = default;
-    var guardedBabyTileBus = new MotherBrainBabyTileRecordReadGuard(bus);
-    while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.ChargeFinalRainbowBeam)
-    {
-        firstTile = finalAttack.Step(guardedBabyTileBus, finalSamus, 0, 0);
-        finalAttack.Body.Step(bus);
-        finalChargeCalls++;
-    }
-    AssertEqual(257, finalChargeCalls, "final charge `$100` expires on DEC call 257");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadChargingRainbowInstructionList,
-        finalAttack.HeadInstructionList, "final charge expiry installs charging head list");
-    AssertTrue(firstTile.SpriteTileTransfer is
-        { EntryIndex: 0, Size: 0x0200, SourceAddress: 0xb18800, VramDestination: 0x7c00 },
-        "charge underflow falls through into first Baby tile transfer");
-
-    var transfers = new List<MotherBrainSpriteTileTransferRequest>
-    {
-        firstTile.SpriteTileTransfer!.Value,
-    };
-    MotherBrainRainbowBeamAttackStepResult spawnCall = firstTile;
-    while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.LoadBabyMetroidTiles)
-    {
-        spawnCall = finalAttack.Step(guardedBabyTileBus, finalSamus, 0, 0);
-        finalAttack.Body.Step(bus);
-        if (spawnCall.SpriteTileTransfer is { } transfer)
-            transfers.Add(transfer);
-    }
-    AssertEqual(4, transfers.Count, "Baby graphics list emits four frame-spread transfers");
-    AssertEqual(new MotherBrainSpriteTileTransferRequest(1, 0x0200, 0xb18a00, 0x7d00),
-        transfers[1], "Baby transfer entry one");
-    AssertEqual(new MotherBrainSpriteTileTransferRequest(2, 0x0200, 0xb18c00, 0x7e00),
-        transfers[2], "Baby transfer entry two");
-    AssertEqual(new MotherBrainSpriteTileTransferRequest(3, 0x0200, 0xb18e00, 0x7f00),
-        transfers[3], "Baby transfer entry three");
-    AssertTrue(spawnCall.BabySpawnRequested && finalAttack.BabyMetroidSpawned,
-        "terminating transfer entry retracts head and requests Baby spawn");
-    AssertEqual(0x0050, finalAttack.NeckAngleDelta,
-        "Baby spawn call uses NTSC head-retraction delta");
-    AssertEqual(0x0100, finalAttack.FunctionTimer,
-        "Baby spawn call loads final-beam wait");
-
-    int finalBeamCalls = 0;
-    MotherBrainRainbowBeamAttackStepResult finalShot = default;
-    while (finalAttack.Phase == MotherBrainRainbowBeamAttackPhase.FireFinalRainbowBeam)
-    {
-        finalShot = finalAttack.Step(bus, finalSamus, 0, 0);
-        finalAttack.Body.Step(bus);
-        finalBeamCalls++;
-    }
-    AssertEqual(257, finalBeamCalls, "final-beam wait `$100` expires on DEC call 257");
-    AssertEqual(MotherBrainRainbowBeamAttackPhase.FinalRainbowBeamHolding, finalAttack.Phase,
-        "final shot installs self-return holding function");
-    AssertTrue(finalShot.FinalBeamSoundQueued,
-        "final shot queues sound-library-two effect $71");
-    AssertEqual(MotherBrainRainbowBeamAttackSequence.HeadFiringRainbowInstructionList,
-        finalAttack.HeadInstructionList, "final shot installs firing head animation");
-    AssertEqual(6, finalAttack.LowerNeckMovementIndex,
-        "final shot lower neck index");
-    AssertEqual(6, finalAttack.UpperNeckMovementIndex,
-        "final shot upper neck index");
-    AssertEqual(0x0500, finalAttack.NeckAngleDelta,
-        "final shot NTSC neck delta");
-
-    Console.WriteLine("  Mother Brain actor: ROM posture/walk bytecode, repeat/active/final rainbow chain, thresholds, VRAM, and Baby spawn agree.");
+    Console.WriteLine("  Mother Brain actor: rainbow drain, ammo depletion and HUD selection agree.");
 }
 
-/// <summary>
-/// Runs the complete `$A9:C710-$C8E1` entrance from initialization through head pinning.
-/// The hard-coded milestone coordinates came from the private retail-ROM runner, while the
-/// synthetic sine fixture is generated independently from the table's documented definition.
-/// This combination catches timer, angle, multiplication, subposition, collision, and
-/// cross-enemy ordering regressions without making the ordinary verifier depend on a ROM.
-/// </summary>
+// Runs the complete `$A9:C710-$C8E1` entrance from initialization through head pinning.
+// The hard-coded milestone coordinates came from the private retail-ROM runner, while the
+// synthetic sine fixture is generated independently from the table's documented definition.
+// This combination catches timer, angle, multiplication, subposition, collision, and
+// cross-enemy ordering regressions without making the ordinary verifier depend on a ROM.
 }

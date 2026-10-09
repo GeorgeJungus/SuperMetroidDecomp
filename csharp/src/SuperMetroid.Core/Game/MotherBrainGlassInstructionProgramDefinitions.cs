@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Mother Brain glass-projectile mechanics word at its bank-$86 address.</summary>
-internal readonly record struct MotherBrainGlassInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control for Mother Brain's eight glass-shard loops and finite sparkle program.
 /// Their interleaved spritemap operands resolve through extracted presentation art.
 /// </summary>
-internal static class MotherBrainGlassInstructionProgramDefinitions
+internal abstract class MotherBrainGlassInstructionProgramDefinitions
 {
     /// <summary>First glass-shard angle-group loop at $86:CC93.</summary>
     internal const ushort ShardGroup0 = 0xcc93;
@@ -37,27 +32,11 @@ internal static class MotherBrainGlassInstructionProgramDefinitions
 
     /// <summary>Finite glass-sparkle animation at $86:CDB3.</summary>
     internal const ushort Sparkle = 0xcdb3;
-
-    internal static int MechanicsWordCount => 85;
-    internal static int PresentationWordCount => 68;
+    public static int PresentationWordCount => 68;
     internal static int ShardProgramCount => 8;
 
-    /// <summary>Enumerate ten mechanics words per shard loop, then five sparkle words.</summary>
-    internal static MotherBrainGlassInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        int address;
-        if (index < 80)
-        {
-            int local = index % 10;
-            address = ShardProgram(index / 10) + (local < 8 ? local * 4 : 32 + (local - 8) * 2);
-        }
-        else address = Sparkle + (index - 80) * 4;
-        return new((ushort)address, ReadMechanicsWord((ushort)address));
-    }
-
     /// <summary>Sixty-four shard and four sparkle art operands, each two bytes after its duration.</summary>
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         return (ushort)(index < 64 ? ShardProgram(index / 8) + (index % 8) * 4 + 2 :
@@ -124,18 +103,5 @@ internal static class MotherBrainGlassInstructionProgramDefinitions
         if (sparkleOffset == 16) return EnemyProjectileCodePointers.Instruction_EnemyProjectile_Delete;
         throw new InvalidDataException(
             $"Mother Brain glass-projectile mechanics pointer $86:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != EnemyProjectileCodePointers.BankBase) return false;
-        int offset = (ushort)address - ShardGroup0;
-        if (offset >= 0 && offset < 8 * 36)
-        {
-            int local = offset % 36;
-            return local >= 32 || local % 4 < 2;
-        }
-        int sparkleOffset = (ushort)address - Sparkle;
-        return sparkleOffset >= 0 && sparkleOffset < 18 && sparkleOffset % 4 < 2;
     }
 }

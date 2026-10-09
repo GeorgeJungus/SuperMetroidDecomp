@@ -13,8 +13,8 @@ internal static class RetailElevatorDepartureTests
 {
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var runtime = new SuperMetroidRuntime(bus);
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var runtime = RepositoryInstallation.CreateRuntime(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug); runtime.RunNmi(0, true);
         runtime.InitializeStartingCeresRoom(); runtime.InitializeCeresStartSamus();
         runtime.InitializePostCeresZebesRoom();
@@ -54,7 +54,7 @@ internal static class RetailElevatorDepartureTests
         while (transition.IsActive && doorFrames++ < 512)
         {
             if (transition.Phase == DoorTransitionPhase.WaitForDoorOpeningScroll) scrolling++;
-            transition.Step(runtime, audio, 0); Compare(transition.Phase.ToString());
+            transition.Step(runtime, audio, 0, SuperMetroid.Core.Runtime.LagFreeDoorLoaderProgress.Instance); Compare(transition.Phase.ToString());
         }
         if (transition.IsActive || scrolling < 12 || runtime.ActiveRoom?.Pointer != RoomHeaderPointers.MorphBallRoom)
             throw new InvalidOperationException("Downward elevator did not complete the authored transition.");

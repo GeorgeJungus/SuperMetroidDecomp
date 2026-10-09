@@ -3,10 +3,6 @@ namespace SuperMetroid.Core.Game;
 /// <summary>Native bank-$90 beam callback tables and their translated entry points.</summary>
 public static class SamusBeamPreInstructionCodes
 {
-    /// <summary>$90:B96E, FireUnchargedBeam's low-nibble-indexed callback words.</summary>
-    public const int UnchargedTable = 0x90b96e;
-    /// <summary>$90:BA3E, FireChargedBeam's low-nibble-indexed callback words.</summary>
-    public const int ChargedTable = 0x90ba3e;
     /// <summary>$90:AEF3, ProjPreInstr_Beam_NoWaveBeam: ordinary terrain-stopping beam motion.</summary>
     public const ushort NoWave = 0xaef3;
     /// <summary>$90:B0E4, ProjPreInstr_BeamOrIceWave: Wave movement with a three-frame trail reload.</summary>
@@ -33,8 +29,8 @@ public static class SamusBeamPreInstructionCodes
     /// </summary>
     public const ushort ChainsawWindowStoreThenPowerBomb = 0xb0ac;
     /// <summary>
-    /// Charged combination thirteen overruns <see cref="ChargedTable"/> at $90:BA58 and
-    /// reads callback <c>$0A0A</c>. JSR therefore enters the bank-$90 low-WRAM mirror at
+    /// Charged combination thirteen overruns the callback table at <c>$90:BA3E..BA55</c> and
+    /// reads callback <c>$0A0A</c> at <c>$90:BA58</c>. JSR therefore enters the bank-$90 low-WRAM mirror at
     /// $7E:0A0A, whose word is Samus's cached previous Super-Missile count. Native
     /// execution is data-dependent and may crash; it is not a stable bank-$90 routine.
     /// </summary>
@@ -54,7 +50,7 @@ public static class SamusBeamPreInstructionCodes
 
     /// <summary>
     /// $90:A4AA, the callback obtained when charged all-beams combination fifteen reads
-    /// beyond <see cref="ChargedTable"/>. The safe left-facing Murder Beam has a zero
+    /// beyond the charged callback table at <c>$90:BA3E..BA55</c>. The safe left-facing Murder Beam has a zero
     /// instruction pointer, so bank $90 never dispatches this callback; unsafe directions
     /// retain nonzero lists and enter unrelated native code.
     /// </summary>

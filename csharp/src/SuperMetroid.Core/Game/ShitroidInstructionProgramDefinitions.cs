@@ -1,15 +1,11 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct ShitroidInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for the Tourian Shitroid's finish-draining,
 /// normal, latched, and remorse programs. Their thirty spritemap selections resolve
 /// compiled identities to installed artwork.
 /// </summary>
-internal static class ShitroidInstructionProgramDefinitions
+internal abstract class ShitroidInstructionProgramDefinitions
 {
     /// <summary><c>InstList_BabyMetroid_FinishDraining</c> at $A9:F906.</summary>
     internal const ushort FinishDraining = 0xf906;
@@ -29,33 +25,30 @@ internal static class ShitroidInstructionProgramDefinitions
     /// <summary>The final unconditional remorse-loop callback word at $A9:F98E.</summary>
     internal const ushort RemorseLoopOpcode = 0xf98e;
 
-    /// <summary>The first callback implementation after the programs, at $A9:F990.</summary>
-    internal const ushort FirstAdjacentCallbackCode = 0xf990;
-
     /// <summary>$A9:F906 holds pose2 for128 ticks before returning through pose1 to the normal loop.
-    /// This independently supplied dwell remains unresolved for #1165; its name is not a retention justification.</summary>
-    private const ushort UnresolvedFinishDrainHold = 128;
-    /// <summary>$A9:F924/F928/F92C/F930 latched pose0/1/2/1 durations remain required inputs.
-    /// The native uses the same poses as the normal loop; no geometry or callback rule yet derives this cadence.</summary>
-    private static readonly ushort[] UnresolvedLatchedDurations = [8, 8, 5, 2];
-    /// <summary>$A9:F90A-F91A: normal pose cadence, including the finish-drain return pose. This independent hold remains required under #1165.</summary>
+    /// Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
+    private const ushort FinishDrainHold = 128;
+    /// <summary>$A9:F924/F928/F92C/F930 latched pose0/1/2/1 durations
+    /// The native uses the same poses as the normal loop with its own pulse cadence. Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
+    private static readonly ushort[] LatchedDurations = [8, 8, 5, 2];
+    /// <summary>$A9:F90A-F91A: normal pose cadence, including the finish-drain return pose. Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
     private const ushort NormalFrameDuration = 16;
-    /// <summary>$A9:F93A-F956: two normal-shaped pulses at the remorse idle cadence before its RNG branch. This independent hold remains required under #1165.</summary>
+    /// <summary>$A9:F93A-F956: two normal-shaped pulses at the remorse idle cadence before its RNG branch. Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
     private const ushort RemorseFrameDuration = 10;
     /// <summary>$A9:F95E: pose0 starts the speed-up/slow-down pulse after the remorse SFX callback.</summary>
     private const ushort RemorseSoundPulse = RemorseRandomBranchOpcode + 4;
 
-    internal static int MechanicsWordCount => 35;
-    internal static int PresentationWordCount => 30;
-    internal static ShitroidInstructionMechanicsWord MechanicsWord(int index)
+    public static int MechanicsWordCount => 35;
+    public static int PresentationWordCount => 30;
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        if (index < 2) return new((ushort)(FinishDraining + index * 4), index == 0 ? UnresolvedFinishDrainHold : NormalFrameDuration);
+        if (index < 2) return new((ushort)(FinishDraining + index * 4), index == 0 ? FinishDrainHold : NormalFrameDuration);
         index -= 2;
         if (index < 5) return index < 4 ? new((ushort)(Normal + index * 4), NormalFrameDuration)
             : new((ushort)(Normal + 16), EnemyInstructionCodePointers.Instruction_BabyMetroid_GotoNormal);
         index -= 5;
-        if (index < 5) return index < 4 ? new((ushort)(LatchedOn + index * 4), UnresolvedLatchedDurations[index])
+        if (index < 5) return index < 4 ? new((ushort)(LatchedOn + index * 4), LatchedDurations[index])
             : new((ushort)(LatchedOn + 16), EnemyInstructionCodePointers.Instruction_GotoLatchedOn);
         index -= 5;
         if (index < 8) return new((ushort)(Remorse + index * 4), RemorseFrameDuration);
@@ -70,7 +63,7 @@ internal static class ShitroidInstructionProgramDefinitions
     /// turning at the next pose0 after one four-pose contraction cycle.</summary>
     private static ushort RemorsePulseDuration(int frame) => (ushort)(2 + Math.Abs(frame - 4));
 
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         if (index < 2) return (ushort)(FinishDraining + index * 4 + 2);
@@ -91,23 +84,5 @@ internal static class ShitroidInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Shitroid instruction mechanics pointer $A9:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa90000)
-            return false;
-
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress ||
-                bankAddress == unchecked((ushort)(wordAddress + 1)))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 }

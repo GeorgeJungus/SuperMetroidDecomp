@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private static void VerifyGroundedBombSpread()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var level = new RoomLevelData(128, 128, new ushort[16384], new byte[16384], new ushort[16384], new byte[8]);
         foreach (int hold in new[] { 0, 1, 63, 64, 127, 128, 191, 192 })
         foreach (bool keepDown in hold == 192 ? new[] { false, true } : new[] { false })
@@ -23,13 +23,13 @@ internal static partial class Program
             ushort shootDown = (ushort)(SnesButton.X | SnesButton.Down);
             for (int tick = 0; tick < hold; tick++)
             {
-                var charging = bombs.StepFrame(bus, level, samus, shootDown, 0);
-                AssertTrue(!charging.BombSpreadStarted && bombs.BombCounter == 0, "Down+Shoot postpones grounded spread");
+                bombs.StepFrame(bus, level, samus, shootDown, 0);
+                AssertTrue(bombs.Slots.All(slot => !slot.IsActive) && bombs.BombCounter == 0, "Down+Shoot postpones grounded spread");
                 AssertEqual(SamusBombSpreadRomData.RequiredChargeFrames, samus.ProjectileFlareCounter, "retained spread charge is not consumed while holding Down");
                 AssertEqual((ushort)(tick + 1), samus.BombSpreadChargeTimeoutCounter, "grounded spread hold counter advances once per tick");
             }
             var released = bombs.StepFrame(bus, level, samus, keepDown ? shootDown : (ushort)SnesButton.X, 0);
-            AssertTrue(released.BombSpreadStarted && released.BeamChargeConsumed, "release or timeout creates spread and consumes charge");
+            AssertTrue(bombs.Slots.All(slot => slot.IsActive && slot.IsBombSpread) && released.BeamChargeConsumed, "release or timeout creates spread and consumes charge");
             AssertEqual((ushort)5, bombs.BombCounter, "spread fills all five bomb slots");
             AssertEqual((ushort)0, samus.ProjectileFlareCounter, "spawn clears actual flare counter");
             AssertEqual((ushort)0, samus.BombSpreadChargeTimeoutCounter, "spawn clears hold counter");

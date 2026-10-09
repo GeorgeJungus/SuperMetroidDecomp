@@ -24,7 +24,7 @@ internal static partial class Program
         var target = SuperMetroidAddressSpace.CreateWithoutCartridge();
         target.SaveRam.Fill(0xa5);
         GameSaveJsonCodec.Apply(GameSaveJsonCodec.Deserialize(json), target, RetailPresentationFixture());
-        AssertTrue(target.SaveRam.SequenceEqual(bus.SaveRam), "named schema rebuilds canonical SRAM and clears stale target bytes");
+        AssertSameBytes(target.SaveRam, bus.SaveRam, "named schema rebuilds canonical SRAM and clears stale target bytes");
         var loaded = new SuperMetroidSaveRam(target, RetailPresentationFixture()).ReadSlot(0)!;
         var restoredSamus = new SamusState();
         var restoredSystem = new Bank80SystemState();
@@ -36,7 +36,7 @@ internal static partial class Program
         var mirror = new Bank80SystemState(); mirror.LoadPersistentMirror(target);
         AssertEqual(65535, mirror.LoadedItemCount, "native mirror retains translated item count");
 
-        VerifyNamedSaveRuntime(bus, ram);
+        Suite(nameof(VerifyNamedSaveRuntime), () => VerifyNamedSaveRuntime(bus, ram));
 
         // Build a genuine old envelope independently: old named fields override its raw mirror.
         JsonObject legacy = JsonNode.Parse(json)!.AsObject();
@@ -100,7 +100,7 @@ internal static partial class Program
         AssertEqual(4, frontend.AvailableDemoSetCount(), "completed save exposes fourth demo set");
         AssertEqual(2, ram.ReadSelectedSlot(), "twelve-byte completion signature preserves selected slot");
         ram.SetGameCompleted(false);
-        var native = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var native = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var text = SuperMetroid.Core.Assets.EndingTextPresentation.Load(new MemoryStream(
             SuperMetroid.AssetExtraction.EndingTextExtractor.Extract(native), writable: false));
         var ending = new EndingCreditsState(bus, new SuperMetroid.Core.Audio.CartridgeAudioState(), 0, 0, endingText: text);

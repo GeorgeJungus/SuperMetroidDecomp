@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private static void VerifyProjectileCooldowns()
     {
-        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var bus = new ProjectileCooldownReadGuard(retail);
         for (int address = 0x90c254; address < 0x90c28f; address++)
             AssertEqual(retail.ReadByte(address), SamusProjectileCooldownDefinitions.ReadByte(address),
@@ -37,6 +37,23 @@ internal static partial class Program
             AssertEqual((ushort)retail.ReadByte(address), shared.CooldownTimer,
                 "Native charged/fresh/held selection installs exact shared delay");
         }
+        // Original source 2778 releases an uncharged shot via the pose handoff,
+        // with Charge equipped and neither current nor previous Shoot edge set.
+        foreach (bool chargeEquipped in new[] { true, false })
+        {
+            var projectiles = CreateProjectileFixture();
+            var shared = CreateBombFixture();
+            var samus = new SamusState { Pose = SamusPoseIds.NormalJumpGunExtendedLeftPose,
+                XPosition = 211, YPosition = 288, EquippedBeams = (ushort)(chargeEquipped ? 0x1009 : 9) };
+            typeof(SamusState).GetProperty(nameof(SamusState.PoseTransitionShotDirection))!
+                .SetValue(samus, (ushort)0x8007);
+            SamusProjectileSlotObservation slotsBefore = projectiles.ObserveSlots();
+            projectiles.StepFrame(bus, room, samus, (ushort)SnesButton.X,
+                0, 0, 0, shared, controllerPreviousNewInput: chargeEquipped ? (ushort)0 : (ushort)SnesButton.X);
+            AssertEqual((int?)0, slotsBefore.FiredSlot(projectiles),
+                "native handoff/previous-edge shot is produced");
+            AssertEqual((ushort)15, shared.CooldownTimer, "Charge equipment or previous Shoot edge selects ordinary cooldown");
+        }
         foreach (ushort beam in new ushort[] { 0, 10 })
         {
             var projectiles = CreateProjectileFixture();
@@ -48,9 +65,9 @@ internal static partial class Program
                 // Actual shared cooldown owner advances before humanoid fire dispatch.
                 shared.StepFrame(bus, room, samus, (ushort)SnesButton.X,
                     frame == 0 ? (ushort)SnesButton.X : (ushort)0);
-                var result = projectiles.StepFrame(bus, room, samus, (ushort)SnesButton.X,
+                projectiles.StepFrame(bus, room, samus, (ushort)SnesButton.X,
                     frame == 0 ? (ushort)SnesButton.X : (ushort)0, 0, 0, shared);
-                if (result.FiredSlot is not null) frames.Add(frame);
+                if (projectiles.LastFiredProjectileSnapshot is not null) frames.Add(frame);
             }
             int firstDelay = beam == 10 ? 12 : 15;
             AssertTrue(frames.SequenceEqual(new[] { 0, firstDelay, firstDelay + 25, firstDelay + 50 }),

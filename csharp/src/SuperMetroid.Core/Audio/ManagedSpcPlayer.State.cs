@@ -112,6 +112,10 @@ public sealed partial class ManagedSpcPlayer
     private readonly byte[] ram = new byte[SpcDriverData.ApuRamSize];
     private readonly byte[] portsToSnes = new byte[AudioRomData.Apu.PortCount];
     private readonly byte[] inputPorts = new byte[AudioRomData.Apu.PortCount];
+    // SPC $01-$03: each SFX port's value latched by the previous service's $1621 read.
+    private readonly byte[] soundCommandReads = new byte[AudioRomData.Queues.SoundLibraryCount];
+    // SPC $09-$0B: the value acted on at the previous service, for change detection.
+    private readonly byte[] previousSoundCommandReads = new byte[AudioRomData.Queues.SoundLibraryCount];
     private readonly ManagedSpcMusicChannel[] channels = Enumerable
         .Range(0, SpcDriverData.ChannelCount)
         .Select(index => new ManagedSpcMusicChannel { Index = unchecked((byte)index) })
@@ -169,6 +173,8 @@ public sealed partial class ManagedSpcPlayer
     private byte echoVolumeFadeTargetRight;
     private byte lastWrittenEchoDelay;
 
+    /// <summary>Creates an independent SPC sequencer and DSP over owned 64-KiB APU RAM, applying native driver reset state without loading an audio bank or opening a host audio device.</summary>
+    /// <remarks>Uploads and instrument, music, sound-effect, and decoded sample definitions are installed separately by the audio renderer before playback.</remarks>
     public ManagedSpcPlayer()
     {
         dsp = new ManagedSnesDsp(ram);
@@ -307,17 +313,6 @@ public sealed partial class ManagedSpcPlayer
         return portsToSnes[port];
     }
 
-    /// <summary>Exposes the mirrored DSP register file to deterministic verification.</summary>
-    internal byte ReadDspRegisterForVerification(byte address) => dsp.ReadRegister(address);
-
-    /// <summary>Exposes one APU byte only to deterministic friend-assembly verification.</summary>
-    internal byte ReadApuByteForVerification(int address)
-    {
-        if ((uint)address >= ram.Length)
-            throw new ArgumentOutOfRangeException(nameof(address), address, "APU address must be 0..65535.");
-        return ram[address];
-    }
-
     /// <summary>
     /// Applies a complete cartridge upload stream to APU RAM. Each record contains a little-
     /// endian length and destination followed by payload; a zero length terminates the stream.
@@ -350,7 +345,12 @@ public sealed partial class ManagedSpcPlayer
         }
 
         portsToSnes[AudioRomData.Apu.MusicPort] = 0;
-        Array.Fill(inputPorts, SpcDriverData.NoPortCommand);
+        inputPorts[AudioRomData.Apu.MusicPort] = SpcDriverData.NoPortCommand;
+        // $1E8B leaves $BB on output port 1 and finishes with $F1 = $31, which resets the
+        // CPU-to-APU input latches. The driver's $01-$0B words are untouched.
+        portsToSnes[AudioRomData.Apu.LibraryOnePort] = SpcDriverData.UploadReadyLibraryOnePort;
+        for (int port = AudioRomData.Apu.FirstSoundPort; port < AudioRomData.Apu.PortCount; port++)
+            inputPorts[port] = 0;
         musicTopLevelPointer = ReadWord(SpcDriverData.Ram.DefaultMusicPointer);
         counter = SpcDriverData.Music.TrackStartupTicks;
         keyOff |= unchecked((byte)~channelOnMask);

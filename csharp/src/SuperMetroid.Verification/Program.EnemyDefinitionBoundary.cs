@@ -11,13 +11,13 @@ internal static partial class Program
     /// <summary>Verifies only the already statically identified enemy-reader conversions; no gameplay read discovery.</summary>
     private static void VerifyEnemyDefinitionBoundary(string sourceRom)
     {
-        var source = CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
-        VerifyEnemyMappedSourceRouting();
-        VerifyCompleteTorizoDefinitions(source);
-        VerifyCorpseMetadataDefinitions(source);
-        VerifyCrocomirePowerBombReactionDefinitions(source);
-        VerifyEnemyAuxiliaryColors(source);
-        using var temporary = new MapCatalogTestDirectory();
+        var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
+        Suite(nameof(VerifyEnemyMappedSourceRouting), () => VerifyEnemyMappedSourceRouting());
+        Suite(nameof(VerifyCompleteTorizoDefinitions), () => VerifyCompleteTorizoDefinitions(source));
+        Suite(nameof(VerifyCorpseMetadataDefinitions), () => VerifyCorpseMetadataDefinitions(source));
+        Suite(nameof(VerifyCrocomirePowerBombReactionDefinitions), () => VerifyCrocomirePowerBombReactionDefinitions(source));
+        Suite(nameof(VerifyEnemyAuxiliaryColors), () => VerifyEnemyAuxiliaryColors(source));
+        using var temporary = new TestTempDirectory("map-catalog");
         EnemyTileArtworkCatalog artwork = GameAssetInstaller.Install(sourceRom, temporary.Root).LoadEnemyTiles();
         AssertTrue(artwork.AuxiliaryColors is not null, "complete installation supplies auxiliary palettes");
         var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
@@ -47,22 +47,22 @@ internal static partial class Program
             drawCases++;
         }
         AssertThrows<InvalidDataException>(() => DrawExtendedForBank(null, memory,
-                TorizoInstructionProgramDefinitions.Bank, BombTorizoDormantFrameDefinitions.Frame, 128, 96),
+                TorizoInstructionProgramDefinitions.Bank, 0x87d0, 128, 96),
             "missing enemy artwork cannot recover an address decoder");
         Console.WriteLine($"Enemy definitions: all 1,761 Torizo mechanics words, 564 selectors, 106 physical frames, corpse metadata, 50 Crocomire reactions, 393 editable palette colors and {drawCases} composed OAM cases pass.");
     }
 
     private static void VerifyCompleteTorizoDefinitions(ISnesAddressSpace source)
     {
-        AssertEqual(1761, TorizoInstructionProgramDefinitions.MechanicsWordCount, "complete Torizo mechanics count");
+        AssertEqual(1761, TorizoInstructionProgramDefinitionsTooling.MechanicsWordCount, "complete Torizo mechanics count");
         AssertEqual(564, TorizoInstructionProgramDefinitions.PresentationWordCount, "complete Torizo visual operand count");
         var enemies = new RoomEnemySystem();
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         MethodInfo read = typeof(RoomEnemySystem).GetMethod("ReadEnemyInstructionMechanicsWord", flags)!;
         ushort previous = 0;
-        for (int index = 0; index < TorizoInstructionProgramDefinitions.MechanicsWordCount; index++)
+        for (int index = 0; index < TorizoInstructionProgramDefinitionsTooling.MechanicsWordCount; index++)
         {
-            TorizoMechanicsWord word = TorizoInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord word = TorizoInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertTrue(word.Address > previous, "Torizo mechanics are ordered and unique");
             previous = word.Address;
             AssertEqual(NativeWord(source, 0xaa0000 | word.Address), word.Value, $"Torizo word {word.Address:X4}");
@@ -86,7 +86,7 @@ internal static partial class Program
         AssertEqual(106, TorizoCollisionDefinitions.FrameCount, "complete Torizo physical frame count");
         foreach (ushort frame in TorizoCollisionDefinitions.FramePointers)
         {
-            ReadOnlySpan<GoldenTorizoCollisionComponent> components = TorizoCollisionDefinitions.ComponentsAt(frame);
+            TorizoCollisionComponents components = TorizoCollisionDefinitions.ComponentsAt(frame);
             AssertEqual(NativeWord(source, 0xaa0000 | frame), components.Length, "Torizo component count");
             for (int i = 0; i < components.Length; i++)
             {

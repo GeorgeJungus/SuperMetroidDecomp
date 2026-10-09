@@ -16,7 +16,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         SamusVisorColorCatalog catalog = SamusVisorColorCatalog.Load(
             new MemoryStream(SamusVisorColorExtractor.Extract(rom)));
         for (int index = 0; index < SamusVisorColorFormat.ColorCount; index++)
@@ -26,8 +26,8 @@ internal static partial class Program
             AssertEqual(native, catalog.Resolve(index), $"native visor color {index}");
         }
 
-        VerifyInstalledRoomVisorCycle(rom, catalog);
-        VerifyInstalledXrayVisorCycle(rom, catalog);
+        Suite(nameof(VerifyInstalledRoomVisorCycle), () => VerifyInstalledRoomVisorCycle(rom, catalog));
+        Suite(nameof(VerifyInstalledXrayVisorCycle), () => VerifyInstalledXrayVisorCycle(rom, catalog));
         AssertTrue(!catalog.TryResolveByteOffset(1, out _), "odd visor offsets are outside the installed color domain");
         AssertTrue(!catalog.TryResolveByteOffset(12, out _), "adjacent visor bytes are outside the installed color domain");
         AssertThrows<InvalidDataException>(() => SamusVisorColorCatalog.Load(
@@ -66,14 +66,19 @@ internal static partial class Program
         var guarded = new ForbiddenVisorColorBus(rom);
         for (int frame = 0; frame < 32; frame++)
         {
-            SamusVisorPaletteStepResult expected = native.Update(rom, nativeCgram, 0,
+            byte sourceOffset = native.PaletteByteOffset;
+            native.Update(rom, nativeCgram, 0,
                 LayerBlendingConfiguration.VisorBackdrop28);
-            SamusVisorPaletteStepResult actual = installed.Update(guarded, installedCgram, 0,
+            installed.Update(guarded, installedCgram, 0,
                 LayerBlendingConfiguration.VisorBackdrop28);
-            if (expected.SourceByteOffset is byte sourceOffset)
+            // `$91:D864` reloads the expired countdown to the frame delay only on the call
+            // that writes a color; countdown calls leave it below that delay.
+            bool expectedWrite = native.Timer == SamusPaletteRomData.Visor.FrameDelay;
+            bool actualWrite = installed.Timer == SamusPaletteRomData.Visor.FrameDelay;
+            if (expectedWrite)
                 AssertEqual(ReadVisorFixtureColor(rom, sourceOffset), installedCgram.Colors[196],
                     $"room visor frame {frame} matches native color word");
-            AssertEqual(expected.Action, actual.Action, $"room visor frame {frame} action");
+            AssertEqual(expectedWrite, actualWrite, $"room visor frame {frame} action");
             AssertEqual(native.PackedTimerIndex, installed.PackedTimerIndex,
                 $"room visor frame {frame} timer and index");
             AssertEqual(nativeCgram.Colors[196], installedCgram.Colors[196],

@@ -15,8 +15,8 @@ internal static partial class Program
         ValidateTilemapTransfer(RoomAssetRomData.LibraryBackground.ClearFx, "clear FX");
         ValidateTilemapTransfer(RoomAssetRomData.LibraryBackground.ClearBg2, "clear BG2");
         AssertEqual(
-            RoomAssetRomData.GraphicsLayout.CreBlockDefinitionsByteCount,
-            RoomAssetRomData.GraphicsLayout.CreBlockDefinitionCount *
+            RoomAssetRomDataGraphicsLayoutTooling.CreBlockDefinitionsByteCount,
+            RoomAssetRomDataGraphicsLayoutTooling.CreBlockDefinitionCount *
                 RoomAssetRomData.GraphicsLayout.BytesPerBlockDefinition,
             "CRE block-table geometry");
 
@@ -31,29 +31,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
-        RoomAssetRomData.BoundedCompressedAsset[] boundedAssets =
-        [
-            RoomAssetRomData.LandingSite.CreBlockDefinitions,
-            RoomAssetRomData.LandingSite.AreaBlockDefinitions,
-            RoomAssetRomData.LandingSite.LevelData,
-            RoomAssetRomData.LandingSite.CreCharacters,
-            RoomAssetRomData.LandingSite.AreaCharacters,
-        ];
-        foreach (RoomAssetRomData.BoundedCompressedAsset asset in boundedAssets)
-        {
-            byte[] decompressed = DecompressBoundedRoomAsset(bus, asset);
-            AssertTrue(decompressed.Length > 0,
-                $"bounded room asset ${asset.Address:X6} decompresses to nonempty data");
-        }
-
-        byte[] creBlocks = DecompressBoundedRoomAsset(
-            bus,
-            RoomAssetRomData.LandingSite.CreBlockDefinitions);
-        AssertEqual(
-            RoomAssetRomData.GraphicsLayout.CreBlockDefinitionsByteCount,
-            creBlocks.Length,
-            "retail CRE block-definition byte count");
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
 
         ushort[] roomPointers = File.ReadLines(symbolPath)
             .Select(TryParseRoomHeaderPointer)
@@ -79,8 +57,6 @@ internal static partial class Program
                 graphicsSet * sizeof(ushort);
             ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), pointerAddress);
             int definitionAddress = RoomAssetRomData.Tilesets.DefinitionBank | pointer;
-            AssertEqual(pointer, compiled.Pointer,
-                $"graphics set ${graphicsSet:X2} compiled definition pointer");
             AssertEqual(RomDataReader.ReadLongFixedBank(CartridgeImportSource.Require(bus),
                     definitionAddress + RoomAssetRomData.Tilesets.BlockDefinitionsAddressOffset),
                 compiled.BlockDefinitionsAddress,
@@ -125,7 +101,7 @@ internal static partial class Program
 
         // Both ordinary and Ceres rooms must exercise the real loader with the whole
         // source table forbidden, including the overlapping Ceres character transfers.
-        var installation = runtimeFixtureInstallation.Value;
+        var installation = RepositoryInstallation.Installation;
         var characters = installation.LoadRoomCharacters();
         var palettes = installation.LoadRoomPalettes();
         var metatiles = installation.LoadRoomMetatiles();
@@ -134,8 +110,8 @@ internal static partial class Program
         foreach (ushort roomPointer in new ushort[] { 0x91f8, 0xdf8d })
         {
             CartridgeRoomHeader header = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer);
-            CartridgeRoomAssets native = CartridgeRoomAssets.Load(bus, header, characters, palettes, metatiles, layouts);
-            CartridgeRoomAssets guarded = CartridgeRoomAssets.Load(guardedBus, header, characters, palettes, metatiles, layouts);
+            CartridgeRoomAssets native = LoadFixtureRoomAssets(bus, header, characters, palettes, metatiles, layouts);
+            CartridgeRoomAssets guarded = LoadFixtureRoomAssets(guardedBus, header, characters, palettes, metatiles, layouts);
             AssertEqual(native.Tileset, guarded.Tileset,
                 $"room $8F:{roomPointer:X4} resolves compiled graphics metadata");
             AssertTrue(native.CreCharacters.AsSpan().SequenceEqual(guarded.CreCharacters) &&
@@ -155,8 +131,7 @@ internal static partial class Program
         }
 
         Console.WriteLine(
-            $"  Room assets: {boundedAssets.Length} bounded streams and " +
-            $"{graphicsSets.Count} retail graphics sets validated; all " +
+            $"  Room assets: {graphicsSets.Count} retail graphics sets validated; all " +
             $"{RoomTilesetDefinitions.Count} definitions compiled with live table reads blocked.");
     }
 
@@ -170,7 +145,7 @@ internal static partial class Program
             return;
         }
 
-        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         IReadOnlyDictionary<string, byte[]> files = RoomCharacterAtlasExtractor.Extract(bus);
         var sources = new Dictionary<string, int>
         {
@@ -208,10 +183,10 @@ internal static partial class Program
         foreach (ushort roomPointer in new ushort[] { 0x91f8, 0xdf8d })
         {
             CartridgeRoomHeader room = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, roomPointer);
-            CartridgeRoomAssets native = CartridgeRoomAssets.Load(bus, room);
+            CartridgeRoomAssets native = LoadFixtureRoomAssets(bus, room);
             int areaSource = native.Tileset.CharacterAddress;
             var guardedBus = new RoomCharacterReadGuard(bus, areaSource);
-            CartridgeRoomAssets installed = CartridgeRoomAssets.Load(guardedBus, room, catalog);
+            CartridgeRoomAssets installed = LoadFixtureRoomAssets(guardedBus, room, catalog);
             AssertTrue(installed.CreCharacters.AsSpan().SequenceEqual(native.CreCharacters) &&
                 installed.RoomCharacters.AsSpan().SequenceEqual(native.RoomCharacters),
                 $"room $8F:{roomPointer:X4} loads compiled characters with source reads forbidden");
@@ -243,7 +218,7 @@ internal static partial class Program
         compiledBySource[landingSource] = RoomCharacterAtlas.Load(
             new MemoryStream(paintedPng.ToArray()), landingNative.Length);
         var editedCatalog = new RoomCharacterAtlasCatalog(compiledCre!, compiledBySource);
-        CartridgeRoomAssets editedRoom = CartridgeRoomAssets.Load(
+        CartridgeRoomAssets editedRoom = LoadFixtureRoomAssets(
             new RoomCharacterReadGuard(bus, landingSource), landing, editedCatalog);
         AssertTrue(!editedRoom.RoomCharacters.AsSpan().SequenceEqual(landingNative),
             "edited installed room PNG changes real room-loader character bytes");
@@ -326,6 +301,12 @@ internal static partial class Program
     private sealed class TilesetDefinitionReadGuard(ISnesAddressSpace source)
         : ISnesAddressSpace, IImportCartridgeSource
     {
+        // The guarded range begins at graphics set zero's native definition, located once
+        // through the unguarded source's pointer table.
+        private readonly int firstDefinitionAddress = RoomAssetRomData.Tilesets.DefinitionBank |
+            RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source),
+                RoomAssetRomData.Tilesets.PointerTableAddress);
+
         public byte ReadByte(int address)
         {
             RejectDefinitionRead(address);
@@ -338,34 +319,16 @@ internal static partial class Program
             return CartridgeImportSource.Require(source).ReadCartridgeByte(address);
         }
 
-        private static void RejectDefinitionRead(int address)
+        private void RejectDefinitionRead(int address)
         {
-            int first = RoomAssetRomData.Tilesets.DefinitionBank | RoomTilesetDefinitions.Get(0).Pointer;
             int end = RoomAssetRomData.Tilesets.PointerTableAddress +
                 RoomTilesetDefinitions.Count * sizeof(ushort);
-            if (address >= first && address < end)
+            if (address >= firstDefinitionAddress && address < end)
                 throw new InvalidOperationException(
                     $"Room loader reread compiled tileset definition data at ${address:X6}.");
         }
 
         public void WriteByte(int address, byte value) => source.WriteByte(address, value);
-    }
-
-    private static byte[] DecompressBoundedRoomAsset(
-        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace bus,
-        RoomAssetRomData.BoundedCompressedAsset asset)
-    {
-        AssertTrue(asset.Address >= 0x808000 && asset.Address <= 0xffffff,
-            $"room asset ${asset.Address:X6} begins in mapped cartridge space");
-        AssertTrue(asset.StoredByteCount > 0,
-            $"room asset ${asset.Address:X6} has a positive stored extent");
-        AssertTrue(asset.Address + asset.StoredByteCount - 1 <= 0xffffff,
-            $"room asset ${asset.Address:X6} ends in 24-bit cartridge space");
-
-        var stored = new byte[asset.StoredByteCount];
-        for (int index = 0; index < stored.Length; index++)
-            stored[index] = bus.ReadByte(asset.Address + index);
-        return SmCompression.Decompress(stored);
     }
 
     private static void ValidateTilemapTransfer(

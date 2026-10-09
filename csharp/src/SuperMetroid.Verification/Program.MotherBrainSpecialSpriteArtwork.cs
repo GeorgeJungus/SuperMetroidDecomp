@@ -23,12 +23,14 @@ internal static partial class Program
 
         transfer.Invoke(enemies, [new MotherBrainSpriteTileTransferRequest(0, 1,
             MotherBrainCorpseRottingState.GraphicsBufferAddress, 0x7000)]);
-        transfer.Invoke(enemies, [new MotherBrainSpriteTileTransferRequest(0, 1,
-            0xa0c000, 0x7001)]);
         AssertEqual((byte)0x5a, vram.ReadByte(0x7000 * 2),
             "Mother Brain corpse tile transfer reads mutable WRAM");
-        AssertEqual((byte)0x6b, vram.ReadByte(0x7001 * 2),
-            "Mother Brain cartridge fallback reads the cartridge source");
+        // #549 removed the cartridge fallback: an unbound cartridge source is refused.
+        var refused = AssertThrows<TargetInvocationException>(() => transfer.Invoke(enemies,
+            [new MotherBrainSpriteTileTransferRequest(0, 1, 0xa0c000, 0x7001)]),
+            "Mother Brain refuses a cartridge-source transfer with no installed artwork binding");
+        AssertTrue(refused.InnerException is InvalidDataException,
+            "Mother Brain cartridge-source refusal names the missing installed artwork");
     }
 
     private sealed class MotherBrainTypedTransferReadGuard(TestAddressSpace source) :
@@ -48,7 +50,7 @@ internal static partial class Program
         MotherBrainSpecialSpriteArtworkCatalog installed =
             stock.MotherBrainSpecialSprites ?? throw new InvalidDataException(
                 "Extracted Mother Brain special sprite PNGs were not bound.");
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         foreach (MotherBrainSpecialSpriteSheetDefinition sheet in
                  MotherBrainSpecialSpriteArtworkDefinitions.All)
         {
@@ -58,9 +60,9 @@ internal static partial class Program
                 $"installed {sheet.FileName} preserves native characters");
             SnesVram installedVram = TransferMotherBrainSpecialPages(stock,
                 new MotherBrainSpecialArtworkReadGuard(
-                    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc"), sheet), sheet);
+                    SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"), sheet), sheet);
             SnesVram cartridgeVram = ReferenceMotherBrainSpecialPages(
-                SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc"), sheet);
+                SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"), sheet);
             for (int page = 0; page < sheet.PageCount; page++)
             {
                 int sourceOffset = page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount;
@@ -91,7 +93,7 @@ internal static partial class Program
             EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(directory, overrideDirectory);
             SnesVram editedVram = TransferMotherBrainSpecialPages(edited,
                 new MotherBrainSpecialArtworkReadGuard(
-                    SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc"), sheet), sheet);
+                    SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"), sheet), sheet);
             int firstDestination = sheet.FirstDestinationWord * 2;
             AssertEqual((byte)(installedVram.ReadByte(firstDestination) ^ 0x80),
                 editedVram.ReadByte(firstDestination),
@@ -144,8 +146,8 @@ internal static partial class Program
         AssertThrows<ArgumentOutOfRangeException>(
             () => MotherBrainTileTransferDefinitions.BabyTileTransfer(baby.PageCount),
             "compiled Baby tile transfer rejects a record past the terminator");
-        VerifyMotherBrainLegTileTransfers(stock, rom);
-        VerifyMotherBrainInstalledTransferBoundary(stock, rom);
+        Suite(nameof(VerifyMotherBrainLegTileTransfers), () => VerifyMotherBrainLegTileTransfers(stock, rom));
+        Suite(nameof(VerifyMotherBrainInstalledTransferBoundary), () => VerifyMotherBrainInstalledTransferBoundary(stock, rom));
         Console.WriteLine(
             "  Mother Brain special sprites: legs, Baby, attack and exploded-door pages match cartridge records, guarded live uploads, PNG edits, reload, invalid override and strict installed-source boundary pass.");
     }
@@ -158,7 +160,7 @@ internal static partial class Program
         var vram = new SnesVram();
         typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies,
             new MotherBrainLegTransferReadGuard(
-                SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc")));
+                SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc")));
         typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(enemies, vram);
         MethodInfo process = typeof(RoomEnemySystem).GetMethod(
             "ProcessMotherBrainSpriteTileTransfer", flags)!;
@@ -221,7 +223,7 @@ internal static partial class Program
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         MethodInfo transfer = typeof(RoomEnemySystem).GetMethod(
             "ApplyMotherBrainRainbowTileTransfer", flags)!;
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var enemies = new RoomEnemySystem
         {
             TileArtwork = stock,
@@ -347,10 +349,10 @@ internal static partial class Program
         public byte ReadCartridgeByte(int address) => ReadByte(address);
 
         public byte ReadByte(int address) =>
-            address is >= MotherBrainTileTransferDefinitions.BabyTileList and
-                < MotherBrainTileTransferDefinitions.BabyTileList +
+            address is >= MotherBrainTileTransferDefinitionsConstants.BabyTileList and
+                < MotherBrainTileTransferDefinitionsConstants.BabyTileList +
                     MotherBrainTileTransferDefinitions.BabyTileCount *
-                    MotherBrainTileTransferDefinitions.RecordSize
+                    MotherBrainTileTransferDefinitionsConstants.RecordSize
                 ? throw new InvalidOperationException(
                     $"Mother Brain read compiled Baby metadata from ROM at ${address:X6}.")
                 : source.ReadByte(address);

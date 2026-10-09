@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyBullInstructionProgramDefinitions()
     {
-        VerifyBullInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyBullInstructionProgramDefinitions), () => VerifyBullInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyBullInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
@@ -18,7 +18,7 @@ internal static partial class Program
              index < BullInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            BullInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 BullInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadBullInstructionWord(rom, 0xa80000 | definition.Address),
@@ -110,7 +110,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (BullInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (BullInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(
@@ -121,11 +121,11 @@ internal static partial class Program
             {
                 ushort bankAddress = unchecked((ushort)address);
                 for (int index = 0;
-                     index < BullInstructionProgramDefinitions.PresentationWordCount;
+                     index < BullInstructionProgramDefinitionsTooling.PresentationWordCount;
                      index++)
                 {
                     ushort presentation =
-                        BullInstructionProgramDefinitions.PresentationWordAddress(index);
+                        BullInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
                     if (bankAddress == presentation ||
                         bankAddress == unchecked((ushort)(presentation + 1)))
                     {

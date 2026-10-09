@@ -23,9 +23,6 @@ public sealed class MotherBrainCorpseRottingState
     /// <summary>Native 48-entry rot table at <c>$7E:9700-$97BF</c>.</summary>
     public const int RotTableAddress = 0x7e9700;
 
-    /// <summary>Six tile rows times <c>$E0</c> bytes per row.</summary>
-    public const int GraphicsBufferSize = 0x0540;
-
     /// <summary>One rot entry per visible pixel row.</summary>
     public const int EntryCount = 0x0030;
 
@@ -72,21 +69,6 @@ public sealed class MotherBrainCorpseRottingState
         IsInitialized = true;
     }
 
-    /// <summary>Reads one native four-byte table entry for debugger and verification use.</summary>
-    public static MotherBrainCorpseRotEntry ReadEntry(ISnesMutableMemory memory, int entryIndex)
-    {
-        ArgumentNullException.ThrowIfNull(memory);
-        if ((uint)entryIndex >= EntryCount)
-            throw new ArgumentOutOfRangeException(nameof(entryIndex));
-
-        CorpseRottingTableEntry entry = CorpseRottingTableProcessor.ReadEntry(
-            memory,
-            RotTableAddress,
-            EntryCount,
-            entryIndex);
-        return new MotherBrainCorpseRotEntry(entry.YOffset, entry.Timer);
-    }
-
     /// <summary>Runs one exact call of <c>ProcessCorpseRotting</c> for Mother Brain.</summary>
     public MotherBrainCorpseRottingStepResult Step(
         ISnesAddressSpace bus,
@@ -121,7 +103,6 @@ public sealed class MotherBrainCorpseRottingState
                 // RNG. One dust projectile is emitted for every completed table entry.
                 FinishedEntryCount++;
                 dustRequests.Add(new MotherBrainCorpseDustRequest(
-                    EntryIndex: entryIndex,
                     XPosition: unchecked((ushort)(
                         brainXPosition + (randomNumberSeed & 0x001f) - 0x0010)),
                     YPosition: unchecked((ushort)(brainYPosition + 0x0010)),
@@ -208,12 +189,8 @@ public sealed class MotherBrainCorpseRottingState
 
 }
 
-/// <summary>One native <c>(signed Y offset, timer)</c> corpse-rotting table record.</summary>
-public readonly record struct MotherBrainCorpseRotEntry(short YOffset, ushort Timer);
-
 /// <summary>One MiscDust projectile emitted by Mother Brain's row-finished hook.</summary>
 public readonly record struct MotherBrainCorpseDustRequest(
-    ushort EntryIndex,
     ushort XPosition,
     ushort YPosition,
     ushort ProjectileParameter,

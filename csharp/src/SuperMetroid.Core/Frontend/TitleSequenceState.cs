@@ -17,6 +17,14 @@ namespace SuperMetroid.Core.Frontend;
 /// </remarks>
 public sealed class TitleSequenceState
 {
+    // OBJ layer reused across renders; the span overload clears it first. Never saved state.
+    [NonSerialized] private Rgba32[]? objectLayerScratch;
+    // Final frame, reused by every render: a returned frame is valid until this scene renders again.
+    [NonSerialized] private Rgba32[]? frameBuffer;
+    // Gradient OBJ priority/palette planes; fully rewritten by every resolve.
+    [NonSerialized] private byte[]? gradientPriorityScratch;
+    [NonSerialized] private byte[]? gradientPaletteScratch;
+
     private readonly ISnesAddressSpace bus;
     private readonly CartridgeAudioState? audio;
     private readonly SnesVram vram = new();
@@ -112,24 +120,6 @@ public sealed class TitleSequenceState
 
     /// <summary>Current native title sub-state, exposed as a stable debugger label.</summary>
     public TitleSequencePhase Phase => phase;
-
-    /// <summary>Current INIDISP brightness nibble; zero is black and fifteen is full.</summary>
-    public byte Brightness => (byte)brightness;
-
-    /// <summary>Current title CGRAM, including cartridge palette-animation writes.</summary>
-    public ReadOnlySpan<ushort> PaletteColors => cgram.Colors;
-
-    /// <summary>Current native Mode-7 A/D scalar, exposed for transform regression audits.</summary>
-    public ushort Mode7MatrixScale => unchecked((ushort)zoom);
-
-    /// <summary>Current signed M7HOFS word, exposed for pre-title pan regression audits.</summary>
-    public short Mode7HorizontalOffset => unchecked((short)mode7X);
-
-    /// <summary>
-    /// NTSC demo countdown. Retail initializes this to $0384 (900 frames); PAL uses $02D0
-    /// so both revisions hold the title for approximately fifteen seconds.
-    /// </summary>
-    public int TitleScreenFramesRemaining => phase == TitleSequencePhase.TitleScreen ? phaseTimer : 0;
 
     /// <summary>True after the title's slow fade has handed control to file select.</summary>
     public bool FileSelectRequested { get; private set; }
@@ -349,9 +339,7 @@ public sealed class TitleSequenceState
         // zoom *out*. Taking its reciprocal reversed that motion and also magnified the
         // Nintendo Presents pan offsets until much of their movement wrapped off-screen.
         short matrixScale = unchecked((short)zoom);
-        Rgba32[] background = SnesLayerCompositor.CreateBackdrop(
-            cgram,
-            FrontendFrame.Width * FrontendFrame.Height);
+        Rgba32[] background = SnesLayerCompositor.CreateBackdrop(cgram, FrontendFrame.Width * FrontendFrame.Height, frameBuffer ??= new Rgba32[FrontendFrame.Width * FrontendFrame.Height]);
 
         // Setup_PPU_TitleSequence writes TM=$10 at `$8B:803F`: OBJ is visible but BG1 is
         // not. Each scrolling-text command leaves that state alone, so the 1994/NINTENDO/
@@ -363,7 +351,8 @@ public sealed class TitleSequenceState
         // turned the whole screen into the sampled red texel.
         if (mode7BackgroundEnabled)
         {
-            Rgba32[] mode7Layer = SnesMode7Renderer.RenderViewport(
+            SnesMode7Renderer.CompositeViewport(
+                background,
                 vram,
                 cgram,
                 matrixScale,
@@ -374,21 +363,21 @@ public sealed class TitleSequenceState
                 128,
                 unchecked((short)mode7X),
                 unchecked((short)mode7Y));
-            SnesLayerCompositor.Composite(background, mode7Layer);
         }
 
         PrepareRenderOam();
-        Rgba32[] objects = SnesObjRenderer.Render(
-            oam,
+        Rgba32[] objects = objectLayerScratch ??= new Rgba32[SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels];
+        SnesObjRenderer.Render(objects, oam,
             vram,
             cgram,
             obsel: TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector);
         SnesLayerCompositor.Composite(background, objects);
         if (gradientEnabled)
         {
-            var palettes = new byte[background.Length];
+            byte[] palettes = gradientPaletteScratch ??= new byte[background.Length];
             SnesObjRenderer.RenderResolved(oam, vram, cgram,
-                TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector, objects, new byte[background.Length], palettes: palettes);
+                TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector, objects,
+                gradientPriorityScratch ??= new byte[background.Length], palettes: palettes);
             ReadOnlySpan<TitleGradientLine> gradient = ResolveTitleGradient();
             for (int pixel = 0; pixel < background.Length; pixel++)
                 background[pixel] = TitleGradientColorMath.Apply(background[pixel], gradient[pixel / 256],
@@ -652,18 +641,32 @@ public sealed class TitleSequenceState
 /// <summary>Debugger-facing names for the visible title-sequence functions.</summary>
 public enum TitleSequencePhase
 {
+    /// <summary>Runs the $8B:A03D progressive 1994 title card over black, including its initial blank hold, before triggering the lower-background pan.</summary>
     YearText,
+    /// <summary>Ports $8B:9D17: pans the lower Mode 7 scene left by 1.5 pixels per update until X falls below -7 pixels, then starts the Nintendo card.</summary>
     SceneZeroPan,
+    /// <summary>Runs the $8B:A055 progressive Nintendo title card with the Mode 7 background hidden, then triggers the upper-background pan.</summary>
     NintendoText,
+    /// <summary>Ports $8B:9D90: pans the upper Mode 7 scene left by 1.5 pixels per update until X falls below -176 pixels, then starts the Presents card.</summary>
     SceneOnePan,
+    /// <summary>Runs the $8B:A079 progressive Presents title card over black before triggering the downward-background pan.</summary>
     PresentsText,
+    /// <summary>Ports $8B:9E12: pans the Mode 7 scene down by 1.5 pixels per update until Y reaches 163 pixels, then starts the Metroid 3 card.</summary>
     SceneTwoPan,
+    /// <summary>Runs the $8B:A09D progressive Metroid 3 title card, including its 120-update final hold, before triggering the final zoom.</summary>
     MetroidThreeText,
+    /// <summary>Ports $8B:9E8B: enables the title gradient and zooms out by increasing the native 8.8 Mode 7 scale from $0043 to unity $0100 on alternating updates.</summary>
     SceneThreeZoom,
+    /// <summary>Displays the title logo at the completed Mode 7 transform for the 32-update $8B:A0C5 logo-list stage before showing the copyright.</summary>
     TitleLogoFade,
+    /// <summary>Displays the logo and Nintendo copyright for the 32-update $8B:A0E1 copyright-list stage before starting the idle-title demo countdown.</summary>
     CopyrightFade,
+    /// <summary>Ports the $8B:9A83 skip fade: lowers brightness by two levels per update, then installs the immediate title objects and queues track six at black.</summary>
     SkipFadeOut,
+    /// <summary>Ports the $8B:9B53 immediate-title fade-in after skipping the opening or returning from a demo; raises brightness by two levels per update before starting the idle countdown.</summary>
     TitleScreenFadeIn,
+    /// <summary>Ports $8B:9F29: waits up to 900 NTSC title updates for a new B, Start, or A press; countdown expiration takes precedence and selects a demo.</summary>
     TitleScreen,
+    /// <summary>Combines the $8B:9F52 file-select and $8B:9FAE demo transitions, reducing brightness by one level every two updates and requesting the selected destination at black.</summary>
     TitleScreenFadeOut,
 }

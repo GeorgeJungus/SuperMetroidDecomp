@@ -9,11 +9,11 @@ internal static partial class Program
 {
     private static void VerifyEndingCloudPlacement()
     {
-        VerifyEndingTakeoffColorMath(checkWrapping: true);
-        VerifyEndingTakeoffColorMath(checkWrapping: false);
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        Suite(nameof(VerifyEndingTakeoffColorMath), () => VerifyEndingTakeoffColorMath(checkWrapping: true));
+        Suite(nameof(VerifyEndingTakeoffColorMath), () => VerifyEndingTakeoffColorMath(checkWrapping: false));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var audio = new CartridgeAudioState();
-        var ending = new EndingCreditsState(bus, audio, 0, 0);
+        var ending = CreateRetailEndingFixture(bus, audio, 0, 0);
         for (int frame = 0; frame < 20000 && ending.Phase != EndingCreditsPhase.FadeInEscapeSceneB; frame++)
         {
             ending.Step();
@@ -31,6 +31,7 @@ internal static partial class Program
         var actors = definitions.Select((definition, index) => new EndingSprite(
             new IntroDiscoverySprite(128, unchecked((ushort)nativeY[index]), definition.Attributes.Raw,
                 definition.InstructionPointer), roles[index])).ToArray();
+        var cloudSprites = RepositoryInstallation.Installation.LoadEndingObjectArt().CloudSprites;
         int checkedFrames = 0;
         for (int frame = 0; frame < 200; frame++)
         {
@@ -46,11 +47,11 @@ internal static partial class Program
                 // Do not reuse EndingCloudMotion as the expected-motion oracle.
                 if (frame != 0)
                     actor.Sprite.YPosition = unchecked((ushort)(actor.Sprite.YPosition + (index < 2 ? 1 : -1)));
-                actor.Sprite.Step(bus);
+                actor.Sprite.Step(bus, instructionWord: EndingCartridgeInstructionWord(bus));
             }
             var oam = new OamBuffer();
             oam.BeginFrame();
-            foreach (var actor in actors) actor.Sprite.Draw(bus, oam);
+            foreach (var actor in actors) actor.Sprite.Draw(bus, oam, installedArt: cloudSprites);
             oam.FinalizeFrame();
             var actual = ending.CaptureRenderSnapshot();
             byte[] oamBytes = [.. oam.LowTable.ToArray(), .. oam.HighTable.ToArray()];
@@ -62,8 +63,8 @@ internal static partial class Program
             if (frame == 19 || !pixels.AsSpan().SequenceEqual(expected))
             {
                 Directory.CreateDirectory("csharp/test-temp/ending-505");
-                PngWriter.WriteRgba("csharp/test-temp/ending-505/actual.png", 256, 224, pixels);
-                PngWriter.WriteRgba("csharp/test-temp/ending-505/native-placement.png", 256, 224, expected);
+                PngWriterTooling.WriteRgba("csharp/test-temp/ending-505/actual.png", 256, 224, pixels);
+                PngWriterTooling.WriteRgba("csharp/test-temp/ending-505/native-placement.png", 256, 224, expected);
             }
             AssertTrue(pixels.AsSpan().SequenceEqual(expected), $"scene B cloud positions/motion frame {frame} ({ending.Phase})");
             checkedFrames++;
@@ -74,9 +75,9 @@ internal static partial class Program
 
     private static void VerifyEndingTakeoffColorMath(bool checkWrapping)
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var audio = new CartridgeAudioState();
-        var ending = new EndingCreditsState(bus, audio, 0, 0);
+        var ending = CreateRetailEndingFixture(bus, audio, 0, 0);
         for (int frame = 0; frame < 20000 && ending.Phase != EndingCreditsPhase.EscapeSceneA; frame++)
         {
             ending.Step();
@@ -127,8 +128,8 @@ internal static partial class Program
         }
         var actual = ending.Render();
         Directory.CreateDirectory("csharp/test-temp/ending-505");
-        PngWriter.WriteRgba("csharp/test-temp/ending-505/takeoff-actual.png", 256, 224, actual);
-        PngWriter.WriteRgba(checkWrapping ? "csharp/test-temp/ending-505/takeoff-native-wrap-and-math.png"
+        PngWriterTooling.WriteRgba("csharp/test-temp/ending-505/takeoff-actual.png", 256, 224, actual);
+        PngWriterTooling.WriteRgba(checkWrapping ? "csharp/test-temp/ending-505/takeoff-native-wrap-and-math.png"
             : "csharp/test-temp/ending-505/takeoff-native-math.png", 256, 224, expected);
         if (checkWrapping)
         {

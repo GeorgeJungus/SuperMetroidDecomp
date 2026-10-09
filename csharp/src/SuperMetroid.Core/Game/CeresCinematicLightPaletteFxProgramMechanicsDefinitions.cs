@@ -1,22 +1,5 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>Identifies one compiled Ceres cinematic-light palette program.</summary>
-public enum CeresCinematicLightPaletteFxProgramOwner
-{
-    /// <summary>The cutscene gunship engine flicker.</summary>
-    GunshipEngine,
-    /// <summary>The navigation lights on sprite Ceres.</summary>
-    SpriteNavigationLights,
-    /// <summary>The navigation lights on background Ceres.</summary>
-    BackgroundNavigationLights,
-}
-
-/// <summary>Immutable entry metadata for one Ceres cinematic-light palette program.</summary>
-public readonly record struct CeresCinematicLightPaletteFxProgramDefinition(
-    CeresCinematicLightPaletteFxProgramOwner Owner,
-    ushort DefinitionPointer,
-    ushort ProgramStart);
-
 /// <summary>
 /// Immutable mechanics for the cutscene gunship-engine and shared Ceres navigation-light
 /// palette programs.
@@ -29,8 +12,6 @@ public readonly record struct CeresCinematicLightPaletteFxProgramDefinition(
 /// </remarks>
 public static class CeresCinematicLightPaletteFxProgramMechanicsDefinitions
 {
-    /// <summary><c>PalFxDef_CutsceneGunshipEngine</c> at <c>$8D:E1A8</c>.</summary>
-    public const ushort GunshipEngineDefinitionPointer = 0xe1a8;
     /// <summary><c>PalFxInstList_CutsceneGunshipEngine</c> at <c>$8D:C87A</c>.</summary>
     /// <remarks>
     /// The $8D:E1A8 definition selects a bounded two-record control loop.
@@ -56,18 +37,10 @@ public static class CeresCinematicLightPaletteFxProgramMechanicsDefinitions
     public const int GunshipEngineFrameByteCount = 6;
     /// <summary>Each gunship-engine record lasts one frame.</summary>
     public const ushort GunshipEngineFrameDuration = 1;
-    /// <summary>The complete gunship-engine loop lasts two frames.</summary>
-    public const int GunshipEngineCycleFrames = 2;
-
-    /// <summary><c>PalFxDef_CutsceneCeresNavigationLightsSprite</c> at <c>$8D:E1AC</c>.</summary>
-    public const ushort SpriteNavigationLightsDefinitionPointer = 0xe1ac;
     /// <summary><c>PalFxInstList_CutsceneCeresNavigationLightsSprite</c> at <c>$8D:C88E</c>.</summary>
     public const ushort SpriteNavigationLightsProgramStart = 0xc88e;
     /// <summary>The sprite-Ceres navigation lights write CGRAM word index <c>$01DA</c>.</summary>
     public const ushort SpriteNavigationLightsColorIndex = 0x01da;
-
-    /// <summary><c>PalFxDef_CutsceneCeresNavigationLightsBg</c> at <c>$8D:E1B8</c>.</summary>
-    public const ushort BackgroundNavigationLightsDefinitionPointer = 0xe1b8;
     /// <summary><c>PalFxInstList_CutsceneCeresNavigationLightsBg</c> at <c>$8D:C906</c>.</summary>
     public const ushort BackgroundNavigationLightsProgramStart = 0xc906;
     /// <summary>The background-Ceres navigation lights write CGRAM word index <c>$00DA</c>.</summary>
@@ -95,36 +68,6 @@ public static class CeresCinematicLightPaletteFxProgramMechanicsDefinitions
     public const int NavigationLightsFrameByteCount = 8;
     /// <summary>Each Ceres navigation-light record lasts four frames.</summary>
     public const ushort NavigationLightsFrameDuration = 4;
-    /// <summary>The complete Ceres navigation-light loop lasts 56 frames.</summary>
-    public const int NavigationLightsCycleFrames = 56;
-
-    /// <summary>All native definitions whose mechanics are owned by this catalog.</summary>
-    public static IReadOnlyList<CeresCinematicLightPaletteFxProgramDefinition> All { get; } = new ProgramEntries();
-
-    private sealed class ProgramEntries : IReadOnlyList<CeresCinematicLightPaletteFxProgramDefinition>
-    {
-        public int Count => 3;
-        public CeresCinematicLightPaletteFxProgramDefinition this[int index] =>
-            (CeresCinematicLightPaletteFxProgramOwner)index switch
-            {
-                CeresCinematicLightPaletteFxProgramOwner.GunshipEngine => new(
-                    CeresCinematicLightPaletteFxProgramOwner.GunshipEngine,
-                    GunshipEngineDefinitionPointer, GunshipEngineProgramStart),
-                CeresCinematicLightPaletteFxProgramOwner.SpriteNavigationLights => new(
-                    CeresCinematicLightPaletteFxProgramOwner.SpriteNavigationLights,
-                    SpriteNavigationLightsDefinitionPointer, SpriteNavigationLightsProgramStart),
-                CeresCinematicLightPaletteFxProgramOwner.BackgroundNavigationLights => new(
-                    CeresCinematicLightPaletteFxProgramOwner.BackgroundNavigationLights,
-                    BackgroundNavigationLightsDefinitionPointer, BackgroundNavigationLightsProgramStart),
-                _ => throw new ArgumentOutOfRangeException(nameof(index)),
-            };
-        public IEnumerator<CeresCinematicLightPaletteFxProgramDefinition> GetEnumerator()
-        {
-            for (int index = 0; index < Count; index++)
-                yield return this[index];
-        }
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-    }
     /// <summary>Returns one gunship-engine timed-record pointer.</summary>
     public static ushort GunshipEngineFramePointer(int frame)
     {

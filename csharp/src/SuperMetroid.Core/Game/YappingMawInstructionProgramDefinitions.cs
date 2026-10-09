@@ -1,32 +1,15 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled Yapping Maw mechanics word at its bank-$A8 address.</summary>
-internal readonly record struct YappingMawInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled timing, callback, and loop control for Yapping Maw's attack and cooldown
 /// programs. Interleaved spritemap operands are compiled selectors for installed art.
 /// </summary>
-internal static class YappingMawInstructionProgramDefinitions
+internal abstract class YappingMawInstructionProgramDefinitions
 {
     /// <summary><c>InstList_YappingMaw_Attacking_FacingUp</c> at $A8:9F6F.</summary>
     internal const ushort AttackingFacingUp = 0x9f6f;
-    /// <summary><c>InstList_YappingMaw_Attacking_FacingUpRight</c> at $A8:9F85.</summary>
-    internal const ushort AttackingFacingUpRight = 0x9f85;
-    /// <summary><c>InstList_YappingMaw_Attacking_FacingRight</c> at $A8:9F9B.</summary>
-    internal const ushort AttackingFacingRight = 0x9f9b;
-    /// <summary><c>InstList_YappingMaw_Attacking_FacingDownRight</c> at $A8:9FB1.</summary>
-    internal const ushort AttackingFacingDownRight = 0x9fb1;
     /// <summary><c>InstList_YappingMaw_Attacking_FacingDown</c> at $A8:9FC7.</summary>
     internal const ushort AttackingFacingDown = 0x9fc7;
-    /// <summary><c>InstList_YappingMaw_Attacking_FacingDownLeft</c> at $A8:9FDD.</summary>
-    internal const ushort AttackingFacingDownLeft = 0x9fdd;
-    /// <summary><c>InstList_YappingMaw_Attacking_FacingLeft</c> at $A8:9FF3.</summary>
-    internal const ushort AttackingFacingLeft = 0x9ff3;
-    /// <summary><c>InstList_YappingMaw_Attacking_FacingUpLeft</c> at $A8:A009.</summary>
-    internal const ushort AttackingFacingUpLeft = 0xa009;
 
     /// <summary><c>InstList_YappingMaw_Cooldown_FacingUpRight</c> at $A8:A01F.</summary>
     internal const ushort CooldownFacingUpRight = 0xa01f;
@@ -41,13 +24,10 @@ internal static class YappingMawInstructionProgramDefinitions
     /// <summary><c>InstList_YappingMaw_Cooldown_FacingDownLeft</c> at $A8:A079.</summary>
     internal const ushort CooldownFacingDownLeft = 0xa079;
 
-    /// <summary><c>InstListPointers_YappingMaw</c>, adjacent selector data at $A8:A097.</summary>
-    internal const ushort AdjacentAttackSelectorTable = 0xa097;
+    public static int MechanicsWordCount => 96;
+    public static int PresentationWordCount => 52;
 
-    internal static int MechanicsWordCount => 96;
-    internal static int PresentationWordCount => 52;
-
-    /// <summary>Independent animation holds remain pending source payload; shared layout does not derive them.</summary>
+    /// <summary>Yapping Maw animation holds. Reviewed under #1165 as authored animation cadence: the interpreter loads each value into the instruction timer and no simulation quantity derives it.</summary>
     private const ushort OpenHold = 5, ClosingHold = 3, ExtendedHold = 80, DiagonalAdjustmentHold = 4;
 
     /// <summary>Eight22-byte attack lists follow the native clockwise octant order.</summary>
@@ -63,7 +43,7 @@ internal static class YappingMawInstructionProgramDefinitions
     /// adjust Samus diagonally then vertically, sharing the same four-pose cooldown loop.
     /// Four-byte timed records and two-byte callbacks/control operands determine layout.
     /// </summary>
-    internal static YappingMawInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
         if (index < 56)
@@ -101,7 +81,7 @@ internal static class YappingMawInstructionProgramDefinitions
         return CooldownWord((ushort)(entry + 8), local - 3);
     }
 
-    private static YappingMawInstructionMechanicsWord CooldownWord(ushort entry, int field)
+    private static InstructionMechanicsWord CooldownWord(ushort entry, int field)
     {
         int offset = field < 5 ? field * 4 : 16 + 2 * (field - 4);
         ushort value = field switch
@@ -117,7 +97,7 @@ internal static class YappingMawInstructionProgramDefinitions
     }
 
     /// <summary>Visual operands lie two bytes into timed poses; sound/carry callbacks occupy two bytes.</summary>
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         if (index < 32)
@@ -143,17 +123,5 @@ internal static class YappingMawInstructionProgramDefinitions
             else high = middle - 1;
         }
         throw new InvalidDataException($"Yapping Maw instruction mechanics pointer $A8:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa80000) return false;
-        ushort offset = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort word = MechanicsWord(index).Address;
-            if (offset == word || offset == word + 1) return true;
-        }
-        return false;
     }
 }

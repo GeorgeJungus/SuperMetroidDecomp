@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifySkreeMetareeParticleInstructionProgramDefinitions()
     {
-        VerifySkreeMetareeParticleInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifySkreeMetareeParticleInstructionProgramDefinitions), () => VerifySkreeMetareeParticleInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifySkreeMetareeParticleInstructionProgramDefinitions(
@@ -15,11 +15,11 @@ internal static partial class Program
     {
         const BindingFlags instanceFlags = BindingFlags.Instance | BindingFlags.NonPublic;
         for (int index = 0;
-             index < SkreeMetareeParticleInstructionProgramDefinitions.MechanicsWordCount;
+             index < SkreeMetareeParticleInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            SkreeMetareeParticleInstructionMechanicsWord definition =
-                SkreeMetareeParticleInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                SkreeMetareeParticleInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
                 ReadSkreeMetareeParticleInstructionWord(rom, definition.Address),
@@ -65,6 +65,10 @@ internal static partial class Program
         AssertTrue(skree.All(projectile => projectile.InstructionPointer ==
                 SkreeMetareeParticleInstructionProgramDefinitions.Skree),
             "Skree burst selects the named Skree particle program");
+        // SpawnEprojInner copies the definition's $0004 properties: four damage, contact enabled.
+        AssertTrue(skree.All(projectile => projectile.CanDamageSamus && projectile.Damage == 4 &&
+                projectile.InvincibilityFrames == 96 && projectile.XRadius == 2 && projectile.YRadius == 2),
+            "Skree particles damage Samus with the definition's four-point contact");
         RunCompleteLoops(
             skree,
             SkreeMetareeParticleInstructionProgramDefinitions.Skree);
@@ -84,19 +88,23 @@ internal static partial class Program
         AssertTrue(metaree.All(projectile => projectile.InstructionPointer ==
                 SkreeMetareeParticleInstructionProgramDefinitions.Metaree),
             "Metaree burst selects the named Metaree particle program");
+        // SpawnEprojInner copies the definition's $0004 properties: four damage, contact enabled.
+        AssertTrue(metaree.All(projectile => projectile.CanDamageSamus && projectile.Damage == 4 &&
+                projectile.InvincibilityFrames == 96 && projectile.XRadius == 2 && projectile.YRadius == 2),
+            "Metaree particles damage Samus with the definition's four-point contact");
         RunCompleteLoops(
             metaree,
             SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
 
         AssertEqual(
-            SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordCount,
+            SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordCount,
             selectedCompositions.Count,
             "production selects both installed Skree/Metaree particle compositions");
         for (int index = 0;
-             index < SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordCount;
+             index < SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordCount;
              index++)
         {
-            ushort address = SkreeMetareeParticleInstructionProgramDefinitions
+            ushort address = SkreeMetareeParticleInstructionProgramDefinitionsTooling
                 .PresentationWordAddress(index);
             AssertTrue(selectedCompositions.Contains(ReadSkreeMetareeParticleInstructionWord(rom, address)),
                 $"production execution selects native particle composition from $86:{address:X4}");
@@ -195,8 +203,8 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (SkreeMetareeParticleInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (SkreeMetareeParticleInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(
@@ -207,10 +215,10 @@ internal static partial class Program
             {
                 ushort bankAddress = unchecked((ushort)address);
                 for (int index = 0;
-                     index < SkreeMetareeParticleInstructionProgramDefinitions.PresentationWordCount;
+                     index < SkreeMetareeParticleInstructionProgramDefinitionsTooling.PresentationWordCount;
                      index++)
                 {
-                    ushort presentation = SkreeMetareeParticleInstructionProgramDefinitions
+                    ushort presentation = SkreeMetareeParticleInstructionProgramDefinitionsTooling
                         .PresentationWordAddress(index);
                     if (bankAddress == presentation ||
                         bankAddress == unchecked((ushort)(presentation + 1)))

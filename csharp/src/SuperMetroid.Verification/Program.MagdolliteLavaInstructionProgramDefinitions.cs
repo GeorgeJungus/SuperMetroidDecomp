@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyMagdolliteLavaInstructionProgramDefinitions()
     {
-        VerifyMagdolliteLavaInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyMagdolliteLavaInstructionProgramDefinitions), () => VerifyMagdolliteLavaInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyMagdolliteLavaInstructionProgramDefinitions(
@@ -19,7 +19,7 @@ internal static partial class Program
              index < MagdolliteLavaInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            MagdolliteLavaInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 MagdolliteLavaInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
@@ -28,11 +28,11 @@ internal static partial class Program
         }
 
         for (int index = 0;
-             index < CommonEnemyProjectileInstructionProgramDefinitions.MechanicsWordCount;
+             index < CommonEnemyProjectileInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            CommonEnemyProjectileInstructionMechanicsWord definition =
-                CommonEnemyProjectileInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
                 ReadMagdolliteLavaInstructionWord(rom, definition.Address),
@@ -94,10 +94,15 @@ internal static partial class Program
             "Magdollite shot program follows its native goto into shared delete");
         AssertTrue(enemies.LastMagdolliteLavaDropRequest is not null,
             "Magdollite shot program executes its native drop callback");
-        AssertEqual(source.XPosition, enemies.LastMagdolliteLavaDropRequest!.Value.X,
+        // `$86:DFEA` allocates its pickup actor at the shot projectile's position.
+        RoomEnemyProjectileSlot drop = enemies.EnemyProjectiles.Single(
+            projectile =>
+                projectile.IsActive &&
+                projectile.Kind == RoomEnemyProjectileKind.EnemyDeathPickup);
+        AssertEqual(source.XPosition, drop.XPosition,
             "Magdollite drop preserves projectile X");
         AssertEqual(unchecked((ushort)(source.YPosition + 2)),
-            enemies.LastMagdolliteLavaDropRequest!.Value.Y,
+            drop.YPosition,
             "Magdollite drop preserves projectile Y");
 
         AssertEqual(
@@ -209,8 +214,8 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (MagdolliteLavaInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (MagdolliteLavaInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

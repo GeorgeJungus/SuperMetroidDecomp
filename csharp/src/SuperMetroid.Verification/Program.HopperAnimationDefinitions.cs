@@ -16,7 +16,7 @@ internal static partial class Program
              index < HopperInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            HopperInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 HopperInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 definition.Value,
@@ -112,7 +112,7 @@ internal static partial class Program
                 $"hopper landed sound {variant}/{orientation}");
         }
 
-        VerifyTourianSidehopperInstructionAlias(rom, flags, process, artwork);
+        Suite(nameof(VerifyTourianSidehopperInstructionAlias), () => VerifyTourianSidehopperInstructionAlias(rom, flags, process, artwork));
 
         AssertEqual(0,
             guard.ObservedPresentationWords.Count,
@@ -220,7 +220,7 @@ internal static partial class Program
                 throw new InvalidOperationException(
                     $"Hopper attempted migrated animation-selector read ${address:X6}.");
             }
-            if (HopperInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (HopperInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

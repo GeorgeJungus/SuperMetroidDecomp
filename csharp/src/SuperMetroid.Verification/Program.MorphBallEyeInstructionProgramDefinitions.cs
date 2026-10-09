@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyMorphBallEyeInstructionProgramDefinitions()
     {
-        VerifyMorphBallEyeInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyMorphBallEyeInstructionProgramDefinitions), () => VerifyMorphBallEyeInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyMorphBallEyeInstructionProgramDefinitions(
@@ -76,7 +76,7 @@ internal static partial class Program
              index < MorphBallEyeInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            MorphBallEyeInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 MorphBallEyeInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadMorphBallEyeInstructionWord(rom, definition.Address),
@@ -120,7 +120,7 @@ internal static partial class Program
                 $"Morph Ball eye {name} reaches terminal sleep");
         }
 
-        VerifyMorphBallEyeInitializerSelections(guard, flags);
+        Suite(nameof(VerifyMorphBallEyeInitializerSelections), () => VerifyMorphBallEyeInitializerSelections(guard, flags));
 
         AssertEqual(0, guard.ObservedPresentationWords.Count,
             "Morph Ball eye programs use compiled spritemap selectors");
@@ -251,7 +251,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (MorphBallEyeInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (MorphBallEyeInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

@@ -14,16 +14,20 @@ public readonly record struct PauseAudioSmokeTestResult(
     int MaximumAdjacentSampleDelta,
     int MaximumFrameBoundaryDelta);
 
+/// <summary>Headless saved-game pause/resume regression covering PCM continuity, sound-library cancellation order, and preservation of the resident SPC upload.</summary>
 public static class PauseAudioSmokeTest
 {
+    /// <summary>Seeds a Crateria save, enters gameplay through the frontend, and measures managed audio while pausing, switching pages, and resuming.</summary>
+    /// <param name="romPath">Retail cartridge used to construct the isolated game and seeded save.</param>
+    /// <returns>PCM continuity and command counts after all pause assertions pass; mismatches throw.</returns>
     public static PauseAudioSmokeTestResult Run(string romPath)
     {
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         SeedCrateriaSave(bus);
         var game = new SuperMetroidGame(
             bus,
             new SuperMetroidGameOptions { SkipOpeningCinematic = true });
-        using var audio = new SpcAudioEngine();
+        using var audio = DesktopAccess.CreateAudioEngine();
         FrontendFrame frame = default;
         int frames = 0;
         int pauseFrames = 0;

@@ -8,100 +8,80 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
+    /// <summary>$A0:EDFF, EnemyHeaders_CorpseZoomer: dead Zoomer header initialized by $A9:D849, with parameter-1 variants 0, 2, and 4 sharing the corpse-rotting engine.</summary>
     public const ushort DeadZoomerDefinition = 0xedff;
+    /// <summary>$A0:EE3F, EnemyHeaders_CorpseRipper: dead Ripper header initialized by $A9:D876, with parameter-1 variants 0 and 2 sharing the corpse-rotting engine.</summary>
     public const ushort DeadRipperDefinition = 0xee3f;
+    /// <summary>$A0:EE7F, EnemyHeaders_CorpseSkree: dead Skree header initialized by $A9:D89F, with parameter-1 variants 0, 2, and 4 sharing the corpse-rotting engine.</summary>
     public const ushort DeadSkreeDefinition = 0xee7f;
 
     private const ushort DeadTourianCorpseNoOperationFunction = 0xda63;
 
     private static readonly DeadTourianCorpseProfile DeadZoomerProfile = new(
         DeadTourianCorpseSpecies.Zoomer,
-        DeadZoomerDefinition,
         WaitFunction: 0xda69,
         PreRotFunction: 0xda94,
         RottingFunction: 0xdad0,
         TouchAndShotFunction: 0xdcf8,
         PowerBombFunction: 0xdced,
-        Variants:
-        [
-            new(14, [1184, 1200, 1216],
-            [
-                new(0x0a60, 0x0940, 0x0060),
-                new(0x0c60, 0x09a0, 0x0060),
-            ]),
-            new(14, [1280, 1296, 1312],
-            [
-                new(0x0ac0, 0x0a00, 0x0060),
-                new(0x0cc0, 0x0a60, 0x0060),
-            ]),
-            new(14, [1376, 1392, 1408],
-            [
-                new(0x0b20, 0x0ac0, 0x0060),
-                new(0x0d20, 0x0b20, 0x0060),
-            ]),
-        ]);
+        Variants: CorpseLayout(columns: 3, rows: 2, workBufferOffset: 0x0940, sheetSources: SheetRun(0x0a60, 0x0060, 3)));
 
     private static readonly DeadTourianCorpseProfile DeadRipperProfile = new(
         DeadTourianCorpseSpecies.Ripper,
-        DeadRipperDefinition,
         WaitFunction: 0xda73,
         PreRotFunction: 0xda99,
         RottingFunction: 0xdae6,
         TouchAndShotFunction: 0xdd08,
         PowerBombFunction: 0xdcfd,
-        Variants:
-        [
-            new(14, [1472, 1488, 1504],
-            [
-                new(0x0a00, 0x0b80, 0x0060),
-                new(0x0c00, 0x0be0, 0x0060),
-            ]),
-            new(14, [1568, 1584, 1600],
-            [
-                new(0x0b80, 0x0c40, 0x0060),
-                new(0x0d80, 0x0ca0, 0x0060),
-            ]),
-        ]);
+        Variants: CorpseLayout(columns: 3, rows: 2, workBufferOffset: 0x0b80, sheetSources: SheetRun(0x0a00, 0x0180, 2)));
 
     private static readonly DeadTourianCorpseProfile DeadSkreeProfile = new(
         DeadTourianCorpseSpecies.Skree,
-        DeadSkreeDefinition,
         WaitFunction: 0xda6e,
         PreRotFunction: 0xda9e,
         RottingFunction: 0xdafc,
         TouchAndShotFunction: 0xdd18,
         PowerBombFunction: 0xdd0d,
-        Variants:
-        [
-            new(30, [800, 816],
-            [
-                new(0x02a0, 0x0640, 0x0040),
-                new(0x04a0, 0x0680, 0x0040),
-                new(0x06a0, 0x06c0, 0x0040),
-                new(0x08a0, 0x0700, 0x0040),
-            ]),
-            new(30, [928, 944],
-            [
-                new(0x00e0, 0x0740, 0x0040),
-                new(0x02e0, 0x0780, 0x0040),
-                new(0x04e0, 0x07c0, 0x0040),
-                new(0x06e0, 0x0800, 0x0040),
-            ]),
-            new(30, [1056, 1072],
-            [
-                new(0x01c0, 0x0840, 0x0040),
-                new(0x03c0, 0x0880, 0x0040),
-                new(0x05c0, 0x08c0, 0x0040),
-                new(0x07c0, 0x0900, 0x0040),
-            ]),
-        ]);
+        Variants: CorpseLayout(columns: 2, rows: 4, workBufferOffset: 0x0640, sheetSources: [0x02a0, 0x00e0, 0x01c0]));
+
+    /// <summary>
+    /// Builds a corpse's variants from its tile layout. Each corpse is a block of
+    /// <paramref name="columns"/> by <paramref name="rows"/> 4bpp 8x8 tiles; successive variants
+    /// stack in the dead-monster work buffer from <paramref name="workBufferOffset"/>. Each art
+    /// row copies from the installed tile sheet (one $200-byte sheet row per tile row) at the
+    /// variant's authored sheet position. Column word offsets are the block's tile columns, and
+    /// the rot depth is the block height less two pixels.
+    /// </summary>
+    private static DeadTourianCorpseVariant[] CorpseLayout(
+        int columns, int rows, int workBufferOffset, ReadOnlySpan<int> sheetSources)
+    {
+        const int tileBytes = 32, sheetRowBytes = 0x200, tileWords = tileBytes / 2;
+        var variants = new DeadTourianCorpseVariant[sheetSources.Length];
+        for (int variant = 0; variant < variants.Length; variant++)
+        {
+            int block = workBufferOffset + variant * columns * rows * tileBytes;
+            var columnWords = new ushort[columns];
+            for (int column = 0; column < columns; column++)
+                columnWords[column] = (ushort)(block / 2 + tileWords * column);
+            var copies = new DeadTourianCorpseGraphicsCopy[rows];
+            for (int row = 0; row < rows; row++)
+                copies[row] = new(sheetSources[variant] + sheetRowBytes * row,
+                    block + columns * tileBytes * row, columns * tileBytes);
+            variants[variant] = new((ushort)(8 * rows - 2), columnWords, copies);
+        }
+        return variants;
+    }
+
+    /// <summary>Sheet positions spaced evenly across one tile-sheet row.</summary>
+    private static int[] SheetRun(int first, int step, int count)
+    {
+        var sources = new int[count];
+        for (int index = 0; index < count; index++) sources[index] = first + step * index;
+        return sources;
+    }
 
     private readonly DeadTourianCorpseEnemyState?[] _deadTourianCorpseStates =
         new DeadTourianCorpseEnemyState?[MaximumEnemyCount];
-
-    /// <summary>Dead Zoomer/Ripper/Skree state indexed by physical enemy slot.</summary>
-    public IReadOnlyList<DeadTourianCorpseEnemyState?> DeadTourianCorpses =>
-        _deadTourianCorpseStates;
 
     private void ResetDeadTourianCorpseRoomState() =>
         Array.Clear(_deadTourianCorpseStates);
@@ -350,7 +330,6 @@ public sealed partial class RoomEnemySystem
 
     internal sealed record DeadTourianCorpseProfile(
         DeadTourianCorpseSpecies Species,
-        ushort DefinitionPointer,
         ushort WaitFunction,
         ushort PreRotFunction,
         ushort RottingFunction,
@@ -372,8 +351,11 @@ public sealed partial class RoomEnemySystem
 /// <summary>The three non-sidehopper dead-monster graphics families.</summary>
 public enum DeadTourianCorpseSpecies
 {
+    /// <summary>Three 3-by-2-tile Zoomer corpse variants; native wait/pre-rot/rotting functions are $A9:DA69/$DA94/$DAD0.</summary>
     Zoomer,
+    /// <summary>Two 3-by-2-tile Ripper corpse variants; native wait/pre-rot/rotting functions are $A9:DA73/$DA99/$DAE6.</summary>
     Ripper,
+    /// <summary>Three 2-by-4-tile Skree corpse variants; native wait/pre-rot/rotting functions are $A9:DA6E/$DA9E/$DAFC.</summary>
     Skree,
 }
 
@@ -416,28 +398,47 @@ public sealed class DeadTourianCorpseEnemyState
         Variant = variant;
     }
 
+    /// <summary>Owning room slot, whose variable A holds the bank-$A9 wait, pre-rot, rotting, or completed no-operation function; state is registered for this slot until room reset.</summary>
     public RoomEnemySlot Slot { get; }
+    /// <summary>Corpse family selected by the enemy header, determining native callbacks and the tiled artwork layout.</summary>
     public DeadTourianCorpseSpecies Species { get; }
+    /// <summary>Zero-based variant within the species, obtained by dividing the even native parameter-1 table-byte offset by two; Rippers allow 0–1, Zoomers and Skrees 0–2.</summary>
     public int VariantIndex { get; }
+    /// <summary>Bank-$A9 pointer to the selected 16-byte corpse initialization record in the eight-record catalog beginning at $DD88.</summary>
     public ushort ConfigurationPointer { get; }
+    /// <summary>Bank-$7E WRAM pointer to mutable four-byte rotting entries, each containing a signed pixel-row Y offset and an update-delay word; initialized with descending Y and staggered delays.</summary>
     public ushort TablePointer { get; }
+    /// <summary>Bank-$A9 pointer to the terminated tile-data DMA list queued after every rotting call, including the call that finishes the corpse.</summary>
     public ushort VramTablePointer { get; }
+    /// <summary>Bank-$A9 identity of the variant's nondestructive pixel-row copy routine, used by the shared scheduler during the final delay updates.</summary>
     public ushort CopyFunction { get; }
+    /// <summary>Bank-$A9 identity of the variant's destructive pixel-row move routine, which copies the row downward and clears its source bitplanes.</summary>
     public ushort MoveFunction { get; }
+    /// <summary>Bank-$A9 pointer to the species' tile-row byte-offset table at $E24C/$E252/$E258, used to locate 4bpp pixel rows in the corpse work buffer.</summary>
     public ushort RotationTablePointer { get; }
+    /// <summary>$A9:DC08, CorpseRotEntryFinishedHook_Normal: row-completion callback that spawns dust below the corpse and periodically queues the crumble sound.</summary>
     public ushort FinishFunction { get; }
+    /// <summary>Number of four-byte rotting entries and native sprite height in pixels: 16 for Zoomer/Ripper, 32 for Skree.</summary>
     public ushort EntryCount { get; }
+    /// <summary>Exclusive pixel-row Y limit and final entry index, equal to sprite height minus one; reaching it completes an entry.</summary>
     public ushort YLimit { get; }
+    /// <summary>First entry index that uses destructive moves even during the last delay updates, equal to sprite height minus two.</summary>
     public ushort LateMoveEntryIndex { get; }
+    /// <summary>Byte displacement added when rows 6 or 7 move across an 8-pixel tile boundary: 84 for three-column Zoomer/Ripper blocks, 52 for two-column Skree blocks.</summary>
     public ushort WrapOffset { get; }
+    /// <summary>Native Corpse.preRotDelayTimer in slot variable B; increments once per pre-rot AI call after solid Samus collision, switching to rotting at 16. Touch/shot callbacks enter rotting directly.</summary>
     public ushort PreRotDelayCounter
     {
         get => Slot.VariableB;
         internal set => Slot.VariableB = value;
     }
+    /// <summary>Port diagnostic count of shared rotting-scheduler calls for this corpse; the final completion call is included.</summary>
     public uint ProcessCallCount { get; internal set; }
+    /// <summary>Port diagnostic count of row-table completion callbacks, including the final entry before the AI becomes a no-operation.</summary>
     public uint FinishedEntryCount { get; internal set; }
+    /// <summary>Port diagnostic count of dust spawn requests from completed rows; each uses animation 10 at corpse Y plus 16 pixels and a native RNG-masked horizontal offset.</summary>
     public uint DustSpawnCount { get; internal set; }
+    /// <summary>Zero-based index of the most recently completed rotting-table entry, or $FFFF before any entry finishes.</summary>
     public ushort LastFinishedEntryIndex { get; internal set; } = ushort.MaxValue;
 
     // Callback profiles remain assembly-internal. Public debugger state exposes only the

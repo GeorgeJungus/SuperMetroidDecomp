@@ -10,8 +10,6 @@ namespace SuperMetroid.Core.Rooms;
 /// word. Only the 262 retail room identities are accepted.</remarks>
 public static class RoomStateSelectionDefinitions
 {
-    public const int RetailRoomCount = RoomHeaderDefinitions.RetailRoomCount;
-    public const int ConditionalProgramCount = 54;
 
     /// <summary>Selects a state with native first-match precedence.</summary>
     public static ushort Select(ushort roomPointer, RoomStateSelectionContext selection)
@@ -21,7 +19,8 @@ public static class RoomStateSelectionDefinitions
     }
 
     /// <summary>Returns the default first, then every alternative in native order.
-    /// The caller-owned view is constructed on demand from the same branches;</n    /// it is never cached as a second program table.</summary>
+    /// The caller-owned view is constructed on demand from the same branches;
+    /// it is never cached as a second program table.</summary>
     public static IReadOnlyList<ushort> GetStatePointers(ushort roomPointer)
     {
         _ = RoomHeaderDefinitions.Get(roomPointer);

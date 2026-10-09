@@ -133,22 +133,23 @@ internal static class DebuggerObjectGraphSerializer
         {
             Type elementType = type.GetElementType()
                 ?? throw new InvalidOperationException($"Array {type.FullName} has no element type.");
-            if (elementType.IsPrimitive)
+            if (RawArrayElements.IsRaw(elementType))
             {
                 writer.Write((byte)PayloadKind.PrimitiveArray);
                 WriteArrayShape(array);
-                int byteLength = Buffer.ByteLength(array);
-                writer.Write(byteLength);
-                var bytes = new byte[byteLength];
-                Buffer.BlockCopy(array, 0, bytes, 0, byteLength);
+                Span<byte> bytes = RawArrayElements.Bytes(array);
+                writer.Write(bytes.Length);
                 writer.Write(bytes);
                 return;
             }
 
             writer.Write((byte)PayloadKind.Array);
             WriteArrayShape(array);
-            foreach (int[] indices in EnumerateArrayIndices(array))
-                Write(array.GetValue(indices));
+            if (IsVector(array))
+                for (int index = 0; index < array.Length; index++) Write(array.GetValue(index));
+            else
+                foreach (int[] indices in EnumerateArrayIndices(array))
+                    Write(array.GetValue(indices));
         }
 
         private void WriteArrayShape(Array array)
@@ -180,6 +181,48 @@ internal static class DebuggerObjectGraphSerializer
     private sealed class GraphReader(BinaryReader reader, bool legacyDelegateTokens)
     {
         private readonly Dictionary<int, object> references = [];
+        // One restore reports each legacy omission once, not once per restored instance.
+        private readonly HashSet<string> reportedWarnings = [];
+        // Every object repeats its type and field names; decode each distinct name once.
+        private readonly Dictionary<string, string> names = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Reads a <see cref="BinaryWriter.Write(string)"/> type or member name, returning the
+        /// restore's single instance of that text instead of a new string per occurrence.
+        /// </summary>
+        private string ReadName()
+        {
+            int byteCount = reader.Read7BitEncodedInt();
+            if (byteCount < 0)
+                throw new InvalidDataException("Debugger state has a negative name length.");
+            byte[]? rented = byteCount > 256 ? System.Buffers.ArrayPool<byte>.Shared.Rent(byteCount) : null;
+            try
+            {
+                Span<byte> utf8 = rented is null ? stackalloc byte[byteCount] : rented.AsSpan(0, byteCount);
+                reader.BaseStream.ReadExactly(utf8);
+                int charCount = System.Text.Encoding.UTF8.GetCharCount(utf8);
+                char[]? rentedChars = charCount > 256 ? System.Buffers.ArrayPool<char>.Shared.Rent(charCount) : null;
+                try
+                {
+                    Span<char> text = rentedChars is null ? stackalloc char[charCount] : rentedChars.AsSpan(0, charCount);
+                    System.Text.Encoding.UTF8.GetChars(utf8, text);
+                    var lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
+                    if (lookup.TryGetValue(text, out string? known))
+                        return known;
+                    string name = new(text);
+                    names.Add(name, name);
+                    return name;
+                }
+                finally
+                {
+                    if (rentedChars is not null) System.Buffers.ArrayPool<char>.Shared.Return(rentedChars);
+                }
+            }
+            finally
+            {
+                if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
 
         public object? Read()
         {
@@ -200,7 +243,7 @@ internal static class DebuggerObjectGraphSerializer
                 throw new InvalidDataException($"Unknown debugger-state object marker {(byte)marker}.");
 
             int referenceId = reader.ReadInt32();
-            Type type = ResolveAllowedType(reader.ReadString());
+            Type type = ResolveAllowedType(ReadName());
             PayloadKind kind = (PayloadKind)reader.ReadByte();
             return kind switch
             {
@@ -245,17 +288,24 @@ internal static class DebuggerObjectGraphSerializer
                 ?? throw new InvalidDataException($"Serialized array {type.FullName} has no element type.");
             Array array = CreateArray(elementType);
             Register(referenceId, array);
+            if (!RawArrayElements.IsRaw(elementType))
+                throw new InvalidDataException($"Serialized raw array {type.FullName} has a non-raw element type.");
             int byteLength = ReadNonnegativeLength("primitive-array byte");
-            if (byteLength != Buffer.ByteLength(array))
+            Span<byte> bytes = RawArrayElements.Bytes(array);
+            if (byteLength != bytes.Length)
             {
                 throw new InvalidDataException(
                     $"Primitive array {type.FullName} declares {byteLength} bytes, " +
-                    $"expected {Buffer.ByteLength(array)}.");
+                    $"expected {bytes.Length}.");
             }
-            byte[] bytes = reader.ReadBytes(byteLength);
-            if (bytes.Length != byteLength)
-                throw new EndOfStreamException("Debugger state ended inside a primitive array.");
-            Buffer.BlockCopy(bytes, 0, array, 0, byteLength);
+            // Fill the array's own memory directly; no intermediate copy of large VRAM/WRAM images.
+            while (!bytes.IsEmpty)
+            {
+                int read = reader.Read(bytes);
+                if (read == 0)
+                    throw new EndOfStreamException("Debugger state ended inside a primitive array.");
+                bytes = bytes[read..];
+            }
             return array;
         }
 
@@ -265,8 +315,11 @@ internal static class DebuggerObjectGraphSerializer
                 ?? throw new InvalidDataException($"Serialized array {type.FullName} has no element type.");
             Array array = CreateArray(elementType);
             Register(referenceId, array);
-            foreach (int[] indices in EnumerateArrayIndices(array))
-                array.SetValue(Read(), indices);
+            if (IsVector(array))
+                for (int index = 0; index < array.Length; index++) array.SetValue(Read(), index);
+            else
+                foreach (int[] indices in EnumerateArrayIndices(array))
+                    array.SetValue(Read(), indices);
             return array;
         }
 
@@ -293,7 +346,7 @@ internal static class DebuggerObjectGraphSerializer
             Delegate? combined = null;
             for (int index = 0; index < count; index++)
             {
-                Type declaringType = ResolveAllowedType(reader.ReadString());
+                Type declaringType = ResolveAllowedType(ReadName());
                 MethodInfo method;
                 if (legacyDelegateTokens)
                 {
@@ -323,14 +376,14 @@ internal static class DebuggerObjectGraphSerializer
                 return ReadLegacyAddressSpace(instance, currentFields, count);
             if (instance is SuperMetroid.Core.Game.SamusShinesparkState legacySpark && count == 19 && currentFields.Length == 20)
             {
-                var preSuppressionFields = DebuggerStateFieldMigrations.SelectSerializedFields(type, currentFields, 17);
+                var preSuppressionFields = DebuggerStateFieldMigrations.WithoutIntroductions(type, currentFields,
+                    "<StoredShineWarningSoundSuppressed>k__BackingField", "<LaunchSoundSuppressed>k__BackingField",
+                    "<CrashSoundSuppressed>k__BackingField");
                 DebuggerLegacyShinesparkReader.Restore(legacySpark, preSuppressionFields, reader, ResolveAllowedType, Read);
                 return instance;
             }
             bool hasRetiredIdentity = count == currentFields.Length + 1 &&
                 DebuggerPresentationIdentityFieldDefinitions.Contains(type);
-            FieldInfo[] expected = hasRetiredIdentity ? currentFields :
-                DebuggerStateFieldMigrations.SelectSerializedFields(type, currentFields, count);
             var remaining = currentFields.ToDictionary(
                 field => (field.DeclaringType!, field.Name),
                 field => field);
@@ -338,8 +391,8 @@ internal static class DebuggerObjectGraphSerializer
             bool discardedIdentity = false;
             for (int index = 0; index < count; index++)
             {
-                string declaringName = reader.ReadString();
-                string fieldName = reader.ReadString();
+                string declaringName = ReadName();
+                string fieldName = ReadName();
                 Type declaringType = ResolveAllowedType(declaringName);
                 if (hasRetiredIdentity && declaringType == type &&
                     fieldName == DebuggerPresentationIdentityFieldDefinitions.RetiredFieldName)
@@ -355,8 +408,17 @@ internal static class DebuggerObjectGraphSerializer
                     discardedIdentity = true;
                     continue;
                 }
+                // A generalized field keeps its value under its current name.
+                if (DebuggerFieldRenameDefinitions.TryGetCurrentName(declaringType, fieldName, out string currentName))
+                    fieldName = currentName;
                 if (!remaining.Remove((declaringType, fieldName), out FieldInfo? field))
                 {
+                    // A field a later build retired: drain its saved value into its migration.
+                    if (DebuggerRetiredFieldDefinitions.TryGetMigration(declaringType, fieldName, out RetiredFieldMigration migrate))
+                    {
+                        migrate(instance, fieldName, Read());
+                        continue;
+                    }
                     throw new InvalidDataException(
                         $"Serialized field {declaringName}.{fieldName} is unknown or duplicated " +
                         $"in the supported {type.FullName} layout.");
@@ -364,16 +426,19 @@ internal static class DebuggerObjectGraphSerializer
                 field.SetValue(instance, Read());
                 restored.Add(field);
             }
-            if (!restored.SetEquals(expected) || hasRetiredIdentity && !discardedIdentity)
-            {
+            if (hasRetiredIdentity && (!discardedIdentity || restored.Count != currentFields.Length))
                 throw new InvalidDataException(
-                    $"Serialized {type.FullName} field set does not match its supported " +
-                    $"{count}-field legacy layout. Actual omissions: " +
-                    string.Join(", ", currentFields.Except(restored).Select(field => field.Name)) +
-                    ".");
-            }
-            DebuggerStateFieldMigrations.InitializeMissingFields(instance,
-                hasRetiredIdentity ? currentFields.Length : count);
+                    $"Legacy {type.FullName} presentation-identity layout does not contain every current field.");
+            // Each omission must be an entire registered introduction; initializers run only
+            // after every saved field is restored, since several derive from saved values.
+            DebuggerFieldIntroduction[] omitted = DebuggerStateFieldMigrations.ResolveOmissions(type,
+                currentFields.Where(field => !restored.Contains(field)).Select(field => field.Name).ToArray());
+            foreach (DebuggerFieldIntroduction introduction in omitted)
+                if (introduction.Warning is { } warning && reportedWarnings.Add(warning))
+                    Console.Error.WriteLine($"WARNING: {warning}");
+            DebuggerStateFieldMigrations.InitializeOmitted(instance, omitted);
+            if (instance is SuperMetroid.AssetExtraction.IRestoredSharedContent shared)
+                shared.ReattachSharedContent();
             return instance;
         }
 
@@ -388,8 +453,8 @@ internal static class DebuggerObjectGraphSerializer
             bool discardedRom = false;
             for (int index = 0; index < count; index++)
             {
-                Type declaringType = ResolveAllowedType(reader.ReadString());
-                string name = reader.ReadString();
+                Type declaringType = ResolveAllowedType(ReadName());
+                string name = ReadName();
                 if (declaringType != instance.GetType())
                     throw new InvalidDataException("Legacy address-space field has the wrong declaring type.");
                 if (name == "_rom" && !discardedRom)
@@ -422,7 +487,7 @@ internal static class DebuggerObjectGraphSerializer
             if ((ObjectMarker)reader.ReadByte() != ObjectMarker.New)
                 throw new InvalidDataException("Legacy cartridge field is not an owned byte-array payload.");
             int id = reader.ReadInt32();
-            if (ResolveAllowedType(reader.ReadString()) != typeof(byte[]) ||
+            if (ResolveAllowedType(ReadName()) != typeof(byte[]) ||
                 (PayloadKind)reader.ReadByte() != PayloadKind.PrimitiveArray)
                 throw new InvalidDataException("Legacy cartridge field is not a primitive byte array.");
             int rank = reader.ReadInt32();
@@ -453,6 +518,14 @@ internal static class DebuggerObjectGraphSerializer
         }
     }
 
+    /// <summary>Single-dimension, zero-based arrays index directly without an index tuple.</summary>
+    private static bool IsVector(Array array) => array.Rank == 1 && array.GetLowerBound(0) == 0;
+
+    /// <summary>
+    /// Every index tuple in row-major order. The yielded buffer is reused: callers consume each
+    /// tuple immediately (one element read or write) before advancing, and each array has its
+    /// own enumerator, so nested arrays never share it.
+    /// </summary>
     private static IEnumerable<int[]> EnumerateArrayIndices(Array array)
     {
         if (array.Length == 0)
@@ -462,7 +535,7 @@ internal static class DebuggerObjectGraphSerializer
             indices[dimension] = array.GetLowerBound(dimension);
         while (true)
         {
-            yield return (int[])indices.Clone();
+            yield return indices;
             int dimension = array.Rank - 1;
             while (dimension >= 0)
             {
@@ -477,7 +550,14 @@ internal static class DebuggerObjectGraphSerializer
         }
     }
 
+    // A type's field layout is fixed for the process; graphs hold many objects of each type.
+    // Callers treat the returned array as read-only (migrations build filtered copies).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, FieldInfo[]> serializableFields = new();
+
     private static FieldInfo[] GetSerializableFields(Type type) =>
+        serializableFields.GetOrAdd(type, CollectSerializableFields);
+
+    private static FieldInfo[] CollectSerializableFields(Type type) =>
         EnumerateHierarchy(type)
             .SelectMany(level => level.GetFields(
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic |
@@ -495,7 +575,19 @@ internal static class DebuggerObjectGraphSerializer
             yield return current;
     }
 
+    // Resolution of a name is fixed for the process, and graphs repeat the same few type
+    // names for every object; only allowed results are cached, so rejections still throw.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Type> allowedTypes = new(StringComparer.Ordinal);
+
     private static Type ResolveAllowedType(string assemblyQualifiedName)
+    {
+        if (allowedTypes.TryGetValue(assemblyQualifiedName, out Type? cached)) return cached;
+        Type allowed = ResolveAllowedTypeUncached(assemblyQualifiedName);
+        allowedTypes.TryAdd(assemblyQualifiedName, allowed);
+        return allowed;
+    }
+
+    private static Type ResolveAllowedTypeUncached(string assemblyQualifiedName)
     {
         Type type = DebuggerStateTypeIdentity.Resolve(assemblyQualifiedName)
             ?? throw new InvalidDataException(
@@ -509,5 +601,33 @@ internal static class DebuggerObjectGraphSerializer
         }
         throw new InvalidDataException(
             $"Debugger state type {type.FullName} comes from disallowed assembly {assembly}.");
+    }
+}
+
+/// <summary>
+/// Array element types written as their raw little-endian bytes: every primitive, plus the
+/// 4-byte <see cref="SuperMetroid.Core.Assets.Rgba32"/> pixel, whose per-element object
+/// encoding made one retained 256x224 display cost tens of megabytes.
+/// </summary>
+internal static class RawArrayElements
+{
+    static RawArrayElements()
+    {
+        if (System.Runtime.CompilerServices.Unsafe.SizeOf<SuperMetroid.Core.Assets.Rgba32>() != 4)
+            throw new InvalidOperationException("Rgba32 must remain four packed bytes to be serialized raw.");
+    }
+
+    internal static bool IsRaw(Type elementType) =>
+        elementType.IsPrimitive || elementType == typeof(SuperMetroid.Core.Assets.Rgba32);
+
+    /// <summary>The array's element storage viewed as bytes, in memory order across every dimension.</summary>
+    internal static Span<byte> Bytes(Array array)
+    {
+        Type elementType = array.GetType().GetElementType()!;
+        int byteLength = elementType == typeof(SuperMetroid.Core.Assets.Rgba32)
+            ? checked(array.Length * 4)
+            : Buffer.ByteLength(array);
+        return System.Runtime.InteropServices.MemoryMarshal.CreateSpan(
+            ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(array), byteLength);
     }
 }

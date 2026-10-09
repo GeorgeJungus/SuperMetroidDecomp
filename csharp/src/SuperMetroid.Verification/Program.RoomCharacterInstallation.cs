@@ -15,28 +15,6 @@ internal static partial class Program
         try
         {
             GameInstallation installed = GameAssetInstaller.Install(sourceRom, root);
-            RoomArtIndex artIndex = RoomArtIndexFiles.Load(installed.ContentDirectory);
-            AssertEqual(RoomHeaderDefinitions.RetailRoomCount, artIndex.Rooms.Length,
-                "room-art guide covers every retail room");
-            AssertEqual(RoomStateDefinitions.RetailStateCount,
-                artIndex.Rooms.Sum(room => room.States.Length),
-                "room-art guide covers every selectable retail state");
-            AssertEqual(artIndex.Rooms.Length,
-                artIndex.Rooms.Select(room => room.RoomId).Distinct().Count(),
-                "room-art guide uses unique logical room IDs");
-            AssertEqual(RoomSkyTilemapFormat.PageCount, artIndex.ScrollingSkyArtwork.Length,
-                "room-art guide exposes every streaming-sky page");
-            foreach (string relativePath in artIndex.ScrollingSkyArtwork)
-                AssertTrue(File.Exists(Path.Combine(installed.ContentDirectory, relativePath)),
-                    $"room-art guide references installed sky page {relativePath}");
-            foreach (RoomArtEntry room in artIndex.Rooms)
-            foreach (RoomArtStateEntry state in room.States)
-            {
-                foreach (string relativePath in new[] { state.Characters, state.Blocks,
-                             state.Layout, state.Palette }.Concat(state.BackgroundArtwork))
-                    AssertTrue(File.Exists(Path.Combine(installed.ContentDirectory, relativePath)),
-                        $"room-art guide entry {room.RoomId}/{state.Variant} references installed {relativePath}");
-            }
             VerifyRoomArtworkRenderParity(installed, sourceRom);
             VerifyLibraryBackgroundInstalledParity(sourceRom, installed);
             AssertTrue(File.Exists(Path.Combine(installed.RoomCharacterDirectory,
@@ -53,23 +31,12 @@ internal static partial class Program
                 "full installer publishes all retail enemy palettes");
             _ = installed.LoadEnemyTiles();
             RoomCharacterAtlasCatalog stock = installed.LoadRoomCharacters();
-            CartridgeImportAddressSpace bus = CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+            CartridgeImportAddressSpace bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
             CartridgeRoomHeader landing = SuperMetroid.AssetExtraction.CartridgeRoomHeaderImporter.Load(bus, 0x91f8);
             VerifyRoomVisualLayouts(installed, bus, landing);
             VerifyXrayRevealVisualInstallation(installed);
-            RoomArtStateEntry landingGuide = artIndex.Rooms.Single(room => room.RoomId == "00/00")
-                .States.Single(state => state.Variant == "default");
-            AssertEqual("room-characters/" + RoomCharacterAtlasFormat.SourceFileName(
-                    RoomTilesetDefinitions.Get(landing.State.GraphicsSet).CharacterAddress),
-                landingGuide.Characters, "Landing Site room-ID guide selects its real character sheet");
-            string artIndexText = File.ReadAllText(installed.RoomArtIndexPath);
-            File.WriteAllText(installed.RoomArtIndexPath, "damaged index");
-            _ = GameAssetInstaller.EnsureInstalled(root)
-                ?? throw new InvalidOperationException("Room-art index repair lost the installation.");
-            AssertEqual(artIndexText, File.ReadAllText(installed.RoomArtIndexPath),
-                "corrupt room-art guide is repaired from the installed cartridge");
-            CartridgeRoomAssets native = CartridgeRoomAssets.Load(bus, landing);
-            CartridgeRoomAssets installedRoom = CartridgeRoomAssets.Load(bus, landing, stock);
+            CartridgeRoomAssets native = LoadFixtureRoomAssets(bus, landing);
+            CartridgeRoomAssets installedRoom = LoadFixtureRoomAssets(bus, landing, stock);
             AssertTrue(installedRoom.CreCharacters.AsSpan().SequenceEqual(native.CreCharacters) &&
                 installedRoom.RoomCharacters.AsSpan().SequenceEqual(native.RoomCharacters),
                 "installed stock room PNGs retain Landing Site character bytes");
@@ -88,7 +55,7 @@ internal static partial class Program
             using (var output = File.Create(overridePath))
                 IndexedPng.Write(output, image.Width, image.Height, image.Pixels, image.Palette);
             RoomCharacterAtlasCatalog edited = installed.LoadRoomCharacters();
-            CartridgeRoomAssets editedRoom = CartridgeRoomAssets.Load(bus, landing, edited);
+            CartridgeRoomAssets editedRoom = LoadFixtureRoomAssets(bus, landing, edited);
             AssertTrue(!editedRoom.RoomCharacters.AsSpan().SequenceEqual(native.RoomCharacters),
                 "installed PNG override changes the real room-loader output");
             AssertTrue(stock.Get(source).Transfer.Span.SequenceEqual(native.RoomCharacters),
@@ -108,11 +75,11 @@ internal static partial class Program
             AssertEqual(RoomAssetRomData.LibraryBackground.TourianStatueGhost.VramDestinationWord,
                 ghostTransfer.VramDestination!.Value, "statue-ghost library VRAM destination");
             var nativeGhostVram = new SnesVram();
-            LibraryBackgroundLoader.Execute(bus, nativeGhostVram, ghostTransfer.ListPointer,
-                activeDoorPointer: 0);
+            SuperMetroid.AssetExtraction.LibraryBackgroundProgramImporter.ExecuteReference(bus, nativeGhostVram,
+                ghostTransfer.ListPointer, activeDoorPointer: 0);
             var installedGhostVram = new SnesVram();
             LibraryBackgroundLoader.Execute(bus, installedGhostVram, ghostTransfer.ListPointer,
-                activeDoorPointer: 0, characterArt: stock);
+                activeDoorPointer: 0, characterArt: stock, tilemapArt: RepositoryInstallation.Installation.LoadRoomBackgroundTilemaps());
             AssertTrue(nativeGhostVram.Bytes.SequenceEqual(installedGhostVram.Bytes),
                 "installed statue-ghost PNG matches the complete native library upload");
             int ghostTileCount = nativeGhost.Length / RoomCharacterAtlasFormat.BytesPerTile;
@@ -129,7 +96,7 @@ internal static partial class Program
             RoomCharacterAtlasCatalog editedGhost = installed.LoadRoomCharacters();
             var editedGhostVram = new SnesVram();
             LibraryBackgroundLoader.Execute(bus, editedGhostVram, ghostTransfer.ListPointer,
-                activeDoorPointer: 0, characterArt: editedGhost);
+                activeDoorPointer: 0, characterArt: editedGhost, tilemapArt: RepositoryInstallation.Installation.LoadRoomBackgroundTilemaps());
             int ghostDestinationByte = ghostTransfer.VramDestination.Value * 2;
             AssertTrue(nativeGhostVram.ReadByte(ghostDestinationByte) !=
                     editedGhostVram.ReadByte(ghostDestinationByte) &&
@@ -154,7 +121,7 @@ internal static partial class Program
             string paletteOverridePath = Path.Combine(installed.RoomPaletteOverrideDirectory, paletteName);
             File.WriteAllText(paletteOverridePath, paletteDocument.ToJsonString());
             RoomStaticPaletteCatalog editedPalettes = installed.LoadRoomPalettes();
-            CartridgeRoomAssets editedPaletteRoom = CartridgeRoomAssets.Load(bus, landing,
+            CartridgeRoomAssets editedPaletteRoom = LoadFixtureRoomAssets(bus, landing,
                 paletteArt: editedPalettes);
             var stockCgram = new SnesCgram();
             var editedCgram = new SnesCgram();
@@ -173,7 +140,7 @@ internal static partial class Program
                     RoomMetatileArtworkFiles.ManifestFileName)),
                 "room-block stock manifest is installed");
             RoomMetatileCatalog stockBlocks = installed.LoadRoomMetatiles();
-            CartridgeRoomAssets installedBlocks = CartridgeRoomAssets.Load(bus, landing,
+            CartridgeRoomAssets installedBlocks = LoadFixtureRoomAssets(bus, landing,
                 metatileArt: stockBlocks);
             AssertTrue(native.LevelData.BlockDefinitions.Span.SequenceEqual(
                     installedBlocks.LevelData.BlockDefinitions.Span),
@@ -188,7 +155,7 @@ internal static partial class Program
             Directory.CreateDirectory(installed.RoomMetatileOverrideDirectory);
             string blockOverridePath = Path.Combine(installed.RoomMetatileOverrideDirectory, blockName);
             File.WriteAllText(blockOverridePath, blockDocument.ToJsonString());
-            CartridgeRoomAssets editedBlocks = CartridgeRoomAssets.Load(bus, landing,
+            CartridgeRoomAssets editedBlocks = LoadFixtureRoomAssets(bus, landing,
                 metatileArt: installed.LoadRoomMetatiles());
             AssertTrue(!native.LevelData.BlockDefinitions.Span.SequenceEqual(
                     editedBlocks.LevelData.BlockDefinitions.Span) &&
@@ -242,7 +209,7 @@ internal static partial class Program
             string backgroundName = RoomBackgroundTilemapFormat.SourceFileName(backgroundSource);
             var nativeBackgroundVram = new SnesVram();
             var stockBackgroundVram = new SnesVram();
-            LibraryBackgroundLoader.Execute(bus, nativeBackgroundVram,
+            SuperMetroid.AssetExtraction.LibraryBackgroundProgramImporter.ExecuteReference(bus, nativeBackgroundVram,
                 ceres.State.BackgroundDataPointer, activeDoorPointer: 0);
             LibraryBackgroundLoader.Execute(bus, stockBackgroundVram,
                 ceres.State.BackgroundDataPointer, activeDoorPointer: 0,
@@ -269,18 +236,19 @@ internal static partial class Program
                 "installed background override changes only its selected Ceres BG tile");
 
             RoomSkyTilemapCatalog stockSky = installed.LoadRoomSkyTilemaps();
-            LandingSiteEntryState landingEntry = LandingSiteEntryState.LoadLandingCutscene(bus);
-            VerifyLandingSiteInstalledArtwork(installed, bus, landingEntry,
-                stock, edited, stockBlocks, stockSky);
-            int skyPage = (landingEntry.SkySourceAddress -
+            // The landing-cutscene door's command-E record selects the uploaded sky page.
+            LibraryBackgroundInstruction landingSky = LibraryBackgroundProgramDefinitions.GetDoorTransfer(
+                unchecked((ushort)LandingSiteRomData.LibraryBackgroundListAddress),
+                LandingSiteRomData.LandingCutsceneDoorPointer);
+            int skyPage = (landingSky.SourceAddress -
                 RoomSkyTilemapFormat.FirstSourceAddress) / RoomSkyTilemapFormat.PageByteCount;
             string skyName = RoomSkyTilemapFormat.FileName(skyPage);
             string skyStockPath = Path.Combine(installed.RoomBackgroundTilemapDirectory, skyName);
             AssertTrue(File.Exists(skyStockPath), "selected scrolling-sky page is installed");
             byte[] nativeSky = SuperMetroid.Core.Rom.RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-                landingEntry.SkySourceAddress, landingEntry.SkyByteCount);
-            AssertTrue(stockSky.TryResolve(landingEntry.SkySourceAddress,
-                    landingEntry.SkyByteCount, out ReadOnlyMemory<byte> installedSky) &&
+                landingSky.SourceAddress, landingSky.ByteCount);
+            AssertTrue(stockSky.TryResolve(landingSky.SourceAddress,
+                    landingSky.ByteCount, out ReadOnlyMemory<byte> installedSky) &&
                 installedSky.Span.SequenceEqual(nativeSky),
                 "installed scrolling-sky page retains native door-selected bytes");
             JsonNode skyDocument = JsonNode.Parse(File.ReadAllText(skyStockPath))
@@ -292,8 +260,8 @@ internal static partial class Program
                 installed.RoomBackgroundTilemapOverrideDirectory, skyName);
             File.WriteAllText(skyOverridePath, skyDocument.ToJsonString());
             RoomSkyTilemapCatalog editedSky = installed.LoadRoomSkyTilemaps();
-            AssertTrue(editedSky.TryResolve(landingEntry.SkySourceAddress,
-                    landingEntry.SkyByteCount, out ReadOnlyMemory<byte> changedSky) &&
+            AssertTrue(editedSky.TryResolve(landingSky.SourceAddress,
+                    landingSky.ByteCount, out ReadOnlyMemory<byte> changedSky) &&
                 !changedSky.Span[..2].SequenceEqual(nativeSky.AsSpan(0, 2)) &&
                 changedSky.Span[2..].SequenceEqual(nativeSky.AsSpan(2)),
                 "installed sky override changes exactly its selected door tile word");
@@ -328,17 +296,17 @@ internal static partial class Program
             AssertTrue(File.Exists(skyOverridePath) &&
                 File.Exists(Path.Combine(repaired.RoomBackgroundTilemapDirectory, skyName)),
                 "scrolling-sky stock is restored while its override survives repair");
-            CartridgeRoomAssets repairedEdited = CartridgeRoomAssets.Load(bus, landing,
+            CartridgeRoomAssets repairedEdited = LoadFixtureRoomAssets(bus, landing,
                 repaired.LoadRoomCharacters());
             AssertTrue(repairedEdited.RoomCharacters.AsSpan().SequenceEqual(editedRoom.RoomCharacters),
                 "repaired installation retains the selected user room artwork");
-            CartridgeRoomAssets repairedPaletteRoom = CartridgeRoomAssets.Load(bus, landing,
+            CartridgeRoomAssets repairedPaletteRoom = LoadFixtureRoomAssets(bus, landing,
                 paletteArt: repaired.LoadRoomPalettes());
             var repairedCgram = new SnesCgram();
             repairedPaletteRoom.LoadGraphics(new SnesVram(), repairedCgram);
             AssertTrue(repairedCgram.Colors.SequenceEqual(editedCgram.Colors),
                 "repaired installation retains the selected user room palette");
-            CartridgeRoomAssets repairedBlocks = CartridgeRoomAssets.Load(bus, landing,
+            CartridgeRoomAssets repairedBlocks = LoadFixtureRoomAssets(bus, landing,
                 metatileArt: repaired.LoadRoomMetatiles());
             AssertTrue(repairedBlocks.LevelData.BlockDefinitions.Span.SequenceEqual(
                     editedBlocks.LevelData.BlockDefinitions.Span),
@@ -349,8 +317,8 @@ internal static partial class Program
                 tilemapArt: repaired.LoadRoomBackgroundTilemaps());
             AssertTrue(repairedBackgroundVram.Bytes.SequenceEqual(editedBackgroundVram.Bytes),
                 "repaired installation retains selected user background tilemap");
-            AssertTrue(repaired.LoadRoomSkyTilemaps().TryResolve(landingEntry.SkySourceAddress,
-                    landingEntry.SkyByteCount, out ReadOnlyMemory<byte> repairedSky) &&
+            AssertTrue(repaired.LoadRoomSkyTilemaps().TryResolve(landingSky.SourceAddress,
+                    landingSky.ByteCount, out ReadOnlyMemory<byte> repairedSky) &&
                 repairedSky.Span.SequenceEqual(changedSky.Span),
                 "repaired installation retains selected user scrolling sky");
 

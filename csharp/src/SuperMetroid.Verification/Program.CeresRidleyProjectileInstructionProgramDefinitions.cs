@@ -6,8 +6,8 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyCeresRidleyProjectileInstructionProgramDefinitions() =>
-        VerifyCeresRidleyProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyCeresRidleyProjectileInstructionProgramDefinitions), () => VerifyCeresRidleyProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyCeresRidleyProjectileInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -15,11 +15,11 @@ internal static partial class Program
         const BindingFlags instanceFlags = BindingFlags.Instance | BindingFlags.NonPublic;
         const BindingFlags staticFlags = BindingFlags.Static | BindingFlags.NonPublic;
         for (int index = 0;
-             index < CeresRidleyProjectileInstructionProgramDefinitions.MechanicsWordCount;
+             index < CeresRidleyProjectileInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            CeresRidleyProjectileInstructionMechanicsWord definition =
-                CeresRidleyProjectileInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                CeresRidleyProjectileInstructionProgramDefinitionsTooling.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase |
@@ -28,7 +28,7 @@ internal static partial class Program
                 $"Ceres Ridley projectile mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new CeresRidleyProjectileInstructionReadGuard(rom);
@@ -152,7 +152,14 @@ internal static partial class Program
         beginFinal.Invoke(null, [final]);
         AssertEqual(CeresRidleyProjectileInstructionProgramDefinitions.AfterburnFinal,
             final.InstructionPointer, "production collision handoff selects final impact");
-        RunForcedTicks(finalSystem, final, 6);
+        AssertTrue(final.CanDamageSamus, "terrain impact preserves final-afterburn contact damage");
+        for (int frame = 0; frame < 5; frame++)
+        {
+            RunForcedTick(finalSystem, final);
+            AssertTrue(final.IsActive && final.CanDamageSamus,
+                $"final afterburn visual frame {frame} remains damaging");
+        }
+        RunForcedTick(finalSystem, final);
         AssertTrue(!final.IsActive,
             "final afterburn impact completes all five frames and deletes");
 
@@ -257,9 +264,9 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (CeresRidleyProjectileInstructionProgramDefinitions
+            if (CeresRidleyProjectileInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;

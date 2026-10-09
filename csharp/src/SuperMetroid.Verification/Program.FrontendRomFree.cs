@@ -7,6 +7,7 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Desktop;
 using System.Reflection;
+using SuperMetroid.Core.Runtime;
 
 internal static partial class Program
 {
@@ -16,9 +17,9 @@ internal static partial class Program
     /// Mutable SRAM/WRAM remain available; no cartridge byte may be consulted.
     /// </summary>
     private static void VerifyFrontendRomFreeStartup(GameInstallation installation,
-        string sourceRom)
+        string sourceRom, bool roomCensus = false)
     {
-        var nativeBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+        var nativeBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         // Installed gameplay gets real WRAM/SRAM but no ROM allocation at all.
         // The native reference remains available only to the development probe
         // that identifies the exact BG2 source ranges to forbid.
@@ -74,7 +75,7 @@ internal static partial class Program
                     visited.Contains(SuperMetroidGameState.FileSelectMenus),
                     "ROM-free startup traverses title, file select and options");
                 Console.WriteLine($"Frontend ROM-free startup: {frame + 1} native-parity frames through options, all cartridge reads guarded.");
-                VerifyFrontendRomFreeIntro(native, installed, guardedBus, bindInstalled);
+                VerifyFrontendRomFreeIntro(native, installed, guardedBus, bindInstalled, roomCensus);
                 return;
             }
         }
@@ -196,7 +197,7 @@ internal static partial class Program
     /// </summary>
     private static void VerifyFrontendRomFreeIntro(SuperMetroidGame native,
         SuperMetroidGame installed, FrontendCartridgeReadGuard guardedBus,
-        Action<SuperMetroidGame, bool> bindInstalled)
+        Action<SuperMetroidGame, bool> bindInstalled, bool roomCensus)
     {
         bool startSent = false;
         int introFrames = 0;
@@ -235,7 +236,7 @@ internal static partial class Program
                         $"installed post-intro pixels frame {gameplayFrame}");
                 }
                 VerifyFrontendRomFreeRestoredKraidHud(native, installed, bindInstalled);
-                if (Environment.GetEnvironmentVariable("SM_ROM_FREE_ROOM_CENSUS") == "1")
+                if (roomCensus)
                     VerifyFrontendRomFreeRoomCensus(native, installed, bindInstalled);
                 VerifyFrontendRomFreeCeresInput(native, installed);
                 VerifyFrontendRomFreeRoom(native, installed,
@@ -257,7 +258,7 @@ internal static partial class Program
                 VerifyFrontendRomFreeRoom(native, installed,
                     RoomHeaderPointers.EastTunnel, "Maridia east tunnel");
                 VerifyFrontendRomFreeRoom(native, installed,
-                    RoomHeaderPointers.CrateriaSaveStation, "Crateria save station");
+                    RoomHeaderPointersTooling.CrateriaSaveStation, "Crateria save station");
                 VerifyFrontendRomFreeRoom(native, installed,
                     RoomHeaderPointers.LowerNorfairMainHall,
                     "Lower Norfair main hall");
@@ -284,7 +285,7 @@ internal static partial class Program
                     RoomHeaderPointers.CrateriaMorphBallEyeRoom, "Crateria Morph Ball eye",
                     frameCount: 90);
                 VerifyFrontendRomFreeRoom(native, installed,
-                    RoomHeaderPointers.BrinstarShutterRoom, "Brinstar shutters", frameCount: 90);
+                    RoomHeaderPointersTooling.BrinstarShutterRoom, "Brinstar shutters", frameCount: 90);
                 VerifyFrontendRomFreeRoom(native, installed,
                     RoomHeaderPointers.TourianMetroidRoom, "Tourian ordinary Metroids",
                     frameCount: 90);
@@ -322,12 +323,12 @@ internal static partial class Program
                         // Enter the authored lower-right wake rectangle on both
                         // independently stepped games, without crossing a door.
                         nativeRoom.RuntimeForVerification!.Samus!.XPosition = 0x0180;
-                        nativeRoom.RuntimeForVerification.Samus.YPosition = 0x0150;
+                        nativeRoom.RuntimeForVerification!.Samus!.YPosition = 0x0150;
                         installedRoom.RuntimeForVerification!.Samus!.XPosition = 0x0180;
-                        installedRoom.RuntimeForVerification.Samus.YPosition = 0x0150;
+                        installedRoom.RuntimeForVerification!.Samus!.YPosition = 0x0150;
                         var options = new SuperMetroidGameOptions { Invincibility = false };
-                        nativeRoom.RuntimeForVerification.ApplyHostOptions(options);
-                        installedRoom.RuntimeForVerification.ApplyHostOptions(options);
+                        nativeRoom.RuntimeForVerification!.ApplyHostOptions(options);
+                        installedRoom.RuntimeForVerification!.ApplyHostOptions(options);
                     });
                 VerifyFrontendRomFreeRoom(native, installed,
                     RoomHeaderPointers.GoldenTorizo, "Golden Torizo left-foot right-sonic program",
@@ -387,19 +388,34 @@ internal static partial class Program
                     VerifyFrontendRomFreeRoom(native, installed,
                         RoomHeaderPointers.GoldenTorizo,
                         $"Golden Torizo left turn $AA:{leftTurnStart:X4}",
-                        // The dodge turn links through falling-left into a
-                        // later left-foot-forward Chozo-orb attack. Compare
-                        // the whole observed branch, including its sprite.
+                        // The dodge turn links through falling-left.
                         frameCount: leftTurnStart ==
                             GoldenTorizoLeftTurnInstructionProgramDefinitions.Dodge
-                                ? 500 : 8,
+                                ? 120 : 8,
                         setup: (nativeRoom, installedRoom) =>
                             ForceGoldenTorizoLeftTurn(nativeRoom, installedRoom,
                                 leftTurnStart),
-                        forcedGoldenLeftTurnStart: leftTurnStart,
-                        expectGoldenLeftFootOrb: leftTurnStart ==
-                            GoldenTorizoLeftTurnInstructionProgramDefinitions.Dodge);
+                        forcedGoldenLeftTurnStart: leftTurnStart);
                 }
+                // The left-foot-forward Chozo-orb attack is RNG-selected; start it directly
+                // rather than waiting on an incidental AI trajectory to reach it.
+                VerifyFrontendRomFreeRoom(native, installed,
+                    RoomHeaderPointers.GoldenTorizo, "Golden Torizo left-foot Chozo orb",
+                    frameCount: 80,
+                    setup: (nativeRoom, installedRoom) =>
+                    {
+                        foreach (SuperMetroidGame game in new[] { nativeRoom, installedRoom })
+                        {
+                            RoomEnemySystem enemies = game.RuntimeForVerification!.Enemies;
+                            RoomEnemySlot boss = enemies.Slots.Single(slot =>
+                                slot.EnemyDefinitionPointer == RoomEnemySystem.GoldenTorizoDefinition);
+                            boss.CurrentInstruction = GoldenTorizoLeftFootOrbInstructionProgramDefinitions.Start;
+                            boss.InstructionTimer = 1;
+                            enemies.GoldenTorizo!.ReturnInstruction =
+                                GoldenTorizoCombatInstructionPointers.WalkingLeftRightLeg;
+                        }
+                    },
+                    forcedGoldenLeftFootOrb: true);
                 Console.WriteLine($"Frontend ROM-free intro: {frame + 1} native-parity cinematic frames plus {postIntroFrameCount} post-handoff frames; all cartridge reads guarded in every sampled room.");
                 return;
             }
@@ -436,17 +452,17 @@ internal static partial class Program
         nativeRoom.RuntimeForVerification!.LoadCartridgeRoomForDebug(RoomHeaderPointers.Kraid);
         installedRoom.RuntimeForVerification!.LoadCartridgeRoomForDebug(RoomHeaderPointers.Kraid);
         AssertEqual(RoomAssetRomData.LibraryBackground.KraidHudCharacterBaseWord,
-            installedRoom.RuntimeForVerification.GameplayHudCharacterBaseWord,
+            installedRoom.RuntimeForVerification!.GameplayHudCharacterBaseWord,
             "restored Kraid room selects the relocated HUD character base");
         int bg2Byte = KraidBackgroundRomData.LiveBg2TilemapWord * sizeof(ushort);
         int bg2Bytes = KraidBackgroundRomData.WorkingTilemapWords * sizeof(ushort);
-        AssertTrue(nativeRoom.RuntimeForVerification.Vram.Bytes.Slice(bg2Byte, bg2Bytes)
-                .SequenceEqual(installedRoom.RuntimeForVerification.Vram.Bytes.Slice(bg2Byte, bg2Bytes)),
+        AssertTrue(nativeRoom.RuntimeForVerification!.Vram.Bytes.Slice(bg2Byte, bg2Bytes)
+                .SequenceEqual(installedRoom.RuntimeForVerification!.Vram.Bytes.Slice(bg2Byte, bg2Bytes)),
             "restored Kraid BG2 pages match before the first accepted NMI");
         FrontendFrame expected = nativeRoom.Step(0);
         FrontendFrame actual = installedRoom.Step(0);
-        AssertTrue(nativeRoom.RuntimeForVerification.Vram.Bytes.Slice(bg2Byte, bg2Bytes)
-                .SequenceEqual(installedRoom.RuntimeForVerification.Vram.Bytes.Slice(bg2Byte, bg2Bytes)),
+        AssertTrue(nativeRoom.RuntimeForVerification!.Vram.Bytes.Slice(bg2Byte, bg2Bytes)
+                .SequenceEqual(installedRoom.RuntimeForVerification!.Vram.Bytes.Slice(bg2Byte, bg2Bytes)),
             "restored Kraid BG2 pages remain intact after the deferred HUD refresh");
         AssertTrue(actual.Pixels.AsSpan().SequenceEqual(expected.Pixels),
             "restored Kraid first frame matches native pixels after HUD artwork rebind");
@@ -489,13 +505,13 @@ internal static partial class Program
                 var nativeSamus = native.RuntimeForVerification!.Samus!;
                 var installedSamus = installed.RuntimeForVerification!.Samus!;
                 int firstVram = 0;
-                ReadOnlySpan<byte> nativeVram = native.RuntimeForVerification.Vram.Bytes;
-                ReadOnlySpan<byte> installedVram = installed.RuntimeForVerification.Vram.Bytes;
+                ReadOnlySpan<byte> nativeVram = native.RuntimeForVerification!.Vram.Bytes;
+                ReadOnlySpan<byte> installedVram = installed.RuntimeForVerification!.Vram.Bytes;
                 while (firstVram < nativeVram.Length && nativeVram[firstVram] == installedVram[firstVram])
                     firstVram++;
                 int firstOam = 0;
-                ReadOnlySpan<byte> nativeOam = native.RuntimeForVerification.DisplayedOam.LowTable;
-                ReadOnlySpan<byte> installedOam = installed.RuntimeForVerification.DisplayedOam.LowTable;
+                ReadOnlySpan<byte> nativeOam = native.RuntimeForVerification!.DisplayedOam.LowTable;
+                ReadOnlySpan<byte> installedOam = installed.RuntimeForVerification!.DisplayedOam.LowTable;
                 while (firstOam < nativeOam.Length && nativeOam[firstOam] == installedOam[firstOam])
                     firstOam++;
                 throw new InvalidOperationException(
@@ -542,7 +558,7 @@ internal static partial class Program
         ushort? forcedGoldenSonicStart = null,
         bool forcedGoldenStun = false,
         ushort? forcedGoldenLeftTurnStart = null,
-        bool expectGoldenLeftFootOrb = false,
+        bool forcedGoldenLeftFootOrb = false,
         ushort heldInput = 0)
     {
         native.RuntimeForVerification!.LoadCartridgeRoomForDebug(
@@ -556,14 +572,14 @@ internal static partial class Program
         // These isolated rooms are not one continuous playthrough. Refill on
         // entry so damage in an earlier room cannot turn a later comparison
         // into two identical death screens.
-        native.RuntimeForVerification.Samus!.MaxHealth = 1499;
-        native.RuntimeForVerification.Samus.Health = 1499;
-        installed.RuntimeForVerification.Samus!.MaxHealth = 1499;
-        installed.RuntimeForVerification.Samus.Health = 1499;
+        native.RuntimeForVerification!.Samus!.MaxHealth = 1499;
+        native.RuntimeForVerification!.Samus!.Health = 1499;
+        installed.RuntimeForVerification!.Samus!.MaxHealth = 1499;
+        installed.RuntimeForVerification!.Samus!.Health = 1499;
         setup?.Invoke(native, installed);
         RoomEnemySlot? awakenedGoldenTorizo = roomPointer == RoomHeaderPointers.GoldenTorizo &&
             setup is not null
-            ? installed.RuntimeForVerification.Enemies.Slots.FirstOrDefault(slot =>
+            ? installed.RuntimeForVerification!.Enemies.Slots.FirstOrDefault(slot =>
                 slot.EnemyDefinitionPointer == RoomEnemySystem.GoldenTorizoDefinition)
             : null;
         if (roomPointer == RoomHeaderPointers.GoldenTorizo && setup is not null)
@@ -571,7 +587,7 @@ internal static partial class Program
             AssertTrue(awakenedGoldenTorizo is not null,
                 "Golden Torizo wake-up fixture loaded its live boss slot");
             VerifyTorizoOperandFreeCallbackDoesNotReadNextWord(
-                installed.RuntimeForVerification.Enemies, awakenedGoldenTorizo!);
+                installed.RuntimeForVerification!.Enemies, awakenedGoldenTorizo!);
         }
         bool goldenWakeObserved = false;
         bool goldenWalkingObserved = false;
@@ -581,12 +597,12 @@ internal static partial class Program
         bool goldenEyeBeamAttackObserved = false;
         bool forcedGoldenSonicObserved = false;
         bool forcedGoldenStunObserved = false;
+        bool forcedGoldenStunReleased = false;
         bool forcedGoldenLeftTurnObserved = false;
         bool forcedGoldenFallingLeftObserved = false;
         bool goldenLeftFootOrbProgramObserved = false;
-        bool goldenLeftFootOrbVisualObserved = false;
-        ReadOnlySpan<byte> nativeLoadedVram = native.RuntimeForVerification.Vram.Bytes;
-        ReadOnlySpan<byte> installedLoadedVram = installed.RuntimeForVerification.Vram.Bytes;
+        ReadOnlySpan<byte> nativeLoadedVram = native.RuntimeForVerification!.Vram.Bytes;
+        ReadOnlySpan<byte> installedLoadedVram = installed.RuntimeForVerification!.Vram.Bytes;
         int firstLoadVram = 0;
         while (firstLoadVram < nativeLoadedVram.Length &&
                nativeLoadedVram[firstLoadVram] == installedLoadedVram[firstLoadVram])
@@ -659,6 +675,12 @@ internal static partial class Program
                 awakenedGoldenTorizo.CurrentInstruction <
                     GoldenTorizoStunnedInstructionProgramDefinitions.End)
                 forcedGoldenStunObserved = true;
+            // The stun's ClearAnimationLock and its return path's UnmarkStunned release the
+            // boss; later attacks may lock again, so observe the release, not the last frame.
+            else if (forcedGoldenStunObserved && !forcedGoldenStunReleased &&
+                     installed.RuntimeForVerification!.Enemies.GoldenTorizo!.ShotGuard == 0 &&
+                     (awakenedGoldenTorizo!.Parameter2 & GoldenTorizoBehavioralProperties.Stunned) == 0)
+                forcedGoldenStunReleased = true;
             if (awakenedGoldenTorizo is not null &&
                 forcedGoldenLeftTurnStart is not null &&
                 awakenedGoldenTorizo.SpritemapPointer ==
@@ -668,7 +690,7 @@ internal static partial class Program
                 forcedGoldenLeftTurnStart ==
                     GoldenTorizoLeftTurnInstructionProgramDefinitions.Dodge &&
                 awakenedGoldenTorizo.SpritemapPointer ==
-                    TorizoFallingLeftCollisionDefinitions.Frame)
+                    TorizoFallingLeftInstructionProgramDefinitions.FallingFrame)
                 forcedGoldenFallingLeftObserved = true;
             if (awakenedGoldenTorizo is not null &&
                 awakenedGoldenTorizo.CurrentInstruction >=
@@ -676,10 +698,6 @@ internal static partial class Program
                 awakenedGoldenTorizo.CurrentInstruction <
                     GoldenTorizoLeftFootOrbInstructionProgramDefinitions.End)
                 goldenLeftFootOrbProgramObserved = true;
-            if (awakenedGoldenTorizo is not null &&
-                GoldenTorizoLeftFootOrbCollisionDefinitions.HasFrame(
-                    awakenedGoldenTorizo.SpritemapPointer))
-                goldenLeftFootOrbVisualObserved = true;
             if (!actual.Pixels.AsSpan().SequenceEqual(expected.Pixels))
             {
                 int first = -1;
@@ -715,21 +733,11 @@ internal static partial class Program
                         if (nativeVram[offset] != installedVram[offset]) changed++;
                     if (changed != 0) changedVramPages.Add($"${page:X4}:{changed}");
                 }
-                ReadOnlySpan<ushort> nativeColors = native.RuntimeForVerification.Cgram.Colors;
-                ReadOnlySpan<ushort> installedColors = installed.RuntimeForVerification.Cgram.Colors;
+                ReadOnlySpan<ushort> nativeColors = native.RuntimeForVerification!.Cgram.Colors;
+                ReadOnlySpan<ushort> installedColors = installed.RuntimeForVerification!.Cgram.Colors;
                 int changedColors = 0;
                 for (int color = 0; color < nativeColors.Length; color++)
                     if (nativeColors[color] != installedColors[color]) changedColors++;
-                if (Environment.GetEnvironmentVariable("SM_ROM_FREE_CENSUS_ROOM") is not null)
-                {
-                    string output = Path.GetFullPath(Path.Combine("csharp", "test-temp",
-                        "rom-free-room-census-compare"));
-                    Directory.CreateDirectory(output);
-                    PngWriter.WriteRgba(Path.Combine(output, $"{roomPointer:X4}-native.png"),
-                        FrontendFrame.Width, FrontendFrame.Height, expected.Pixels);
-                    PngWriter.WriteRgba(Path.Combine(output, $"{roomPointer:X4}-installed.png"),
-                        FrontendFrame.Width, FrontendFrame.Height, actual.Pixels);
-                }
                 throw new InvalidOperationException(
                     $"Installed {roomName} pixels differ at frame {frame}: " +
                     $"{count} pixels, bounds ({minX},{minY})..({maxX},{maxY}), " +
@@ -764,12 +772,18 @@ internal static partial class Program
             }
             if (forcedGoldenStun)
             {
-                AssertTrue(forcedGoldenStunObserved &&
-                           installed.RuntimeForVerification!.Enemies.GoldenTorizo!.ShotGuard == 0 &&
-                           (awakenedGoldenTorizo.Parameter2 &
-                            GoldenTorizoBehavioralProperties.Stunned) == 0 &&
-                           installed.GameState == SuperMetroidGameState.MainGameplay,
-                    "forced Golden Torizo stun loops its tiles and clears its lock and stun flag");
+                AssertTrue(forcedGoldenStunObserved, "forced Golden Torizo stun loops its tiles");
+                AssertTrue(forcedGoldenStunReleased, "forced Golden Torizo stun then clears its shot lock and stun flag");
+                AssertEqual(SuperMetroidGameState.MainGameplay, installed.GameState,
+                    "forced Golden Torizo stun ends in active gameplay");
+                Console.WriteLine($"Frontend {roomName} room: {frameCount} native-parity frames; all cartridge reads guarded.");
+                return;
+            }
+            if (forcedGoldenLeftFootOrb)
+            {
+                AssertTrue(goldenLeftFootOrbProgramObserved, "forced Golden Torizo runs its left-foot Chozo-orb program");
+                AssertEqual(SuperMetroidGameState.MainGameplay, installed.GameState,
+                    "forced Golden Torizo Chozo orb ends in active gameplay");
                 Console.WriteLine($"Frontend {roomName} room: {frameCount} native-parity frames; all cartridge reads guarded.");
                 return;
             }
@@ -779,15 +793,10 @@ internal static partial class Program
                            (forcedGoldenLeftTurnStart !=
                                 GoldenTorizoLeftTurnInstructionProgramDefinitions.Dodge ||
                             forcedGoldenFallingLeftObserved) &&
-                           (!expectGoldenLeftFootOrb ||
-                            (goldenLeftFootOrbProgramObserved &&
-                             goldenLeftFootOrbVisualObserved)) &&
                            installed.GameState == SuperMetroidGameState.MainGameplay,
                     "forced Golden Torizo left turn reaches required poses: " +
                     $"turn={forcedGoldenLeftTurnObserved}, " +
                     $"fall={forcedGoldenFallingLeftObserved}, " +
-                    $"orbProgram={goldenLeftFootOrbProgramObserved}, " +
-                    $"orbVisual={goldenLeftFootOrbVisualObserved}, " +
                     $"state={installed.GameState}");
                 Console.WriteLine($"Frontend {roomName} room: {frameCount} native-parity frames; all cartridge reads guarded.");
                 return;

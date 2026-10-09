@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyMultiviolaInstructionProgramDefinitions()
     {
-        VerifyMultiviolaInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyMultiviolaInstructionProgramDefinitions), () => VerifyMultiviolaInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyMultiviolaInstructionProgramDefinitions(
@@ -17,7 +17,7 @@ internal static partial class Program
              index < MultiviolaInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            MultiviolaInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 MultiviolaInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadMultiviolaInstructionWord(rom, definition.Address),
@@ -108,7 +108,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (MultiviolaInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (MultiviolaInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

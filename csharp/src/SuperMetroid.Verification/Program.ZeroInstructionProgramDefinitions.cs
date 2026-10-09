@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyZeroInstructionProgramDefinitions()
     {
-        VerifyZeroInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyZeroInstructionProgramDefinitions), () => VerifyZeroInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyZeroInstructionProgramDefinitions(
@@ -21,7 +21,7 @@ internal static partial class Program
              index < ZeroInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            ZeroInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 ZeroInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadZeroInstructionWord(rom, definition.Address),
@@ -141,7 +141,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (ZeroInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (ZeroInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

@@ -11,129 +11,253 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public enum RoomEnemyProjectileKind : ushort
 {
+    /// <summary>Zero in <c>eproj_id</c>; the physical projectile slot is available for allocation.</summary>
     None = 0,
+    /// <summary>$86:A3B0, the pre-Phantoon room's BG2-offset keeper spawned by setup ASM $8F:C8C8.</summary>
+    PrePhantoonRoom = 0xa3b0,
+    /// <summary><c>$86:EC95 EnemyProjectile_YappingMawsBody</c>: the Maw's projectile-backed body.</summary>
     YappingMawBody = 0xec95,
+    /// <summary><c>$86:8BC2 EnemyProjectile_SkreeParticles_DownRight</c>: Skree's downward-right burst particle.</summary>
     SkreeParticleDownRight = 0x8bc2,
+    /// <summary><c>$86:8BD0 EnemyProjectile_SkreeParticles_UpRight</c>: Skree's upward-right burst particle.</summary>
     SkreeParticleUpRight = 0x8bd0,
+    /// <summary><c>$86:8BDE EnemyProjectile_SkreeParticles_DownLeft</c>: Skree's downward-left burst particle.</summary>
     SkreeParticleDownLeft = 0x8bde,
+    /// <summary><c>$86:8BEC EnemyProjectile_SkreeParticles_UpLeft</c>: Skree's upward-left burst particle.</summary>
     SkreeParticleUpLeft = 0x8bec,
+    /// <summary><c>$86:8BFA EnemyProjectile_MetalSkreeParticles_DownRight</c>: Metaree's downward-right metal particle.</summary>
     MetareeParticleDownRight = 0x8bfa,
+    /// <summary><c>$86:8C08 EnemyProjectile_MetalSkreeParticles_UpRight</c>: Metaree's upward-right metal particle.</summary>
     MetareeParticleUpRight = 0x8c08,
+    /// <summary><c>$86:8C16 EnemyProjectile_MetalSkreeParticles_DownLeft</c>: Metaree's downward-left metal particle.</summary>
     MetareeParticleDownLeft = 0x8c16,
+    /// <summary><c>$86:8C24 EnemyProjectile_MetalSkreeParticles_UpLeft</c>: Metaree's upward-left metal particle.</summary>
     MetareeParticleUpLeft = 0x8c24,
+    /// <summary><c>$86:8F8F EnemyProjectile_CrocomiresProjectile</c>: Crocomire's fired attack projectile.</summary>
     CrocomireProjectile = 0x8f8f,
+    /// <summary><c>$86:8F9D EnemyProjectile_CrocomireBridgeCrumbling</c>: the collapsing bridge's debris actor.</summary>
     CrocomireBridgeCrumbling = 0x8f9d,
+    /// <summary><c>$86:90C1 EnemyProjectile_CrocomireSpikeWallPieces</c>: fragments of Crocomire's spike wall.</summary>
     CrocomireSpikeWallPieces = 0x90c1,
+    /// <summary><c>$86:9C45 EnemyProjectile_KraidRockSpit</c>: the rock emitted by Kraid's spit attack.</summary>
     KraidSpitRock = 0x9c45,
+    /// <summary><c>$86:9C53 EnemyProjectile_KraidCeilingRocks</c>: falling ceiling debris in Kraid's room.</summary>
     KraidCeilingRock = 0x9c53,
+    /// <summary><c>$86:9C61 EnemyProjectile_KraidFloorRocks_Left</c>: the left member of Kraid's rising floor-rock pair.</summary>
     KraidRisingRockLeft = 0x9c61,
+    /// <summary><c>$86:9C6F EnemyProjectile_KraidFloorRocks_Right</c>: the right member of Kraid's rising floor-rock pair.</summary>
     KraidRisingRockRight = 0x9c6f,
+    /// <summary><c>$86:9C29 EnemyProjectile_PhantoonDestroyableFlames</c>: Phantoon's destructible flame actor.</summary>
     PhantoonDestroyableFlame = 0x9c29,
+    /// <summary><c>$86:9C37 EnemyProjectile_PhantoonStartingFlames</c>: Phantoon's opening flame actor.</summary>
     PhantoonStartingFlame = 0x9c37,
+    /// <summary><c>$86:8E50 EnemyProjectile_DraygonGoop</c>: Draygon's goop attack.</summary>
     DraygonGoop = 0x8e50,
+    /// <summary><c>$86:8E5E EnemyProjectile_DraygonWallTurret</c>: the projectile-backed turret in Draygon's room.</summary>
     DraygonWallTurret = 0x8e5e,
+    /// <summary><c>$86:C17E EnemyProjectile_MotherBrainTurret</c>: a Mother Brain room turret actor.</summary>
     MotherBrainRoomTurret = 0xc17e,
+    /// <summary><c>$86:C18C EnemyProjectile_MotherBrainTurretBullets</c>: a bullet fired by a Mother Brain room turret.</summary>
     MotherBrainRoomTurretBullet = 0xc18c,
+    /// <summary><c>$86:CEFC EnemyProjectile_MotherBrainGlassShattering_Shard</c>: a shard from Mother Brain's broken glass.</summary>
     MotherBrainGlassShard = 0xcefc,
+    /// <summary><c>$86:CF0A EnemyProjectile_MotherBrainGlassShattering_Sparkle</c>: a glass-shattering sparkle actor.</summary>
     MotherBrainGlassSparkle = 0xcf0a,
+    /// <summary><c>$86:CB4B EnemyProjectile_MotherBrainOnionRings</c>: Mother Brain's ring-shaped attack.</summary>
     MotherBrainOnionRing = 0xcb4b,
+    /// <summary>$86:B4B1: the explosion of the Climb's escape-shaft fake wall.</summary>
+    OldTourianEscapeShaftFakeWallExplosion = 0xb4b1,
+    /// <summary><c>$86:CB59 EnemyProjectile_MotherBrainBomb</c>: Mother Brain's bomb attack.</summary>
     MotherBrainBomb = 0xcb59,
+    /// <summary><c>$86:CB67 EnemyProjectile_MotherBrainRedBeam_Charging</c>: the charging phase of Mother Brain's hand beam.</summary>
     MotherBrainHandBeamCharging = 0xcb67,
+    /// <summary><c>$86:CB75 EnemyProjectile_MotherBrainRedBeam_Fired</c>: the fired phase of Mother Brain's hand beam.</summary>
     MotherBrainHandBeamFired = 0xcb75,
+    /// <summary><c>$86:CB83 EnemyProjectile_MotherBrainRainbowBeam_Charging</c>: the rainbow beam's charging actor.</summary>
     MotherBrainRainbowBeamCharging = 0xcb83,
+    /// <summary><c>$86:CB2F EnemyProjectile_MotherBrainPurpleBreath_Big</c>: Mother Brain's large purple breath projectile.</summary>
     MotherBrainPurpleBreathBig = 0xcb2f,
+    /// <summary>$86:CB3D: Mother Brain's small purple breath projectile.</summary>
+    MotherBrainPurpleBreathSmall = 0xcb3d,
+    /// <summary><c>$86:CB91 EnemyProjectile_MotherBrainDrool</c>: drool emitted during Mother Brain's encounter.</summary>
     MotherBrainDrool = 0xcb91,
+    /// <summary><c>$86:CB9F EnemyProjectile_MotherBrainDyingDrool</c>: drool emitted during Mother Brain's death.</summary>
     MotherBrainDyingDrool = 0xcb9f,
+    /// <summary><c>$86:CBAD EnemyProjectile_MotherBrainRainbowBeam_Explosion</c>: a rainbow-beam explosion actor.</summary>
     MotherBrainRainbowBeamExplosion = 0xcbad,
     /// <summary>$86:CB13 body-relative death explosions; C914 follows the moving body.</summary>
     MotherBrainDeathExplosion = MotherBrainDeathRomData.ExplosionDefinition,
+    /// <summary><c>$86:CB21 EnemyProjectile_MotherBrainExplodedEscapeDoorParticles</c>: a fragment of the opened escape door.</summary>
     MotherBrainEscapeDoorFragment = MotherBrainDeathRomData.DoorFragmentDefinition,
+    /// <summary><c>$86:CBBB EnemyProjectile_TimeBombSetSubtitle</c>: the optional Japanese timebomb subtitle.</summary>
     MotherBrainEscapeSubtitle = MotherBrainDeathRomData.SubtitleDefinition,
+    /// <summary><c>$86:CC5B EnemyProjectile_MotherBrainTubeFalling_TopRight</c>: Mother Brain's falling top-right tube.</summary>
     MotherBrainTopRightTube = 0xcc5b,
+    /// <summary><c>$86:CC69 EnemyProjectile_MotherBrainTubeFalling_TopLeft</c>: Mother Brain's falling top-left tube.</summary>
     MotherBrainTopLeftTube = 0xcc69,
+    /// <summary><c>$86:CC77 EnemyProjectile_MotherBrainTubeFalling_TopMiddleLeft</c>: Mother Brain's falling middle-left upper tube.</summary>
     MotherBrainTopMiddleLeftTube = 0xcc77,
+    /// <summary><c>$86:CC85 EnemyProjectile_MotherBrainTubeFalling_TopMiddleRight</c>: Mother Brain's falling middle-right upper tube.</summary>
     MotherBrainTopMiddleRightTube = 0xcc85,
+    /// <summary><c>$86:9642 EnemyProjectile_RidleysFireball</c>: Ridley's aimed fireball, shared by Ceres and Zebes.</summary>
     CeresRidleyFireball = 0x9642,
+    /// <summary><c>$86:9650 EnemyProjectile_RidleyHorizontalAfterburn_Center</c>: the stationary center that spawns horizontal afterburns.</summary>
     CeresRidleyHorizontalAfterburnCenter = 0x9650,
+    /// <summary><c>$86:965E EnemyProjectile_RidleyVerticalAfterburn_Center</c>: the stationary center that spawns vertical afterburns.</summary>
     CeresRidleyVerticalAfterburnCenter = 0x965e,
+    /// <summary><c>$86:966C EnemyProjectile_RidleyHorizontalAfterburn_Right</c>: a rightward afterburn and its continuation chain.</summary>
     CeresRidleyHorizontalAfterburnRight = 0x966c,
+    /// <summary><c>$86:967A EnemyProjectile_RidleyHorizontalAfterburn_Left</c>: a leftward afterburn and its continuation chain.</summary>
     CeresRidleyHorizontalAfterburnLeft = 0x967a,
+    /// <summary><c>$86:9688 EnemyProjectile_RidleyVerticalAfterburn_Up</c>: an upward afterburn and its continuation chain.</summary>
     CeresRidleyVerticalAfterburnUp = 0x9688,
+    /// <summary><c>$86:9696 EnemyProjectile_RidleyVerticalAfterburn_Down</c>: a downward afterburn and its continuation chain.</summary>
     CeresRidleyVerticalAfterburnDown = 0x9696,
+    /// <summary><c>$86:9734 EnemyProjectile_CeresFallingTile_Light</c>: the light palette variant of Ceres falling debris.</summary>
     CeresFallingDebrisLight = 0x9734,
+    /// <summary><c>$86:9742 EnemyProjectile_CeresFallingTile_Dark</c>: the dark palette variant of Ceres falling debris.</summary>
     CeresFallingDebrisDark = 0x9742,
+    /// <summary><c>$86:A379 EnemyProjectile_GunShipLiftoffDustClouds</c>: dust emitted during gunship liftoff.</summary>
     GunshipLiftoffDustCloud = 0xa379,
+    /// <summary><c>$86:9E90 EnemyProjectile_AlcoonFireball</c>: Alcoon's fireball attack.</summary>
     AlcoonFireball = 0x9e90,
+    /// <summary><c>$86:D298 EnemyProjectile_Powamp</c>: the spike actor emitted by Powamp.</summary>
     PowampSpike = 0xd298,
+    /// <summary><c>$86:D2A6 EnemyProjectile_RobotLaser_UpLeft</c>: a Work Robot laser directed upward and left.</summary>
     WorkRobotLaserUpLeft = 0xd2a6,
+    /// <summary><c>$86:D2B4 EnemyProjectile_RobotLaser_Horizontal</c>: the Work Robot's horizontal laser definition.</summary>
     WorkRobotLaserHorizontal = 0xd2b4,
+    /// <summary><c>$86:D2C2 EnemyProjectile_RobotLaser_DownLeft</c>: a Work Robot laser directed downward and left.</summary>
     WorkRobotLaserDownLeft = 0xd2c2,
+    /// <summary><c>$86:D2D0 EnemyProjectile_RobotLaser_UpRight</c>: a Work Robot laser directed upward and right.</summary>
     WorkRobotLaserUpRight = 0xd2d0,
+    /// <summary><c>$86:D2DE EnemyProjectile_RobotLaser_DownRight</c>: a Work Robot laser directed downward and right.</summary>
     WorkRobotLaserDownRight = 0xd2de,
+    /// <summary><c>$86:F498 EnemyProjectile_FallingSpark</c>: a falling spark actor.</summary>
     FallingSpark = 0xf498,
+    /// <summary><c>$86:BBC7 EnemyProjectile_Puromi</c>: a persistent projectile-backed Nuclear Waffle body link.</summary>
     NuclearWaffleBody = 0xbbc7,
+    /// <summary><c>$86:9DB0 EnemyProjectile_MiniKraidSpit</c>: Fake Kraid's spit projectile.</summary>
     FakeKraidSpit = 0x9db0,
+    /// <summary><c>$86:9DBE EnemyProjectile_MiniKraidSpikes_Left</c>: Fake Kraid's left spike projectile.</summary>
     FakeKraidSpikeLeft = 0x9dbe,
+    /// <summary><c>$86:9DCC EnemyProjectile_MiniKraidSpikes_Right</c>: Fake Kraid's right spike projectile.</summary>
     FakeKraidSpikeRight = 0x9dcc,
+    /// <summary><c>$86:CF18 EnemyProjectile_KiHunterAcidSpit_Left</c>: the left-facing Ki-Hunter acid-spit definition.</summary>
     KiHunterAcidSpitLeft = 0xcf18,
+    /// <summary><c>$86:CF26 EnemyProjectile_KiHunterAcidSpit_Right</c>: the right-facing Ki-Hunter acid-spit definition.</summary>
     KiHunterAcidSpitRight = 0xcf26,
+    /// <summary><c>$86:A17B EnemyProjectile_PirateMotherBrainLaser</c>: the Space Pirate laser used in Mother Brain's room.</summary>
     PirateMotherBrainLaser = 0xa17b,
+    /// <summary><c>$86:A189 EnemyProjectile_PirateClaw</c>: a Space Pirate claw projectile.</summary>
     PirateClaw = 0xa189,
+    /// <summary><c>$86:BD5A EnemyProjectile_LavaquakeRocks</c>: the rock actor emitted by Polyp.</summary>
     PolypRock = 0xbd5a,
+    /// <summary><c>$86:DAFE EnemyProjectile_Cacatac</c>: a Cacatac's directional spike.</summary>
     CacatacSpike = 0xdafe,
+    /// <summary><c>$86:DBF2 UNUSED_EnemyProjectile_Stoke_86DBF2</c>: the native unused mini-Crocomire/Stoke projectile definition.</summary>
     StokeProjectile = 0xdbf2,
+    /// <summary><c>$86:DFBC EnemyProjectile_NamiheFireball</c>: Namihe's fireball definition.</summary>
     NamiheFireball = 0xdfbc,
+    /// <summary><c>$86:DFCA EnemyProjectile_FuneFireball</c>: Fune's fireball definition.</summary>
     FuneFireball = 0xdfca,
+    /// <summary><c>$86:E0E0 EnemyProjectile_Magdollite</c>: lava thrown by Magdollite.</summary>
     LavaThrownByMagdollite = 0xe0e0,
+    /// <summary><c>$86:B5CB EnemyProjectile_DragonFireball</c>: Dragon's fireball attack.</summary>
     DragonFireball = 0xb5cb,
+    /// <summary><c>$86:B743 EnemyProjectile_EyeDoorProjectile</c>: the Eye Door's aimed projectile.</summary>
     EyeDoorProjectile = 0xb743,
+    /// <summary><c>$86:B751 EnemyProjectile_EyeDoorSweat</c>: the Eye Door's sweat actor.</summary>
     EyeDoorSweat = 0xb751,
+    /// <summary><c>$86:E517 EnemyProjectile_MiscDustPLM</c>: the PLM-spawned smoke actor used by Eye Doors.</summary>
     EyeDoorSmoke = 0xe517,
+    /// <summary><c>$86:E509 EnemyProjectile_MiscDust</c>: a parameter-selected dust or explosion effect.</summary>
     MiscDustExplosion = 0xe509,
+    /// <summary><c>$86:F337 EnemyProjectile_EnemyDeathPickup</c>: an enemy drop with its pickup animation and collection behavior.</summary>
     EnemyDeathPickup = 0xf337,
+    /// <summary><c>$86:F345 EnemyProjectile_EnemyDeathExplosion</c>: an enemy-death explosion that can publish drops or rebuild an enemy slot.</summary>
     EnemyDeathExplosion = 0xf345,
+    /// <summary><c>$86:D02E EnemyProjectile_KagoBug</c>: a destructible bug released by Kago.</summary>
     KagoBug = 0xd02e,
+    /// <summary><c>$86:EBA0 EnemyProjectile_BotwoonsBody</c>: a body segment following Botwoon's stored trajectory.</summary>
     BotwoonBody = 0xeba0,
+    /// <summary><c>$86:EC48 EnemyProjectile_BotwoonsSpit</c>: Botwoon's angled spit projectile.</summary>
     BotwoonSpit = 0xec48,
+    /// <summary><c>$86:A95B EnemyProjectile_BombTorizoContinuousDrool</c>: continuous drool from low-health Bomb Torizo.</summary>
     BombTorizoLowHealthDrool = 0xa95b,
+    /// <summary><c>$86:A969 EnemyProjectile_BombTorizoInitialDrool</c>: Bomb Torizo's initial drool actor.</summary>
     BombTorizoInitialDrool = 0xa969,
+    /// <summary><c>$86:A985 EnemyProjectile_BombTorizoExplosiveSwipe</c>: the projectile actor for Bomb Torizo's explosive swipe.</summary>
     BombTorizoExplosiveSwipe = 0xa985,
+    /// <summary><c>$86:A9A1 EnemyProjectile_BombTorizoLowHealthExplosion</c>: a low-health Bomb Torizo explosion.</summary>
     BombTorizoLowHealthExplosion = 0xa9a1,
+    /// <summary><c>$86:A9AF EnemyProjectile_BombTorizoDeathExplosion</c>: an explosion during Bomb Torizo's death sequence.</summary>
     BombTorizoDeathExplosion = 0xa9af,
+    /// <summary><c>$86:A993 EnemyProjectile_BombTorizoStatueBreaking</c>: a fragment effect from Bomb Torizo's breaking statue.</summary>
     BombTorizoStatueBreaking = 0xa993,
+    /// <summary><c>$86:AD5E EnemyProjectile_BombTorizoChozoOrbs</c>: a Chozo orb fired by Bomb Torizo.</summary>
     BombTorizoChozoOrb = 0xad5e,
+    /// <summary><c>$86:AEA8 EnemyProjectile_BombTorizoSonicBoom</c>: Bomb Torizo's sonic-boom projectile.</summary>
     BombTorizoSonicBoom = 0xaea8,
+    /// <summary><c>$86:AD7A EnemyProjectile_GoldenTorizoChozoOrbs</c>: a Chozo orb fired by Golden Torizo.</summary>
     GoldenTorizoChozoOrb = 0xad7a,
+    /// <summary><c>$86:AEB6 EnemyProjectile_GoldenTorizoSonicBoom</c>: Golden Torizo's sonic-boom projectile.</summary>
     GoldenTorizoSonicBoom = 0xaeb6,
+    /// <summary><c>$86:AFE5 EnemyProjectile_TorizoLandingDustCloud_RightFoot</c>: dust from Torizo's right-foot landing.</summary>
     BombTorizoRightFootDust = 0xafe5,
+    /// <summary><c>$86:AFF3 EnemyProjectile_TorizoLandingDustCloud_LeftFoot</c>: dust from Torizo's left-foot landing.</summary>
     BombTorizoLeftFootDust = 0xaff3,
+    /// <summary><c>$86:B1C0 EnemyProjectile_GoldenTorizoEgg</c>: Golden Torizo's egg projectile.</summary>
     GoldenTorizoEgg = 0xb1c0,
+    /// <summary><c>$86:B31A EnemyProjectile_GoldenTorizoSuperMissile</c>: Golden Torizo's Super Missile projectile.</summary>
     GoldenTorizoSuperMissile = 0xb31a,
+    /// <summary><c>$86:B428 EnemyProjectile_GoldenTorizoEyeBeam</c>: Golden Torizo's eye beam.</summary>
     GoldenTorizoEyeBeam = 0xb428,
+    /// <summary><c>$86:BA5C EnemyProjectile_TourianStatueWaterSplash</c>: a water splash during the Tourian statue sequence.</summary>
     TourianStatueSplash = 0xba5c,
+    /// <summary><c>$86:BA6A EnemyProjectile_TourianStatueEyeGlow</c>: a statue eye's unlocking glow.</summary>
     TourianStatueEyeGlow = 0xba6a,
+    /// <summary><c>$86:BA78 EnemyProjectile_TourianStatueUnlockingParticle</c>: an unlocking particle from a Tourian statue.</summary>
     TourianStatueParticle = 0xba78,
+    /// <summary><c>$86:BA86 EnemyProjectile_TourianStatueUnlockingParticleTail</c>: the trail behind a statue unlocking particle.</summary>
     TourianStatueTail = 0xba86,
+    /// <summary><c>$86:BA94 EnemyProjectile_TourianStatueSoul</c>: a soul actor in the statue-unlocking sequence.</summary>
     TourianStatueSoul = 0xba94,
+    /// <summary><c>$86:BAA2 EnemyProjectile_TourianStatueRidley</c>: the projectile-backed Ridley statue actor.</summary>
     TourianStatueRidley = 0xbaa2,
+    /// <summary><c>$86:BAB0 EnemyProjectile_TourianStatuePhantoon</c>: the projectile-backed Phantoon statue actor.</summary>
     TourianStatuePhantoon = 0xbab0,
+    /// <summary><c>$86:BABE EnemyProjectile_TourianStatueBaseDecoration</c>: decoration at the statue base.</summary>
     TourianStatueBaseDecoration = 0xbabe,
+    /// <summary><c>$86:AF68 EnemyProjectile_WreckedShipChozoSpikeClearingFootsteps</c>: a spike-clearing footstep effect.</summary>
     WreckedShipChozoSpikeFootstep = 0xaf68,
+    /// <summary><c>$86:AF76 UNUSED_EnemyProjectile_SpikeClearingExplosions_86AF76</c>: the alternate unused spike-clearing explosion definition.</summary>
     WreckedShipChozoSpikeFootstepAlternate = 0xaf76,
+    /// <summary><c>$86:AF84 EnemyProjectile_TourianStatueDustClouds</c>: dust emitted during the Tourian statue's descent.</summary>
     TourianStatueDescentDust = 0xaf84,
+    /// <summary><c>$86:BE25 EnemyProjectile_ShaktoolFrontCircle</c>: the front circle of Shaktool's attack.</summary>
     ShaktoolAttackFrontCircle = 0xbe25,
+    /// <summary><c>$86:BE33 EnemyProjectile_ShaktoolMiddleCircle</c>: the middle circle of Shaktool's attack.</summary>
     ShaktoolAttackMiddleCircle = 0xbe33,
+    /// <summary><c>$86:BE41 EnemyProjectile_ShaktoolBackCircle</c>: the back circle of Shaktool's attack.</summary>
     ShaktoolAttackBackCircle = 0xbe41,
+    /// <summary><c>$86:DE6C EnemyProjectile_SporeSpawnStalk</c>: a projectile-backed stalk segment.</summary>
     SporeSpawnStalk = 0xde6c,
+    /// <summary><c>$86:DE7A EnemyProjectile_SporeSpawnSpores</c>: a falling Spore Spawn spore.</summary>
     SporeSpawnSpore = 0xde7a,
+    /// <summary><c>$86:DE88 EnemyProjectile_SporeSpawnSporeSpawner</c>: the actor that schedules new spores.</summary>
     SporeSpawnSpawner = 0xde88,
+    /// <summary><c>$86:E6D2 EnemyProjectile_SaveStationElectricity</c>: electricity anchored to the current save-station PLM.</summary>
     SaveStationElectricity = 0xe6d2,
     /// <summary>Gate actor spawned when a downward gate begins closing.</summary>
     DownwardGateMoving = 0xe64b,
     /// <summary>Gate actor parked at the bottom when a room initially loads.</summary>
     DownwardGateClosed = 0xe659,
+    /// <summary><c>$86:D904 EnemyProjectile_NoobTubeCrack</c>: the tube crack that flickers and falls during its destruction.</summary>
     NoobTubeCrack = 0xd904,
+    /// <summary><c>$86:D912 EnemyProjectile_NoobTubeShard</c>: a flying shard from the broken Maridia tube.</summary>
     NoobTubeShard = 0xd912,
+    /// <summary><c>$86:D920 EnemyProjectile_NoobTubeAirBubbles</c>: an air bubble released by the broken Maridia tube.</summary>
     NoobTubeReleasedAirBubble = 0xd920,
 }
 
@@ -144,7 +268,9 @@ public enum RoomEnemyProjectileKind : ushort
 /// </summary>
 public enum EnemyProjectileDrawPriority : byte
 {
+    /// <summary>Property bit $1000 is clear; the projectile is submitted in the low-priority pass after Samus.</summary>
     Low = 0,
+    /// <summary>Property bit $1000 is set; the projectile is submitted in the high-priority pass before Samus.</summary>
     High = 1,
 }
 
@@ -157,28 +283,46 @@ public sealed class RoomEnemyProjectileSlot
 {
     internal RoomEnemyProjectileSlot(int slotIndex) => SlotIndex = slotIndex;
 
+    /// <summary>Gets the physical pool index from zero through seventeen; twice this value is the native byte index $00..$22.</summary>
     public int SlotIndex { get; }
+    /// <summary>Gets the native bank-$86 definition identity occupying the slot; zero releases the slot without clearing its other words.</summary>
     public RoomEnemyProjectileKind Kind { get; internal set; }
+    /// <summary>Gets whether the slot has a nonzero native definition identity and participates in projectile passes.</summary>
     public bool IsActive => Kind != RoomEnemyProjectileKind.None;
+    /// <summary>Gets the wrapped sixteen-bit whole X coordinate in the coordinate space selected by the projectile's pre-instruction.</summary>
     public ushort XPosition { get; internal set; }
+    /// <summary>Gets the native sixteen-bit fractional X coordinate; signed 8.8 motion adds into its high byte.</summary>
     public ushort XSubposition { get; internal set; }
+    /// <summary>Gets the wrapped sixteen-bit whole Y coordinate in the coordinate space selected by the projectile's pre-instruction.</summary>
     public ushort YPosition { get; internal set; }
+    /// <summary>Gets the native sixteen-bit fractional Y coordinate; signed 8.8 motion adds into its high byte.</summary>
     public ushort YSubposition { get; internal set; }
+    /// <summary>Gets the unchanged native X velocity word, interpreted as signed 8.8 by the shared movement helpers or reused by family-specific logic.</summary>
     public ushort XVelocity { get; internal set; }
+    /// <summary>Gets the unchanged native Y velocity word, interpreted as signed 8.8 by the shared movement helpers or reused by family-specific logic.</summary>
     public ushort YVelocity { get; internal set; }
+    /// <summary>Gets the bank-$86 offset of the next instruction-list word to execute.</summary>
     public ushort InstructionPointer { get; internal set; }
+    /// <summary>Gets the native draw-instruction countdown; allocation starts it at one so the initial list runs on its first reached pass.</summary>
     public ushort InstructionTimer { get; internal set; }
+    /// <summary>Gets the native spritemap identity selected by the current draw instruction, initially the blank map.</summary>
     public ushort SpritemapPointer { get; internal set; }
     /// <summary>
     /// Host-only visual identity for an installed enemy-projectile program frame.
     /// Zero selects a named direct composition, including the native empty frame.
     /// </summary>
     public ushort PresentationOperandAddress { get; internal set; }
+    /// <summary>Gets the bank-$86 routine offset dispatched before this slot's instruction-list processing.</summary>
     public ushort PreInstruction { get; internal set; }
+    /// <summary>Gets the native combined sprite tile-base and palette word used when composing projectile OAM.</summary>
     public ushort GraphicsIndex { get; internal set; }
+    /// <summary>Gets the horizontal collision half-extent in pixels, decoded from the definition's native packed radii.</summary>
     public ushort XRadius { get; internal set; }
+    /// <summary>Gets the vertical collision half-extent in pixels, decoded from the definition's native packed radii.</summary>
     public ushort YRadius { get; internal set; }
+    /// <summary>Gets the contact-damage value decoded from the native properties word, before Samus's suit reduction.</summary>
     public ushort Damage { get; internal set; }
+    /// <summary>Gets the invincibility timer written to Samus on a damaging collision; definition initialization uses ninety-six frames.</summary>
     public ushort InvincibilityFrames { get; internal set; }
     /// <summary>
     /// Draw pass selected by native enemy-projectile property bit <c>$1000</c>.
@@ -191,13 +335,17 @@ public sealed class RoomEnemyProjectileSlot
     /// value for counted loops and randomized impact animations.
     /// </summary>
     public ushort GeneralTimer { get; internal set; }
+    /// <summary>Gets Ridley's afterburn-chain counter; continuation decrements only its low byte and stops on signed underflow.</summary>
     public ushort RemainingAfterburns { get; internal set; }
+    /// <summary>Gets the native definition offset used to spawn the next directional afterburn in the chain.</summary>
     public ushort NextAfterburnKind { get; internal set; }
+    /// <summary>Gets the family-specific direction or initializer parameter, retaining its native word representation rather than imposing a shared angle format.</summary>
     public ushort DirectionParameter { get; internal set; }
     /// <summary>Native generic enemy-projectile variable E at WRAM <c>$1AFF,x</c>.</summary>
     public ushort Variable0 { get; internal set; }
     /// <summary>Native generic enemy-projectile variable F at WRAM <c>$1B23,x</c>.</summary>
     public ushort Variable1 { get; internal set; }
+    /// <summary>Gets whether this actor participates in damaging Samus-contact checks, independently of persistence and shot-blocking properties.</summary>
     public bool CanDamageSamus { get; internal set; }
     /// <summary>Native projectile property $4000: contact does not delete this actor.</summary>
     public bool PersistsOnSamusContact { get; internal set; }
@@ -234,11 +382,18 @@ public sealed class RoomEnemyProjectileSlot
     /// </summary>
     public ushort ItemDropChancesPointerOverride { get; internal set; }
 
+    /// <summary>
+    /// A bare <c>STZ EnemyProjectile_ID,X</c>: frees the slot but leaves every other word,
+    /// so a routine that keeps running after the store still moves the released slot.
+    /// </summary>
+    internal void ReleaseIdentityOnly() => Kind = RoomEnemyProjectileKind.None;
+
     internal void Clear()
     {
         Kind = RoomEnemyProjectileKind.None;
-        XPosition = XSubposition = YPosition = YSubposition = 0;
-        XVelocity = YVelocity = 0;
+        // $86:8016/8154 release identity only. SpawnEprojInner clears fractions,
+        // but leaves whole coordinates and velocities for the family initializer.
+        XSubposition = YSubposition = 0;
         InstructionPointer = InstructionTimer = SpritemapPointer = PreInstruction = 0;
         PresentationOperandAddress = 0;
         GraphicsIndex = XRadius = YRadius = Damage = InvincibilityFrames = GeneralTimer = 0;
@@ -264,6 +419,9 @@ public sealed partial class RoomEnemySystem
             .ToArray();
     private byte _currentEnemyProjectileFrame8;
 
+    /// <summary>The 16-bit NMI_FrameCounter ($05B6) for the current projectile pass.</summary>
+    private ushort _currentEnemyProjectileFrame16;
+
     /// <summary>All eighteen physical bank-$86 slots, including currently inactive slots.</summary>
     public IReadOnlyList<RoomEnemyProjectileSlot> EnemyProjectiles => _enemyProjectiles;
 
@@ -272,10 +430,6 @@ public sealed partial class RoomEnemySystem
     /// a Samus shot. This is a frame publication; the audio mixer remains an outer seam.
     /// </summary>
     public ushort? LastEnemyProjectileDudSoundEffect { get; private set; }
-
-    /// <summary>Number of live actors in the shared bank-$86 enemy-projectile pool.</summary>
-    public int ActiveEnemyProjectileCount =>
-        _enemyProjectiles.Count(projectile => projectile.IsActive);
 
     /// <summary>
     /// Allocates the light or dark Ceres falling-tile actor requested by room main
@@ -438,24 +592,6 @@ public sealed partial class RoomEnemySystem
         return hitCount;
     }
 
-    /// <summary>
-    /// Executes the projectile portion of the gameplay frame after enemy instructions have
-    /// had their opportunity to spawn a fireball. This is the same producer/consumer order
-    /// as EnemyMain followed by bank $86's enemy-projectile handler.
-    /// </summary>
-    public void StepEnemyProjectiles(
-        RoomLevelData level,
-        SamusState? samus,
-        ushort controllerInput = 0,
-        ushort cameraX = 0,
-        ushort cameraY = 0,
-        byte? nmiFrameCounter8 = null,
-        SamusBombProjectileSystem? samusBombs = null)
-    {
-        StepEnemyProjectileInstructions(level, samus, cameraX, cameraY, nmiFrameCounter8, samusBombs);
-        ResolveEnemyProjectileSamusHits(samus);
-    }
-
     /// <summary>Advances enemy-projectile actors after Samus movement and before PLMs.</summary>
     public void StepEnemyProjectileInstructions(
         RoomLevelData level,
@@ -463,11 +599,14 @@ public sealed partial class RoomEnemySystem
         ushort cameraX = 0,
         ushort cameraY = 0,
         byte? nmiFrameCounter8 = null,
-        SamusBombProjectileSystem? samusBombs = null)
+        SamusBombProjectileSystem? samusBombs = null,
+        BackgroundScrollState? backgroundScroll = null,
+        ushort? nmiFrameCounter = null)
     {
         ArgumentNullException.ThrowIfNull(level);
         EnsureLoaded();
         _samusForEnemyDrops = samus;
+        _enemyProjectileBackgroundScroll = backgroundScroll;
         LastEnemyPickupSoundEffect = null;
         LastCollectedEnemyPickup = null;
         LastEnemyDeathSoundEffectLibrary2 = null;
@@ -487,6 +626,8 @@ public sealed partial class RoomEnemySystem
         // universal one-frame spawn delay.
         byte projectileFrame = nmiFrameCounter8 ?? _standaloneEnemyProjectileFrameCounter8++;
         _currentEnemyProjectileFrame8 = projectileFrame;
+        // Standalone audits seed both counters from the same projectile clock.
+        _currentEnemyProjectileFrame16 = nmiFrameCounter ?? projectileFrame;
         for (int projectileIndex = _enemyProjectiles.Length - 1;
              projectileIndex >= 0;
              projectileIndex--)
@@ -546,29 +687,6 @@ public sealed partial class RoomEnemySystem
             samus!.KnockbackXDirection = finalKnockbackXDirection.Value;
             samus.KnockbackTimer = 5;
         }
-    }
-
-    /// <summary>
-    /// Emits both native enemy-projectile priority passes for focused diagnostics which do
-    /// not draw Samus between them. Gameplay must call the two phase-specific methods so
-    /// property bit <c>$1000</c> determines which side of Samus owns each OAM record.
-    /// </summary>
-    public void DrawEnemyProjectiles(OamBuffer oam, ushort cameraX, ushort cameraY, bool timeIsFrozen = false)
-    {
-        ArgumentNullException.ThrowIfNull(oam);
-        EnsureLoaded();
-
-        DrawRoomSpriteObjects(oam, cameraX, cameraY);
-        DrawEnemyProjectilePass(
-            oam,
-            cameraX,
-            cameraY,
-            EnemyProjectileDrawPriority.High, timeIsFrozen);
-        DrawEnemyProjectilePass(
-            oam,
-            cameraX,
-            cameraY,
-            EnemyProjectileDrawPriority.Low, timeIsFrozen);
     }
 
     /// <summary>
@@ -704,12 +822,21 @@ public sealed partial class RoomEnemySystem
             projectile,
             RoomEnemyProjectileKind.CeresRidleyFireball,
             FireballGraphicsIndex);
+        ApplyRidleyProjectileAreaDamage(projectile);
         projectile.XPosition = unchecked((ushort)(ridley.XPosition +
             (state.FacingDirection == 0 ? -25 : 25)));
         projectile.YPosition = unchecked((ushort)(ridley.YPosition - 43));
         projectile.XVelocity = state.FireballXVelocity;
         projectile.YVelocity = state.FireballYVelocity;
         projectile.RemainingAfterburns = spawnAfterburn ? (ushort)3 : (ushort)0;
+    }
+
+    private void ApplyRidleyProjectileAreaDamage(RoomEnemyProjectileSlot projectile)
+    {
+        // EnemyMain binds live Samus before dispatch, including her current room
+        // identity. Standalone fixtures without a room owner retain the default row.
+        AreaId area = _samusForEnemyDrops?.LiquidPhysics.AreaIndex ?? AreaId.Crateria;
+        projectile.Damage = RidleyProjectileDamageDefinitions.ForArea(area);
     }
 
     private RoomEnemyProjectileSlot? AllocateEnemyProjectile()
@@ -772,12 +899,17 @@ public sealed partial class RoomEnemySystem
         if (TryStepTourianUnlockEffect(projectile)) return;
         switch (projectile.PreInstruction)
         {
+            case EnemyProjectileCodePointers.InitAI_PreInstruction_EnemyProjectile_PrePhantoonRoom:
+                RequireEnemyProjectileBackgroundScroll().Bg2YOffset = 0;
+                return;
             case 0:
             case EnemyProjectileCodePointers.RTS_868170:
             case EnemyProjectileCodePointers.RTS_86A327:
             case EnemyProjectileCodePointers.RTS_8684FB:
             case EnemyProjectileCodePointers.RTS_86EC94:
             case EnemyProjectileCodePointers.RTS_86D0EB:
+            case EnemyProjectileCodePointers.RTS_86CFF7:
+            case EnemyProjectileCodePointers.RTS_86B4B0:
             case EnemyProjectileCodePointers.RTS_868D54:
             case EnemyProjectileCodePointers.RTS_86950C:
             case EnemyProjectileCodePointers.RTS_869A44:
@@ -872,6 +1004,8 @@ public sealed partial class RoomEnemySystem
                 return;
 
             case EnemyProjectileCodePointers.PreInstruction_EnemyProj_DraygonsWallTurretProjectile_Fired:
+                // $86:8DFF deletes a power-bombed shot, then still moves the released slot.
+                DeleteEnemyProjectileIfPowerBombed(projectile, samus);
                 RunDraygonProjectileFlight(projectile);
                 return;
 
@@ -1058,7 +1192,7 @@ public sealed partial class RoomEnemySystem
                 return;
 
             case EnemyProjectileCodePointers.PreInst_EnemyProjectile_PhantoonStartingFlames_Activated:
-                RunPhantoonStartingFlameOrbit(projectile, nmiFrameCounter8);
+                RunPhantoonStartingFlameOrbit(projectile);
                 return;
 
             case EnemyProjectileCodePointers.PreInst_EnemyProj_PhantoonDestroyableFlame_Casual_Falling:
@@ -1066,7 +1200,7 @@ public sealed partial class RoomEnemySystem
                 return;
 
             case EnemyProjectileCodePointers.PreInst_EnemyProj_PhantoonDestroyableFlame_Casual_HitGround:
-                RunPhantoonCasualFlameImpactPause(projectile, nmiFrameCounter8);
+                RunPhantoonCasualFlameImpactPause(projectile, _currentEnemyProjectileFrame16);
                 return;
 
             case EnemyProjectileCodePointers.PreInst_EnemyProj_PhantoonDestroyableFlame_Casual_Bouncing:
@@ -1242,9 +1376,9 @@ public sealed partial class RoomEnemySystem
                 ushort snappedPosition = slopeAlignedPosition ?? (velocity < 0
                     ? unchecked((ushort)((movementEdge | 0x000f) + movementRadius + 1))
                     : unchecked((ushort)((movementEdge & 0xfff0) - movementRadius)));
-                bool snapDoesNotMoveBackwards = velocity < 0
+                bool snapDoesNotMoveBackwards = slopeAlignedPosition.HasValue || (velocity < 0
                     ? snappedPosition <= position
-                    : snappedPosition >= position;
+                    : snappedPosition >= position);
 
                 if (horizontal)
                 {
@@ -1301,6 +1435,36 @@ public sealed partial class RoomEnemySystem
 
         RoomCollisionBlock collisionBlock = level.GetCollisionBlockByIndex(blockIndex);
         RoomCollisionType type = collisionBlock.CollisionType;
+        if (type == RoomCollisionType.Slope && !collisionBlock.Bts.IsNonSquareSlope)
+        {
+            // Bank $86 tests only occupied eight-pixel quadrants touched by the
+            // leading edge. Empty halves of square slopes are not solid walls.
+            int perpendicularPosition = horizontal ? projectile.YPosition : projectile.XPosition;
+            int perpendicularRadius = horizontal ? projectile.YRadius : projectile.XRadius;
+            int blockStart = (horizontal ? blockY : blockX) << 4;
+            int firstPixel = Math.Max(blockStart, perpendicularPosition - perpendicularRadius);
+            int lastPixel = Math.Min(blockStart + 15, perpendicularPosition + perpendicularRadius - 1);
+            for (int half = firstPixel >> 3; half <= lastPixel >> 3; half++)
+            {
+                int quadrant = horizontal
+                    ? ((targetEdge & 8) >> 3) | ((half & 1) << 1)
+                    : ((targetEdge & 8) >> 2) | (half & 1);
+                int tableIndex = 4 * collisionBlock.Bts.SlopeShape +
+                    (quadrant ^ collisionBlock.Bts.SlopeOrientation);
+                if ((SquareSlopeDefinitions.ReadEnemyQuadrant(tableIndex) & 0x80) == 0)
+                    continue;
+
+                // The square-slope reaction places the projectile at an eight-pixel
+                // boundary before the caller's full-block clamp.
+                int radius = horizontal ? projectile.XRadius : projectile.YRadius;
+                slopeAlignedPosition = movingNegative
+                    ? unchecked((ushort)((targetEdge | 7) + radius + 1))
+                    : unchecked((ushort)((targetEdge & 0xfff8) - radius));
+                return true;
+            }
+            return false;
+        }
+
         if (type == RoomCollisionType.Slope && collisionBlock.Bts.IsNonSquareSlope)
         {
             // Horizontal bank-$86 motion ignores non-square slopes; the following
@@ -1345,48 +1509,31 @@ public sealed partial class RoomEnemySystem
             return true;
         }
 
-        return type is
-            RoomCollisionType.Slope or
-            RoomCollisionType.HorizontalExtension or
-            RoomCollisionType.SolidBlock or
-            RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpecialBlock or
-            RoomCollisionType.ShootableBlock or
-            RoomCollisionType.VerticalExtension or
-            RoomCollisionType.GrappleBlock or
-            RoomCollisionType.BombableBlock;
+        return EnemyProjectileBlockIsWall(type);
     }
 
     /// <summary>
-    /// Point-form room collision used by projectile routines that do not carry an axis,
-    /// radius, or movement direction and therefore cannot resolve non-square geometry.
+    /// The unconditional rows of <c>$86:8846</c>/<c>$8866</c>, the enemy-projectile block
+    /// reaction tables. Slopes and extensions are resolved before reaching this test.
+    /// Spike blocks stop projectiles; grapple blocks do not.
     /// </summary>
-    private static bool ProjectileProbeHitsRoom(RoomLevelData level, ushort x, ushort y)
-    {
-        int blockX = x >> 4;
-        int blockY = y >> 4;
-        if ((uint)blockX >= (uint)level.WidthInBlocks ||
-            (uint)blockY >= (uint)level.HeightInBlocks)
-        {
-            return true;
-        }
+    private static bool EnemyProjectileBlockIsWall(RoomCollisionType type) => type is
+        RoomCollisionType.Slope or
+        RoomCollisionType.HorizontalExtension or
+        RoomCollisionType.SolidBlock or
+        RoomCollisionType.DoorBlock or
+        RoomCollisionType.SpikeBlock or
+        RoomCollisionType.SpecialBlock or
+        RoomCollisionType.ShootableBlock or
+        RoomCollisionType.VerticalExtension or
+        RoomCollisionType.BombableBlock;
 
-        int blockIndex = ResolveEnemyCollisionBlockIndex(level, blockX, blockY);
-        if (blockIndex < 0)
-            return true;
-
-        RoomCollisionType type = level.GetCollisionBlockByIndex(blockIndex).CollisionType;
-        return type is
-            RoomCollisionType.Slope or
-            RoomCollisionType.HorizontalExtension or
-            RoomCollisionType.SolidBlock or
-            RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpecialBlock or
-            RoomCollisionType.ShootableBlock or
-            RoomCollisionType.VerticalExtension or
-            RoomCollisionType.GrappleBlock or
-            RoomCollisionType.BombableBlock;
-    }
+    /// <summary>
+    /// <c>CheckForCollisionWithNonAirBlock</c> ($A6:D4F9): any block type other than air,
+    /// read directly without following extensions.
+    /// </summary>
+    private static bool NonAirBlockAt(RoomLevelData level, ushort x, ushort y) =>
+        level.GetCollisionBlock(x >> 4, y >> 4).CollisionType != RoomCollisionType.Air;
 
     private static ushort? ResolveEnemyProjectileSamusCollision(
         RoomEnemyProjectileSlot projectile,
@@ -1560,6 +1707,13 @@ public sealed partial class RoomEnemySystem
                     cursor = unchecked((ushort)(cursor + 3));
                     break;
                 }
+                case EnemyProjectileCodePointers.Instruction_EnemyProjectile_QueueSoundInY_Lib2_Max6
+                    when OldTourianEscapeShaftWallExplosionDefinitions.Owns(projectile.Kind):
+                    QueueEnemySound(
+                        OldTourianEscapeShaftWallExplosionDefinitions.ExplosionSound,
+                        OldTourianEscapeShaftWallExplosionDefinitions.ExplosionSoundMaximum);
+                    cursor = unchecked((ushort)(cursor + 3));
+                    break;
                 case EnemyProjectileCodePointers.UNUSED_Instruction_EnemyProjectile_QueueMusicTrackInY:
                 case EnemyProjectileCodePointers.UNUSED_Inst_EnemyProjectile_QueueSoundInY_Lib1_Max6_868309:
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_QueueSoundInY_Lib2_Max6:
@@ -1610,6 +1764,13 @@ public sealed partial class RoomEnemySystem
                     break;
                 case EnemyProjectileCodePointers.Instruction_EnemyProjectile_ClearPreInstruction:
                     projectile.PreInstruction = EnemyProjectileCodePointers.RTS_868170;
+                    cursor = unchecked((ushort)(cursor + 2));
+                    break;
+                case EnemyProjectileCodePointers.Instruction_EnemyProjectile_MotherBrainPurpleBreath_Inactive
+                    when projectile.Kind == RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall:
+                    (_motherBrain ?? throw new InvalidOperationException(
+                        "Mother Brain's small purple breath ran without its encounter state."))
+                        .SmallPurpleBreathActive = false;
                     cursor = unchecked((ushort)(cursor + 2));
                     break;
                 case DownwardGateEnemyProjectileRomData.SetYVelocityInstruction:
@@ -1983,6 +2144,12 @@ public sealed partial class RoomEnemySystem
             return sharedImpactWord;
         }
 
+        if (projectile.Kind == RoomEnemyProjectileKind.PrePhantoonRoom)
+            return PrePhantoonRoomProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
+
+        if (OldTourianEscapeShaftWallExplosionDefinitions.Owns(projectile.Kind))
+            return OldTourianEscapeShaftWallExplosionDefinitions.ReadMechanicsWord(address);
+
         if (KraidRockProjectileInstructionProgramDefinitions.Owns(projectile.Kind, address))
         {
             return KraidRockProjectileInstructionProgramDefinitions.ReadMechanicsWord(address);
@@ -2333,6 +2500,9 @@ public sealed partial class RoomEnemySystem
         InitializeEnemyProjectileFromDefinition(center, kind, FireballGraphicsIndex);
         center.XPosition = x;
         center.YPosition = y;
+        // $86:9499/$949C explicitly stop the center; allocation retains prior velocities.
+        center.XVelocity = 0;
+        center.YVelocity = 0;
         center.RemainingAfterburns = remaining;
     }
 
@@ -2360,6 +2530,7 @@ public sealed partial class RoomEnemySystem
         if (afterburn is null)
             return;
         InitializeEnemyProjectileFromDefinition(afterburn, kind, FireballGraphicsIndex);
+        ApplyRidleyProjectileAreaDamage(afterburn);
         afterburn.XPosition = source.XPosition;
         afterburn.YPosition = source.YPosition;
         afterburn.XVelocity = xVelocity;
@@ -2386,9 +2557,9 @@ public sealed partial class RoomEnemySystem
         projectile.InstructionPointer =
             CeresRidleyProjectileInstructionProgramDefinitions.AfterburnFinal;
         projectile.InstructionTimer = 1;
-        projectile.XVelocity = 0;
-        projectile.YVelocity = 0;
-        projectile.CanDamageSamus = false;
+        // $86:950D/$9522 replace the list; its clear-pre-instruction stops motion.
+        // Velocity words and contact properties remain unchanged. The final list
+        // clears movement, draws five frames, then deletes; it never disables damage.
     }
 
     /// <summary>Spawns the four bank-$86 particles emitted by a dying/burrowing Skree.</summary>
@@ -2399,29 +2570,25 @@ public sealed partial class RoomEnemySystem
             RoomEnemyProjectileKind.SkreeParticleDownRight,
             6,
             0x0140,
-            0xfcff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
+            0xfcff);
         SpawnSkreeOrMetareeParticle(
             skree,
             RoomEnemyProjectileKind.SkreeParticleUpRight,
             6,
             0x0060,
-            0xfbff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
+            0xfbff);
         SpawnSkreeOrMetareeParticle(
             skree,
             RoomEnemyProjectileKind.SkreeParticleDownLeft,
             -6,
             0xfec0,
-            0xfcff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
+            0xfcff);
         SpawnSkreeOrMetareeParticle(
             skree,
             RoomEnemyProjectileKind.SkreeParticleUpLeft,
             -6,
             0xffa0,
-            0xfbff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Skree);
+            0xfbff);
     }
 
     /// <summary>
@@ -2436,55 +2603,51 @@ public sealed partial class RoomEnemySystem
             RoomEnemyProjectileKind.MetareeParticleDownRight,
             6,
             0x0140,
-            0xfcff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
+            0xfcff);
         SpawnSkreeOrMetareeParticle(
             metaree,
             RoomEnemyProjectileKind.MetareeParticleUpRight,
             6,
             0x0060,
-            0xfbff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
+            0xfbff);
         SpawnSkreeOrMetareeParticle(
             metaree,
             RoomEnemyProjectileKind.MetareeParticleDownLeft,
             -6,
             0xfec0,
-            0xfcff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
+            0xfcff);
         SpawnSkreeOrMetareeParticle(
             metaree,
             RoomEnemyProjectileKind.MetareeParticleUpLeft,
             -6,
             0xffa0,
-            0xfbff,
-            instructionPointer: SkreeMetareeParticleInstructionProgramDefinitions.Metaree);
+            0xfbff);
     }
 
+    /// <summary>
+    /// Spawns one particle through <c>SpawnEprojInner</c>'s definition copy (damage four,
+    /// contact enabled, Skree or Metaree list), then applies the shared $86:8ACD-$8B39
+    /// initializer's position and 8.8 velocity.
+    /// </summary>
     private void SpawnSkreeOrMetareeParticle(
         RoomEnemySlot source,
         RoomEnemyProjectileKind kind,
         int xOffset,
         ushort xVelocity,
-        ushort yVelocity,
-        ushort instructionPointer)
+        ushort yVelocity)
     {
         RoomEnemyProjectileSlot? particle = AllocateEnemyProjectile();
         if (particle is null)
             return;
 
-        particle.Kind = kind;
+        InitializeEnemyProjectileFromDefinition(
+            particle,
+            kind,
+            unchecked((ushort)(source.VramTilesIndex | source.PaletteIndex)));
         particle.XPosition = unchecked((ushort)(source.XPosition + xOffset));
         particle.YPosition = source.YPosition;
         particle.XVelocity = xVelocity;
         particle.YVelocity = yVelocity;
-        particle.InstructionPointer = instructionPointer;
-        particle.InstructionTimer = 1;
-        particle.PreInstruction =
-            EnemyProjectileCodePointers.PreInstruction_EnemyProjectile_MetalSkreeParticle;
-        particle.GraphicsIndex = unchecked((ushort)(source.VramTilesIndex | source.PaletteIndex));
-        particle.XRadius = 2;
-        particle.YRadius = 2;
     }
 
 }

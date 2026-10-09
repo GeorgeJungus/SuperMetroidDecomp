@@ -10,13 +10,13 @@ internal static partial class Program
 {
     private static void VerifyTreadmillVisual()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         using var rooms = JsonDocument.Parse(File.ReadAllText("standalone-assets/maps/room-placements.json"));
         foreach (var placement in rooms.RootElement.EnumerateArray())
         {
             if (placement.GetProperty("Area").GetString() != "WreckedShip") continue;
             ushort pointer = Convert.ToUInt16(placement.GetProperty("RoomHeader").GetString()![2..], 16);
-            var runtime = new SuperMetroidRuntime(bus, playerInvincibilityEnabled: true);
+            var runtime = CreateRetailRuntimeFixture(bus, playerInvincibilityEnabled: true);
             runtime.InitializeHud(HudSnapshot.CeresDebug);
             runtime.InitializeStartingCeresRoom();
             runtime.InitializeCeresStartSamus();

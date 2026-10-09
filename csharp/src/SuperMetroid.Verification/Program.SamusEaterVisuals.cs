@@ -9,13 +9,13 @@ internal static partial class Program
 {
     private static void VerifySamusEaterVisuals()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)),
             "Samus Eater native oracle revision");
-        VerifySamusEaterDrawGeometry(rom);
-        VerifySamusEaterDrawWords(rom);
+        Suite(nameof(VerifySamusEaterDrawGeometry), () => VerifySamusEaterDrawGeometry(rom));
+        Suite(nameof(VerifySamusEaterDrawWords), () => VerifySamusEaterDrawWords(rom));
         string testRoot = Path.GetFullPath(Path.Combine("csharp", "test-temp",
             "samus-eater-visual-" + Guid.NewGuid().ToString("N")));
         string allowedRoot = Path.GetFullPath(Path.Combine("csharp", "test-temp")) +
@@ -163,10 +163,10 @@ internal static partial class Program
     }
 
     private static void VerifySamusEaterDrawGeometry(SuperMetroidAddressSpace rom) =>
-        VerifySamusEaterDrawField(rom, false);
+        Suite(nameof(VerifySamusEaterDrawField), () => VerifySamusEaterDrawField(rom, false));
 
     private static void VerifySamusEaterDrawWords(SuperMetroidAddressSpace rom) =>
-        VerifySamusEaterDrawField(rom, true);
+        Suite(nameof(VerifySamusEaterDrawField), () => VerifySamusEaterDrawField(rom, true));
 
     private static void VerifySamusEaterDrawField(SuperMetroidAddressSpace rom, bool words)
     {
@@ -255,8 +255,11 @@ internal static partial class Program
         AssertEqual(physicalWord,
             level.GetCollisionBlockByIndex(origin).LevelWord,
             "Samus Eater edited draw retains native collision word");
+        // The redraw identifies its block by the block's DrawPLM BG1 ring destination.
+        ushort originDestination = level.CreateBackgroundStreamer()
+            .BuildPlmLevelBlockUpdate(origin, 0).TopRowDestination;
         AssertTrue(plms.TilemapUpdates.Any(update =>
-                update.BlockIndex == origin && update.TopRow[0] == visualWord),
+                update.TopRowDestination == originDestination && update.TopRow[0] == visualWord),
             "Samus Eater edited block reaches the real redraw path");
         int nativeCursor = 0x840000 | pointer;
         int expectedX = 8, expectedY = 8;

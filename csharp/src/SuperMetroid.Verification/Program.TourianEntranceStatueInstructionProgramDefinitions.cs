@@ -8,8 +8,8 @@ internal static partial class Program
 {
     private static void VerifyTourianEntranceStatueInstructionProgramDefinitions()
     {
-        VerifyTourianEntranceStatueInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyTourianEntranceStatueInstructionProgramDefinitions), () => VerifyTourianEntranceStatueInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyTourianEntranceStatueInstructionProgramDefinitions(
@@ -23,7 +23,7 @@ internal static partial class Program
              index < TourianEntranceStatueInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            TourianEntranceStatueInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 TourianEntranceStatueInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadTourianEntranceStatueInstructionWord(rom, definition.Address),
@@ -43,7 +43,7 @@ internal static partial class Program
         MethodInfo process = typeof(RoomEnemySystem).GetMethod("ProcessInstructions", flags)!;
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
         {
-            var enemies = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+            var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
             typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, guard);
             typeof(RoomEnemySystem).GetField("_cgram", flags)!.SetValue(enemies, new SnesCgram());
             RoomEnemySlot slot = enemies.Slots[0];
@@ -113,7 +113,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (TourianEntranceStatueInstructionProgramDefinitions
+            if (TourianEntranceStatueInstructionProgramDefinitionsTooling
                 .IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;

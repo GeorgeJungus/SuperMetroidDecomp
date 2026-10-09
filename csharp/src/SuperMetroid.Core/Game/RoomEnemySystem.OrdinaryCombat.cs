@@ -249,9 +249,9 @@ public sealed partial class RoomEnemySystem
             // it suppresses rendering only. Hibashi relies on that distinction: its second
             // slot remains invisible while its instruction stream moves a live hitbox.
             // Both Ridley definitions use a hand-authored extended body plus a separately
-            // solved tail tip. ResolveRidleySamusContact owns that combined ordering; letting
-            // this ordinary pass see either definition would either flatten the body to the
-            // header's dummy 8x8 radius or apply body damage after an earlier tail hit.
+            // solved tail tip. EnemyMain dispatches its body at this same pre-AI seam;
+            // tail processing checks the tip later. Do not flatten either to the header's
+            // dummy 8x8 radius here.
             if (IsRidleyDefinition(slot.EnemyDefinitionPointer) ||
                 !usesTranslatedTouchAi ||
                 slot.Properties.HasAny(EnemyProperties.Deleted))
@@ -286,6 +286,14 @@ public sealed partial class RoomEnemySystem
             }
 
             if (!overlapsSamus)
+            {
+                continue;
+            }
+
+            // $A0:A10E-A11F: on the ordinary radius path a frozen enemy never runs its touch
+            // AI, except the respawn placeholder. The extended-hitbox path has no such gate.
+            if (!usesExtendedHitboxes && slot.FrozenTimer != 0 &&
+                slot.EnemyDefinitionPointer != EnemyLifecycleDefinitions.RespawnPlaceholder)
             {
                 continue;
             }
@@ -652,10 +660,7 @@ public sealed partial class RoomEnemySystem
                 if (isTorizo && slot.Health == 0)
                     BeginBombTorizoDeath(slot, RequireBombTorizoState(slot));
                 if (isFakeKraid && healthBefore != 0 && slot.Health == 0)
-                {
-                    RequestFakeKraidDeathDrop(slot);
-                    StartGenericEnemyDeath(slot, deathAnimation: 3);
-                }
+                    KillFakeKraid(slot);
             }
             return true;
         }
@@ -666,6 +671,10 @@ public sealed partial class RoomEnemySystem
     /// Runs common normal-enemy shot AI for ordinary radius-based translated actors. One
     /// projectile may resolve per enemy per pass, matching the native collision-handler exit.
     /// </summary>
+    /// <param name="bus">Address space used by native-compatible projectile collision, reflection, and impact side effects.</param>
+    /// <param name="projectiles">Live Samus beam and missile slots whose enemy collisions may consume, reflect, or transition their projectiles.</param>
+    /// <param name="sharedProjectiles">Shared bomb-projectile owner passed to projectile impact handling.</param>
+    /// <param name="samus">Live player state for enemy-specific shot reactions; may be null only for paths that do not require it, while player-dependent reactions such as Yard beam launch reject its absence.</param>
     /// <param name="onlyNativeEnemyIndex">Current EnemyMain slot, or null for a standalone whole-population audit.</param>
     public int ResolveOrdinaryProjectileHits(
         ISnesAddressSpace bus,
@@ -902,6 +911,12 @@ public sealed partial class RoomEnemySystem
                 }
 
                 bool usesExtendedHitboxes = UsesExtendedProjectileHitboxes(enemy);
+                // `$A0:9BA6` returns before testing any projectile while the enemy shows
+                // the empty extended frame. Its point hitbox remains live for Samus and
+                // bombs, whose extended passes have no such check.
+                if (usesExtendedHitboxes &&
+                    enemy.SpritemapPointer == CommonEnemyEmptyExtendedFrameDefinitions.Frame)
+                    continue;
                 if (usesExtendedHitboxes &&
                     IsCanonicalMultiboxNoOpAi(enemy.Definition.ShotAiPointer))
                 {
@@ -1005,8 +1020,15 @@ public sealed partial class RoomEnemySystem
 
                 if (isMotherBrainBody)
                 {
-                    // Body callback `$A9:B503` is exactly CreateDudShot. The common radius
-                    // collision prelude still owns Super-Missile quake before that callback.
+                    // Every body rectangle's shot callback is `$A9:B503`, exactly CreateDudShot;
+                    // only the dummy root's head-callback list could select anything else.
+                    if (hitboxShotAi != EnemyAiCodePointers.BankA9.MotherBrainBodyShot)
+                    {
+                        throw new InvalidDataException(
+                            $"Mother Brain's body selected shot AI $A9:{hitboxShotAi:X4} from " +
+                            $"frame $A9:{enemy.SpritemapPointer:X4}; only $A9:B503 is ported.");
+                    }
+                    // The common collision prelude still owns Super-Missile quake first.
                     projectiles.ApplyEnemyCollisionPrelude(
                         projectile.SlotIndex,
                         enemy.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
@@ -1018,17 +1040,7 @@ public sealed partial class RoomEnemySystem
 
                 if (isMotherBrainHead)
                 {
-                    if (!ResolveMotherBrainHeadShot(
-                        bus,
-                        enemy,
-                        projectile,
-                        projectiles,
-                        sharedProjectiles,
-                        projectileType,
-                        projectileDamage))
-                    {
-                        continue;
-                    }
+                    ResolveMotherBrainHeadShot(enemy, projectile, projectiles, projectileType, projectileDamage);
                     hitCount++;
                     break;
                 }
@@ -1291,8 +1303,6 @@ public sealed partial class RoomEnemySystem
 
                 if (isMetroid)
                 {
-                    if (projectile.PackedDirection.HasLowByteLifecycleState)
-                        continue;
                     if (enemy.FrozenTimer != 0)
                     {
                         if (family != SamusProjectileFamily.Missile &&
@@ -1309,13 +1319,14 @@ public sealed partial class RoomEnemySystem
                             break;
                         }
 
-                        if (!projectiles.TryStartEnemyImpact(
-                                bus,
-                                sharedProjectiles,
-                                projectile.SlotIndex))
-                        {
-                            continue;
-                        }
+                        // Like the ordinary path, the bank-$A0 walker only marks the
+                        // direction word. $A0:A184 does not reject a projectile an earlier
+                        // enemy marked this pass: a Super Missile that just hit a Rinka
+                        // still reaches EnemyShot_Metroid.
+                        projectiles.ApplyEnemyCollisionPrelude(
+                            projectile.SlotIndex,
+                            enemy.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
+                                (projectile.Type & 0x0008) == 0);
 
                         byte frozenVulnerability = ReadProjectileVulnerability(
                             enemy,
@@ -1336,8 +1347,14 @@ public sealed partial class RoomEnemySystem
 
                         if (enemy.Health == 0)
                         {
-                            FinishMetroidDeath(enemy, samus, requestDrops: true);
+                            // $A3:EF31 records the drop origin, EnemyDeath ($A3:EF4B) spawns
+                            // the explosion, and only then $A3:EF74 spawns the five drops.
+                            ushort dropOriginX = enemy.XPosition;
+                            ushort dropOriginY = enemy.YPosition;
+                            MetroidEnemyState dyingMetroid = RequireMetroidState(enemy);
+                            FinishMetroidDeath(enemy, samus);
                             StartGenericEnemyDeath(enemy, deathAnimation: 4);
+                            RequestMetroidDrops(dropOriginX, dropOriginY, dyingMetroid);
                         }
 
                         hitCount++;
@@ -1651,25 +1668,32 @@ public sealed partial class RoomEnemySystem
                             // requesting death animation variant four. Wall AI uses B only as
                             // a debug jump destination, so its fatal clear is observable too.
                             enemy.VariableB = 0;
-                            if (enemy.EnemyDefinitionPointer == GoldNinjaSpacePirateDefinition)
-                            {
-                                SpawnEnemyDropScatterAround(
-                                    GoldNinjaSpacePirateDefinition,
-                                    count: 5,
-                                    enemy.XPosition,
-                                    enemy.YPosition);
-                            }
                         }
+                        // $B2:878F records the Gold Ninja's position as the drop origin before
+                        // EnemyDeath clears the slot; $B2:87B4 then spawns the death explosion
+                        // before MetalNinjaPirateDeathItemDropRoutine ($B2:87B8) spawns the drops.
+                        bool spawnsGoldNinjaDrops = isOrdinarySpacePirate &&
+                            hitboxShotAi != EnemyAiCodePointers.BankB2.CommonShot &&
+                            enemy.EnemyDefinitionPointer == GoldNinjaSpacePirateDefinition;
+                        ushort dropOriginX = enemy.XPosition;
+                        ushort dropOriginY = enemy.YPosition;
                         if (isFakeKraid)
-                            RequestFakeKraidDeathDrop(enemy);
-                        StartGenericEnemyDeath(
-                            enemy,
-                            isFakeKraid
-                                ? (ushort)3
-                                : SelectNormalShotDeathAnimation(
+                            KillFakeKraid(enemy);
+                        else
+                            StartGenericEnemyDeath(
+                                enemy,
+                                SelectNormalShotDeathAnimation(
                                     enemy,
                                     projectileType,
                                     forcePirateBigExplosion: isOrdinarySpacePirate && hitboxShotAi != EnemyAiCodePointers.BankB2.CommonShot));
+                        if (spawnsGoldNinjaDrops)
+                        {
+                            SpawnEnemyDropScatterAround(
+                                GoldNinjaSpacePirateDefinition,
+                                count: 5,
+                                dropOriginX,
+                                dropOriginY);
+                        }
                     }
                 }
 
@@ -1690,7 +1714,7 @@ public sealed partial class RoomEnemySystem
                 }
                 if (isFakeKraid && enemy.EnemyDefinitionPointer != 0 &&
                     enemyHealthBefore != 0 && enemy.Health == 0)
-                    RequestFakeKraidDeathDrop(enemy);
+                    SpawnFakeKraidDeathDrops(enemy.XPosition, enemy.YPosition, enemy.Definition.ItemDropChancesPointer);
                 if (isBabyTurtle)
                     ResolveBabyTurtleShotAfterCommon(RequireBabyTurtleState(enemy));
                 if (isKago)
@@ -2155,8 +2179,7 @@ public sealed partial class RoomEnemySystem
                                 // Fake Kraid saves its coordinates before common no-death AI,
                                 // then requests death variant three and the Mini-Kraid drop.
                                 // The host keeps those coordinates in the typed drop request.
-                                RequestFakeKraidDeathDrop(enemy);
-                                StartGenericEnemyDeath(enemy, deathAnimation: 3);
+                                KillFakeKraid(enemy);
                             }
                             if (enemy.EnemyDefinitionPointer == TripperDefinition &&
                                 selectedShotAi == TripperShotAi &&
@@ -2343,17 +2366,6 @@ public sealed partial class RoomEnemySystem
                 GoldNinjaInvincibleHitboxShotAi;
 
     /// <summary>
-    /// Compatibility entry point retained for focused Metroid tooling. Gameplay uses the
-    /// complete ordinary-bomb pass above; this wrapper no longer implies that bomb/enemy
-    /// collision belongs exclusively to Metroids.
-    /// </summary>
-    public int ResolveMetroidBombHits(
-        SamusBombProjectileSystem bombs,
-        SamusProjectileSystem ordinaryProjectiles,
-        SamusState? samus = null) =>
-        ResolveOrdinaryBombHits(bombs, ordinaryProjectiles, samus);
-
-    /// <summary>
     /// Executes the family-$0500 branch of <c>NormalEnemyShotAiSkipDeathAnim</c> at
     /// $A0:A6DE, followed by <c>NormalEnemyShotAi</c>'s ordinary death tail.
     /// </summary>
@@ -2412,12 +2424,19 @@ public sealed partial class RoomEnemySystem
         int carry = horizontalRadius & 1;
         int verticalRadius = ((horizontalRadius >> 1) + horizontalRadius + carry) >> 1;
         int reactionCount = 0;
+        _enemyDeathRespawnScratch = null;
 
         // The native pass walks all 32 physical slots from $07C0 down to zero, independent
         // of the ordinary active list. That matters while a power bomb reaches off-screen
         // actors and then sets their process-off-screen property below.
         for (int slotIndex = MaximumEnemyCount - 1; slotIndex >= 0; slotIndex--)
         {
+            // A death inside the previous reaction overwrote `$12`, the horizontal radius
+            // this walker never reloads: zero for an ordinary kill and $4000 for a
+            // respawning one. The vertical radius in `$14` survives unchanged.
+            if (_enemyDeathRespawnScratch is { } deathScratch)
+                horizontalRadius = deathScratch;
+            _enemyDeathRespawnScratch = null;
             RoomEnemySlot enemy = _slots[slotIndex];
             if (enemy.EnemyDefinitionPointer is 0 or 0xdaff ||
                 enemy.InvincibilityTimer != 0 ||
@@ -2598,16 +2617,14 @@ public sealed partial class RoomEnemySystem
                         if (isFireflea)
                             AdvanceFirefleaDarknessLevel();
                         if (isMetroid)
-                            FinishMetroidDeath(enemy, samus, requestDrops: false);
+                            FinishMetroidDeath(enemy, samus);
 
                         // Mini Kraid's private power-bomb callback still owns its four
-                        // direct pickup explosions. Preserve the dying actor's position and
-                        // header before EnemyDeathAnimation clears the common enemy slot.
+                        // direct pickup explosions, spawned after its death explosion.
                         if (isFakeKraid)
-                            RequestFakeKraidDeathDrop(enemy);
-                        StartGenericEnemyDeath(
-                            enemy,
-                            deathAnimation: isFakeKraid ? (ushort)3 : (ushort)0);
+                            KillFakeKraid(enemy);
+                        else
+                            StartGenericEnemyDeath(enemy, deathAnimation: 0);
                     }
                 }
             }
@@ -2635,6 +2652,7 @@ public sealed partial class RoomEnemySystem
             reactionCount++;
         }
 
+        _enemyDeathRespawnScratch = null;
         return reactionCount;
     }
 
@@ -3128,6 +3146,33 @@ public sealed partial class RoomEnemySystem
             return false;
         }
 
+        if (enemy.EnemyDefinitionPointer is MotherBrainBodyDefinition or MotherBrainHeadDefinition &&
+            enemy.Definition.Bank == MotherBrainCollisionDefinitions.Bank)
+        {
+            // Body and head walk the same bank-$A9 roots; the head's dummy list keeps $A320.
+            foreach (MotherBrainCollisionComponent component in
+                     MotherBrainCollisionDefinitions.ComponentsAt(enemy.SpritemapPointer))
+            {
+                ushort componentX = unchecked((ushort)(enemy.XPosition + component.X));
+                ushort componentY = unchecked((ushort)(enemy.YPosition + component.Y));
+                foreach (MotherBrainCollisionHitbox hitbox in
+                         MotherBrainCollisionDefinitions.HitboxesAt(component.HitboxPointer))
+                {
+                    ushort left = unchecked((ushort)(componentX + hitbox.Left));
+                    ushort top = unchecked((ushort)(componentY + hitbox.Top));
+                    ushort right = unchecked((ushort)(componentX + hitbox.Right));
+                    ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                    if (!OverlapsExtendedHitbox(targetLeft, targetRight,
+                            targetTop, targetBottom, left, top, right, bottom,
+                            selectShotCallback))
+                        continue;
+                    callback = selectShotCallback ? hitbox.ShotAi : hitbox.TouchAi;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         throw new InvalidDataException(
             $"Enemy ${enemy.EnemyDefinitionPointer:X4} extended collision frame " +
             $"${enemy.Definition.Bank:X2}:{enemy.SpritemapPointer:X4} has no compiled geometry.");
@@ -3168,6 +3213,8 @@ public sealed partial class RoomEnemySystem
             CrocomireTongueDefinition or
             SporeSpawnDefinition or
             CeresSteamDefinitions.EnemyDefinition or
+            KraidArmDefinition or
+            KraidFootDefinition or
             PhantoonBodyDefinition or
             DraygonBodyDefinition);
 
@@ -3195,7 +3242,9 @@ public sealed partial class RoomEnemySystem
             KraidArmDefinition or
             KraidFootDefinition or
             NorfairRidleyDefinition or
-            DraygonBodyDefinition);
+            DraygonBodyDefinition or
+            MotherBrainBodyDefinition or
+            MotherBrainHeadDefinition);
 
     /// <summary>
     /// Dispatches the common and Pirate-specific shot callbacks in hitbox records. Only the

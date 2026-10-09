@@ -7,8 +7,8 @@ using SuperMetroid.Core.Rooms;
 internal static partial class Program
 {
     private static void VerifyDownwardGateProjectileInstructionProgramDefinitions() =>
-        VerifyDownwardGateProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyDownwardGateProjectileInstructionProgramDefinitions), () => VerifyDownwardGateProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyDownwardGateProjectileInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -19,7 +19,7 @@ internal static partial class Program
              index < DownwardGateProjectileInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            DownwardGateProjectileInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 DownwardGateProjectileInstructionProgramDefinitions.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
@@ -29,7 +29,7 @@ internal static partial class Program
                 $"downward-gate projectile mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new DownwardGateProjectileInstructionReadGuard(rom);
@@ -209,9 +209,9 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (DownwardGateProjectileInstructionProgramDefinitions
+            if (DownwardGateProjectileInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;

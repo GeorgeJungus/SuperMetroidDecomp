@@ -21,12 +21,6 @@ public static class RoomLevelStreamDefinitions
             : throw new InvalidDataException(
                 $"Compiled room-level data lacks source ${sourceAddress:X6}.");
 
-    /// <summary>Every distinct level-data source referenced by the compiled retail room states.</summary>
-    public static int Count => Installed.Value.Streams.Count;
-
-    /// <summary>Pinned source-cartridge provenance recorded during development-time extraction.</summary>
-    public static ReadOnlyMemory<byte> SourceSha256 => Installed.Value.SourceSha256;
-
     private static Corpus Load()
     {
         using Stream source = typeof(RoomLevelStreamDefinitions).Assembly
@@ -38,7 +32,6 @@ public static class RoomLevelStreamDefinitions
         if (data.Length < HeaderByteCount || !data.AsSpan(0, 4).SequenceEqual("SMLV"u8) ||
             BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4)) != FormatVersion)
             throw new InvalidDataException("Compiled room-level corpus has an invalid header.");
-        byte[] provenance = data.AsSpan(8, 32).ToArray();
         int count = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(40));
         HashSet<int> expected = BuildExpectedSources();
         if (count != expected.Count)
@@ -62,7 +55,7 @@ public static class RoomLevelStreamDefinitions
         }
         if (cursor != data.Length)
             throw new InvalidDataException("Compiled room-level corpus has trailing bytes.");
-        return new Corpus(streams, provenance);
+        return new Corpus(streams);
     }
 
     private static HashSet<int> BuildExpectedSources()
@@ -75,6 +68,5 @@ public static class RoomLevelStreamDefinitions
     }
 
     private sealed record Corpus(
-        IReadOnlyDictionary<int, ReadOnlyMemory<byte>> Streams,
-        ReadOnlyMemory<byte> SourceSha256);
+        IReadOnlyDictionary<int, ReadOnlyMemory<byte>> Streams);
 }

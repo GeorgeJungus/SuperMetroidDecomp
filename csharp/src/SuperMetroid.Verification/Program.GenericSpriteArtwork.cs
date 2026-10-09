@@ -15,9 +15,9 @@ internal static partial class Program
     /// </summary>
     private static void VerifyGenericSpriteArtwork(string sourceRom)
     {
-        using var temporary = new MapCatalogTestDirectory();
+        using var temporary = new TestTempDirectory("map-catalog");
         GameInstallation installation = GameAssetInstaller.Install(sourceRom, temporary.Root);
-        var reference = CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+        var reference = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
         AreaMapPresentationCatalog maps = installation.LoadMaps();
         IntroCinematicArtworkCatalog introArtwork = installation.LoadIntroCinematicArt();

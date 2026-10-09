@@ -16,7 +16,7 @@ namespace SuperMetroid.Core.Rooms;
 public sealed class RoomLevelData
 {
     private readonly ushort[] _foregroundEntries;
-    private readonly byte[] _behaviorBytes;
+    internal readonly byte[] _behaviorBytes;
     private readonly ushort[] _backgroundEntries;
     private readonly byte[] _blockDefinitions;
     private readonly ushort[] _streamingForegroundAllocation;
@@ -26,6 +26,21 @@ public sealed class RoomLevelData
     private readonly ushort[] _plmForegroundAllocation;
     private readonly byte[] _plmBehaviorAllocation;
 
+    /// <summary>Copies the logical BG1/BTS/BG2 planes and visual block definitions into one mutable room allocation, retaining bounded native streaming tails and prefilled PLM storage; an installed layout changes only initial visual references.</summary>
+    /// <param name="widthInBlocks">Row-major stride in 16-pixel room blocks, 1..255.</param>
+    /// <param name="heightInBlocks">Positive logical height in 16-pixel room blocks.</param>
+    /// <param name="foregroundEntries">Exactly width times height complete native BG1 words, including collision nibble, block selector, and parent flips.</param>
+    /// <param name="behaviorBytes">Exactly one native BTS byte per logical foreground block, in the same row-major order.</param>
+    /// <param name="backgroundEntries">Exactly width times height native BG2 block words, independent of foreground collision.</param>
+    /// <param name="blockDefinitions">Combined CRE then area definitions: four little-endian 8-by-8 BG tilemap words per 16-pixel visual block; length must be divisible by eight bytes.</param>
+    /// <param name="streamingForegroundAllocation">Optional copied native BG1 allocation including decompressed overread tails; empty uses the logical foreground plane, and a supplied allocation cannot be shorter.</param>
+    /// <param name="doorListPointer">Optional bank-$8F door-pointer table identity; null is suitable only for fixtures that never resolve a type-$9 door collision.</param>
+    /// <param name="streamingBackgroundAllocation">Optional copied native BG2 allocation and overread tail; empty uses the logical background plane, and a supplied allocation cannot be shorter.</param>
+    /// <param name="visualLayout">Optional matching-sized initial BG1/BG2 artwork; collision words, BTS, and native allocation tails remain unchanged.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Width is outside 1..255 or height is nonpositive.</exception>
+    /// <exception cref="ArgumentException">A logical plane, streaming allocation, or block-definition byte extent has an invalid size.</exception>
+    /// <exception cref="InvalidDataException">The selected visual layout does not match the room dimensions.</exception>
+    /// <exception cref="OverflowException">The logical dimension product exceeds the signed 32-bit range.</exception>
     public RoomLevelData(
         int widthInBlocks,
         int heightInBlocks,
@@ -158,12 +173,6 @@ public sealed class RoomLevelData
     /// <summary>Read-only logical BG1 words, including collision type in bits 12–15.</summary>
     public ReadOnlyMemory<ushort> ForegroundEntries => _foregroundEntries;
 
-    /// <summary>Read-only parallel BTS (“block type special”) byte plane.</summary>
-    public ReadOnlyMemory<byte> BehaviorBytes => _behaviorBytes;
-
-    /// <summary>Read-only logical BG2 words.</summary>
-    public ReadOnlyMemory<ushort> BackgroundEntries => _backgroundEntries;
-
     /// <summary>CRE definitions followed by area definitions, eight bytes per visual block.</summary>
     public ReadOnlyMemory<byte> BlockDefinitions => _blockDefinitions;
 
@@ -204,6 +213,23 @@ public sealed class RoomLevelData
         }
 
         return blockIndex;
+    }
+
+    /// <summary>
+    /// Reads a level word past the authored plane from the native level allocation: the
+    /// rest of the decompressed BTS/BG2 stream, then the <c>$82:EA73</c> $8000 prefill,
+    /// including any PLM writes there. Indices past the allocation are unbounded memory.
+    /// </summary>
+    internal ushort ReadAllocationTailLevelWord(int blockIndex)
+    {
+        if (IsLogicalBlockIndex(blockIndex))
+            throw new ArgumentOutOfRangeException(nameof(blockIndex), "The index is inside the authored room plane.");
+        if ((uint)blockIndex >= (uint)_plmForegroundAllocation.Length)
+        {
+            throw new NotSupportedException(
+                $"Native block {blockIndex} lies past the {_plmForegroundAllocation.Length}-word level allocation.");
+        }
+        return _plmForegroundAllocation[blockIndex];
     }
 
     /// <summary>Whether a native PLM block index belongs to the authored logical plane.</summary>
@@ -397,31 +423,6 @@ public sealed class RoomLevelData
     }
 
     /// <summary>
-    /// Applies bank-$84 bomb-block setup's immediate <c>level_data &amp;= $0FFF</c> write.
-    /// </summary>
-    /// <remarks>
-    /// Collision-triggered bomb blocks retain their low twelve visual/flip bits while the
-    /// high dispatcher nibble becomes air. The later PLM animation is a separate producer;
-    /// this method models only the synchronous mutation that bank $94 observes during the
-    /// same movement scan. The native streaming allocation aliases logical BG1, so keep our
-    /// retained streaming copy coherent as well.
-    /// </remarks>
-    public void ClearCollisionType(int blockIndex)
-    {
-        if ((uint)blockIndex >= (uint)_foregroundEntries.Length)
-            throw new ArgumentOutOfRangeException(nameof(blockIndex));
-
-        ushort airWord = unchecked((ushort)(_foregroundEntries[blockIndex] & 0x0fff));
-        _foregroundEntries[blockIndex] = airWord;
-        _plmForegroundAllocation[blockIndex] = airWord;
-        if (blockIndex < _streamingForegroundAllocation.Length)
-            _streamingForegroundAllocation[blockIndex] = airWord;
-        if (blockIndex < _visualStreamingForegroundAllocation.Length)
-            _visualStreamingForegroundAllocation[blockIndex] = unchecked((ushort)(
-                _visualStreamingForegroundAllocation[blockIndex] & 0x0fff));
-    }
-
-    /// <summary>
     /// Replaces one complete native <c>level_data</c> word and keeps the bank-$80
     /// streaming allocation coherent with the collision plane.
     /// </summary>
@@ -499,6 +500,9 @@ public sealed class RoomLevelData
 }
 
 /// <summary>One indexed pair from native <c>level_data</c> and parallel <c>BTS</c>.</summary>
+/// <param name="Index">Row-major room-block index, not the native level-data byte offset; synthetic prefilled-solid boundary results use minus one.</param>
+/// <param name="LevelWord">Complete native BG1 word: collision type in bits 12..15, parent flips in bits 10..11, and visual block selector in bits 0..9.</param>
+/// <param name="Behavior">Parallel native BTS byte interpreted according to the collision type, rather than a universal terrain identifier.</param>
 public readonly record struct RoomCollisionBlock(int Index, ushort LevelWord, byte Behavior)
 {
     /// <summary>
@@ -511,26 +515,8 @@ public readonly record struct RoomCollisionBlock(int Index, ushort LevelWord, by
     public RoomCollisionType CollisionType => PackedWord.CollisionType;
 
     /// <summary>
-    /// Raw collision nibble retained for diagnostics and lossless cartridge inspection.
-    /// Gameplay dispatch should use <see cref="CollisionType"/>.
-    /// </summary>
-    public byte CollisionTypeValue => PackedWord.CollisionTypeValue;
-
-    /// <summary>
-    /// Compatibility alias for code that explicitly describes the dispatcher category as
-    /// a collision kind.
-    /// </summary>
-    public RoomCollisionType CollisionKind => CollisionType;
-
-    /// <summary>
     /// Context-aware, lossless view of the raw BTS byte. The collision type determines
     /// which of its named interpretations is valid.
     /// </summary>
     public RoomBlockBehavior Bts => new(Behavior);
-
-    /// <summary>Low ten bits selecting the visual 16×16 block definition.</summary>
-    public ushort VisualBlockIndex => PackedWord.VisualBlockIndex;
-
-    /// <summary>Parent block horizontal/vertical flip flags in bits 10 and 11.</summary>
-    public LevelBlockFlipFlags VisualFlipFlags => PackedWord.VisualFlipFlags;
 }

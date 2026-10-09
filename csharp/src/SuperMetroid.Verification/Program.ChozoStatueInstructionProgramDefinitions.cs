@@ -5,8 +5,8 @@ internal static partial class Program
 {
     private static void VerifyChozoStatueInstructionProgramDefinitions()
     {
-        VerifyChozoStatueInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyChozoStatueInstructionProgramDefinitions), () => VerifyChozoStatueInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyChozoStatueInstructionProgramDefinitions(
@@ -16,7 +16,7 @@ internal static partial class Program
              index < ChozoStatueInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            ChozoStatueInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 ChozoStatueInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 definition.Value,

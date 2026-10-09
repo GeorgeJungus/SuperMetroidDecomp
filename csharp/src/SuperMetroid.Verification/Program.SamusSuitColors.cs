@@ -4,12 +4,13 @@ using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rom;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.AssetExtraction;
 
 internal static partial class Program
 {
     private static void VerifyNormalSuitCatalogBoundary()
     {
-        var cartridge = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        var cartridge = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SuperMetroid.AssetExtraction.SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cartridge.Rom)), "Normal suit sharing oracle revision");
@@ -163,9 +164,12 @@ internal static partial class Program
             "momentum cancellation preserves edited Varia color");
 
         samus.HurtFlashCounter = 2;
-        SamusHurtFlashPaletteStepResult hurtRestore = SamusHurtFlashPalette.Update(
+        // Overwrite the restored color first so only a real normal-suit reload passes.
+        ushort hurtRestoreSentinel = unchecked((ushort)(edited.SamusSuitColors.Resolve(2, 1) ^ 0x7fff));
+        cgram.SetColor(SamusPaletteRomData.Common.SamusObjPaletteStart + 1, hurtRestoreSentinel);
+        SamusHurtFlashPalette.Update(
             guard, cgram, samus, controllerInput: 0);
-        AssertEqual(SamusHurtFlashPaletteAction.NormalSuitRestore, hurtRestore.Action,
+        AssertTrue(cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1] != hurtRestoreSentinel,
             "even hurt-flash frame restores the normal suit");
         AssertEqual(edited.SamusSuitColors.Resolve(2, 1),
             cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],

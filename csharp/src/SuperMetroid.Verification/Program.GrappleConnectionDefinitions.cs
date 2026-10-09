@@ -36,17 +36,17 @@ internal static partial class Program
         }
         AssertEqual(60, compiled, "Default 30 + vertical 20 + crouching 10 authored reads");
         guard.ForbidReads = true;
-        VerifyGrappleConnectionDispatch(rom);
-        VerifyGrappleSpecialConnections(rom, guard);
-        VerifyGrappleCancellationAndDrop(rom);
+        Suite(nameof(VerifyGrappleConnectionDispatch), () => VerifyGrappleConnectionDispatch(rom));
+        Suite(nameof(VerifyGrappleSpecialConnections), () => VerifyGrappleSpecialConnections(rom, guard));
+        Suite(nameof(VerifyGrappleCancellationAndDrop), () => VerifyGrappleCancellationAndDrop(rom));
         Console.WriteLine("Grapple connection definitions: 100 native words and 48 policy bytes, 3072 address classifications with loud non-catalog rejection, and real connection/angle/cancel/drop dispatch pass with migrated reads forbidden.");
     }
 
     private static void VerifyGrappleConnectionDispatch(SuperMetroidAddressSpace rom)
     {
         ushort Word(int address) => (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
-        var connect = typeof(SamusGrappleMovement).GetMethod("ConnectAcceptedFiring", BindingFlags.NonPublic | BindingFlags.Static)!
-            .CreateDelegate<Func<ISnesAddressSpace, SamusState, SamusGrappleState, ushort, ushort, bool, bool, GrappleMovementResult>>();
+        Func<ISnesAddressSpace, SamusState, SamusGrappleState, ushort, ushort, bool, bool, GrappleMovementResult> connect =
+            SamusGrappleMovement.ConnectAcceptedFiring;
         var metadata = new GrappleFiringReadGuard(rom);
         var guard = new GrappleConnectionReadGuard(metadata);
         var samus = new SamusState();
@@ -88,7 +88,7 @@ internal static partial class Program
             AssertEqual(pose, samus.Pose, "Actual native connection pose");
             bool locked = function == 0xc77e;
             AssertEqual(locked ? GrapplePhase.ConnectedLocked : GrapplePhase.ConnectedSwinging, g.Phase, "Actual next connection phase");
-            AssertEqual(locked, result.LockedInPlace, "Connection result phase");
+            AssertEqual(locked, g.Phase == GrapplePhase.ConnectedLocked, "Connection locks Samus in place");
             AssertEqual(0, samus.Kinematics.YSpeed, "Connection clears Y whole speed");
             AssertEqual(0, samus.Kinematics.YSubspeed, "Connection clears Y fractional speed");
         }
@@ -106,7 +106,10 @@ internal static partial class Program
             return new GrappleConnectionDefinitions.SpecialConnection(Word(address), (byte)Word(address + 2),
                 unchecked((short)Word(address + 4)), unchecked((short)Word(address + 6)), Word(address + 8));
         }).ToArray();
-        AssertTrue(native.AsSpan().SequenceEqual(GrappleConnectionDefinitions.SpecialAngles), "All 40 native special-angle words");
+        AssertEqual(native.Length, GrappleConnectionDefinitions.SpecialAngleCount, "Native special-angle record count");
+        for (int record = 0; record < native.Length; record++)
+            AssertEqual(native[record], GrappleConnectionDefinitions.SpecialAngle(record), $"Native special-angle record {record}");
+        AssertThrows<IndexOutOfRangeException>(() => GrappleConnectionDefinitions.SpecialAngle(native.Length), "Special-angle bound");
         var samus = new SamusState();
         samus.Grapple.FlarePlacement = SuperMetroid.Core.Assets.ChargeFlarePlacementCatalog.Load(
             new MemoryStream(SuperMetroid.AssetExtraction.GrappleFlarePlacementExtractor.Extract(rom)));
@@ -160,7 +163,7 @@ internal static partial class Program
         var guard = new GrappleConnectionReadGuard(rom);
         var empty = CreateRoom(64, 64, new ushort[4096], new byte[4096]);
         var samus = new SamusState { Pose = SamusPoseIds.FacingRightNormalPose, XPosition = 512, YPosition = 512 };
-        using var artworkDirectory = new MapCatalogTestDirectory();
+        using var artworkDirectory = new TestTempDirectory("map-catalog");
         SuperMetroid.AssetExtraction.SamusBodyArtworkFiles.Extract(rom, artworkDirectory.Root,
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc")))));
         samus.TileTransfers.BindArtwork(SuperMetroid.AssetExtraction.SamusBodyArtworkFiles.Load(artworkDirectory.Root, null));

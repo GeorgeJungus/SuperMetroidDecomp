@@ -6,8 +6,8 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyChozoTourianDustInstructionProgramDefinitions() =>
-        VerifyChozoTourianDustInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyChozoTourianDustInstructionProgramDefinitions), () => VerifyChozoTourianDustInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyChozoTourianDustInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
@@ -18,7 +18,7 @@ internal static partial class Program
              index < ChozoTourianDustInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            ChozoTourianDustInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 ChozoTourianDustInstructionProgramDefinitions.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
@@ -178,7 +178,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (ChozoTourianDustInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (ChozoTourianDustInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

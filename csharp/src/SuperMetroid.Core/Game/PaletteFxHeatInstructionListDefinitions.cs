@@ -23,23 +23,6 @@ public enum PaletteFxHeatSuit
 /// </remarks>
 public static class PaletteFxHeatInstructionListDefinitions
 {
-    /// <summary>
-    /// <c>PreInstruction_PaletteFXObject_SamusInHeat.InstListPointers.gravity</c> at
-    /// <c>$8D:E3E0</c>.
-    /// </summary>
-    internal const ushort GravitySourceTable = 0xe3e0;
-
-    /// <summary>
-    /// <c>PreInstruction_PaletteFXObject_SamusInHeat.InstListPointers.varia</c> at
-    /// <c>$8D:E400</c>.
-    /// </summary>
-    internal const ushort VariaSourceTable = 0xe400;
-
-    /// <summary>
-    /// <c>PreInstruction_PaletteFXObject_SamusInHeat.InstListPointers.power</c> at
-    /// <c>$8D:E420</c>.
-    /// </summary>
-    internal const ushort PowerSourceTable = 0xe420;
 
     /// <summary>The sixteen phases published by Norfair palette program $8D:F08E.</summary>
     public const int PhaseCount = 16;
@@ -84,21 +67,5 @@ public static class PaletteFxHeatInstructionListDefinitions
                 ? PaletteFxHeatSuit.Varia
                 : PaletteFxHeatSuit.Power;
         return Resolve(suit, phase);
-    }
-
-    /// <summary>Returns the native bank-$8D selector-word address for parity verification.</summary>
-    internal static ushort NativeSourceAddress(PaletteFxHeatSuit suit, int phase)
-    {
-        if ((uint)phase >= PhaseCount)
-            throw new ArgumentOutOfRangeException(nameof(phase));
-
-        ushort table = suit switch
-        {
-            PaletteFxHeatSuit.Power => PowerSourceTable,
-            PaletteFxHeatSuit.Varia => VariaSourceTable,
-            PaletteFxHeatSuit.Gravity => GravitySourceTable,
-            _ => throw new ArgumentOutOfRangeException(nameof(suit), suit, "Unknown heat suit."),
-        };
-        return unchecked((ushort)(table + phase * sizeof(ushort)));
     }
 }

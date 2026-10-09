@@ -26,7 +26,7 @@ internal static partial class Program
             ushort held = 0;
             for (int index = 0; index < buttons.Length; index++)
                 if ((combination & (1 << index)) != 0) held |= buttons[index];
-            var native = new FileSelectMapScroll(bus, map, system, 240, 128, buttons);
+            var native = new FileSelectMapScroll(bus, map, system, 240, 128);
             var compiled = new FileSelectMapScroll(guard, map, system, 240, 128);
             // Sustained direction runs include reaching native boundaries, opposing
             // input precedence, then releasing while an eight-tick step is pending.
@@ -46,7 +46,7 @@ internal static partial class Program
             AssertTrue(!scroll.Step(input), "unrelated controller bit does not queue map sound");
             AssertEqual(MapScrollDirection.None, scroll.Direction, "unrelated controller bit cannot start map scrolling");
         }
-        VerifyInstalledFileSelectMenu(bus, guard, catalog, catalog);
+        Suite(nameof(VerifyInstalledFileSelectMenu), () => VerifyInstalledFileSelectMenu(bus, guard, catalog, catalog));
         Console.WriteLine("Compiled map controls: four native masks/order, 16 direction combinations, trajectories/sound boundaries and guarded full menu parity pass.");
     }
 

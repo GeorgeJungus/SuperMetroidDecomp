@@ -5,19 +5,19 @@ using SuperMetroid.Core.Hardware;
 internal static partial class Program
 {
     private static void VerifyMotherBrainTopTubeInstructionProgramDefinitions() =>
-        VerifyMotherBrainTopTubeInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyMotherBrainTopTubeInstructionProgramDefinitions), () => VerifyMotherBrainTopTubeInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     private static void VerifyMotherBrainTopTubeInstructionProgramDefinitions(
         SuperMetroidAddressSpace rom)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         for (int index = 0;
-             index < MotherBrainTopTubeInstructionProgramDefinitions.MechanicsWordCount;
+             index < MotherBrainTopTubeInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            MotherBrainTopTubeInstructionMechanicsWord definition =
-                MotherBrainTopTubeInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                MotherBrainTopTubeInstructionProgramDefinitionsTooling.MechanicsWord(index);
             ushort native = unchecked((ushort)(
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase | definition.Address) |
                 rom.ReadByte(EnemyProjectileCodePointers.BankBase |
@@ -26,7 +26,7 @@ internal static partial class Program
                 $"Mother Brain ceiling-tube mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new MotherBrainTopTubeInstructionReadGuard(rom);
@@ -141,8 +141,8 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (MotherBrainTopTubeInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (MotherBrainTopTubeInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

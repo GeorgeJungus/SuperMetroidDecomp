@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private static void VerifyHeroShotRuntimeCamera(string? nativeTrace = null)
     {
-        VerifyPoseCollisionCameraCheckpoint();
+        Suite(nameof(VerifyPoseCollisionCameraCheckpoint), () => VerifyPoseCollisionCameraCheckpoint());
         var native = nativeTrace is null ? null : File.ReadLines(nativeTrace).Skip(1)
             .Select(line => line.Split(','))
             .ToDictionary(row => (int.Parse(row[0]), int.Parse(row[1])), row => row.Skip(2)
@@ -19,7 +19,7 @@ internal static partial class Program
         SamusProjectileSpawnSnapshot? stationaryLaunch = null;
         foreach (bool walkAfterShot in new[] { false, true })
         {
-            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var runtime = CreateRetailRuntimeFixture(bus);
             runtime.InitializeHud(HudSnapshot.CeresDebug);
             runtime.InitializeStartingCeresRoom();
@@ -121,7 +121,7 @@ internal static partial class Program
 
     private static void VerifyPoseCollisionCameraCheckpoint()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var blocks = new ushort[16 * 32];
         for (int x = 0; x < 16; x++) blocks[31 * 16 + x] = 0x8000;
         var level = CreateRoom(16, 32, blocks, new byte[blocks.Length]);
@@ -135,15 +135,15 @@ internal static partial class Program
         AssertEqual(21, samus.Kinematics.YRadius, "next alpha publishes landing radius");
         AssertEqual(475, samus.YPosition, "alpha does not repeat landing correction");
         var previous = new SamusCameraPoint(120, 0x1234, 477, 0xabcd);
-        AssertEqual(previous with { YPosition = 475 }, samus.ApplyPoseCollisionCameraCheckpoint(previous),
+        AssertEqual(previous with { YPosition = 475 }, samus.ApplyPreviousPositionWrites(previous),
             "Native pose correction changes only previous Y, preserving both X words and previous Y fraction");
-        AssertEqual(previous, samus.ApplyPoseCollisionCameraCheckpoint(previous),
+        AssertEqual(previous, samus.ApplyPreviousPositionWrites(previous),
             "Checkpoint event is consumed once before normal scrolling replaces it");
         var unobstructed = new SamusState { Pose = 0x29, XPosition = 128, YPosition = 400 };
         unobstructed.RefreshCollisionRadii(bus);
         AssertTrue(unobstructed.TryApplyAerialLanding(bus, level, false, 0, 0),
             "Unobstructed pose expansion takes the no-correction branch");
-        AssertEqual(previous, unobstructed.ApplyPoseCollisionCameraCheckpoint(previous),
+        AssertEqual(previous, unobstructed.ApplyPreviousPositionWrites(previous),
             "No-collision pose expansion leaves the existing camera checkpoint untouched");
     }
 }

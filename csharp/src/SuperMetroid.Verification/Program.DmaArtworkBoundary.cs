@@ -12,12 +12,12 @@ internal static partial class Program
     /// </summary>
     private static void VerifyDmaArtworkBoundary(string sourceRom)
     {
-        VerifyVramWriteQueue();
-        VerifyDmaSourceRouting();
-        VerifyQueuedVramAssets();
-        using var temporary = new MapCatalogTestDirectory();
+        Suite(nameof(VerifyVramWriteQueue), () => VerifyVramWriteQueue());
+        Suite(nameof(VerifyDmaSourceRouting), () => VerifyDmaSourceRouting());
+        Suite(nameof(VerifyQueuedVramAssets), () => VerifyQueuedVramAssets());
+        using var temporary = new TestTempDirectory("map-catalog");
         GameInstallation installation = GameAssetInstaller.Install(sourceRom, temporary.Root);
-        var reference = CartridgeImportAddressSpace.LoadRetailRom(sourceRom);
+        var reference = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         AreaMapPresentationCatalog maps = installation.LoadMaps();
         EnemyTileArtworkCatalog art = installation.LoadEnemyTiles();
         var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();

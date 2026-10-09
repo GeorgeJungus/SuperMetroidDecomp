@@ -7,7 +7,7 @@ internal static partial class Program
 {
     private static void VerifyGrappleBlueDoors()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         foreach (ColoredDoorOrientation orientation in Enum.GetValues<ColoredDoorOrientation>())
         for (int hitOffset = 0; hitOffset < 4; hitOffset++)
         {
@@ -37,7 +37,7 @@ internal static partial class Program
             SeedStationaryGrappleCollisionProbe(bus, samus);
             var plms = new RoomPlmSystem();
             var result = SamusGrappleMovement.StepFiring(bus, level, samus, (ushort)SnesButton.X, plms);
-            AssertTrue(result.CancelQueued, $"grapple cancels on blue {orientation} cap {hitOffset}");
+            AssertTrue(result.Phase == GrapplePhase.CancelPending, $"grapple cancels on blue {orientation} cap {hitOffset}");
             AssertEqual(1, plms.ActiveCount, "grapple allocates one blue-door opening actor");
             AssertEqual(RoomCollisionType.SolidBlock, level.GetCollisionBlockByIndex(origin).CollisionType,
                 "blue-door setup changes origin before animation");

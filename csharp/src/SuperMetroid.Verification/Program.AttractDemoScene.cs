@@ -9,7 +9,7 @@ internal static partial class Program
 {
     private static void VerifyAttractDemoScene()
     {
-        VerifyStockAttractScenes();
+        Suite(nameof(VerifyStockAttractScenes), () => VerifyStockAttractScenes());
         var rom = new byte[SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.RetailRomByteCount];
         WriteRomWord(rom, AttractDemoRomData.RoomSetPointers, 0x9000);
         WriteRomWord(rom, AttractDemoRomData.EquipmentSetPointers, 0xa000);
@@ -32,7 +32,7 @@ internal static partial class Program
         WriteRomWord(rom, (DemoInputRomData.BankBase | DemoInputRomData.Attract.ShinesparkContinuation) + 2,
             (ushort)SnesButton.Right);
         var bus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
-        var expected = new AttractDemoScene(0x91f8, 0x8000, 1, 0x100, 0x200, 0x40, -46,
+        var expected = new AttractDemoScene(0x91f8, 0x8000, 0x100, 0x200, 0x40, -46,
             0x151, 0x8924, 0x8a53, 0x3105, 10, 5, 2, 399, 0x100f, 0x100b, 0x9000);
         if (SuperMetroid.AssetExtraction.AttractDemoSceneImporter.Read(bus, 0, 0) != expected)
             throw new InvalidDataException("Demo room/equipment/setup tables did not join at the same scene index.");
@@ -75,7 +75,7 @@ internal static partial class Program
 
     private static void VerifyStockAttractScenes()
     {
-        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         int[] counts = [6, 6, 6, 5];
         int total = 0;
         for (int set = 0; set < counts.Length; set++)
@@ -94,7 +94,7 @@ internal static partial class Program
         }
         AssertThrows<ArgumentOutOfRangeException>(() => StockAttractDemoScenes.Get(-1, 0), "negative demo set");
         AssertThrows<ArgumentOutOfRangeException>(() => StockAttractDemoScenes.Get(0, -1), "negative demo scene");
-        VerifyAttractCommandDefinitionsAndPlayback(retail, counts);
+        Suite(nameof(VerifyAttractCommandDefinitionsAndPlayback), () => VerifyAttractCommandDefinitionsAndPlayback(retail, counts));
         Console.WriteLine($"Compiled attract scenes: {total} records and four sentinels match cartridge data.");
     }
 

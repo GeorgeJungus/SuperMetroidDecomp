@@ -19,19 +19,9 @@ public sealed class BotwoonColorCatalog
             }
         });
 
-    private readonly Dictionary<int, ushort> health = new();
+    private readonly BotwoonHealthPaintDefinitions health;
 
-    private BotwoonColorCatalog(ushort[][] rows)
-    {
-        for (int color = 0; color < BotwoonHealthPaletteDefinitions.ColorsPerPalette; color++)
-        {
-            health.Add(color, rows[0][color]);
-            health.Add(7 * 16 + color, rows[7][color]);
-            for (int band = 1; band < 7; band++)
-                if (rows[band][color] != Interpolate(rows[0][color], rows[7][color], band))
-                    health.Add(band * 16 + color, rows[band][color]);
-        }
-    }
+    private BotwoonColorCatalog(ushort[][] rows) => health = new(rows);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -40,29 +30,24 @@ public sealed class BotwoonColorCatalog
         WriteIndented = true,
     };
 
+    /// <summary>Gets one compiled BGR555 word from an independently editable health-band palette.</summary>
+    /// <param name="band">Health-band index from zero through seven.</param>
+    /// <param name="color">Color index from zero through fifteen within the complete palette.</param>
+    /// <returns>The selected packed SNES color word.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Either index is outside its authored range.</exception>
     public ushort HealthColor(int band, int color)
     {
         if ((uint)band >= BotwoonHealthPaletteDefinitions.PaletteCount ||
             (uint)color >= BotwoonHealthPaletteDefinitions.ColorsPerPalette)
             throw new ArgumentOutOfRangeException(nameof(band),
                 $"Botwoon health band {band}, color {color} is outside the authored images.");
-        return health.TryGetValue(band * 16 + color, out ushort selected) ? selected
-            : Interpolate(health[color], health[7 * 16 + color], band);
+        return health.Resolve(band, color);
     }
 
-    /// <summary><c>BotwoonHealthBasedPalettes</c> at $B3:971B interpolates RGB5 channels by nearest sevenths.</summary>
-    /// <remarks>Endpoint colors and nonmatching intermediate words remain unresolved data, never a retention exemption.</remarks>
-    private static ushort Interpolate(ushort first, ushort last, int band)
-    {
-        int result = 0;
-        for (int shift = 0; shift <= 10; shift += 5)
-        {
-            int start = first >> shift & 31;
-            int difference = (last >> shift & 31) - start;
-            result |= (start + Math.Sign(difference) * ((Math.Abs(difference) * band + 3) / 7)) << shift;
-        }
-        return (ushort)result;
-    }
+    /// <summary>Loads and validates all eight complete Botwoon health palettes from editable RGB5 JSON.</summary>
+    /// <param name="json">The caller-owned stream containing the color document.</param>
+    /// <returns>The compiled immutable palette catalog.</returns>
+    /// <exception cref="InvalidDataException">The JSON, version, palette dimensions, or RGB5 channels are invalid.</exception>
     public static BotwoonColorCatalog Load(Stream json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -87,6 +72,9 @@ public sealed class BotwoonColorCatalog
             Compile(frame, index)).ToArray());
     }
 
+    /// <summary>Serializes a Botwoon color document and validates the resulting JSON through <see cref="Load"/>.</summary>
+    /// <param name="document">The eight complete RGB5 health palettes to serialize.</param>
+    /// <returns>Validated UTF-8 JSON bytes.</returns>
     public static byte[] Write(BotwoonColorDocument document)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
@@ -113,32 +101,27 @@ public sealed class BotwoonColorCatalog
         return compiled;
     }
 
-    private static void RejectDuplicates(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonProperty property in value.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                    throw new InvalidDataException(
-                        $"Duplicate Botwoon color property {property.Name}.");
-                RejectDuplicates(property.Value);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement child in value.EnumerateArray()) RejectDuplicates(child);
-    }
+    private static void RejectDuplicates(JsonElement value) =>
+        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
+            name => new InvalidDataException($"Duplicate Botwoon color property {name}."));
 }
 
+/// <summary>Editable JSON schema for Botwoon's eight health-dependent sprite-palette images.</summary>
 public sealed record BotwoonColorDocument
 {
+    /// <summary>Gets the Botwoon color schema version.</summary>
     public required int Version { get; init; }
+
+    /// <summary>Gets eight ordered rows of sixteen RGB5 colors corresponding to native <c>$B3:971B-$981A</c>.</summary>
     public required PaletteRgb5[][] Health { get; init; }
 }
 
+/// <summary>Names and versions the editable Botwoon health-color asset.</summary>
 public static class BotwoonColorFormat
 {
+    /// <summary>The embedded Botwoon color asset file name.</summary>
     public const string FileName = "botwoon-colors.json";
+
+    /// <summary>The supported Botwoon color JSON schema version.</summary>
     public const int Version = 1;
 }

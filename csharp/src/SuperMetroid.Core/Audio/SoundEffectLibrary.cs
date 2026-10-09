@@ -6,25 +6,17 @@ namespace SuperMetroid.Core.Audio;
 /// </summary>
 public enum SoundEffectLibrary : byte
 {
+    /// <summary>First cartridge sound queue, published through APU port $2141 and host queue index zero.</summary>
     Library1 = 1,
+    /// <summary>Second cartridge sound queue, published through APU port $2142 and host queue index one.</summary>
     Library2 = 2,
+    /// <summary>Third cartridge sound queue, published through APU port $2143 and host queue index two.</summary>
     Library3 = 3,
 }
 
 /// <summary>Checked conversions for raw instruction data and zero-based queue storage.</summary>
 public static class SoundEffectLibraries
 {
-    public const int Count = 3;
-
-    /// <summary>Validates a raw cartridge library number before it enters typed code.</summary>
-    public static SoundEffectLibrary FromCartridge(byte value, string source) => value switch
-    {
-        1 => SoundEffectLibrary.Library1,
-        2 => SoundEffectLibrary.Library2,
-        3 => SoundEffectLibrary.Library3,
-        _ => throw new InvalidDataException(
-            $"{source} contains sound-effect library {value}, expected one through three."),
-    };
 
     /// <summary>Returns the zero-based host queue for a validated library selector.</summary>
     public static int ToQueueIndex(SoundEffectLibrary library) => library switch

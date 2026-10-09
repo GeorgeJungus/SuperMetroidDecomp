@@ -9,19 +9,38 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed class HudState
 {
+    /// <summary>Number of eight-pixel BG3 cells per HUD row, matching the native 32-word tilemap stride.</summary>
     public const int WidthInTiles = 32;
+    /// <summary>Number of mutable HUD rows uploaded each gameplay update, excluding the preceding static row.</summary>
     public const int MutableRowCount = 3;
+    /// <summary>Ninety-six mutable BG3 tile words, stored row-major across the three 32-cell HUD rows.</summary>
     public const int MutableTileCount = WidthInTiles * MutableRowCount;
+    /// <summary>$00C0 bytes in the little-endian mutable HUD upload, two bytes for each of the ninety-six tile words.</summary>
     public const int MutableByteCount = MutableTileCount * 2;
+    /// <summary>$7E:C608, native mutable HUD tilemap buffer written before the $80:9CC3-$9CE9 VRAM queue entry is appended.</summary>
     public const int WorkRamAddress = 0x7ec608;
+    /// <summary>VRAM word $5820, one 32-cell row beyond the BG3 tilemap base $5800; direct VRAM byte access uses twice this address.</summary>
     public const ushort VramDestination = 0x5820;
 
     private readonly ushort[] _tiles = new ushort[MutableTileCount];
     private ushort _previousSelectedItem;
     [NonSerialized] private GameplayHudPresentation? presentation;
 
-    /// <summary>Native SNES tilemap words for debugger inspection.</summary>
-    public ReadOnlySpan<ushort> Tiles => _tiles;
+    /// <summary>Native $05F7: suppress minimap updates after a boss initializer.</summary>
+    public bool MinimapDisabled { get; private set; }
+
+    /// <summary>$90:A7E2 blanks the fifteen minimap cells and disables updates.</summary>
+    internal void DisableMinimapForBoss()
+    {
+        MinimapDisabled = true;
+        for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 5; x++)
+            _tiles[presentation?.MinimapCellIndex(x, y) ?? NativeMinimapCellIndex(x, y)] =
+                (ushort)MapTileWords.HudBlank;
+    }
+
+    /// <summary>$82:E1B7 restores minimap updates when leaving the room.</summary>
+    internal void EnableMinimapAfterDoorEntry() => MinimapDisabled = false;
 
     /// <summary>Whether a ROM template has been copied into this state.</summary>
     public bool IsInitialized { get; private set; }
@@ -215,7 +234,7 @@ public sealed class HudState
 
         // $90:A91B returns rather than indexing unrelated map memory if Samus is outside
         // the active room. The 16-pixel comparison consumes the same positions as collision.
-        if ((samusX >> 4) >= roomWidthInBlocks || (samusY >> 4) >= roomHeightInBlocks)
+        if (MinimapDisabled || (samusX >> 4) >= roomWidthInBlocks || (samusY >> 4) >= roomHeightInBlocks)
             return;
 
         // One area-map tile represents one 256x256 room screen. The native Y formula has

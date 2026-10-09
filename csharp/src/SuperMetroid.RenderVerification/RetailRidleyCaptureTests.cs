@@ -10,7 +10,7 @@ internal static class RetailRidleyCaptureTests
 {
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var runtime = new SuperMetroidRuntime(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        var runtime = RepositoryInstallation.CreateRuntime(SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RunNmi(0, true);
         runtime.InitializeStartingCeresRoom();
@@ -32,7 +32,7 @@ internal static class RetailRidleyCaptureTests
             ridley.Mode7CenterX = 128; ridley.Mode7CenterY = 120;
             ridley.Mode7HorizontalOffset = 7;
             ridley.Mode7VerticalOffset = unchecked((ushort)scroll);
-            var expected = SuperMetroidRuntimeFrameRenderer.Render(runtime);
+            var expected = SuperMetroidRuntimeFrameRenderer.Render(runtime).ToArray();
             var scene = GameplayDisplayCapture.TryCaptureFrame(runtime)!;
             if (scene.Layers[0] is not Mode7GameplayRenderLayer { Floor: not null } mixed ||
                 mixed.HudScanlines != SnesPpuLayout.GameplayHudHeightPixels)

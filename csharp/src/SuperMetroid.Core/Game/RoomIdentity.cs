@@ -7,6 +7,10 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public readonly record struct RoomIdentity
 {
+    /// <summary>Creates a logical gameplay room key from a validated retail area and that area's native room byte.</summary>
+    /// <param name="area">One of the seven retail world-area identities.</param>
+    /// <param name="roomIndex">Native per-area room index; values are intentionally not globally unique or constrained here.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="area"/> is outside the retail domain.</exception>
     public RoomIdentity(AreaId area, byte roomIndex)
     {
         // Enum casts can manufacture arbitrary bytes. Validate at construction so a room
@@ -32,8 +36,6 @@ public readonly record struct RoomIdentity
 /// </summary>
 public static class RoomIdentities
 {
-    /// <summary>Crateria's Landing Site, room pair <c>$00/$00</c>.</summary>
-    public static readonly RoomIdentity LandingSite = new(AreaId.Crateria, 0x00);
 
     /// <summary>Crateria's first Space Pirate shaft, room pair <c>$00/$1C</c>.</summary>
     public static readonly RoomIdentity CrateriaSpacePirateShaft =
@@ -45,19 +47,6 @@ public static class RoomIdentities
     /// </summary>
     public static readonly RoomIdentity BrinstarDirectLandingDust =
         new(AreaId.Brinstar, 0x08);
-
-    /// <summary>Blue Brinstar's Morph Ball room, room pair <c>$01/$0E</c>.</summary>
-    public static readonly RoomIdentity MorphBallRoom = new(AreaId.Brinstar, 0x0e);
-
-    /// <summary>Blue Brinstar's Construction Zone, room pair <c>$01/$0F</c>.</summary>
-    public static readonly RoomIdentity ConstructionZone = new(AreaId.Brinstar, 0x0f);
-
-    /// <summary>Blue Brinstar's double-missile room, room pair <c>$01/$1D</c>.</summary>
-    public static readonly RoomIdentity BlueBrinstarDoubleMissile =
-        new(AreaId.Brinstar, 0x1d);
-
-    /// <summary>Ceres's initial elevator room, room pair <c>$06/$00</c>.</summary>
-    public static readonly RoomIdentity CeresElevatorRoom = new(AreaId.Ceres, 0x00);
 
     /// <summary>
     /// Reproduces the shared room-index test at <c>$91:F0D1</c> without allowing an equal

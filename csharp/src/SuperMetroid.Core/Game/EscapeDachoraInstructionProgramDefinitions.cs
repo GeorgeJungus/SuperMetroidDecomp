@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled escape-Dachora mechanics word at its bank-$B3 address.</summary>
-internal readonly record struct EscapeDachoraInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control words for the escape-sequence Dachora's low/high-tide pacing and
 /// accelerating departure programs. Spritemap selections resolve installed artwork.
 /// </summary>
-internal static class EscapeDachoraInstructionProgramDefinitions
+internal abstract class EscapeDachoraInstructionProgramDefinitions
 {
     /// <summary><c>InstList_DachoraEscape_RunningAroundAimlessly_LowTide_0</c> at $B3:E964.</summary>
     internal const ushort RunningAroundLowTide = 0xe964;
@@ -33,39 +28,40 @@ internal static class EscapeDachoraInstructionProgramDefinitions
     internal const ushort RunningForEscapeAccelerating = 0xea38;
     /// <summary><c>InstList_DachoraEscape_RunningForEscape_2</c> at $B3:EA80.</summary>
     internal const ushort RunningForEscapeMaximumSpeed = 0xea80;
-    /// <summary><c>InstList_DachoraEscape_GotoY_IfAcidLessThanCE</c>, adjacent code at $B3:EAA8.</summary>
-    internal const ushort FirstAdjacentCodeRoutine = 0xeaa8;
 
     /// <summary>$B3:E968..E98B and corresponding directional runs have six duration/visual/move triples.</summary>
     private const int RunFrames = 6;
-    /// <summary>$B3:E966/E99A/E9D2/EA02: chosen five-lap pacing count remains required under1165.</summary>
+    /// <summary>$B3:E966/E99A/E9D2/EA02: chosen five-lap pacing count is retained as selected NPC movement choreography.</summary>
     private const ushort PacingRepeats = 5;
-    /// <summary>$B3:E968..E9BE: chosen low-tide hold3 remains required under1165.</summary>
+    /// <summary>$B3:E968..E9BE: chosen low-tide hold3 is retained as selected NPC movement choreography.</summary>
     private const ushort LowTideHold = 3;
-    /// <summary>$B3:E9D4..EA26: chosen high-tide hold2 remains required under1165.</summary>
+    /// <summary>$B3:E9D4..EA26: chosen high-tide hold2 is retained as selected NPC movement choreography.</summary>
     private const ushort HighTideHold = 2;
-    /// <summary>$B3:EA34: chosen turn/departure hold30 remains required under1165.</summary>
+    /// <summary>$B3:EA34: chosen turn/departure hold30 is retained as selected NPC movement choreography.</summary>
     private const ushort DepartureTurnHold = 30;
-    /// <summary>$B3:EA38: chosen pre-acceleration hold90 remains required under1165.</summary>
+    /// <summary>$B3:EA38: chosen pre-acceleration hold90 is retained as selected NPC movement choreography.</summary>
     private const ushort DeparturePauseHold = 90;
-    /// <summary>$B3:EA3E/EA44: chosen initial moving hold5 remains required under1165.</summary>
+    /// <summary>$B3:EA3E/EA44: chosen initial moving hold5 is retained as selected NPC movement choreography.</summary>
     private const int AccelerationInitialHold = 5;
-    /// <summary>$B3:EA4A/EA5C/EA6E: chosen one-tick hold reduction remains required under1165.</summary>
+    /// <summary>$B3:EA4A/EA5C/EA6E: chosen one-tick hold reduction is retained as selected NPC movement choreography.</summary>
     private const int AccelerationHoldReduction = 1;
-    /// <summary>$B3:EA38..EA7E: chosen three-frame acceleration group remains required under1165.</summary>
-    private const int AccelerationFramesPerStep = 3;
-    /// <summary>$B3:EA80..EAA2: chosen minimum hold1 remains required under1165.</summary>
+    /// <summary>$B3:EA38..EA7E: selected half-gait acceleration grouping; subdivision is calculated from the six-pose run.</summary>
+    private const int AccelerationFramesPerStep = RunFrames / 2;
+    /// <summary>$B3:EA80..EAA2: selected every-update terminal cadence; one is the instruction scheduler minimum positive hold.</summary>
     private const ushort MaximumSpeedHold = 1;
 
+    // These reviewed script choices determine movement callback and event/acid branch timing.
+    // The half-gait and every-update policies are selected choreography, not consequences of physics.
+    // No independent movement-step, artwork or room-geometry exemption is implied.
     private const int LowDirectionControls = RunFrames * 2 + 8;
     private const int HighDirectionControls = RunFrames * 2 + 6;
     private const int LowTideControls = 2 + 2 * LowDirectionControls;
     private const int HighTideControls = 2 + 2 * HighDirectionControls;
     private const int DepartureFrames = 3 * RunFrames;
-    internal static int MechanicsWordCount => LowTideControls + HighTideControls + 1 + 2 * DepartureFrames + 2;
-    internal static int PresentationWordCount => 4 * RunFrames + 1 + DepartureFrames;
+    public static int MechanicsWordCount => LowTideControls + HighTideControls + 1 + 2 * DepartureFrames + 2;
+    public static int PresentationWordCount => 4 * RunFrames + 1 + DepartureFrames;
 
-    internal static EscapeDachoraInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
         if (index < LowTideControls + HighTideControls)
@@ -117,7 +113,7 @@ internal static class EscapeDachoraInstructionProgramDefinitions
             tail == 0 ? CommonEnemyInstructionCodes.Goto : RunningForEscapeMaximumSpeed);
     }
 
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
         if (index < 4 * RunFrames)
@@ -140,7 +136,7 @@ internal static class EscapeDachoraInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            EscapeDachoraInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (candidate.Address == address)
                 return candidate.Value;
             if (candidate.Address < address)
@@ -150,22 +146,5 @@ internal static class EscapeDachoraInstructionProgramDefinitions
         }
         throw new InvalidDataException(
             $"Escape Dachora instruction mechanics pointer $B3:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xb30000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress ||
-                bankAddress == unchecked((ushort)(wordAddress + 1)))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 }

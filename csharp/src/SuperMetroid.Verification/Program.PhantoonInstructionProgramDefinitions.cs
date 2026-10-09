@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyPhantoonInstructionProgramDefinitions()
     {
-        VerifyPhantoonInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyPhantoonInstructionProgramDefinitions), () => VerifyPhantoonInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyPhantoonInstructionProgramDefinitions(
@@ -22,7 +22,7 @@ internal static partial class Program
              index < PhantoonInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            PhantoonInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 PhantoonInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadPhantoonInstructionWord(rom, definition.Address),
@@ -164,6 +164,13 @@ internal static partial class Program
                 "Every Phantoon visual operand has an installed selector");
             AssertEqual(ReadPhantoonInstructionWord(rom, address), selected,
                 "Exact native Phantoon visual operand");
+            AssertEqual(ReadPhantoonInstructionWord(rom, address),
+                PhantoonInstructionProgramDefinitions.PresentationFrame(index),
+                "Named Phantoon role selection equals the native operand");
+            AssertEqual(selected, PhantoonInstructionProgramDefinitions.FrameAt(address),
+                "Phantoon address dispatch equals indexed role selection");
+            AssertTrue(CompiledEnemyVisualSelectors.IsCalculatedSelector(0xa70000 | address),
+                "Phantoon selector belongs to calculated dispatch");
             AssertThrows<InvalidDataException>(
                 () => PhantoonInstructionProgramDefinitions.ReadMechanicsWord(address),
                 $"Phantoon presentation $A7:{address:X4} is rejected as mechanics");
@@ -273,7 +280,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (PhantoonInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (PhantoonInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

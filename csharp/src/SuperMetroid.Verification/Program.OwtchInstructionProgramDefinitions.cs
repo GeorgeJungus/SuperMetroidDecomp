@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyOwtchInstructionProgramDefinitions()
     {
-        VerifyOwtchInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyOwtchInstructionProgramDefinitions), () => VerifyOwtchInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyOwtchInstructionProgramDefinitions(
@@ -17,21 +17,21 @@ internal static partial class Program
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
 
         for (int index = 0;
-             index < OwtchInstructionProgramDefinitions.MechanicsWordCount;
+             index < OwtchInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            OwtchInstructionMechanicsWord definition =
-                OwtchInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                OwtchInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadOwtchInstructionWord(rom, 0xa20000 | definition.Address),
                 $"Owtch instruction mechanics word $A2:{definition.Address:X4}");
         }
 
         for (int index = 0;
-             index < OwtchInstructionProgramDefinitions.PresentationWordCount;
+             index < OwtchInstructionProgramDefinitionsTooling.PresentationWordCount;
              index++)
         {
-            ushort address = OwtchInstructionProgramDefinitions.PresentationWordAddress(index);
+            ushort address = OwtchInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
             AssertEqual(ReadOwtchInstructionWord(rom, 0xa20000 | address),
                 OwtchStokeVisualDefinitions.FrameAt(RoomEnemySystem.OwtchDefinition, address),
                 $"compiled Owtch frame selector $A2:{address:X4}");
@@ -42,18 +42,18 @@ internal static partial class Program
 
         var guard = new OwtchInstructionProgramReadGuard(rom);
         HashSet<ushort> observedFrames = [];
-        VerifyProgram(
+        Suite(nameof(VerifyProgram), () => VerifyProgram(
             initialState: OwtchBehaviorState.MovingRight,
             program: OwtchInstructionProgramDefinitions.MovingLeft,
             expectedState: OwtchBehaviorState.MovingLeft,
             expectedLoopCursor: 0xa3b1,
-            direction: "left");
-        VerifyProgram(
+            direction: "left"));
+        Suite(nameof(VerifyProgram), () => VerifyProgram(
             initialState: OwtchBehaviorState.MovingLeft,
             program: OwtchInstructionProgramDefinitions.MovingRight,
             expectedState: OwtchBehaviorState.MovingRight,
             expectedLoopCursor: 0xa3c3,
-            direction: "right");
+            direction: "right"));
 
         AssertEqual(3, observedFrames.Count, "both Owtch loops visit all three frames");
         foreach (ushort frame in new ushort[] { 0xa589, 0xa590, 0xa597 })
@@ -152,7 +152,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (OwtchInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
+            if (OwtchInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
                 IsPresentationByte(address))
             {
                 ForbiddenReadAttempts++;
@@ -168,11 +168,11 @@ internal static partial class Program
                 return false;
             ushort bankAddress = unchecked((ushort)address);
             for (int index = 0;
-                 index < OwtchInstructionProgramDefinitions.PresentationWordCount;
+                 index < OwtchInstructionProgramDefinitionsTooling.PresentationWordCount;
                  index++)
             {
                 ushort presentation =
-                    OwtchInstructionProgramDefinitions.PresentationWordAddress(index);
+                    OwtchInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
                 if (bankAddress == presentation ||
                     bankAddress == unchecked((ushort)(presentation + 1)))
                     return true;

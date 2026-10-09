@@ -9,7 +9,7 @@ internal static partial class Program
 {
     private static void VerifyPauseReserveHud()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -22,8 +22,7 @@ internal static partial class Program
         runtime.RunNmi(0, true);
         var pause = CreateRetailPauseFixture(bus, samus, runtime.System, AreaId.Crateria, 0, 0,
             gameplayVram: runtime.Vram);
-        pause.Step((ushort)SnesButton.R, (ushort)SnesButton.R);
-        for (int i = 0; i < 32; i++) pause.Step(0, 0);
+        EnterPauseEquipment(pause);
         pause.Step(0, (ushort)SnesButton.Up);
         var game = new SuperMetroidGame(bus);
         // Construct just the paused dispatcher boundary. Input, HUD updates, queued

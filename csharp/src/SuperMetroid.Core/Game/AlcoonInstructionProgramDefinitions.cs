@@ -1,14 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct AlcoonInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for Alcoon's walking, fire-volley, and airborne
 /// programs. Their interleaved spritemap operands select installed presentation frames.
 /// </summary>
-internal static class AlcoonInstructionProgramDefinitions
+internal abstract class AlcoonInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Alcoon_FacingLeft_Walking_0</c> at $A8:DBE7.</summary>
     internal const ushort WalkingLeft = 0xdbe7;
@@ -31,45 +27,6 @@ internal static class AlcoonInstructionProgramDefinitions
     /// <summary><c>InstList_Alcoon_FacingRight_Airborne_LookingForward</c> at $A8:DCC1.</summary>
     internal const ushort AirborneRightLookingForward = 0xdcc1;
 
-    // Each facing occupies112 bytes: walking28, three-shot volley72, two sleeping poses12.
-    internal static int MechanicsWordCount => 68;
-    internal static int PresentationWordCount => 44;
-
-    internal static AlcoonInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        int word = index % 34;
-        int offset;
-        if (word < 10)
-            offset = word < 8 ? 6 * (word / 2) + 2 * (word % 2) : 24 + 2 * (word - 8);
-        else if (word < 28)
-        {
-            int volleyWord = word - 10;
-            int stage = volleyWord % 6;
-            offset = 28 + 22 * (volleyWord / 6) + (stage < 5 ? 4 * stage : 18);
-        }
-        else if (word < 30) offset = 94 + 2 * (word - 28);
-        else offset = 100 + 6 * ((word - 30) / 2) + 4 * ((word - 30) % 2);
-        ushort address = (ushort)(WalkingLeft + 112 * (index / 34) + offset);
-        return new(address, ReadMechanicsWord(address));
-    }
-
-    internal static ushort PresentationWordAddress(int index)
-    {
-        if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
-        int frame = index % 22;
-        int offset;
-        if (frame < 4) offset = 4 + 6 * frame;
-        else if (frame < 19)
-        {
-            int volleyFrame = frame - 4;
-            int stage = volleyFrame % 5;
-            offset = 28 + 22 * (volleyFrame / 5) + 2 + 4 * stage + (stage == 4 ? 2 : 0);
-        }
-        else offset = frame == 19 ? 98 : 102 + 6 * (frame - 20);
-        return (ushort)(WalkingLeft + 112 * (index / 22) + offset);
-    }
-
     internal static bool IsPresentationWord(ushort address)
     {
         int offset = address - WalkingLeft;
@@ -81,7 +38,7 @@ internal static class AlcoonInstructionProgramDefinitions
         TryReadMechanicsWord(address, out ushort value) ? value : throw new InvalidDataException(
             $"Alcoon instruction mechanics pointer $A8:{address:X4} is not compiled.");
 
-    private static bool TryReadMechanicsWord(ushort address, out ushort value)
+    internal static bool TryReadMechanicsWord(ushort address, out ushort value)
     {
         value = 0;
         int offset = address - WalkingLeft;
@@ -134,13 +91,5 @@ internal static class AlcoonInstructionProgramDefinitions
             _ => 0,
         };
         return value != 0;
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa80000) return false;
-        int offset = (ushort)address - WalkingLeft;
-        return (uint)offset < 224 &&
-            TryReadMechanicsWord((ushort)(WalkingLeft + (offset & ~1)), out _);
     }
 }

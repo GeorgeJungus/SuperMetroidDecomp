@@ -38,15 +38,12 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
         ushort missilesBefore = samus.Missiles;
         ushort supersBefore = samus.SuperMissiles;
         ushort bombsBefore = samus.PowerBombs;
-        bool unlockedSamus = false;
         bool chargeSoundQueued = false;
         bool bodyWalkRequested = false;
         bool bodyPostureRequested = false;
-        MotherBrainFinishOffAttackKind? finishOffAttack = null;
         MotherBrainSpriteTileTransferRequest? spriteTileTransfer = null;
         bool babySpawnRequested = false;
         bool finalBeamSoundQueued = false;
-        MotherBrainPhase3AttackKind? phase3Attack = null;
         var deathExplosions = new List<MotherBrainDeathExplosionRequest>(capacity: 4);
         var corpseRottingVramTransfers =
             new List<MotherBrainSpriteTileTransferRequest>(capacity: 6);
@@ -59,8 +56,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
         bool escapeMusicTrackQueued = false;
         var escapePaletteFxRequests = new List<ushort>(capacity: 4);
         bool escapeTypewriterSetupRequested = false;
-        bool typewriterStepRequested = false;
-        ushort? typewriterTextPointer = null;
         bool timeBombSetSubtitleSpawnRequested = false;
         MotherBrainEscapeDoorExplosionRequest? escapeDoorExplosion = null;
         bool timerHandlingEnableRequested = false;
@@ -91,8 +86,9 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 break;
 
             case MotherBrainRainbowBeamAttackPhase.RetractNeck:
-                bodyWalkRequested = RequestWalkBackwardReallySlow(targetX: 0x0028);
-                if (HasReachedBackwardTarget(targetX: 0x0028))
+                MotherBrainWalkResult retract = RequestWalkBackwardReallySlow(targetX: 0x0028);
+                bodyWalkRequested = retract.Requested;
+                if (retract.ReachedTarget)
                 {
                     RetractHead();
                     Phase = MotherBrainRainbowBeamAttackPhase.WaitForCharge;
@@ -218,7 +214,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                     EarthquakeTimer = 0;
                     RainbowBeamSoundPlaying = false;
                     samus.InputLocked = false; // Samus command one at `$90:F117`.
-                    unlockedSamus = true;
                     SamusProjectileCooldownTimer = 8;
                     Phase = MotherBrainRainbowBeamAttackPhase.LetSamusFall;
                 }
@@ -258,7 +253,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                         // finish-off function. It starts one complete really-slow forward
                         // body animation when Mother Brain is standing and left of `$80`.
                         bodyWalkRequested = RequestWalkForwardReallySlow(
-                            unchecked((ushort)(Body.XPosition + 0x0010)));
+                            unchecked((ushort)(Body.XPosition + 0x0010))).Requested;
                         BabyMetroidTileTransferIndex = 0;
                         BabyMetroidSpawned = false;
                         Phase = MotherBrainRainbowBeamAttackPhase.FinishSamusOff;
@@ -296,12 +291,10 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                     (randomNumberSeed & 0x0fff) < 0x0ff0)
                 {
                     SetHeadInstructionList(HeadAttackingTwoOnionRingsPhase2InstructionList);
-                    finishOffAttack = MotherBrainFinishOffAttackKind.TwoOnionRings;
                 }
                 else
                 {
                     SetHeadInstructionList(HeadAttackingBombPhase2InstructionList);
-                    finishOffAttack = MotherBrainFinishOffAttackKind.Bomb;
                 }
                 break;
 
@@ -448,8 +441,9 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 // `$BF41` does not reload Y before the shared walk helper. The surrounding
                 // sequence's final painful-animation selector is `$000A`, so the observable
                 // retail list is the really-slow backward program at `$993A`.
-                bodyWalkRequested = RequestWalkBackwardReallySlow(targetX: 0x0028);
-                if (HasReachedBackwardTarget(targetX: 0x0028))
+                MotherBrainWalkResult moveToBack = RequestWalkBackwardReallySlow(targetX: 0x0028);
+                bodyWalkRequested = moveToBack.Requested;
+                if (moveToBack.ReachedTarget)
                 {
                     Phase = MotherBrainRainbowBeamAttackPhase.DrainedByBabyMetroidGoIntoLowPowerMode;
                     UpperNeckMovementIndex = 0;
@@ -499,7 +493,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                     {
                         BrainHealth = 0x8ca0;
                         Phase2CorpseState = 1;
-                        SmallPurpleBreathGenerationEnabled = false;
+                        WriteSmallPurpleBreathGeneration(false);
                         Body.Form = 2;
                         Phase = MotherBrainRainbowBeamAttackPhase.Phase2ReviveSelfInanimateGrey;
                     }
@@ -520,7 +514,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 FunctionTimer = unchecked((ushort)(FunctionTimer - 1));
                 if ((FunctionTimer & 0x8000) != 0)
                 {
-                    SmallPurpleBreathGenerationEnabled = true;
+                    WriteSmallPurpleBreathGeneration(true);
                     DroolGenerationEnabled = true;
                     Phase = MotherBrainRainbowBeamAttackPhase.Phase2ReviveSelfTransitionFromGrey;
                     FunctionTimer = 0x00e0;
@@ -584,7 +578,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 FunctionTimer = unchecked((ushort)(FunctionTimer - 1));
                 if ((FunctionTimer & 0x8000) != 0)
                 {
-                    bodyWalkRequested = RequestWalkForward(0x0050, 0x0004);
+                    bodyWalkRequested = RequestWalkForward(0x0050, 0x0004).Requested;
                     bool reachedWalkTarget = unchecked((short)(0x0050 - Body.XPosition)) < 0 ||
                         NativeAtLeast(Body.XPosition, 0x0080);
                     if (reachedWalkTarget)
@@ -611,7 +605,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 if (MakeBodyStandUp(out bodyPostureRequested))
                 {
                     Phase = MotherBrainRainbowBeamAttackPhase.Phase2MurderBabyMetroidAttack;
-                    bodyWalkRequested = RequestWalkForward(0x0050, 0x000a);
+                    bodyWalkRequested = RequestWalkForward(0x0050, 0x000a).Requested;
                     goto case MotherBrainRainbowBeamAttackPhase.Phase2MurderBabyMetroidAttack;
                 }
                 break;
@@ -641,7 +635,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 // This native function has no state transition. It requests stand-up and a
                 // fast backward walk toward `$40` every call until the Baby overwrites it.
                 MakeBodyStandUp(out bodyPostureRequested);
-                bodyWalkRequested |= RequestWalkBackward(0x0040, 0x0004);
+                bodyWalkRequested |= RequestWalkBackward(0x0040, 0x0004).Requested;
                 break;
 
             case MotherBrainRainbowBeamAttackPhase.ExecuteFinalBabyMetroidAttack:
@@ -663,7 +657,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 FunctionTimer = 0x0020;
                 bodyWalkRequested = RequestWalkBackward(
                     unchecked((ushort)(Body.XPosition - 0x000e)),
-                    animationDelay: 0x0002);
+                    animationDelay: 0x0002).Requested;
                 break;
 
             case MotherBrainRainbowBeamAttackPhase.Phase3RecoverFromCutsceneSetupForFighting:
@@ -705,12 +699,10 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 if ((randomNumberSeed & 0x00ff) < 0x0080)
                 {
                     SetHeadInstructionList(HeadAttackingBombPhase3InstructionList);
-                    phase3Attack = MotherBrainPhase3AttackKind.Bomb;
                 }
                 else
                 {
                     SetHeadInstructionList(HeadAttackingFourOnionRingsPhase3InstructionList);
-                    phase3Attack = MotherBrainPhase3AttackKind.FourOnionRings;
                 }
 
                 Phase = MotherBrainRainbowBeamAttackPhase.Phase3FightingAttackCooldown;
@@ -733,8 +725,9 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 BodyProperties = BodyProperties.With(EnemyProperties.IgnoreSamusCollision);
                 BrainProperties = BrainProperties.With(EnemyProperties.IgnoreSamusCollision);
                 HitboxesEnabled = false;
-                bodyWalkRequested = RequestWalkBackward(0x0028, animationDelay: 0x0006);
-                if (HasReachedBackwardTarget(0x0028))
+                MotherBrainWalkResult dyingRetreat = RequestWalkBackward(0x0028, animationDelay: 0x0006);
+                bodyWalkRequested = dyingRetreat.Requested;
+                if (dyingRetreat.ReachedTarget)
                 {
                     Phase = MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceIdleWhilstExploding;
                     FunctionTimer = 0x0080;
@@ -756,9 +749,9 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 // independent `$80` arena clamp reports carry and advances the death script.
                 GenerateDeathExplosions(
                     mixed: false, nextRandomNumber, deathExplosions);
-                bodyWalkRequested = RequestWalkForward(0x0060, animationDelay: 0x0002);
-                if (unchecked((short)(0x0060 - Body.XPosition)) < 0 ||
-                    NativeAtLeast(Body.XPosition, 0x0080))
+                MotherBrainWalkResult dyingAdvance = RequestWalkForward(0x0060, animationDelay: 0x0002);
+                bodyWalkRequested = dyingAdvance.Requested;
+                if (dyingAdvance.ReachedTarget)
                 {
                     SetHeadInstructionList(HeadDyingDroolInstructionList);
                     LowerNeckMovementIndex = 6;
@@ -781,11 +774,14 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                     LowerNeckMovementIndex = 0;
                     UpperNeckMovementIndex = 0;
                     DroolGenerationEnabled = false;
-                    SmallPurpleBreathGenerationEnabled = false;
+                    WriteSmallPurpleBreathGeneration(false);
                     BrainPaletteHandlingEnabled = false;
                     HealthBasedPaletteHandlingEnabled = false;
                     BrainPaletteIndex = EnemyPaletteBits.Palette7;
                     paletteRequested = true;
+                    // `$AF91/$AF94` clear words $0FF0 and $0FF2 before the fade-out explosions.
+                    DeathExplosionIntervalTimer = 0;
+                    DeathAndEscapeExplosionIndex = 0;
                     Phase = MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceSetupBodyFadeOut;
                     goto case MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceSetupBodyFadeOut;
                 }
@@ -1027,8 +1023,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 // A request plus explicit completion input preserves that scheduler boundary:
                 // the boss never invents character cadence, yet its carry-dependent handoff
                 // remains directly testable and debuggable.
-                typewriterStepRequested = true;
-                typewriterTextPointer = 0x2610;
                 if (typewriterFinished)
                 {
                     Phase = MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceDoorExplodingStartTimer;
@@ -1054,7 +1048,7 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
                 zebesTimebombEventRequested = true;
                 Phase = MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceBlowUpEscapeDoor;
                 DeathExplosionIntervalTimer = 0;
-                EscapeDoorIndex = 0;
+                DeathAndEscapeExplosionIndex = 0;
                 break;
 
             case MotherBrainRainbowBeamAttackPhase.Phase3DeathSequenceBlowUpEscapeDoor:
@@ -1092,35 +1086,16 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
             phaseBefore,
             Phase,
             movement,
-            healthBefore,
-            samus.Health,
-            missilesBefore,
-            samus.Missiles,
-            supersBefore,
-            samus.SuperMissiles,
-            bombsBefore,
-            samus.PowerBombs,
             soundQueued,
             paletteRequested,
             explosion,
-            unlockedSamus,
-            AngularWidth,
-            FunctionTimer,
-            EarthquakeType,
-            EarthquakeTimer,
             chargeSoundQueued,
             bodyWalkRequested,
-            HeadInstructionList,
             _headInstructionListRequestSerial != headInstructionListRequestSerialBefore,
-            NeckAngleDelta,
-            LowerNeckMovementIndex,
-            UpperNeckMovementIndex,
             bodyPostureRequested,
-            finishOffAttack,
             spriteTileTransfer,
             babySpawnRequested,
             finalBeamSoundQueued,
-            phase3Attack,
             deathExplosions,
             corpseRottingVramTransfers,
             corpseDustRequests,
@@ -1131,8 +1106,6 @@ public sealed partial class MotherBrainRainbowBeamAttackSequence
             escapeMusicTrackQueued,
             escapePaletteFxRequests,
             escapeTypewriterSetupRequested,
-            typewriterStepRequested,
-            typewriterTextPointer,
             timeBombSetSubtitleSpawnRequested,
             escapeDoorExplosion,
             timerHandlingEnableRequested,

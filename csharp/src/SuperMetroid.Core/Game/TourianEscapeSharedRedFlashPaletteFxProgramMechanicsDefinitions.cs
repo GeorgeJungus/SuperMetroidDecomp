@@ -3,7 +3,9 @@ namespace SuperMetroid.Core.Game;
 /// <summary>The mutually exclusive Tourian escape entry into the shared red-flash loop.</summary>
 public enum TourianEscapeSharedRedFlashPaletteOwner
 {
+    /// <summary>PalFxDef_Tourian20 ($8D:FFD1), entering at $F941 to select CGRAM byte $A8 and branch over the adjacent setup into the shared $F94D loop.</summary>
     GeneralLevel,
+    /// <summary>PalFxDef_Tourian40 ($8D:FFD5), entering at $F949 to select CGRAM byte $E8 for Arkanoid blocks/red orbs and fall through into the shared $F94D loop.</summary>
     ArkanoidBlocksAndRedOrbs,
 }
 
@@ -42,14 +44,11 @@ public static class TourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefiniti
     /// <summary>Bytes from one duration through its terminal wait command.</summary>
     public const int FrameByteCount = 20;
 
-    /// <summary>The complete shared loop lasts 28 frames.</summary>
-    public const int CycleFrames = 28;
-
     /// <summary>CGRAM byte $A8: general-level red-flash destination.</summary>
     private const ushort GeneralColorByte = 0x00a8;
     /// <summary>CGRAM byte $E8: Arkanoid-block and red-orb flash destination.</summary>
     private const ushort ArkanoidColorByte = 0x00e8;
-    private static readonly IReadOnlyList<TourianEscapeSharedRedFlashPaletteFxProgramDefinition> Definitions = new ProgramEntries();
+    internal static readonly IReadOnlyList<TourianEscapeSharedRedFlashPaletteFxProgramDefinition> Definitions = new ProgramEntries();
     private sealed class ProgramEntries : IReadOnlyList<TourianEscapeSharedRedFlashPaletteFxProgramDefinition>
     {
         public int Count => 2;
@@ -71,9 +70,6 @@ public static class TourianEscapeSharedRedFlashPaletteFxProgramMechanicsDefiniti
         }
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
-    /// <summary>The two entries into the shared red-flash loop.</summary>
-    public static IReadOnlyList<TourianEscapeSharedRedFlashPaletteFxProgramDefinition> All =>
-        Definitions;
 
     /// <summary>Returns one shared timed-record pointer.</summary>
     public static ushort FramePointer(int frame)

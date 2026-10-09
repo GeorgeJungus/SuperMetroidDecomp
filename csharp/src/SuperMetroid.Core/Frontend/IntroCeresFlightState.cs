@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
@@ -8,7 +9,13 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>Initial native Mode 7 leg of Samus's flight toward Ceres station.</summary>
 internal sealed class IntroCeresFlightState
 {
+    // OBJ layer reused across renders; the span overload clears it first. Never saved state.
+    [NonSerialized] private Rgba32[]? objectLayerScratch;
+    // Final frame, reused by every render: a returned frame is valid until this scene renders again.
+    [NonSerialized] private Rgba32[]? frameBuffer;
+
     private readonly ISnesAddressSpace bus;
+    private readonly CartridgeAudioState audio;
     private readonly SnesVram vram = new();
     private readonly SnesCgram cgram = new();
     private byte[] tilemap;
@@ -24,7 +31,6 @@ internal sealed class IntroCeresFlightState
     private ushort backgroundYSubPosition;
     private ushort zoom = 0x0200;
     private SnesAngle angle = SnesAngle.FromTableIndex(0xe0);
-    private int musicQueueTimer = 14;
     private byte brightness;
     private IntroDiscoverySprite[] rearViewActors = [];
     private byte fixedColorRed = 0x20;
@@ -35,9 +41,14 @@ internal sealed class IntroCeresFlightState
     private bool spaceColonyHoldStarted;
     private int fadeDelay;
 
-    public IntroCeresFlightState(ISnesAddressSpace bus, CeresFlightArtworkCatalog? artwork = null)
+    /// <param name="bus">Address space the star and actor instruction lists step and draw through.</param>
+    /// <param name="audio">The shared music queue that $8B:BDE4 waits on.</param>
+    /// <param name="artwork">Installed cinematic artwork; the approach cannot start without it.</param>
+    public IntroCeresFlightState(ISnesAddressSpace bus, CartridgeAudioState audio,
+        CeresFlightArtworkCatalog? artwork = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+        this.audio = audio ?? throw new ArgumentNullException(nameof(audio));
         spriteArtwork = artwork?.Sprites;
         actorLayout = artwork?.Actors;
 
@@ -64,7 +75,9 @@ internal sealed class IntroCeresFlightState
         vram.LoadBytes(CeresFlightRomData.Vram.ObjectCharacterDestinationByte,
             objectCharacters.AsSpan(0, CeresFlightRomData.Vram.ObjectCharacterByteCount));
         content.Palette.LoadTo(cgram);
-        Phase = IntroCeresFlightPhase.WaitForMusicQueue;
+        // The PPU loads above are invisible: the screen stays in forced blank until $8B:BDE4.
+        // $8B:BCA0 itself runs as the next dispatch's cinematic function.
+        Phase = IntroCeresFlightPhase.Initial;
     }
 
     /// <summary>Reapplies current external art and palette without resetting the live flight phase.</summary>
@@ -77,7 +90,8 @@ internal sealed class IntroCeresFlightState
         vram.LoadMode7CharacterBytes(artwork.Mode7Characters.Span);
         vram.FillMode7MapBytes(CeresFlightRomData.Vram.Mode7BlankMapTile,
             CeresFlightRomData.Vram.Mode7MapFillWordCount);
-        int mapOffset = Phase is IntroCeresFlightPhase.WaitForMusicQueue or
+        int mapOffset = Phase is IntroCeresFlightPhase.Initial or
+            IntroCeresFlightPhase.WaitForMusicQueue or
             IntroCeresFlightPhase.FlyingIntoCamera
             ? 0 : CeresFlightRomData.Vram.Mode7MapSliceByteCount;
         vram.LoadMode7MapBytes(tilemap.AsSpan(mapOffset,
@@ -96,9 +110,18 @@ internal sealed class IntroCeresFlightState
     {
         switch (Phase)
         {
+            case IntroCeresFlightPhase.Initial:
+                // $8B:BDD2-$BDDF: the flight's music data, then its track, on the shared queue.
+                audio.QueueMusicDelayed8(MusicCommand.LoadData(CeresFlightRomData.Music.DataIndex));
+                audio.QueueMusicDelayed(
+                    MusicCommand.SelectTrack(CeresFlightRomData.Music.Track),
+                    MusicCommandDelay.FromDelayedYArgument(CeresFlightRomData.Music.TrackDelayArgument));
+                Phase = IntroCeresFlightPhase.WaitForMusicQueue;
+                break;
+
             case IntroCeresFlightPhase.WaitForMusicQueue:
-                // Track five is queued with the native fourteen-frame delayed command.
-                if (--musicQueueTimer <= 0)
+                // $8B:BDE4 enables the display once CheckIfMusicIsQueued reports an empty queue.
+                if (!audio.HasQueuedMusic)
                 {
                     brightness = 15;
                     Phase = IntroCeresFlightPhase.FlyingIntoCamera;
@@ -127,6 +150,12 @@ internal sealed class IntroCeresFlightState
             case IntroCeresFlightPhase.FadeOut:
                 StepFadeOut();
                 break;
+
+            case IntroCeresFlightPhase.StartGameAtCeres:
+                // $8B:C100 runs as the dispatch after forced blank; it hands control to state
+                // $1F, whose owner also performs this function's area-six checkpoint save.
+                Phase = IntroCeresFlightPhase.Finished;
+                break;
         }
 
         if (Phase == IntroCeresFlightPhase.FlyingIntoCamera)
@@ -136,18 +165,19 @@ internal sealed class IntroCeresFlightState
             IntroCeresFlightPhase.SpaceColonyTitle or
             IntroCeresFlightPhase.FadeOut)
             StepRearViewActors();
-        else if (Phase != IntroCeresFlightPhase.Finished)
+        else if (Phase is not (IntroCeresFlightPhase.StartGameAtCeres or IntroCeresFlightPhase.Finished))
             stars.Step(bus, instructionWord: CeresFlightSpriteInstructionDefinitions.ReadWord);
     }
 
     public Rgba32[] Render()
     {
-        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, 256 * 224);
+        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram, 256 * 224, frameBuffer ??= new Rgba32[256 * 224]);
 
         OamBuffer oam = PrepareRenderOam();
 
         if (Phase is IntroCeresFlightPhase.SpaceColonyTitle or
             IntroCeresFlightPhase.FadeOut or
+            IntroCeresFlightPhase.StartGameAtCeres or
             IntroCeresFlightPhase.Finished)
         {
             RenderSpaceColonyTitle(pixels, oam);
@@ -158,7 +188,8 @@ internal sealed class IntroCeresFlightState
 
             // Mode 7 has one BG priority between OBJ priorities zero and one in this PPU mode.
             CompositeObjPriority(pixels, oam, 0);
-            Rgba32[] mode7 = SnesMode7Renderer.RenderViewport(
+            SnesMode7Renderer.CompositeViewport(
+                pixels,
                 vram,
                 cgram,
                 matrixA,
@@ -169,7 +200,6 @@ internal sealed class IntroCeresFlightState
                 centerY: CeresFlightRenderDefinitions.CenterY,
                 horizontalOffset: unchecked((short)backgroundX),
                 verticalOffset: unchecked((short)backgroundY));
-            SnesLayerCompositor.Composite(pixels, mode7);
             CompositeObjPriority(pixels, oam, 1);
             CompositeObjPriority(pixels, oam, 2);
             CompositeObjPriority(pixels, oam, 3);
@@ -198,7 +228,8 @@ internal sealed class IntroCeresFlightState
     {
         OamBuffer oam = PrepareRenderOam();
         var layers = new List<RenderLayer> { new ObjPriorityRenderLayer(0) };
-        if (Phase is IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut or IntroCeresFlightPhase.Finished)
+        if (Phase is IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut or
+            IntroCeresFlightPhase.StartGameAtCeres or IntroCeresFlightPhase.Finished)
         {
             var caption = new Bg4BppRenderLayer(CeresFlightRomData.Layers.SpaceColonyTilemapWord,
                 CeresFlightRomData.Layers.SpaceColonyCharacterWord, 0, 0, 32, 32, false);
@@ -359,14 +390,14 @@ internal sealed class IntroCeresFlightState
 
     private void StepFadeOut()
     {
-        // `$C0A2` seeds both fade words with one. `AdvanceSlowScreenFadeOut` therefore
-        // removes one INIDISP level every other frame and ends at forced blank.
+        // `$C0A2` seeds both fade words with one. `$8B:C0C5` calls HandleFadingOut, which
+        // therefore removes one INIDISP level every other frame and ends at forced blank.
         if (fadeDelay-- > 0)
             return;
         fadeDelay = 1;
         brightness = (byte)Math.Max(0, brightness - 1);
         if (brightness == 0)
-            Phase = IntroCeresFlightPhase.Finished;
+            Phase = IntroCeresFlightPhase.StartGameAtCeres;
     }
 
     private void RenderSpaceColonyTitle(Span<Rgba32> pixels, OamBuffer oam)
@@ -384,7 +415,8 @@ internal sealed class IntroCeresFlightState
 
     private void CompositeSpaceColonyPriority(Span<Rgba32> pixels, bool priority)
     {
-        Rgba32[] caption = SnesBgTilemapRenderer.Render4BppViewport(
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            pixels,
             vram,
             cgram,
             CeresFlightRomData.Layers.SpaceColonyTilemapWord,
@@ -396,7 +428,6 @@ internal sealed class IntroCeresFlightState
             tilemapWidthInTiles: 32,
             tilemapHeightInTiles: 32,
             priority: priority);
-        SnesLayerCompositor.Composite(pixels, caption);
     }
 
     private void StepRearViewActors()
@@ -515,7 +546,8 @@ internal sealed class IntroCeresFlightState
         // Name both optional arguments. A positional integer following `obsel` binds to
         // the renderer's width parameter, not its priority filter, and would request a
         // nonsensical zero-to-three-pixel framebuffer during the first Ceres frame.
-        Rgba32[] layer = SnesObjRenderer.Render(oam, vram, cgram, obsel: 3, priority: priority);
+        Rgba32[] layer = objectLayerScratch ??= new Rgba32[SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels];
+        SnesObjRenderer.Render(layer, oam, vram, cgram, obsel: 3, priority: priority);
         SnesLayerCompositor.Composite(pixels, layer);
     }
 
@@ -526,12 +558,19 @@ internal sealed class IntroCeresFlightState
     }
 }
 
+/// <remarks>Debugger states store these numerically, so new members are appended.</remarks>
 internal enum IntroCeresFlightPhase
 {
+    /// <summary>$8B:BDE4: forced blank until the music queue drains.</summary>
     WaitForMusicQueue,
     FlyingIntoCamera,
     FlyingTowardCeres,
     SpaceColonyTitle,
     FadeOut,
+    /// <summary>$8B:C100 has run; game state $1F follows.</summary>
     Finished,
+    /// <summary>$8B:BCA0: the PPU setup dispatch that queues the flight's music.</summary>
+    Initial,
+    /// <summary>$8B:C0C5 reached forced blank and installed $8B:C100 for the next dispatch.</summary>
+    StartGameAtCeres,
 }

@@ -1,16 +1,13 @@
-namespace SuperMetroid.Core.Game;
+using SuperMetroid.Core.Assets;
 
-/// <summary>One compiled Phantoon instruction mechanics word at its bank-$A7 address.</summary>
-internal readonly record struct PhantoonInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
+namespace SuperMetroid.Core.Game;
 
 /// <summary>
 /// Compiled timing, control flow, and callback operands for Phantoon's four enemy
 /// records. Physical frame selectors are compiled separately; installed display
 /// bindings may replace their BG2/OAM art without changing mechanics or timing.
 /// </summary>
-internal static class PhantoonInstructionProgramDefinitions
+internal abstract class PhantoonInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Phantoon_Body_Invulnerable</c> at $A7:CC41.</summary>
     public const ushort InvulnerableBody = 0xcc41;
@@ -50,21 +47,19 @@ internal static class PhantoonInstructionProgramDefinitions
     public const ushort MouthFollowUp = 0xcceb;
     /// <summary><c>InstList_Phantoon_Mouth_Initial</c> at $A7:CCF7.</summary>
     public const ushort InitialMouth = 0xccf7;
-    /// <summary>First casual-flame timer word following the instruction block at $A7:CCFD.</summary>
-    internal const ushort AdjacentCasualFlameTimers = 0xccfd;
 
-    /// <summary>Unresolved eye-transition dwell at A7:CC53/CC57/CC85/CC95; remains required under #1165.</summary>
+    /// <summary>Eye-transition dwell at A7:CC53/CC57/CC85/CC95. Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
     private const ushort EyeTransitionFrames = 10;
-    /// <summary>Unresolved four-pose tentacle cadence at A7:CCD7..CCE3; remains required under #1165.</summary>
+    /// <summary>Four-pose tentacle cadence at A7:CCD7..CCE3. Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
     private const ushort TentaclePoseFrames = 8;
-    /// <summary>Unresolved mouth preparation dwell at A7:CCEB/CCEF; remains required under #1165.</summary>
+    /// <summary>Mouth preparation dwell at A7:CCEB/CCEF. Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.</summary>
     private const ushort MouthPreparationFrames = 5;
 
-    internal static int MechanicsWordCount => 58;
-    internal static int PresentationWordCount => 27;
+    public static int MechanicsWordCount => 58;
+    public static int PresentationWordCount => 27;
 
     /// <summary>Calculates control positions from named sleep, transition, callback and loop layouts.</summary>
-    internal static PhantoonInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new ArgumentOutOfRangeException(nameof(index));
         if (index < 6) return SleepWord((ushort)(InvulnerableBody + index / 2 * 6), index % 2);
@@ -113,13 +108,13 @@ internal static class PhantoonInstructionProgramDefinitions
         return SleepWord(InitialMouth, index - 56);
     }
 
-    private static PhantoonInstructionMechanicsWord Frame(ushort start, int frame, ushort duration) =>
+    private static InstructionMechanicsWord Frame(ushort start, int frame, ushort duration) =>
         new((ushort)(start + frame * 4), duration);
 
-    private static PhantoonInstructionMechanicsWord SleepWord(ushort start, int word) =>
+    private static InstructionMechanicsWord SleepWord(ushort start, int word) =>
         new((ushort)(start + word * 4), word == 0 ? (ushort)1 : CommonEnemyInstructionCodes.Sleep);
 
-    private static PhantoonInstructionMechanicsWord CloseWord(ushort start, int word, bool pickPattern)
+    private static InstructionMechanicsWord CloseWord(ushort start, int word, bool pickPattern)
     {
         if (word < 2) return Frame(start, word, word == 0 ? (ushort)1 : EyeTransitionFrames);
         int command = word - 2;
@@ -133,7 +128,7 @@ internal static class PhantoonInstructionProgramDefinitions
     }
 
     /// <summary>Only four-byte pose records contribute visual operands; control commands leave gaps.</summary>
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount) throw new ArgumentOutOfRangeException(nameof(index));
         if (index < 3) return (ushort)(InvulnerableBody + index * 6 + 2);
@@ -148,6 +143,49 @@ internal static class PhantoonInstructionProgramDefinitions
         return InitialMouth + 2;
     }
 
+    /// <summary>
+    /// $A7:CC43..CCF9 visual operands select named body modes, opening/retracting
+    /// eyelids, compass gaze, mirrored tentacles and mouth release/recovery poses.
+    /// Pose holds are authored animation cadence reviewed under #1165; the artwork is installed presentation.
+    /// </summary>
+    internal static ushort PresentationFrame(int index)
+    {
+        _ = PresentationWordAddress(index);
+        if (index < 3) return index switch
+        {
+            0 => PhantoonBg2FrameDefinitions.InvulnerableBody,
+            1 => PhantoonBg2FrameDefinitions.BodyFullHitbox,
+            _ => PhantoonBg2FrameDefinitions.BodyEyeHitboxOnly,
+        };
+        if (index < 6) return PhantoonBg2FrameDefinitions.OpeningEye(index - 3);
+        if (index == 6) return PhantoonBg2FrameDefinitions.ClosedEye;
+        if (index < 11) return PhantoonBg2FrameDefinitions.OpeningEye(2 - (index - 7) % 2);
+        if (index == 11) return PhantoonBg2FrameDefinitions.CenteredEye;
+        if (index < 20) return PhantoonBg2FrameDefinitions.Gaze((PhantoonGazeDirection)(index - 12));
+        if (index < 24) return PhantoonBg2FrameDefinitions.TentaclePose(2 - Math.Abs(index - 22));
+        if (index < 26) return PhantoonBg2FrameDefinitions.MouthPose(26 - index);
+        return PhantoonBg2FrameDefinitions.MouthPose(0);
+    }
+
+    internal static bool IsPresentationWord(ushort address) => PresentationIndex(address) >= 0;
+    internal static ushort FrameAt(ushort address)
+    {
+        int index = PresentationIndex(address);
+        return index >= 0 ? PresentationFrame(index)
+            : throw new InvalidDataException($"Phantoon visual operand $A7:{address:X4} is not compiled.");
+    }
+    private static int PresentationIndex(ushort address)
+    {
+        int low = 0, high = PresentationWordCount - 1;
+        while (low <= high)
+        {
+            int middle = low + (high - low) / 2;
+            ushort candidate = PresentationWordAddress(middle);
+            if (address == candidate) return middle;
+            if (address < candidate) high = middle - 1; else low = middle + 1;
+        }
+        return -1;
+    }
     /// <summary>Returns fixed Phantoon control data or rejects non-mechanics pointers.</summary>
     internal static ushort ReadMechanicsWord(ushort address)
     {
@@ -156,7 +194,7 @@ internal static class PhantoonInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            PhantoonInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (address == candidate.Address)
                 return candidate.Value;
             if (address < candidate.Address)
@@ -167,23 +205,5 @@ internal static class PhantoonInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Phantoon instruction mechanics pointer $A7:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa70000)
-            return false;
-
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress ||
-                bankAddress == unchecked((ushort)(wordAddress + 1)))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 }

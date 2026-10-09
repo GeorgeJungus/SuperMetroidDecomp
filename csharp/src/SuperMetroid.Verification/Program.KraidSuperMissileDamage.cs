@@ -13,16 +13,14 @@ internal static partial class Program
     private static int VerifyKraidSuperMissileDamage(bool collisionReport = false)
     {
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
-        string fixtureRoot = Path.GetFullPath("out/workbook-investigation/kraid-super-missile-install");
-        var installation = GameAssetInstaller.EnsureInstalled(fixtureRoot)
-            ?? GameAssetInstaller.Install(Path.GetFullPath("Super Metroid.smc"), fixtureRoot);
+        var installation = RepositoryInstallation.Installation;
         var bus=installation.OpenRuntimeAddressSpace();
         var game=new SuperMetroidGame(bus);
-        game.BindMapPresentation(installation.LoadMaps());
+        game.BindMapPresentation(RepositoryInstallation.Maps);
         game.BindGameplayBasePalettes(installation.LoadGameplayBasePalettes());
         game.BindStandardObjectArt(installation.LoadStandardObjects());
-        game.BindIntroCinematicArt(installation.LoadIntroCinematicArt());
-        game.BindSamusBodyArt(installation.LoadSamusBodyArt());
+        game.BindIntroCinematicArt(RepositoryInstallation.IntroArtwork);
+        game.BindSamusBodyArt(RepositoryInstallation.SamusBody);
         game.BindEndingMode7Art(installation.LoadEndingMode7Art());
         game.BindEndingObjectArt(installation.LoadEndingObjectArt());
         game.BindEndingPaletteArt(installation.LoadEndingPalettes());
@@ -60,11 +58,11 @@ internal static partial class Program
         game.BindXrayRevealVisuals(installation.LoadXrayRevealVisuals());
         game.BindRoomBackgroundTilemapArt(installation.LoadRoomBackgroundTilemaps());
         game.BindRoomSkyTilemapArt(installation.LoadRoomSkyTilemaps());
-        var projectiles=installation.LoadProjectiles();
+        var projectiles=RepositoryInstallation.Projectiles;
         game.BindProjectileCompositions(projectiles.Catalog);
         game.BindProjectileFrameBindings(projectiles.FrameBindings);
         game.BindBeamArtwork(projectiles.BeamTiles);
-        game.BindEnemyTileArtwork(installation.LoadEnemyTiles());
+        game.BindEnemyTileArtwork(RepositoryInstallation.EnemyTiles);
         game.BindTrailArtwork(projectiles.Trails);
         game.BindChargeFlarePlacement(projectiles.FlarePlacement);
         game.BindChargeFlareCompositions(projectiles.FlareCompositions);
@@ -132,7 +130,7 @@ internal static partial class Program
         ushort nativeCompare=unchecked((ushort)(nextTop-0x8200));
         Console.WriteLine($"native next top={nextTop:X4} clobberedBottom=8200 CMP={nativeCompare:X4} BPL-reject={(nativeCompare&0x8000)==0}");
         if((nativeCompare&0x8000)!=0)throw new InvalidDataException("Native scratch-word rejection is not satisfied by the reproduced coordinates.");
-        VerifyKraidCollisionSlotOrder(bus, runtime, body, state);
+        Suite(nameof(VerifyKraidCollisionSlotOrder), () => VerifyKraidCollisionSlotOrder(bus, runtime, body, state));
         return 0;
     }
 

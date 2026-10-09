@@ -9,8 +9,8 @@ internal static partial class Program
         ushort Word(int address) => unchecked((ushort)(
             rom.ReadByte(address) | rom.ReadByte(address + 1) << 8));
 
-        VerifyKraidHeadCommandMapping(rom);
-        VerifyKraidGrowthResumeCases(rom);
+        Suite(nameof(VerifyKraidHeadCommandMapping), () => VerifyKraidHeadCommandMapping(rom));
+        Suite(nameof(VerifyKraidGrowthResumeCases), () => VerifyKraidGrowthResumeCases(rom));
 
         AssertEqual(Word(0xa796d2), KraidHeadInstructionDefinitions.RoarEntryTimer,
             "Native roar entry timer");
@@ -19,8 +19,8 @@ internal static partial class Program
         AssertEqual(Word(0xa79764), KraidHeadInstructionDefinitions.DeathEntryTimer,
             "Native death entry timer");
 
-        VerifyProductionInterpreter(rom);
-        VerifyTimerAndGrowthConsumers(rom);
+        Suite(nameof(VerifyProductionInterpreter), () => VerifyProductionInterpreter(rom));
+        Suite(nameof(VerifyTimerAndGrowthConsumers), () => VerifyTimerAndGrowthConsumers(rom));
 
         AssertThrows<InvalidDataException>(
             () => KraidHeadInstructionDefinitions.Resolve(0x9788),
@@ -43,7 +43,7 @@ internal static partial class Program
             KraidHeadInstructionDefinitions.All)
         {
             var guard = new KraidHeadProgramReadGuard(rom);
-            var enemies = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+            var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
             typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, guard);
             typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(enemies, new SnesVram());
             var execute = typeof(RoomEnemySystem)
@@ -98,7 +98,7 @@ internal static partial class Program
 
     private static void VerifyTimerAndGrowthConsumers(SuperMetroidAddressSpace rom)
     {
-        var enemies = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+        var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
         var state = new KraidEnemyState();
         var guard = new KraidHeadProgramReadGuard(rom);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -113,7 +113,7 @@ internal static partial class Program
             "InitializeKraidEyeGlow");
         var death = Method<Action<RoomEnemySlot, KraidEnemyState>>(
             "InitializeKraidDeath");
-        var combat = Method<Action<RoomEnemySlot, KraidEnemyState, VramWriteQueue?>>(
+        var combat = Method<Action<RoomEnemySlot, KraidEnemyState, VramWriteQueue?, ushort>>(
             "RunKraidCombatFunction");
         RoomEnemySlot body = enemies.Slots[0];
         state.InitialHealth = 1000;
@@ -122,7 +122,7 @@ internal static partial class Program
             body.VariableA = (ushort)KraidAiFunction.MainloopThinking;
             state.ThinkingTimer = (ushort)raw;
             body.VariableC = 999;
-            combat(body, state, null);
+            combat(body, state, null, 0);
             AssertEqual(raw == 1
                     ? KraidHeadInstructionDefinitions.RoarEntryTimer
                     : (ushort)999,
@@ -131,7 +131,7 @@ internal static partial class Program
             body.VariableA = (ushort)KraidAiFunction.SecondPhaseThinking;
             state.ThinkingTimer = (ushort)raw;
             body.VariableC = 999;
-            combat(body, state, null);
+            combat(body, state, null, 0);
             AssertEqual(raw == 1
                     ? KraidHeadInstructionDefinitions.RoarEntryTimer
                     : (ushort)999,

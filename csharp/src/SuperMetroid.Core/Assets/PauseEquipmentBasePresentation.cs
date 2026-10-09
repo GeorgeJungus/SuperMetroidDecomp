@@ -7,11 +7,11 @@ namespace SuperMetroid.Core.Assets;
 /// <summary>Editable equipment-page base art, independent of live inventory and reserve patches.</summary>
 public sealed class PauseEquipmentBasePresentation
 {
-    // Independent layout/connector cells remain required alongside explicit asset edits.
+    // Only independent supplied edits remain; every stock word comes from the composed page.
     private readonly Dictionary<int, ushort> remainingCells = [];
     private PauseEquipmentBasePresentation(ReadOnlySpan<byte> selected)
     {
-        // Row order installs each left wireframe cell before its reflected partner.
+        // Compare each supplied word independently with immutable stock composition.
         for (int cell = 0; cell < PauseEquipmentBaseDefinitions.Cells; cell++)
         {
             ushort word = BinaryPrimitives.ReadUInt16LittleEndian(selected[(cell * sizeof(ushort))..]);
@@ -19,6 +19,8 @@ public sealed class PauseEquipmentBasePresentation
         }
     }
 
+    /// <summary>Builds a complete 32-by-32 native BG tilemap from selected edits and calculated stock composition.</summary>
+    /// <returns>A new 2048-byte little-endian tilemap in row-major order.</returns>
     public byte[] CreateTilemap()
     {
         var result = new byte[PauseEquipmentBaseDefinitions.Cells * sizeof(ushort)];
@@ -29,23 +31,15 @@ public sealed class PauseEquipmentBasePresentation
 
     private ushort Word(int cell) => remainingCells.TryGetValue(cell, out ushort value) ? value : DefaultWord(cell);
 
-    private ushort DefaultWord(int cell)
+    private static ushort DefaultWord(int cell)
     {
         int relative = cell - PauseWireframeDefinitions.DestinationByte / sizeof(ushort);
         int stride = PauseWireframeDefinitions.DestinationStride / sizeof(ushort);
         if (relative >= 0 && relative / stride < PauseWireframeDefinitions.Rows &&
             relative % stride < PauseWireframeDefinitions.Columns)
         {
-            int column = relative % stride;
-            int local = relative / stride * PauseWireframeDefinitions.Columns + column;
-            if (PauseWireframeDefinitions.TryStockTile(PauseWireframeKind.PowerSuit, local, out int tile))
-                return (ushort)(PauseWireframeDefinitions.CommonPieceAttributes | tile);
-            if (column >= PauseWireframeDefinitions.Columns / 2)
-            {
-                ushort left = Word(cell + PauseWireframeDefinitions.Columns - 1 - column * 2);
-                return left == 0 ? (ushort)0 : (ushort)(left ^ MapPresentationFormat.FlipXBit);
-            }
-            return 0;
+            int local = relative / stride * PauseWireframeDefinitions.Columns + relative % stride;
+            return PauseWireframeDefinitions.StockWord(PauseWireframeKind.PowerSuit, local);
         }
         return PauseEquipmentBaseDefinitions.StockWord(cell);
     }
@@ -96,6 +90,10 @@ public sealed class PauseEquipmentBasePresentation
         }
     }
 
+    /// <summary>Loads and validates all 1024 editable equipment-page base cells.</summary>
+    /// <param name="json">The caller-owned stream containing the tile-reference document.</param>
+    /// <returns>The presentation retaining only cells that differ from calculated stock composition.</returns>
+    /// <exception cref="InvalidDataException">The JSON, version, cell count, or tile references are invalid.</exception>
     public static PauseEquipmentBasePresentation Load(Stream json)
     {
         PauseEquipmentBaseDocument document;
@@ -108,6 +106,9 @@ public sealed class PauseEquipmentBasePresentation
         return new(PauseTileGrid.Compile(document.Cells, "EquipmentBase"));
     }
 
+    /// <summary>Validates and writes an editable equipment-page base document as JSON.</summary>
+    /// <param name="output">The caller-owned destination stream.</param>
+    /// <param name="document">The complete 32-by-32 tile-reference document to serialize.</param>
     public static void Write(Stream output, PauseEquipmentBaseDocument document)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, MapPresentationFormat.JsonOptions);
@@ -115,8 +116,12 @@ public sealed class PauseEquipmentBasePresentation
     }
 }
 
+/// <summary>Editable JSON schema for the pause equipment page's static base tilemap.</summary>
 public sealed record PauseEquipmentBaseDocument
 {
+    /// <summary>Gets the equipment-base schema version.</summary>
     public required int Version { get; init; }
+
+    /// <summary>Gets all 1024 BG tile references in 32-column row-major order.</summary>
     public required PauseBackdropCell[] Cells { get; init; }
 }

@@ -11,7 +11,7 @@ internal static partial class Program
     private static void VerifyPhantoonIntroFlameSound()
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var bus = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var enemies = CreatePhantoonInstructionSystem(bus);
         var state = enemies.Phantoon!;
         typeof(RoomEnemySystem).GetMethod("BeginEnemySoundRequestFrame", flags)!.Invoke(enemies, null);
@@ -20,7 +20,7 @@ internal static partial class Program
         typeof(RoomEnemySystem).GetMethod("CollectLegacyEnemyAudioRequests", flags)!.Invoke(enemies, null);
         AssertEqual(1, state.StartingFlamesSpawned, "intro producer actually spawns a starting flame");
         var audio = new CartridgeAudioState();
-        var renderer = new CartridgeAudioRenderer(new GameInstallation(GameAssetInstaller.DesktopRoot).LoadAudio());
+        var renderer = new CartridgeAudioRenderer(RepositoryInstallation.Installation.LoadAudio());
         renderer.RenderFrame(audio.AdvanceFrame(bus, renderer.ReadAcknowledgements()));
         renderer.RenderFrame([CartridgeAudioCommand.Upload(AudioUploadAddresses.GreenBrinstar)]);
         foreach (var request in enemies.SoundRequests)
@@ -37,7 +37,7 @@ internal static partial class Program
         AssertEqual(0, writes.Count(command => command.Port == 2 && command.Value == 0x1d),
             "opening flame never sends materialization-library 1D");
         AssertEqual(6, enemies.SoundRequests.Single().MaximumQueued, "opening flame uses native Max6");
-        VerifyPhantoonFlameSound();
+        Suite(nameof(VerifyPhantoonFlameSound), () => VerifyPhantoonFlameSound());
         Console.WriteLine("Phantoon intro flame: actual spawn sends library 3 / 1D / Max6 through the production audio queue.");
     }
 

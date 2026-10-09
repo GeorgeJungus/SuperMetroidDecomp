@@ -1,5 +1,4 @@
 # Cartridge inputs, extracted assets, and private diagnostics stay local.
-# Ignoring files does not remove prior commits; see docs/publication-audit/README.md.
 *.smc
 *.sfc
 *.smstate
@@ -13,6 +12,8 @@
 *.dll
 *.exe
 *.pdb
+*.obj
+*.ilk
 /.worktrees/
 __pycache__/
 *.pyc
@@ -65,3 +66,8 @@ csharp/test-temp/
 **/logs/
 stderr.txt
 stdout.txt
+
+# Private native emulator captures consumed by verifiers (never committed).
+/native-captures/
+# Player-supplied native snapshots contain emulated game memory, not just inputs.
+/csharp/test-fixtures/issue-445-player-cwj/

@@ -16,18 +16,22 @@ internal static partial class Program
             spritemapPointer, originX, originY, paletteBits, baseTileIndex,
             clipVerticalWrap, originYIsOnScreen);
 
+    /// <summary>
+    /// The cartridge spritemap an enemy projectile draws this frame. Installed-presentation frames
+    /// keep a blank spritemap and name the image by instruction operand; the cartridge's spritemap
+    /// for such a frame is the word stored at that operand in bank $86.
+    /// </summary>
+    private static ushort NativeEnemyProjectileSpritemap(ISnesAddressSpace bus, RoomEnemyProjectileSlot projectile) =>
+        projectile.PresentationOperandAddress != 0
+            ? SuperMetroid.Core.Rom.RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+                0x860000 | projectile.PresentationOperandAddress)
+            : projectile.SpritemapPointer;
+
     private static void DrawImportedEnemyProjectileSpritemap(ISnesAddressSpace bus, OamBuffer oam,
         ushort bank8dSpritemapPointer, ushort originX, ushort originY,
         ushort graphicsIndex, bool originYIsOnScreen) =>
         ImportedSpritemapOracle.DrawEnemyProjectile(CartridgeImportSource.Require(bus), oam,
             bank8dSpritemapPointer, originX, originY, graphicsIndex, originYIsOnScreen);
-
-    /// <summary>Resolves a fixture's selected frame without restoring a visual-pointer reader in Core.</summary>
-    private static ushort ReadImportedMotherBrainVisualSelector(TestAddressSpace bus,
-        MotherBrainEnemyProjectileSlot slot) => slot.PresentationOperandAddress == 0
-            ? EnemyProjectileSpritemapDefinitions.BlankSpritemap
-            : (ushort)(bus.ReadCartridgeByte(0x860000 | slot.PresentationOperandAddress) |
-                bus.ReadCartridgeByte(0x860000 | (ushort)(slot.PresentationOperandAddress + 1)) << 8);
 
     /// <summary>Imports only the sprite records authored in a sparse projectile fixture.</summary>
     private static EnemyProjectileSpritemapCatalog ImportFixtureProjectileSprites(TestAddressSpace bus)

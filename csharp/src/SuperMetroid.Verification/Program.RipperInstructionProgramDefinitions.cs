@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyRipperInstructionProgramDefinitions()
     {
-        VerifyRipperInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyRipperInstructionProgramDefinitions), () => VerifyRipperInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyRipperInstructionProgramDefinitions(
@@ -18,21 +18,21 @@ internal static partial class Program
             BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
 
         for (int index = 0;
-             index < RipperInstructionProgramDefinitions.MechanicsWordCount;
+             index < RipperInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            RipperInstructionMechanicsWord definition =
-                RipperInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                RipperInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadRipperInstructionWord(rom, 0xa20000 | definition.Address),
                 $"Ripper-family instruction mechanics word $A2:{definition.Address:X4}");
         }
 
         for (int index = 0;
-             index < RipperInstructionProgramDefinitions.PresentationWordCount;
+             index < RipperInstructionProgramDefinitionsTooling.PresentationWordCount;
              index++)
         {
-            ushort address = RipperInstructionProgramDefinitions.PresentationWordAddress(index);
+            ushort address = RipperInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
             ushort definition = address >= RipperInstructionProgramDefinitions.RipperMovingRight
                 ? RoomEnemySystem.RipperDefinition
                 : address >= RipperInstructionProgramDefinitions.Ripper2MovingRight
@@ -44,11 +44,11 @@ internal static partial class Program
         }
         foreach ((int record, ushort definition) in new[]
                  {
-                     (EnemyRomTablePointers.Ripper.GRipperPopulationRecord,
+                     (EnemyRomTablePointersRipper.GRipperPopulationRecord,
                          RoomEnemySystem.GRipperDefinition),
-                     (EnemyRomTablePointers.Ripper.Ripper2PopulationRecord,
+                     (EnemyRomTablePointersRipper.Ripper2PopulationRecord,
                          RoomEnemySystem.Ripper2Definition),
-                     (EnemyRomTablePointers.Ripper.RipperPopulationRecord,
+                     (EnemyRomTablePointersRipper.RipperPopulationRecord,
                          RoomEnemySystem.RipperDefinition),
                  })
         {
@@ -64,22 +64,22 @@ internal static partial class Program
 
         var guard = new RipperInstructionProgramReadGuard(rom);
         HashSet<ushort> observedFrames = [];
-        VerifyGRipper(1,
+        Suite(nameof(VerifyGRipper), () => VerifyGRipper(1,
             RipperInstructionProgramDefinitions.GRipperMovingRight,
-            "GRipper right");
-        VerifyGRipperReversal();
-        VerifyRipper2(0,
+            "GRipper right"));
+        Suite(nameof(VerifyGRipperReversal), () => VerifyGRipperReversal());
+        Suite(nameof(VerifyRipper2), () => VerifyRipper2(0,
             RipperInstructionProgramDefinitions.Ripper2MovingRight,
-            "Ripper II native-right label");
-        VerifyRipper2(1,
+            "Ripper II native-right label"));
+        Suite(nameof(VerifyRipper2), () => VerifyRipper2(1,
             RipperInstructionProgramDefinitions.Ripper2MovingLeft,
-            "Ripper II native-left label");
-        VerifyRipper(1,
+            "Ripper II native-left label"));
+        Suite(nameof(VerifyRipper), () => VerifyRipper(1,
             RipperInstructionProgramDefinitions.RipperMovingRight,
-            "Ripper right");
-        VerifyRipper(0,
+            "Ripper right"));
+        Suite(nameof(VerifyRipper), () => VerifyRipper(0,
             RipperInstructionProgramDefinitions.RipperMovingLeft,
-            "Ripper left");
+            "Ripper left"));
 
         AssertEqual(12, observedFrames.Count,
             "all Ripper-family walking frames execute across six native loops");
@@ -239,7 +239,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (RipperInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
+            if (RipperInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
                 IsPresentationByte(address))
             {
                 ForbiddenReadAttempts++;
@@ -255,11 +255,11 @@ internal static partial class Program
                 return false;
             ushort bankAddress = unchecked((ushort)address);
             for (int index = 0;
-                 index < RipperInstructionProgramDefinitions.PresentationWordCount;
+                 index < RipperInstructionProgramDefinitionsTooling.PresentationWordCount;
                  index++)
             {
                 ushort presentation =
-                    RipperInstructionProgramDefinitions.PresentationWordAddress(index);
+                    RipperInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
                 if (bankAddress == presentation ||
                     bankAddress == unchecked((ushort)(presentation + 1)))
                     return true;

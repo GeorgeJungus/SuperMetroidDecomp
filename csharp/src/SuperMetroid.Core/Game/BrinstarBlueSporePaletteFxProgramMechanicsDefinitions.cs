@@ -3,7 +3,9 @@ namespace SuperMetroid.Core.Game;
 /// <summary>The mutually exclusive blue-spore room palette owner.</summary>
 public enum BrinstarBlueSporePaletteOwner
 {
+    /// <summary>Palette-FX object $8D:F775, native Brinstar 1: the $ED99 loop animates BG palette 7 colors 1 through 3 in ordinary blue-spore rooms, without a boss-death pre-instruction.</summary>
     StandardRooms,
+    /// <summary>Palette-FX object $8D:F779, native Brinstar 8: the $EE2D variant uses the same spore colors but installs $EEC5 to delete the object when the current area's mini-boss defeat bit ($0002) is set.</summary>
     SporeSpawnRoom,
 }
 
@@ -56,9 +58,6 @@ public static class BrinstarBlueSporePaletteFxProgramMechanicsDefinitions
     /// <summary>The byte index of the first blue-spore color in CGRAM.</summary>
     public const ushort ColorByteIndex = 0x00e2;
 
-    /// <summary>Frames from the first record through the next first record.</summary>
-    public const int CycleFrames = 140;
-
     /// <summary>The standard-room and Spore Spawn variants in definition order.</summary>
     public static IReadOnlyList<BrinstarBlueSporePaletteFxProgramDefinition> All { get; } = new ProgramOwners();
 
@@ -85,9 +84,6 @@ public sealed class BrinstarBlueSporePaletteFxProgramDefinition
 
     /// <summary>The room family represented by this program.</summary>
     public BrinstarBlueSporePaletteOwner Owner { get; }
-
-    /// <summary>Native palette-FX definitions $8D:F775 (standard) and $8D:F779 (Spore Spawn).</summary>
-    public ushort DefinitionPointer => (ushort)(0xf775 + 4 * (int)Owner);
 
     /// <summary>Native blue-spore setup entries $8D:ED99 (standard) and $8D:EE2D (Spore Spawn).</summary>
     public ushort ProgramStart => DeletesWithAreaMiniBoss ? (ushort)0xee2d : (ushort)0xed99;

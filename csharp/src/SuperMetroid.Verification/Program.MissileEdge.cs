@@ -12,7 +12,7 @@ internal static partial class Program
         int compared = 0;
         for (int edge = 0; edge < 2; edge++)
         {
-            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+            var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var blocks = new ushort[64 * 16];
             for (int row = 0; row < 16; row++) blocks[row * 64 + 32] = 0x8000;
             var room = CreateRoom(64, 16, blocks, new byte[blocks.Length]);
@@ -24,9 +24,10 @@ internal static partial class Program
             {
                 ushort input = frame == 0 ? (ushort)SnesButton.X : (ushort)0;
                 shared.StepFrame(bus, room, samus, input, input);
-                var result = projectiles.StepFrame(bus, room, samus, input, input,
+                projectiles.StepFrame(bus, room, samus, input, input,
                     (ushort)(edge == 1 ? 192 : 384), 0, shared);
-                if (frame == 0) AssertEqual((int?)0, result.FiredSlot, "Missile edge fixture uses actual fire dispatch");
+                if (frame == 0) AssertTrue(projectiles.LastFiredProjectileSnapshot is not null,
+                    "Missile edge fixture uses actual fire dispatch");
                 var shot = projectiles.Slots[0];
                 ushort[] actual = [shot.XPosition, shot.XSubposition, shot.YPosition, shot.YSubposition,
                     unchecked((ushort)shot.XVelocity), unchecked((ushort)shot.YVelocity), shot.Type, shot.InstructionPointer];

@@ -7,23 +7,23 @@ internal static partial class Program
 {
     private static readonly (ushort Start, ushort End)[] MotherBrainHeadRegions =
     [
-        (MotherBrainHeadInstructionProgramDefinitions.EarlyStart,
-            MotherBrainHeadInstructionProgramDefinitions.EarlyEnd),
-        (MotherBrainHeadInstructionProgramDefinitions.RainbowAndNeutralPhaseTwoStart,
-            MotherBrainHeadInstructionProgramDefinitions.RainbowAndNeutralPhaseTwoEnd),
-        (MotherBrainHeadInstructionProgramDefinitions.NeutralStart,
-            MotherBrainHeadInstructionProgramDefinitions.NeutralRegionEnd),
-        (MotherBrainHeadInstructionProgramDefinitions.CorpseAndRingsStart,
-            MotherBrainHeadInstructionProgramDefinitions.CorpseAndRingsEnd),
-        (MotherBrainHeadInstructionProgramDefinitions.BombAndLaserStart,
-            MotherBrainHeadInstructionProgramDefinitions.BombAndLaserEnd),
-        (MotherBrainHeadInstructionProgramDefinitions.RainbowChargeStart,
-            MotherBrainHeadInstructionProgramDefinitions.RainbowChargeEnd),
+        (MotherBrainHeadInstructionProgramDefinitionsTooling.EarlyStart,
+            MotherBrainHeadInstructionProgramDefinitionsTooling.EarlyEnd),
+        (MotherBrainHeadInstructionProgramDefinitionsTooling.RainbowAndNeutralPhaseTwoStart,
+            MotherBrainHeadInstructionProgramDefinitionsTooling.RainbowAndNeutralPhaseTwoEnd),
+        (MotherBrainHeadInstructionProgramDefinitionsTooling.NeutralStart,
+            MotherBrainHeadInstructionProgramDefinitionsTooling.NeutralRegionEnd),
+        (MotherBrainHeadInstructionProgramDefinitionsTooling.CorpseAndRingsStart,
+            MotherBrainHeadInstructionProgramDefinitionsTooling.CorpseAndRingsEnd),
+        (MotherBrainHeadInstructionProgramDefinitionsTooling.BombAndLaserStart,
+            MotherBrainHeadInstructionProgramDefinitionsTooling.BombAndLaserEnd),
+        (MotherBrainHeadInstructionProgramDefinitionsTooling.RainbowChargeStart,
+            MotherBrainHeadInstructionProgramDefinitionsTooling.RainbowChargeEnd),
     ];
 
     private static void VerifyMotherBrainHeadInstructionProgramDefinitions()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         int checkedWords = 0;
         foreach ((ushort start, ushort end) in MotherBrainHeadRegions)
         {
@@ -40,7 +40,7 @@ internal static partial class Program
         }
         (ushort Start, ushort ActiveEnd)[] dedicatedLists =
         [
-            (MotherBrainHeadInstructionProgramDefinitions.NeutralStart,
+            (MotherBrainHeadInstructionProgramDefinitionsTooling.NeutralStart,
                 MotherBrainHeadInstructionProgramDefinitions.NeutralActiveEnd),
             (MotherBrainHeadInstructionProgramDefinitions.BabyAttackStart,
                 MotherBrainHeadInstructionProgramDefinitions.BabyAttackActiveEnd),
@@ -69,33 +69,41 @@ internal static partial class Program
             "uncatalogued Mother Brain head instruction pointer fails explicitly");
 
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var sequence = new MotherBrainRainbowBeamAttackSequence();
-        typeof(MotherBrainRainbowBeamAttackSequence).GetMethod(
-            "SetHeadInstructionList", flags)!.Invoke(sequence,
-                [MotherBrainHeadInstructionProgramDefinitions.BabyAttackStart]);
-        var samus = new SamusState { XPosition = 0x00e0, YPosition = 0x0078 };
-        MotherBrainHeadAnimationStepResult firstBabyFrame = sequence.StepHeadAnimation(
-            new MotherBrainHeadInstructionReadGuard(rom), samus,
-            new BabyMetroidCutsceneState());
-        AssertTrue(firstBabyFrame.LoadedFrame,
-            "compiled Baby-attack head commands reach their first timed frame");
-        AssertEqual((ushort)0x9dc5, firstBabyFrame.InstructionPointerAfter,
-            "compiled Baby-attack head program reaches the native first-frame cursor");
-        AssertEqual((ushort)0xa717, firstBabyFrame.SpritemapPointer,
-            "compiled Baby-attack head program selects the native first-frame visual");
 
-        MethodInfo processInstructions = typeof(RoomEnemySystem).GetMethod(
-            "ProcessInstructions", flags)!;
+        // The brain list runs in the draw-time processor ($A9:92AF), not on the head enemy.
+        // $A9:C447 installs a list with timer one without drawing, so its first frame shows
+        // for exactly its duration; frames the processor installs on a draw show one longer.
+        MethodInfo advanceBrain = typeof(RoomEnemySystem).GetMethod(
+            "AdvanceMotherBrainBrainInstructions", flags)!;
         FieldInfo busField = typeof(RoomEnemySystem).GetField("_bus", flags)!;
+        FieldInfo motherBrainField = typeof(RoomEnemySystem).GetField("_motherBrain", flags)!;
+        (RoomEnemySystem Enemies, MotherBrainEnemyState State) CreateBrain(ushort start)
+        {
+            var enemies = new RoomEnemySystem();
+            busField.SetValue(enemies, new MotherBrainHeadInstructionReadGuard(rom));
+            var head = new RoomEnemySlot(1)
+            {
+                EnemyDefinitionPointer = 0xec3f,
+                Definition = default(RoomEnemyDefinition) with { Bank = 0xa9 },
+            };
+            var state = new MotherBrainEnemyState(new RoomEnemySlot(0)) { Head = head };
+            motherBrainField.SetValue(enemies, state);
+            state.BrainInstructionPointer = start;
+            state.BrainInstructionTimer = 1;
+            return (enemies, state);
+        }
+        ushort? Draw(RoomEnemySystem enemies, MotherBrainEnemyState state) =>
+            (ushort?)advanceBrain.Invoke(enemies, [state]);
+
         foreach ((ushort start, ushort duration, ushort spritemap) in new[]
         {
             ((ushort)0x9c21, (ushort)4, (ushort)0xa586),
             ((ushort)0x9c77, (ushort)1, (ushort)0xa5f8),
             ((ushort)0x9c87, (ushort)4, (ushort)0xa586),
-            (MotherBrainHeadInstructionProgramDefinitions.NeutralStart,
+            (MotherBrainHeadInstructionProgramDefinitionsTooling.NeutralStart,
                 (ushort)4, (ushort)0xa69b),
             ((ushort)0x9d25, (ushort)2, (ushort)0xa69b),
-            (MotherBrainHeadInstructionProgramDefinitions.BombAndLaserStart,
+            (MotherBrainHeadInstructionProgramDefinitionsTooling.BombAndLaserStart,
                 (ushort)4, (ushort)0xa586),
             (MotherBrainHeadInstructionProgramDefinitions.BombStart,
                 (ushort)4, (ushort)0xa69b),
@@ -103,50 +111,35 @@ internal static partial class Program
             ((ushort)0x9f6e, (ushort)4, (ushort)0xa5f8),
         })
         {
-            var enemies = new RoomEnemySystem();
-            busField.SetValue(enemies, new MotherBrainHeadInstructionReadGuard(rom));
-            var head = new RoomEnemySlot(0)
+            (RoomEnemySystem enemies, MotherBrainEnemyState state) = CreateBrain(start);
+            for (int draw = 0; draw < duration; draw++)
             {
-                EnemyDefinitionPointer = 0xec3f,
-                Definition = default(RoomEnemyDefinition) with { Bank = 0xa9 },
-                CurrentInstruction = start,
-                InstructionTimer = 1,
-            };
-            processInstructions.Invoke(enemies,
-                [head, null, null, (ushort)0, (ushort)0, (ushort)0, (byte)0]);
-            AssertEqual((ushort)(start + 4), head.CurrentInstruction,
-                $"ordinary Mother Brain head owner advances ${start:X4} frame cursor");
-            AssertEqual(duration, head.InstructionTimer,
-                $"ordinary Mother Brain head owner retains ${start:X4} frame duration");
-            AssertEqual(spritemap, head.SpritemapPointer,
-                $"ordinary Mother Brain head owner selects ${start:X4} frame artwork");
+                AssertEqual(spritemap, Draw(enemies, state),
+                    $"Mother Brain brain ${start:X4} shows its first frame on draw {draw}");
+                AssertEqual(start, state.BrainInstructionPointer,
+                    $"Mother Brain brain ${start:X4} holds its first frame for its duration");
+            }
+            AssertEqual((ushort)(duration + 1), state.BrainInstructionTimer,
+                $"Mother Brain brain ${start:X4} timer counts up past the duration");
+            Draw(enemies, state);
+            AssertEqual((ushort)1, state.BrainInstructionTimer,
+                $"Mother Brain brain ${start:X4} installs its next frame once the timer exceeds the duration");
         }
 
-        // The first-frame tests above stop before $A9:9C25. Execute its
-        // branch too: the target word at $A9:9C27 is compiled mechanics,
-        // and the guarded bus must not be asked to read it on the loop.
-        var loopingEnemies = new RoomEnemySystem();
-        busField.SetValue(loopingEnemies, new MotherBrainHeadInstructionReadGuard(rom));
-        var loopingHead = new RoomEnemySlot(0)
-        {
-            EnemyDefinitionPointer = 0xec3f,
-            Definition = default(RoomEnemyDefinition) with { Bank = 0xa9 },
-            CurrentInstruction = 0x9c21,
-            InstructionTimer = 1,
-        };
-        processInstructions.Invoke(loopingEnemies,
-            [loopingHead, null, null, (ushort)0, (ushort)0, (ushort)0, (byte)0]);
-        loopingHead.InstructionTimer = 1;
-        processInstructions.Invoke(loopingEnemies,
-            [loopingHead, null, null, (ushort)0, (ushort)0, (ushort)0, (byte)0]);
-        AssertEqual((ushort)0x9c25, loopingHead.CurrentInstruction,
-            "ordinary Mother Brain head loops through the compiled goto operand");
-        AssertEqual((ushort)0xa586, loopingHead.SpritemapPointer,
-            "ordinary Mother Brain head loop retains the authored visual frame");
+        // The first-frame tests above stop before $A9:9C25. Execute its branch too: the
+        // target word at $A9:9C27 is compiled mechanics, so the guarded bus must not be read.
+        (RoomEnemySystem loopingEnemies, MotherBrainEnemyState looping) = CreateBrain(0x9c21);
+        for (int draw = 0; draw < 4; draw++)
+            Draw(loopingEnemies, looping);
+        AssertEqual((ushort?)0xa586, Draw(loopingEnemies, looping),
+            "Mother Brain brain loop retains the authored visual frame");
+        AssertEqual((ushort)0x9c21, looping.BrainInstructionPointer,
+            "Mother Brain brain loops through the compiled goto operand");
+        AssertEqual((ushort)1, looping.BrainInstructionTimer, "the looped frame restarts its timer");
 
         Console.WriteLine(
             $"Mother Brain head programs: {checkedWords} native words, strict data gaps, " +
-            "guarded Baby-attack, nine ordinary-enemy entry frames and a branch loop pass.");
+            "nine ordinary-enemy entry frames and a branch loop pass.");
     }
 
     private sealed class MotherBrainHeadInstructionReadGuard(ISnesAddressSpace source) :

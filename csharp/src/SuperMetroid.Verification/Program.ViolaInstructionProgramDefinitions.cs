@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyViolaInstructionProgramDefinitions()
     {
-        VerifyViolaInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyViolaInstructionProgramDefinitions), () => VerifyViolaInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyViolaInstructionProgramDefinitions(
@@ -20,7 +20,7 @@ internal static partial class Program
              index < ViolaInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            ViolaInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 ViolaInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadViolaInstructionWord(rom, definition.Address),
@@ -37,7 +37,10 @@ internal static partial class Program
             RoomEnemySlot slot = enemies.Slots[0];
             slot.EnemyDefinitionPointer = RoomEnemySystem.ViolaDefinition;
             slot.Definition = default(RoomEnemyDefinition) with { Bank = 0xa3 };
-            slot.CurrentInstruction = (ushort)orientation;
+            // InitAI_Viola ($A3:B678) selects with the property bits; a different
+            // population parameter proves the parameter is not the source.
+            slot.CurrentInstruction = (ushort)((ushort)orientation ^ 1);
+            slot.Properties = (ushort)orientation;
             slot.Parameter1 = 0;
             initialize.Invoke(enemies,
                 [slot, CrawlerAnimationFamily.Viola, (ushort?)6]);
@@ -140,7 +143,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (ViolaInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (ViolaInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

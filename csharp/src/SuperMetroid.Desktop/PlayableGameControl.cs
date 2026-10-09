@@ -56,18 +56,6 @@ public sealed partial class PlayableGameControl : UserControl
     private const double TargetFramesPerSecond = 60.0;
     private const int MaximumCatchUpFrames = 4;
 
-    public PlayableGameControl(
-        string romPath,
-        SuperMetroidGameOptions gameOptions,
-        ControllerInputRecording? replay = null,
-        GitHubErrorReporter? errorReporter = null,
-        string? audioDirectory = null,
-        string? dataDirectory = null)
-        : this(ResolveDiagnosticInstallation(romPath, dataDirectory), gameOptions,
-            replay, errorReporter, audioDirectory)
-    {
-    }
-
     /// <summary>Starts from validated installed assets without naming or opening a ROM file.</summary>
     public PlayableGameControl(
         GameInstallation installation,
@@ -184,23 +172,6 @@ public sealed partial class PlayableGameControl : UserControl
         ResetFrameTimings();
         Restart();
         SetPlaying(playing: true);
-    }
-
-    private static GameInstallation ResolveDiagnosticInstallation(string romPath, string? dataDirectory)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(romPath);
-        if (dataDirectory is not null)
-            return new GameInstallation(Path.GetFullPath(dataDirectory));
-
-        // Older diagnostic entry points accept a ROM path. Only this import adapter
-        // may open it, and only if no complete extracted installation exists yet.
-        string fullRomPath = Path.GetFullPath(romPath);
-        string fallbackRoot = Path.Combine(
-            Path.GetDirectoryName(fullRomPath) ?? throw new InvalidOperationException(
-                "Cartridge path has no parent directory."),
-            "SuperMetroid-installed");
-        return GameAssetInstaller.OpenOrRepair(fallbackRoot) ??
-            GameAssetInstaller.Install(fullRomPath, fallbackRoot);
     }
 
     private ExtractedAudioAssetCatalog LoadAudioAssets()
@@ -946,6 +917,7 @@ public sealed partial class PlayableGameControl : UserControl
         return inputActivation.Filter(input);
     }
 
+    /// <summary>Moves the deactivation subscription to the current containing form so lost host focus releases gameplay input.</summary>
     protected override void OnParentChanged(EventArgs e)
     {
         base.OnParentChanged(e);
@@ -985,6 +957,8 @@ public sealed partial class PlayableGameControl : UserControl
     private void ReleaseInputAfterSessionSwitch() =>
         HostInputDiscontinuity.Release(keyboard, inputActivation);
 
+    /// <summary>Consumes gameplay key-down/up messages above all child controls, updating held keys without allowing dialog navigation.</summary>
+    /// <returns>True for a handled gameplay key message; otherwise the framework's preview result.</returns>
     protected override bool ProcessKeyPreview(ref Message message)
     {
         // ProcessKeyPreview is called while WinForms walks a focused child's parent chain.
@@ -997,6 +971,7 @@ public sealed partial class PlayableGameControl : UserControl
         return base.ProcessKeyPreview(ref message);
     }
 
+    /// <summary>Subscribes once to Windows session-switch input release and queues canvas focus after the native handle exists.</summary>
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -1012,6 +987,8 @@ public sealed partial class PlayableGameControl : UserControl
         BeginInvoke(canvas.Focus);
     }
 
+    /// <summary>Releases host subscriptions, playback timing, audio, and input recording before framework control disposal.</summary>
+    /// <remarks>The GPU worker must already have completed through <see cref="StopRendererAsync"/>; disposal rejects an active worker rather than blocking the UI thread.</remarks>
     protected override void Dispose(bool disposing)
     {
         if (disposing)

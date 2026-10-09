@@ -1,15 +1,11 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct CacatacInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for Cacatac's upright and inverted idle/attack programs.
 /// Interleaved visual selectors are compiled separately in
 /// <see cref="Assets.EnemySpritemapDefinitions"/>.
 /// </summary>
-internal static class CacatacInstructionProgramDefinitions
+internal abstract class CacatacInstructionProgramDefinitions
 {
     /// <summary>
     /// <c>InstList_Cacatac_UpsideUp_Idling</c> at $A2:9E8A-$A2:9EAF.
@@ -52,33 +48,6 @@ internal static class CacatacInstructionProgramDefinitions
     /// </summary>
     internal const ushort UpsideDownAttack = 0x9f00;
 
-    internal static int MechanicsWordCount => 56;
-    internal static int PresentationWordCount => 24;
-
-    internal static CacatacInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
-        int start = UpsideUpIdle + index / 28 * 80;
-        int step = index % 28;
-        int offset = step switch
-        {
-            0 => 0,
-            < 9 => 2 + (step - 1) * 4,
-            < 11 => 34 + (step - 9) * 2,
-            < 15 => 38 + (step - 11) * 4,
-            _ => 54 + (step - 15) * 2,
-        };
-        ushort address = (ushort)(start + offset);
-        return new(address, ReadMechanicsWord(address));
-    }
-
-    internal static ushort PresentationWordAddress(int index)
-    {
-        if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
-        int pose = index % 12;
-        return (ushort)(UpsideUpIdle + index / 12 * 80 + (pose < 8 ? 4 + pose * 4 : 40 + (pose - 8) * 4));
-    }
-
     internal static ushort ReadMechanicsWord(ushort address)
     {
         if (TryRead(address, out ushort value)) return value;
@@ -86,7 +55,7 @@ internal static class CacatacInstructionProgramDefinitions
             $"Cacatac instruction mechanics pointer $A2:{address:X4} is not compiled.");
     }
 
-    private static bool TryRead(int address, out ushort value)
+    internal static bool TryRead(int address, out ushort value)
     {
         int offset = address - UpsideUpIdle;
         value = 0;
@@ -125,7 +94,4 @@ internal static class CacatacInstructionProgramDefinitions
         else value = offset == 38 ? CommonEnemyInstructionCodes.Goto : idle;
         return true;
     }
-
-    internal static bool IsCompiledMechanicsByte(int address) =>
-        (address & 0xff0000) == 0xa20000 && TryRead((ushort)(address & ~1), out _);
 }

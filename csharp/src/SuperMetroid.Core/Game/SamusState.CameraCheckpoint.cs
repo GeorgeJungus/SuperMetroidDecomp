@@ -4,6 +4,41 @@ public sealed partial class SamusState
 {
     private ushort? _poseCollisionPreviousYPosition;
     private int _poseAlignmentPreviousYDelta;
+    private ushort? _previousXPositionWrite;
+    // Pending writes to the previous fractions ($0B12/$0B16): bits set in a mask are replaced
+    // by the matching value bits when the checkpoint is applied. A zero mask means no write.
+    private ushort _previousXSubpositionWriteMask;
+    private ushort _previousXSubpositionWriteValue;
+    private ushort _previousYSubpositionWriteMask;
+    private ushort _previousYSubpositionWriteValue;
+
+    /// <summary>
+    /// Records a direct write of SamusPreviousXPosition ($0B10) by an owner that runs
+    /// before MainScrollingRoutine, such as the landed gunship placing Samus at $A2:A925.
+    /// Only the whole word changes; the previous X fraction ($0B12) is untouched.
+    /// </summary>
+    internal void WritePreviousXPosition(ushort xPosition) =>
+        _previousXPositionWrite = xPosition;
+
+    /// <summary>
+    /// Records a write to bits of SamusPreviousXSubPosition ($0B12): a byte store sets mask
+    /// $FF00, a word store $FFFF. Later writes this frame replace the bits they cover.
+    /// </summary>
+    internal void WritePreviousXSubposition(ushort mask, ushort value)
+    {
+        _previousXSubpositionWriteValue = (ushort)((_previousXSubpositionWriteValue & ~mask) | (value & mask));
+        _previousXSubpositionWriteMask |= mask;
+    }
+
+    /// <summary>Records a write to bits of SamusPreviousYSubPosition ($0B16), as for X.</summary>
+    internal void WritePreviousYSubposition(ushort mask, ushort value)
+    {
+        _previousYSubpositionWriteValue = (ushort)((_previousYSubpositionWriteValue & ~mask) | (value & mask));
+        _previousYSubpositionWriteMask |= mask;
+    }
+
+    private static ushort ApplyBits(ushort mask, ushort value, ushort word) =>
+        (ushort)((word & ~mask) | value);
 
     /// <summary>
     /// Applies $90:EC7E Samus_AlignBottomWithPrevPose after installing a new pose:
@@ -18,23 +53,47 @@ public sealed partial class SamusState
     }
 
     /// <summary>
-    /// Records the previous-Y word written by bank-$91 changed-pose collision
-    /// correction. The previous fraction is deliberately not changed: native
-    /// writes only $0B14, not the neighboring $0B16 word.
+    /// Records a direct write of SamusPreviousYPosition ($0B14), such as bank-$91
+    /// changed-pose collision correction or MakeSamusFaceForward's lift. The previous
+    /// fraction is deliberately not changed: native writes only $0B14, not $0B16.
+    /// The write is absolute, discarding any earlier bottom-alignment shift this frame.
     /// </summary>
-    private void RecordPoseCollisionCameraY(ushort correctedY) =>
+    internal void WritePreviousYPosition(ushort correctedY)
+    {
         _poseCollisionPreviousYPosition = correctedY;
+        _poseAlignmentPreviousYDelta = 0;
+    }
 
     /// <summary>
-    /// Applies pose-collision checkpoint writes before $90:94EC calculates
+    /// The live SamusPreviousXPosition/SamusPreviousYPosition words ($0B10/$0B14): the
+    /// frame-start checkpoint with this frame's writes so far, without consuming them.
+    /// </summary>
+    internal (ushort X, ushort Y) PeekPreviousPositionWords(SamusCameraPoint previous) => (
+        _previousXPositionWrite ?? previous.XPosition,
+        unchecked((ushort)((_poseCollisionPreviousYPosition ?? previous.YPosition) + _poseAlignmentPreviousYDelta)));
+
+    /// <summary>
+    /// Applies this frame's previous-position word writes before $90:94EC calculates
     /// distance. Its normal tail subsequently replaces the complete checkpoint.
     /// </summary>
-    internal SamusCameraPoint ApplyPoseCollisionCameraCheckpoint(SamusCameraPoint previous)
+    internal SamusCameraPoint ApplyPreviousPositionWrites(SamusCameraPoint previous)
     {
         ushort correctedY = unchecked((ushort)((_poseCollisionPreviousYPosition ?? previous.YPosition)
             + _poseAlignmentPreviousYDelta));
+        ushort xPosition = _previousXPositionWrite ?? previous.XPosition;
+        ushort xSubposition = ApplyBits(_previousXSubpositionWriteMask, _previousXSubpositionWriteValue, previous.XSubposition);
+        ushort ySubposition = ApplyBits(_previousYSubpositionWriteMask, _previousYSubpositionWriteValue, previous.YSubposition);
         _poseCollisionPreviousYPosition = null;
         _poseAlignmentPreviousYDelta = 0;
-        return previous with { YPosition = correctedY };
+        _previousXPositionWrite = null;
+        _previousXSubpositionWriteMask = _previousXSubpositionWriteValue = 0;
+        _previousYSubpositionWriteMask = _previousYSubpositionWriteValue = 0;
+        return previous with
+        {
+            XPosition = xPosition,
+            XSubposition = xSubposition,
+            YPosition = correctedY,
+            YSubposition = ySubposition,
+        };
     }
 }

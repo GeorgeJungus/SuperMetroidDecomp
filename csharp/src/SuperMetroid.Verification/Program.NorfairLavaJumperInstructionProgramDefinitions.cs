@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyNorfairLavaJumperInstructionProgramDefinitions()
     {
-        VerifyNorfairLavaJumperInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyNorfairLavaJumperInstructionProgramDefinitions), () => VerifyNorfairLavaJumperInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyNorfairLavaJumperInstructionProgramDefinitions(
@@ -18,7 +18,7 @@ internal static partial class Program
              index < NorfairLavaJumperInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            NorfairLavaJumperInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 NorfairLavaJumperInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadNorfairLavaJumperInstructionWord(rom, 0xa20000 | definition.Address),
@@ -164,7 +164,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (NorfairLavaJumperInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (NorfairLavaJumperInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

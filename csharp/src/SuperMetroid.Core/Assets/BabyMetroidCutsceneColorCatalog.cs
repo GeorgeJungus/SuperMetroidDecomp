@@ -10,16 +10,16 @@ public sealed class BabyMetroidCutsceneColorCatalog
     /// <summary>Canonical selected RGB5 colors and ordered rows, independent of JSON encoding.</summary>
     public string ContentIdentity => SelectedPresentationHash.Create("BabyMetroidCutsceneColorCatalog-v1", content =>
         {
-            content.AppendWords("initial", initial);
+            initial.AppendIdentity(content);
             fade.AppendIdentity(content);
         });
 
-    private readonly ushort[] initial;
+    private readonly BabyMetroidInitialPalette initial;
     private readonly ColorFade fade;
 
     private BabyMetroidCutsceneColorCatalog(ushort[] initial, ushort[][] fade)
     {
-        this.initial = initial;
+        this.initial = new(initial);
         this.fade = new(fade);
     }
 
@@ -30,10 +30,17 @@ public sealed class BabyMetroidCutsceneColorCatalog
         WriteIndented = true,
     };
 
-    public ushort InitialColor(int color) =>
-        (uint)color < initial.Length ? initial[color] :
-            throw new ArgumentOutOfRangeException(nameof(color));
+    /// <summary>Resolves one initial Baby Metroid sprite color, corresponding to the fifteen-word image at <c>$A9:94D4</c>; no CGRAM write or cutscene state change occurs.</summary>
+    /// <param name="color">Zero-based image index from zero through 14, corresponding to colors 1..15 of OBJ palette seven; the transparent slot is excluded.</param>
+    /// <returns>A packed SNES RGB5 word: red in bits 0..4, green in bits 5..9, and blue in bits 10..14.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="color"/> is outside the fifteen-color initial image.</exception>
+    public ushort InitialColor(int color) => initial.Resolve(color);
 
+    /// <summary>Resolves one displayed death fade-to-black color from native <c>BabyMetroidFadingToBlackPalettes_1</c> through <c>_6</c> at <c>$AD:E90C-$E9B3</c>, without advancing the fade timer.</summary>
+    /// <param name="paletteIndex">One-based displayed image selector from one through six; the unused native image zero is not installed.</param>
+    /// <param name="color">Zero-based image index from zero through 13, corresponding to OBJ palette seven colors 1..14; transparent color zero and black color 15 are excluded.</param>
+    /// <returns>A packed SNES RGB5 word from the selected image, retaining independently supplied artwork edits.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Either selector is outside the installed fade images; the exception names <paramref name="paletteIndex"/> for both invalid cases.</exception>
     public ushort FadeColor(int paletteIndex, int color) =>
         paletteIndex is >= 1 and <= BabyMetroidCutsceneColorRomData.FadeFrameCount &&
         (uint)color < BabyMetroidCutsceneColorRomData.FadeColorCount
@@ -41,60 +48,36 @@ public sealed class BabyMetroidCutsceneColorCatalog
             : throw new ArgumentOutOfRangeException(nameof(paletteIndex),
                 $"Cutscene Baby fade index {paletteIndex}, color {color} is outside the authored images.");
 
-    /// <summary>
-    /// $AD:E90C-$E9B3 displays six RGB5 steps of a linear RGB8 fade to black.
-    /// Recover a compatible endpoint interval from each channel's quantization
-    /// bounds, choosing its midpoint. Endpoints are not unique; every supplied
-    /// step must match exactly before its frame table can be discarded.
-    /// </summary>
+    /// <summary>$AD:E90C-E9B3 displays the separately identified final-health paints
+    /// at five-sevenths down to zero intensity. Supplied edits remain independent;
+    /// no latent RGB8 endpoint reconstruction or stored stock sample is needed.</summary>
     private sealed class ColorFade
     {
-        private const int FadeDivisor = 8 * BabyMetroidCutsceneColorRomData.FadeFrameCount;
-        private readonly uint[]? endpointColors;
         private readonly ushort[][]? supplied;
 
         internal ColorFade(ushort[][] frames)
         {
-            var endpoints = new uint[BabyMetroidCutsceneColorRomData.FadeColorCount];
-            for (int color = 0; color < endpoints.Length; color++)
-            for (int channel = 0; channel < 3; channel++)
-            {
-                int low = 0, high = 255;
-                for (int frame = 0; frame < frames.Length; frame++)
+            for (int frame = 0; frame < frames.Length; frame++)
+            for (int color = 0; color < frames[frame].Length; color++)
+                if (Calculate(frame, color) != frames[frame][color])
                 {
-                    int value = (frames[frame][color] >> (channel * 5)) & 31;
-                    int remaining = frames.Length - 1 - frame;
-                    if (remaining == 0)
-                    {
-                        if (value != 0)
-                            high = -1;
-                        break;
-                    }
-                    // value <= endpoint*remaining/48 < value+1, with integer RGB8 endpoints.
-                    low = Math.Max(low, (value * FadeDivisor + remaining - 1) / remaining);
-                    high = Math.Min(high, ((value + 1) * FadeDivisor + remaining - 1) / remaining - 1);
-                }
-                if (low > high)
-                {
-                    supplied = frames;
+                    supplied = frames.Select(row => row.ToArray()).ToArray();
                     return;
                 }
-                endpoints[color] |= (uint)((low + high) / 2) << (channel * 8);
-            }
-            endpointColors = endpoints;
         }
 
-        internal ushort Resolve(int frame, int color)
+        internal ushort Resolve(int frame, int color) => supplied is null ? Calculate(frame, color) : supplied[frame][color];
+
+        private static ushort Endpoint(int color) => BabyMetroidFinalHealthPaintDefinitions.Color(color);
+
+        private static ushort Calculate(int frame, int color)
         {
-            if (endpointColors is null)
-                return supplied![frame][color];
-            int result = 0;
+            ushort endpoint = Endpoint(color);
             int remaining = BabyMetroidCutsceneColorRomData.FadeFrameCount - 1 - frame;
-            for (int channel = 0; channel < 3; channel++)
-            {
-                int endpoint = (int)((endpointColors[color] >> (channel * 8)) & 255);
-                result |= (endpoint * remaining / FadeDivisor) << (channel * 5);
-            }
+            int intervals = BabyMetroidCutsceneColorRomData.FadeFrameCount + 1;
+            int result = 0;
+            for (int shift = 0; shift < 15; shift += 5)
+                result |= (((endpoint >> shift & 31) * remaining / intervals) << shift);
             return (ushort)result;
         }
 
@@ -104,13 +87,17 @@ public sealed class BabyMetroidCutsceneColorCatalog
             Span<ushort> row = stackalloc ushort[BabyMetroidCutsceneColorRomData.FadeColorCount];
             for (int frame = 0; frame < BabyMetroidCutsceneColorRomData.FadeFrameCount; frame++)
             {
-                for (int color = 0; color < row.Length; color++)
-                    row[color] = Resolve(frame, color);
+                for (int color = 0; color < row.Length; color++) row[color] = Resolve(frame, color);
                 content.AppendWords("row", row);
             }
         }
     }
 
+    /// <summary>Compiles initial and fade RGB5 artwork from installed JSON, retaining edits independently of the calculated native color compositions.</summary>
+    /// <param name="json">UTF-8 JSON input read from its current position; the stream remains open.</param>
+    /// <returns>A catalog whose private compiled images are independent of the source document's mutable arrays.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The JSON is malformed, null, contains duplicate or unknown properties, uses an unsupported version, or lacks fifteen initial colors and six fourteen-color fade rows with RGB channels from zero through 31.</exception>
     public static BabyMetroidCutsceneColorCatalog Load(Stream json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -138,6 +125,10 @@ public sealed class BabyMetroidCutsceneColorCatalog
                 $"fade frame {index + 1}")).ToArray());
     }
 
+    /// <summary>Serializes editable artwork as indented, camel-case UTF-8 JSON, then validates the result using the installed-content loader.</summary>
+    /// <param name="document">Initial and ordered fade images to serialize; the supplied arrays are not modified.</param>
+    /// <returns>A newly allocated JSON byte array for <see cref="BabyMetroidCutsceneColorFormat.FileName"/>.</returns>
+    /// <exception cref="InvalidDataException">The serialized document is null or fails schema, image-dimension, or RGB5 channel validation.</exception>
     public static byte[] Write(BabyMetroidCutsceneColorDocument document)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
@@ -163,33 +154,27 @@ public sealed class BabyMetroidCutsceneColorCatalog
         return compiled;
     }
 
-    private static void RejectDuplicates(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (JsonProperty property in value.EnumerateObject())
-            {
-                if (!names.Add(property.Name))
-                    throw new InvalidDataException(
-                        $"Duplicate cutscene Baby color property {property.Name}.");
-                RejectDuplicates(property.Value);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (JsonElement child in value.EnumerateArray()) RejectDuplicates(child);
-    }
+    private static void RejectDuplicates(JsonElement value) =>
+        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
+            name => new InvalidDataException($"Duplicate cutscene Baby color property {name}."));
 }
 
+/// <summary>Editable JSON artwork for the Mother Brain cutscene Baby's initial image and six displayed death-fade images; array references and RGB5 entries remain caller-owned and mutable.</summary>
 public sealed record BabyMetroidCutsceneColorDocument
 {
+    /// <summary>Schema version required to match <see cref="BabyMetroidCutsceneColorFormat.Version"/> when loading or writing.</summary>
     public required int Version { get; init; }
+    /// <summary>Fifteen RGB5 entries in native initial-image order, mapping to OBJ palette seven colors 1..15 and excluding transparent color zero.</summary>
     public required PaletteRgb5[] Initial { get; init; }
+    /// <summary>Six chronological RGB5 rows of fourteen colors each; row zero corresponds to displayed fade selector one, and each row replaces OBJ palette seven colors 1..14 without changing color 15.</summary>
     public required PaletteRgb5[][] Fade { get; init; }
 }
 
+/// <summary>Installed resource identity and JSON schema version for the Mother Brain cutscene Baby's initial and death-fade artwork, separate from health and pulse palettes.</summary>
 public static class BabyMetroidCutsceneColorFormat
 {
+    /// <summary>Installed artwork filename loaded with enemy tile resources for the Baby's initial colors and six death-fade images.</summary>
     public const string FileName = "baby-metroid-cutscene-colors.json";
+    /// <summary>Supported schema version, requiring a fifteen-color initial image and six fourteen-color fade rows.</summary>
     public const int Version = 1;
 }

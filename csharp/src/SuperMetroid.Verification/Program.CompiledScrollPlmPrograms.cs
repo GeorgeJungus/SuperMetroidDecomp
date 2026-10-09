@@ -7,10 +7,10 @@ internal static partial class Program
 {
     private static void VerifyCompiledRoomScrollPrograms(SuperMetroidAddressSpace rom)
     {
-        VerifyScrollProgramIdentities(rom);
-        VerifyScrollProgramIndices(rom);
-        VerifyScrollProgramStates(rom);
-        VerifyScrollProgramTermination(rom);
+        Suite(nameof(VerifyScrollProgramIdentities), () => VerifyScrollProgramIdentities(rom));
+        Suite(nameof(VerifyScrollProgramIndices), () => VerifyScrollProgramIndices(rom));
+        Suite(nameof(VerifyScrollProgramStates), () => VerifyScrollProgramStates(rom));
+        Suite(nameof(VerifyScrollProgramTermination), () => VerifyScrollProgramTermination(rom));
 
         // Retail population $8F:8230 contains one resident $B703 trigger at
         // (8,13). Its $8F:94FA program changes storage cell zero to green.
@@ -38,7 +38,7 @@ internal static partial class Program
             0, 0, 0, scrolls);
         AssertEqual((byte)RoomScrollState.Green, scrolls.ReadStorage(0),
             "compiled retail scroll program mutates the intended cell");
-        AssertTrue(!plms.ScrollPlms[0].Triggered,
+        AssertTrue(!plms.ScrollPlmTriggered(level.GetBlockIndex(8, 13)),
             "retail scroll trigger returns to resident sleep");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "retail scroll PLM did not read any compiled program from the ROM bus");

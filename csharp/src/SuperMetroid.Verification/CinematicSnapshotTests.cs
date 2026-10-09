@@ -9,11 +9,11 @@ internal static partial class Program
 {
     private static void VerifyCinematicRenderSnapshots()
     {
-        VerifyCeresExplosionTimeline();
-        VerifyZebesDoesNotWrapDuringDescent();
-        VerifyIntroDisplayCapture();
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var flight = new IntroCeresFlightState(bus, runtimeFixtureInstallation.Value.LoadIntroCinematicArt().CeresFlight);
+        Suite(nameof(VerifyCeresExplosionTimeline), () => VerifyCeresExplosionTimeline());
+        Suite(nameof(VerifyZebesDoesNotWrapDuringDescent), () => VerifyZebesDoesNotWrapDuringDescent());
+        Suite(nameof(VerifyIntroDisplayCapture), () => VerifyIntroDisplayCapture());
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var flight = new IntroCeresFlightState(bus, new CartridgeAudioState(), RepositoryInstallation.IntroArtwork.CeresFlight);
         var flightPhases = new HashSet<IntroCeresFlightPhase>();
         int flightSamples = 0;
         bool coloredRearView = false;
@@ -27,11 +27,11 @@ internal static partial class Program
                 coloredRearView |= snapshot.Layers.ToArray().Any(layer => layer is FixedColorAddRenderLayer c
                     && (c.Red != 0 || c.Green != 0 || c.Blue != 0));
                 Compare(expected, snapshot, tick);
-                flight.Step();
+                flight.StepFrame();
                 Compare(expected, snapshot, tick);
                 flightSamples++;
             }
-            else flight.Step();
+            else flight.StepFrame();
         }
         AssertTrue(flight.Finished && coloredRearView, "flight fixture completes and exercises nonzero fixed color");
         AssertTrue(flightPhases.Contains(IntroCeresFlightPhase.SpaceColonyTitle), "flight caption captured");
@@ -110,8 +110,14 @@ internal static partial class Program
     private static void VerifyIntroDisplayCapture()
     {
         byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
-        var legacy = CreateRetailIntroFixture(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom));
-        var captured = CreateRetailIntroFixture(new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom));
+        // Each owner keeps its own music queue, which the Ceres flight waits on; the game runs
+        // the queue handler after every dispatch.
+        var legacyBus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
+        var capturedBus = new SuperMetroid.AssetExtraction.CartridgeImportAddressSpace(rom);
+        var legacyAudio = new CartridgeAudioState();
+        var capturedAudio = new CartridgeAudioState();
+        var legacy = CreateRetailIntroFixture(legacyBus, legacyAudio);
+        var captured = CreateRetailIntroFixture(capturedBus, capturedAudio);
         var phases = new HashSet<IntroCinematicPhase>();
         int samples = 0;
         for (int tick = 0; tick < 20000 && !legacy.CeresFlightFinished; tick++)
@@ -125,20 +131,22 @@ internal static partial class Program
             if (sample)
             {
                 RenderFrameSnapshot packet = RoundTripRenderPacket(new(new(tick + 1, 1, (ushort)tick), snapshot));
-                AssertTrue(expected.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(packet)),
+                AssertTrue(expected.AsSpan().SequenceEqual(RenderForComparison(packet)),
                     $"intro captured pixels: {legacy.Phase}, tick {tick}");
                 samples++;
             }
             ushort input = tick % 47 == 0 ? (ushort)SnesButton.A : (ushort)0;
             legacy.Step(input);
+            legacyAudio.AdvanceFrame(legacyBus, default);
             captured.Step(input);
+            capturedAudio.AdvanceFrame(capturedBus, default);
             AssertEqual(legacy.Phase, captured.Phase, "intro phase after draw");
             AssertEqual(legacy.MotherBrainHitCount, captured.MotherBrainHitCount, "intro hits after draw");
             AssertEqual(legacy.FlashbackSamusX, captured.FlashbackSamusX, "intro Samus X after draw");
             AssertEqual(legacy.FlashbackSamusY, captured.FlashbackSamusY, "intro Samus Y after draw");
             AssertEqual(legacy.ActiveFlashbackProjectileCount, captured.ActiveFlashbackProjectileCount, "intro projectiles after draw");
             if (sample)
-                AssertTrue(expected.AsSpan().SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(snapshot)),
+                AssertTrue(expected.AsSpan().SequenceEqual(RenderForComparison(snapshot)),
                     "intro packet survives subsequent simulation mutations");
         }
         AssertTrue(legacy.CeresFlightFinished && captured.CeresFlightFinished, "full intro capture reaches completed flight");

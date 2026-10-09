@@ -7,7 +7,7 @@ internal static partial class Program
 {
     private static void VerifyGrappleGreenGateVisibility()
     {
-        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         foreach (var trigger in new[] { DownwardGateTriggerBehavior.GreenLeft, DownwardGateTriggerBehavior.GreenRight })
         {
             var (bus, level, streamer, plms, gateIndex) = CreateDownwardGateFixture(trigger);
@@ -16,7 +16,7 @@ internal static partial class Program
             for (int i = 0; i < maps.Length; i++) maps[i] = retail.ReadByte(0x8d8000 + i);
             bus.WriteBytes(0x8d8000, maps);
             bus.WriteBytes(0xa19600, [0xff, 0xff]);
-            var enemies = new RoomEnemySystem { TileArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles() };
+            var enemies = new RoomEnemySystem { TileArtwork = RepositoryInstallation.EnemyTiles };
             enemies.Load(bus, 0x9600, 0, new SnesVram(), new SnesCgram(), () => 0, level: level, samus: new SamusState());
             enemies.ApplyDownwardGateProjectileRequest(plms.TakeDownwardGateProjectileRequests().Single(), level.WidthInBlocks);
             enemies.StepEnemyProjectiles(level, null);
@@ -40,7 +40,7 @@ internal static partial class Program
                 {
                     SeedStationaryGrappleCollisionProbe(bus, samus);
                     var result = SamusGrappleMovement.StepFiring(bus, level, samus, (ushort)SnesButton.X, plms);
-                    AssertTrue(result.CancelQueued, "green gate rejects grapple attachment");
+                    AssertEqual(GrapplePhase.CancelPending, result.Phase, "green gate rejects grapple attachment");
                 }
                 StepDownwardGatePlm(plms, bus, level, streamer);
                 AssertEqual(0, plms.TakeDownwardGateProjectileRequests().Count, "rejected grapple does not wake or replace gate actor");

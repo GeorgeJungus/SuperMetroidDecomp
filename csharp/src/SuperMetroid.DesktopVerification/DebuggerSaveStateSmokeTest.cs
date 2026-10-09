@@ -5,6 +5,12 @@ using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.Desktop;
 
+/// <summary>Measurements and rejection outcomes from the headless debugger-state compatibility and deterministic-continuation check.</summary>
+/// <param name="SavedFrame">Sixteen-bit frontend frame number stored in the saved state.</param>
+/// <param name="ContinuationFrames">Updates compared after restoration against the uninterrupted gameplay, pixel, PCM, and acknowledgement sequence.</param>
+/// <param name="StateFileBytes">Saved state file size in bytes after its build identifiers are changed.</param>
+/// <param name="WrongRomRejected">Whether loading with a modified cartridge digest produced the expected rejection.</param>
+/// <param name="EmptySlotReported">Whether an unused slot was correctly reported as absent.</param>
 public readonly record struct DebuggerSaveStateSmokeTestResult(
     ushort SavedFrame,
     int ContinuationFrames,
@@ -15,10 +21,13 @@ public readonly record struct DebuggerSaveStateSmokeTestResult(
 /// <summary>Headless save/advance/load deterministic-continuation audit.</summary>
 public static class DebuggerSaveStateSmokeTest
 {
+    /// <summary>Uses a temporary installation to check state compatibility, content/build warnings, exact saved continuation, and wrong-ROM/schema rejection.</summary>
+    /// <param name="romPath">Retail cartridge path; its containing repository also supplies the preserved named-state fixtures.</param>
+    /// <remarks>Deletes the temporary installation and state slots afterward; mismatches throw rather than returning a failed result.</remarks>
     public static DebuggerSaveStateSmokeTestResult Run(string romPath)
     {
         string fullRomPath = Path.GetFullPath(romPath);
-        CartridgeImportAddressSpace bus = CartridgeImportAddressSpace.LoadRetailRom(fullRomPath);
+        CartridgeImportAddressSpace bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
         string temporaryDirectory = Path.Combine(
             Path.GetTempPath(),
             $"SuperMetroid-state-audit-{Guid.NewGuid():N}");
@@ -30,7 +39,7 @@ public static class DebuggerSaveStateSmokeTest
             var game = new SuperMetroidGame(bus, new SuperMetroidGameOptions());
             var maps = installation.LoadMaps();
             game.BindMapPresentation(maps);
-            using var audio = new SpcAudioEngine(installation.AudioDirectory);
+            using var audio = DesktopAccess.CreateAudioEngine(installation.AudioDirectory);
             for (int frame = 0; frame < 90; frame++)
             {
                 FrontendFrame current = game.Step(0);
@@ -43,7 +52,7 @@ public static class DebuggerSaveStateSmokeTest
                 new string('C', 64),
                 Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"),
                 new Dictionary<string, string> { ["room-layouts"] = new string('E', 64) });
-            var store = new DebuggerSaveStateStore(
+            var store = DebuggerSaveStateStoreTooling.ForCartridge(
                 fullRomPath,
                 bus.Rom,
                 temporaryDirectory,
@@ -78,7 +87,7 @@ public static class DebuggerSaveStateSmokeTest
             var expectedAcknowledgements = new CartridgeAudioAcknowledgements[continuationFrames];
             for (int frame = 0; frame < continuationFrames; frame++)
             {
-                expected[frame] = game.Step(0);
+                expected[frame] = game.Step(0).WithCopiedPixels();
                 expectedPcm[frame] = audio.RenderFrame(expected[frame].AudioCommands).ToArray();
                 expectedAcknowledgements[frame] = audio.ReadAcknowledgements();
                 game.SetAudioAcknowledgements(expectedAcknowledgements[frame]);
@@ -97,7 +106,7 @@ public static class DebuggerSaveStateSmokeTest
                 contentIdentity.ProjectileContentSha256,
                 contentIdentity.CompiledDefinitionsBuildId,
                 contentIdentity.AdditionalContentSha256);
-            DebuggerSaveStateLoadResult changedAudio = new DebuggerSaveStateStore(
+            DebuggerSaveStateLoadResult changedAudio = DebuggerSaveStateStoreTooling.ForCartridge(
                 fullRomPath,
                 bus.Rom,
                 temporaryDirectory,
@@ -141,7 +150,7 @@ public static class DebuggerSaveStateSmokeTest
 
             byte[] wrongRom = bus.Rom.ToArray();
             wrongRom[0] ^= 1;
-            var wrongStore = new DebuggerSaveStateStore(
+            var wrongStore = DebuggerSaveStateStoreTooling.ForCartridge(
                 fullRomPath,
                 wrongRom,
                 temporaryDirectory);

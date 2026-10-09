@@ -19,6 +19,27 @@ public sealed partial class FileSelectAreaMapGraphics
     [NonSerialized] private MapSpriteCatalog? sprites;
     internal void BindLabels(WorldMapLabelLayout? content) => labels = content;
 
+    /// <summary>Area-map graphics bound to every installed resource the file-select map draws.</summary>
+    public static FileSelectAreaMapGraphics FromPresentation(ISnesAddressSpace bus, int selectedArea,
+        AreaMapPresentationCatalog presentation)
+    {
+        ArgumentNullException.ThrowIfNull(presentation);
+        var graphics = new FileSelectAreaMapGraphics(bus, selectedArea, presentation.Tiles, presentation.Palettes,
+            presentation.Screens, presentation.WorldArtwork, presentation.Sprites);
+        graphics.BindLabels(presentation.Labels);
+        return graphics;
+    }
+
+    /// <summary>Initializes the unmasked world-map BG/palette owners from installed artwork and selects the requested Zebes area; labels must be bound separately or through <see cref="FromPresentation"/>.</summary>
+    /// <param name="bus">Runtime address space used by menu PPU setup.</param>
+    /// <param name="selectedArea">Game-area identity 0..5, not the file-select label display-order ordinal.</param>
+    /// <param name="mapTiles">Required installed map-character atlas.</param>
+    /// <param name="mapPalettes">Required world-map palettes, including area-specific selections.</param>
+    /// <param name="mapScreens">Required foreground and per-area background tilemap resources.</param>
+    /// <param name="worldArtwork">Required world-map character artwork.</param>
+    /// <param name="mapSprites">Required map-label OBJ artwork.</param>
+    /// <exception cref="InvalidOperationException">Any required presentation resource is absent despite its optional parameter default.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The selected area is outside the six Zebes identities.</exception>
     public FileSelectAreaMapGraphics(ISnesAddressSpace bus, int selectedArea, MapTileAtlas? mapTiles = null, MapStaticPalettes? mapPalettes = null,
         MapScreenPresentation? mapScreens = null, WorldMapArtwork? worldArtwork = null, MapSpriteCatalog? mapSprites = null)
     {
@@ -38,10 +59,16 @@ public sealed partial class FileSelectAreaMapGraphics
         SelectArea(selectedArea);
     }
 
+    /// <summary>Owned menu VRAM containing installed map characters, foreground/background tilemaps, and label OBJ art; not gameplay room VRAM.</summary>
     public SnesVram Vram => ppu.Vram;
+    /// <summary>Owned menu CGRAM used for selected-area palette loading and entry fades; rendering reads it without advancing those fades.</summary>
     public SnesCgram Cgram => ppu.Cgram;
+    /// <summary>Selected game-area identity 0..5 controlling the background, palette, and label highlight; this does not select a gameplay load station.</summary>
     public int SelectedArea { get; private set; }
 
+    /// <summary>Loads the installed area's world-map palette and background before publishing its selection, without advancing menu input, windows, or transition timers.</summary>
+    /// <param name="selectedArea">Game-area identity 0..5.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The area is outside the supported Zebes identities.</exception>
     public void SelectArea(int selectedArea)
     {
         if ((uint)selectedArea >= FileSelectMapRomData.AreaCount)
@@ -90,13 +117,27 @@ public sealed partial class FileSelectAreaMapGraphics
     /// Steady state six leaves BG1 on main and BG3 on sub, with additive color math
     /// enabled for BG1 and backdrop. Menu OBJ labels must be composed afterwards.
     /// </summary>
+    // Layer scratch reused across draws; never part of saved state (restores reallocate it).
+    [NonSerialized] private Rgba32[]? foregroundScratch;
+    [NonSerialized] private Rgba32[]? subscreenScratch;
+    [NonSerialized] private Rgba32[]? objScratch;
+    // Owned frame: valid until this map renders again.
+    [NonSerialized] private Rgba32[]? frameBuffer;
+
+    /// <summary>Composes the unmasked 256-by-224 BG1 main scene plus additive BG3 subscreen, excluding OBJ labels and transition clipping; no menu state advances.</summary>
+    /// <param name="includeBackdropInColorMath">True for steady/return $25 color math; false for forward-window $05 behavior, where transparent BG1 cells retain the backdrop without BG3 addition.</param>
+    /// <returns>The owned RGBA frame, valid until this graphics owner renders again.</returns>
     public Rgba32[] RenderBackgrounds(bool includeBackdropInColorMath = true)
     {
-        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(ppu.Cgram, 256 * 224);
-        Rgba32[] foreground = SnesBgTilemapRenderer.Render4BppViewport(
-            ppu.Vram, ppu.Cgram, MenuPpuState.Bg1TilemapWord, 0, 0, 0, 256, 224, 32, 32);
+        Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(ppu.Cgram, 256 * 224, frameBuffer ??= new Rgba32[256 * 224]);
+        Rgba32[] foreground = foregroundScratch ??= new Rgba32[256 * 224];
+        foreground.AsSpan().Clear();
+        SnesBgTilemapRenderer.Composite4BppViewport(
+            foreground, ppu.Vram, ppu.Cgram, MenuPpuState.Bg1TilemapWord, 0, 0, 0, 256, 224, 32, 32);
         SnesLayerCompositor.Composite(pixels, foreground);
-        Rgba32[] subscreen = SnesBgTilemapRenderer.Render2Bpp(ppu.Vram, ppu.Cgram,
+        Rgba32[] subscreen = subscreenScratch ??= new Rgba32[256 * 28 * 8];
+        subscreen.AsSpan().Clear();
+        SnesBgTilemapRenderer.Render2Bpp(subscreen, ppu.Vram, ppu.Cgram,
             FileSelectMapRomData.AreaBackgroundVram, FileSelectMapRomData.AreaBackgroundCharacters,
             28, transparentColorZero: true);
         // $81:AAAC changes CGADSUB from $25 to $05: BG1 still adds BG3, but
@@ -120,7 +161,9 @@ public sealed partial class FileSelectAreaMapGraphics
         Rgba32[] frame = RenderBackgrounds(includeBackdropInColorMath);
         OamBuffer oam = PrepareLabels(usedStationMasks);
         // CGADSUB excludes OBJ: labels are composited after BG1/subscreen addition.
-        SnesLayerCompositor.Composite(frame, SnesObjRenderer.Render(oam, ppu.Vram, ppu.Cgram, obsel: 0x03));
+        Rgba32[] objects = objScratch ??= new Rgba32[SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels];
+        SnesObjRenderer.Render(objects, oam, ppu.Vram, ppu.Cgram, obsel: 0x03);
+        SnesLayerCompositor.Composite(frame, objects);
         return frame;
     }
 

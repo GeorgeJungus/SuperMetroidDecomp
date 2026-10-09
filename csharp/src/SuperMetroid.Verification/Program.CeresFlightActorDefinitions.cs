@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 
@@ -5,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyCeresFlightActorDefinitions()
     {
-        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        VerifyCeresFlightActorMetadata(retail);
+        var retail = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        Suite(nameof(VerifyCeresFlightActorMetadata), () => VerifyCeresFlightActorMetadata(retail));
 
         AssertThrows<InvalidDataException>(() =>
             CeresFlightSpriteInstructionDefinitions.ReadWord(
@@ -17,12 +18,12 @@ internal static partial class Program
                 CeresFlightSpriteInstructionDefinitions.StarsEnd),
             "Ceres flight instruction reader cannot enter the adjacent explosion list");
 
-        VerifyCeresFlightPrograms(retail);
+        Suite(nameof(VerifyCeresFlightPrograms), () => VerifyCeresFlightPrograms(retail));
 
         var guard = new CeresFlightActorDefinitionReadGuard(retail);
-        var state = new IntroCeresFlightState(guard, runtimeFixtureInstallation.Value.LoadIntroCinematicArt().CeresFlight);
+        var state = new IntroCeresFlightState(guard, new CartridgeAudioState(), RepositoryInstallation.IntroArtwork.CeresFlight);
         for (int frame = 0; frame < 5000 && !state.Finished; frame++)
-            state.Step();
+            state.StepFrame();
         AssertTrue(state.Finished, "Ceres approach completes through production actor paths");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Ceres approach never rereads compiled actor definitions or animation lists");

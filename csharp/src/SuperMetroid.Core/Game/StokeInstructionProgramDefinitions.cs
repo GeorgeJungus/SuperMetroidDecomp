@@ -1,14 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct StokeInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for Stoke's walking and attack programs.
 /// Interleaved spritemap operands are selected by the installed visual catalog.
 /// </summary>
-internal static class StokeInstructionProgramDefinitions
+internal abstract class StokeInstructionProgramDefinitions
 {
     /// <summary><c>InstList_Stoke_MovingLeft_0</c> at $A2:8932.</summary>
     internal const ushort MovingLeft = 0x8932;
@@ -22,14 +18,13 @@ internal static class StokeInstructionProgramDefinitions
     /// <summary>
     /// $A2:8934/8938/893C/8940, repeated for right-facing movement: original walking holds.
     /// The longer second pose has no established mathematical or semantic timing derivation.
-    /// This value input remains required issue-1165 work; calculating the program layout does not resolve it.
+    /// Reviewed under #1165 as authored animation cadence: the interpreter loads it into the instruction timer and no simulation quantity derives it.
     /// </summary>
     private static readonly ushort[] WalkingFrameDurations = [8, 16, 8, 8];
-    // Attack holds of 16 also remain independent required inputs under #1165.
-    internal static int MechanicsWordCount => 26;
-    internal static int PresentationWordCount => 12;
+    // Attack holds of 16 are the same authored cadence (reviewed under #1165).
+    public static int MechanicsWordCount => 26;
 
-    internal static StokeInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount) throw new IndexOutOfRangeException();
         int side = index / 13;
@@ -55,15 +50,6 @@ internal static class StokeInstructionProgramDefinitions
         };
         return new((ushort)(attack + offset), value);
     }
-
-    internal static ushort PresentationWordAddress(int index)
-    {
-        if ((uint)index >= PresentationWordCount) throw new IndexOutOfRangeException();
-        int local = index % 6;
-        ushort move = index < 6 ? MovingLeft : MovingRight;
-        ushort attack = index < 6 ? AttackingLeft : AttackingRight;
-        return (ushort)(local < 4 ? move + 4 + 4 * local : attack + 2 + 8 * (local - 4));
-    }
     internal static ushort ReadMechanicsWord(ushort address)
     {
         int low = 0;
@@ -71,7 +57,7 @@ internal static class StokeInstructionProgramDefinitions
         while (low <= high)
         {
             int middle = low + ((high - low) >> 1);
-            StokeInstructionMechanicsWord candidate = MechanicsWord(middle);
+            InstructionMechanicsWord candidate = MechanicsWord(middle);
             if (candidate.Address == address)
                 return candidate.Value;
             if (candidate.Address < address)
@@ -82,24 +68,5 @@ internal static class StokeInstructionProgramDefinitions
 
         throw new InvalidDataException(
             $"Stoke instruction mechanics pointer $A2:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa20000)
-            return false;
-
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress ||
-                bankAddress == unchecked((ushort)(wordAddress + 1)))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

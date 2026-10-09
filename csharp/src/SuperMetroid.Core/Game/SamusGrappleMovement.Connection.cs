@@ -15,12 +15,7 @@ public static partial class SamusGrappleMovement
         grapple.Phase = GrapplePhase.CancelPending;
         return new GrappleMovementResult(
             grapple.Phase,
-            Released: false,
-            ReleaseQueued: false,
             Fired: false,
-            Connected: false,
-            CancelQueued: true,
-            Cancelled: false,
             OwnsMovement: false);
     }
 
@@ -29,17 +24,23 @@ public static partial class SamusGrappleMovement
         // Whole endpoint offsets are the signed upper words of the two 16.16 accumulators.
         // Arithmetic shift is intentional: a left/up beam must retain sign after fractional
         // accumulation, exactly like reading `$0DCE/$0DD2` as signed displacement words.
-        int endpointOffsetX = grapple.EndpointXOffsetFixed >> 16;
-        int endpointOffsetY = grapple.EndpointYOffsetFixed >> 16;
         grapple.RopeStartX = unchecked((ushort)(samus.XPosition + grapple.OriginXOffset));
         grapple.RopeStartY = unchecked((ushort)(samus.YPosition + grapple.OriginYOffset));
+        // $94:A8C6-A8F1 adds the offset to Samus's subpixel-inclusive position, so the
+        // fractional carry reaches the endpoint before the whole origin offset is added.
         grapple.AnchorX = unchecked((ushort)(
-            grapple.RopeStartX + endpointOffsetX));
+            AddFixed(samus.XPosition, samus.Kinematics.XSubposition, grapple.EndpointXOffsetFixed) +
+            grapple.OriginXOffset));
         grapple.AnchorY = unchecked((ushort)(
-            grapple.RopeStartY + endpointOffsetY));
+            AddFixed(samus.YPosition, samus.Kinematics.YSubposition, grapple.EndpointYOffsetFixed) +
+            grapple.OriginYOffset));
         grapple.BeamStartX = unchecked((ushort)(samus.XPosition + grapple.FlareXOffset));
         grapple.BeamStartY = unchecked((ushort)(samus.YPosition + grapple.FlareYOffset));
     }
+
+    /// <summary>Whole word of a 16.16 position plus a signed 16.16 offset.</summary>
+    private static ushort AddFixed(ushort position, ushort subposition, int offsetFixed) =>
+        unchecked((ushort)((((uint)position << 16 | subposition) + (uint)offsetFixed) >> 16));
 
     private static GrappleBlockReaction ReactAtEndpoint(
         RoomLevelData level,
@@ -226,26 +227,6 @@ public static partial class SamusGrappleMovement
         throw new InvalidDataException("Grapple extension chain exceeded sixteen blocks.");
     }
 
-    private static GrappleMovementResult ConnectAcceptedFiring(
-        ISnesAddressSpace bus,
-        SamusState samus,
-        SamusGrappleState grapple,
-        ushort previousXPosition,
-        ushort previousYPosition,
-        bool validateAnchorBlock = true,
-        bool validateAnchorEnemy = false)
-    {
-        return ConnectAcceptedFiringCore(
-            bus,
-            samus,
-            grapple,
-            previousXPosition,
-            previousYPosition,
-            validateAnchorBlock,
-            validateAnchorEnemy,
-            deferConnectionPoseChange: false);
-    }
-
     private static GrappleMovementResult ConnectAcceptedFiringCore(
         ISnesAddressSpace bus,
         SamusState samus,
@@ -268,8 +249,7 @@ public static partial class SamusGrappleMovement
             grapple.CancelFromConnectedPose = false;
             // The helper clears delta, then its firing caller immediately writes -8.
             grapple.RopeLengthDelta = SamusGrappleRomData.Physics.InitialConnectionRetraction;
-            return new GrappleMovementResult(grapple.Phase, Released: false,
-                ReleaseQueued: false, Connected: true, OwnsMovement: false, LockedInPlace: true);
+            return new GrappleMovementResult(grapple.Phase, OwnsMovement: false);
         }
 
         bool movingVertically =
@@ -375,11 +355,7 @@ public static partial class SamusGrappleMovement
             // the old pose and every speed word while the Grapple function remains live.
             return new GrappleMovementResult(
                 grapple.Phase,
-                Released: false,
-                ReleaseQueued: false,
-                Connected: true,
                 OwnsMovement: false,
-                LockedInPlace: !swinging,
                 PendingConnection: new GrapplePendingConnection(
                     pose,
                     swinging,
@@ -397,11 +373,7 @@ public static partial class SamusGrappleMovement
                 previousYPosition));
         return new GrappleMovementResult(
             grapple.Phase,
-            Released: false,
-            ReleaseQueued: false,
-            Connected: true,
             OwnsMovement: true,
-            LockedInPlace: !swinging,
             CameraPreviousX: cameraPreviousX,
             CameraPreviousY: cameraPreviousY);
     }

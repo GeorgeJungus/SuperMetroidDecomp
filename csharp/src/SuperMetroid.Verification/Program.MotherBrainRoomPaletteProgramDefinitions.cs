@@ -7,13 +7,13 @@ internal static partial class Program
 {
     private static void VerifyMotherBrainRoomPaletteProgramDefinitions()
     {
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         for (int index = 0;
              index < MotherBrainRoomPaletteProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            MotherBrainRoomPaletteMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 MotherBrainRoomPaletteProgramDefinitions.MechanicsWord(index);
             AssertEqual(
                 ReadMotherBrainRoomPaletteWord(rom, 0xa90000 | definition.Address),

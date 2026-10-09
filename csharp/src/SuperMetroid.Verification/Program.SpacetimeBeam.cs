@@ -14,7 +14,7 @@ internal static partial class Program
     /// </summary>
     private static void VerifySpacetimeBeam()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SpacetimeBeamCopyDefinitions.LastSourceAddress - SpacetimeBeamCopyDefinitions.FirstSourceAddress + 1,
             SpacetimeBeamCopyDefinitions.SourceBytes.Length, "bounded native copy definition size");
@@ -42,6 +42,8 @@ internal static partial class Program
         {
             CollectedItems = (ushort)SamusEquipmentFlags.HiJumpBoots,
             EquippedItems = (ushort)SamusEquipmentFlags.HiJumpBoots,
+            CollectedBeams = 0x100f,
+            EquippedBeams = 0x1006,
         };
         var selection = CreateRetailPauseFixture(
             bus,
@@ -50,16 +52,13 @@ internal static partial class Program
             AreaId.Crateria,
             0,
             0);
-        samus.CollectedBeams = 0x100f;
-        samus.EquippedBeams = 0x1006;
-        selection.Step((ushort)SnesButton.R, (ushort)SnesButton.R);
-        for (int frame = 0; frame < 32; frame++)
-            selection.Step(0, 0);
+        EnterPauseEquipment(selection);
+        SelectPauseBoots(selection);
         selection.Step(0, (ushort)(SnesButton.Left | SnesButton.A));
         AssertEqual((ushort)0x100e, samus.EquippedBeams,
             "same-frame Boots Left+A creates the SpaceTime beam word");
 
-        VerifySpacetimeBeamGraphics();
+        Suite(nameof(VerifySpacetimeBeamGraphics), () => VerifySpacetimeBeamGraphics());
 
         samus.Pose = 1;
         samus.XPosition = 128;
@@ -105,6 +104,7 @@ internal static partial class Program
                 SaveRamLayout.ProgressionPaddingWramAddress + index,
                 0xa5);
         }
+        SamusProjectileSlotObservation slotsBeforeHeld = projectiles.ObserveSlots();
         SamusProjectileFrameResult held = projectiles.StepFrame(
             gameplayBus,
             level,
@@ -114,7 +114,8 @@ internal static partial class Program
             0,
             0,
             shared);
-        AssertEqual((int?)0, held.FiredSlot, "SpaceTime initial shot allocation");
+        AssertEqual((int?)0, slotsBeforeHeld.FiredSlot(projectiles),
+            "SpaceTime initial shot allocation");
         AssertTrue(!held.PersistentMemoryCorrupted,
             "initial inherited Y=$0038 does not enter the palette-copy loop");
         AssertEqual((ushort)0x9137, projectiles.Slots[0].InstructionPointer,
@@ -123,6 +124,7 @@ internal static partial class Program
             "native frame-zero progression hash remains the A5 baseline");
 
         system.WritePersistentMirror(bus);
+        SamusProjectileSlotObservation slotsBeforeRelease = projectiles.ObserveSlots();
         SamusProjectileFrameResult released = projectiles.StepFrame(
             gameplayBus,
             level,
@@ -132,7 +134,7 @@ internal static partial class Program
             0,
             0,
             shared);
-        AssertEqual((int?)1, released.FiredSlot,
+        AssertEqual((int?)1, slotsBeforeRelease.FiredSlot(projectiles),
             "Charge release allocates the second uncharged SpaceTime shot");
         AssertTrue(released.PersistentMemoryCorrupted,
             "prior shot's inherited Y=$912F crosses the persistent mirror");
@@ -184,7 +186,7 @@ internal static partial class Program
         AssertEqual(saved.PowerBombs, restarted.PowerBombs,
             "intro flashback preserves Power Bombs");
 
-        VerifySpacetimeSaveRestartFrontend();
+        Suite(nameof(VerifySpacetimeSaveRestartFrontend), () => VerifySpacetimeSaveRestartFrontend());
 
         Console.WriteLine(
             "SpaceTime Beam: pause setup, $90:AD16 WRAM copy, progression corruption, " +
@@ -240,7 +242,7 @@ internal static partial class Program
 
         SuperMetroidGame CreateGame(bool skipOpening)
         {
-            var restartBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+            var restartBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
                 Path.GetFullPath("Super Metroid.smc"));
             var restartSaves = new SuperMetroidSaveRam(restartBus, RetailPresentationFixture());
             restartSaves.SaveSlot(0, CreateResetSnapshot());
@@ -309,9 +311,9 @@ internal static partial class Program
     }
     private static void VerifySpacetimeBeamGraphics()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc");
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var gameplayBus = new SpacetimeMutableOnlyBus(bus);
-        var artwork = projectileFixtureArt.Value.BeamTiles;
+        var artwork = RepositoryInstallation.Projectiles.BeamTiles;
         AssertEqual(SpacetimeBeamGraphicsDefinitions.TileSource & 0xffff,
             bus.ReadCartridgeByte(0x90c3cd) | bus.ReadCartridgeByte(0x90c3ce) << 8,
             "SpaceTime tile pointer comes from adjacent native palette table");

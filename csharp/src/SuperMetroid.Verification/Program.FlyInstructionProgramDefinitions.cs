@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyFlyInstructionProgramDefinitions()
     {
-        VerifyFlyInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyFlyInstructionProgramDefinitions), () => VerifyFlyInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyFlyInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
@@ -17,7 +17,7 @@ internal static partial class Program
              index < FlyInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            FlyInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 FlyInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadFlyInstructionWord(rom, 0xa20000 | definition.Address),
@@ -101,7 +101,7 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (FlyInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (FlyInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(
@@ -112,11 +112,11 @@ internal static partial class Program
             {
                 ushort bankAddress = unchecked((ushort)address);
                 for (int index = 0;
-                     index < FlyInstructionProgramDefinitions.PresentationWordCount;
+                     index < FlyInstructionProgramDefinitionsTooling.PresentationWordCount;
                      index++)
                 {
                     ushort presentation =
-                        FlyInstructionProgramDefinitions.PresentationWordAddress(index);
+                        FlyInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
                     if (bankAddress == presentation ||
                         bankAddress == unchecked((ushort)(presentation + 1)))
                     {

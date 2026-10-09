@@ -36,6 +36,7 @@ internal sealed partial class PauseMenuState
     private readonly byte[] equipmentTilemap;
     private readonly byte[] pauseButtonTilemap;
     private PauseMenuTransition transition;
+    private int transitionFadeCounter;
     private int transitionBrightness = 15;
     private int selectedCategory;
     private int selectedItem;
@@ -140,73 +141,6 @@ internal sealed partial class PauseMenuState
     /// <summary>Zero for the map and one for the equipment page, matching WRAM $0753.</summary>
     public int ScreenMode { get; private set; }
 
-    /// <summary>Low byte of the native category/item selector word.</summary>
-    public int SelectedCategory => selectedCategory;
-
-    /// <summary>High byte of the native category/item selector word.</summary>
-    public int SelectedItem => selectedItem;
-    /// <summary>Read-only diagnostic timing for the native equipment-selector animation.</summary>
-    internal (int Frame, int Timer) ItemSelectorAnimationState => (itemSelectorAnimationFrame, itemSelectorAnimationTimer);
-
-    /// <summary>Number of cartridge OBJ records emitted by the most recent render.</summary>
-    public int LastRenderedSpriteCount => oam.LastFinalizedSpriteCount;
-
-    /// <summary>Native BG1 horizontal scroll selected while centering the pause map.</summary>
-    public ushort MapHorizontalScroll => mapHorizontalScroll;
-
-    /// <summary>Native BG1 vertical scroll selected while centering the pause map.</summary>
-    public ushort MapVerticalScroll => mapVerticalScroll;
-
-    /// <summary>Last screen-space origin passed to the cartridge menu-spritemap loader.</summary>
-    public ushort LastIndicatorOriginX => lastIndicatorOriginX;
-
-    /// <summary>Last screen-space Y origin passed to the cartridge menu-spritemap loader.</summary>
-    public ushort LastIndicatorOriginY => lastIndicatorOriginY;
-
-    /// <summary>Last bank-$82 menu spritemap ID selected by a pause draw routine.</summary>
-    public ushort LastIndicatorSpritemapId => lastIndicatorSpritemapId;
-
-    /// <summary>
-    /// Reads one native $7E:3000-relative button-label word after its queued-equivalent
-    /// upload. This narrow friend-test seam proves the bottom pause chrome reached VRAM;
-    /// callers cannot mutate the private menu PPU.
-    /// </summary>
-    internal ushort ReadPauseButtonLabelWord(int nativeWordIndex)
-    {
-        const int firstUploadedNativeWordIndex = 0x0320;
-        int uploadedWordOffset = nativeWordIndex - firstUploadedNativeWordIndex;
-        if ((uint)uploadedWordOffset >= PauseMenuLayout.ButtonRowsByteCount / 2)
-            throw new ArgumentOutOfRangeException(nameof(nativeWordIndex));
-        int byteAddress = (PauseMenuLayout.ButtonRowsDestinationWord + uploadedWordOffset) * 2;
-        return unchecked((ushort)(
-            vram.ReadByte(byteAddress) | (vram.ReadByte(byteAddress + 1) << 8)));
-    }
-
-    /// <summary>
-    /// Reads the displayed pause-map word for one absolute area-map coordinate. This is a
-    /// diagnostic projection of the same BG1 VRAM image rendered by the pause screen.
-    /// </summary>
-    internal MapTileWord ReadDisplayedMapTile(int mapX, int mapY)
-    {
-        int wordIndex = AreaMapLayout.GetTilemapWordIndex(mapX, mapY);
-        int byteAddress = (PauseMenuLayout.Bg1TilemapWord + wordIndex) * 2;
-        return unchecked((ushort)(vram.ReadByte(byteAddress) | (vram.ReadByte(byteAddress + 1) << 8)));
-    }
-
-    /// <summary>
-    /// Reads one of the three reserve-supply digits from the mutable equipment tilemap.
-    /// This exposes rendered menu state to focused tests without exposing mutation.
-    /// </summary>
-    internal SnesBgTilemapWord ReadReserveSupplyDigit(int digitIndex)
-    {
-        if ((uint)digitIndex >= PauseMenuLayout.ReserveSupplyDigitCount)
-            throw new ArgumentOutOfRangeException(nameof(digitIndex));
-
-        int byteOffset = PauseMenuLayout.ReserveSupplyDigitsByteOffset + digitIndex * 2;
-        return unchecked((ushort)(
-            equipmentTilemap[byteOffset] | (equipmentTilemap[byteOffset + 1] << 8)));
-    }
-
     /// <summary>
     /// Runs state-$0F menu input after the caller has latched NMI input and invoked the
     /// bank-$80 delayed-held filter. Returns true when Start requests game state $10.
@@ -283,14 +217,16 @@ internal sealed partial class PauseMenuState
     /// (for example, a debugger watch or PNG capture). The dispatcher calls this exactly
     /// once per emulated frame so inspection cannot change cartridge-visible timing.
     /// </remarks>
-    public void AdvanceAnimations(byte nmiFrameCounter8 = 0, bool fadingOut = false)
+    public void AdvanceAnimations(byte nmiFrameCounter8 = 0, bool fadingOut = false, bool advancePalette = true)
     {
         // $82:9156 and $82:9353 emit destination labels before map icons during fade-out.
         mapLabelsBeforeIcons = fadingOut || transition == PauseMenuTransition.MapToEquipmentFadeOut;
         // Only stable map dispatch calls $82:B934. Fade paths retain counters but hide arrows.
         mapArrows?.StepArrows(_ => false);
         pauseNmiFrameCounter8 = nmiFrameCounter8;
-        if (paletteAnimation.Step(cgram))
+        // $82:90E8 calls the palette handler after stable pause dispatch. The
+        // outer pause/unpause fades draw sprites without advancing this owner.
+        if (advancePalette && paletteAnimation.Step(cgram))
             audio?.QueueSound(SoundEffectLibrary3Sounds.MapPaletteLoop, maximumQueued: 6);
         if (ScreenMode == 0)
             StepMapIndicatorAnimation();
@@ -299,6 +235,11 @@ internal sealed partial class PauseMenuState
     }
 
     /// <summary>Composes the cartridge's BG2 frame and current BG1 page at 256x224.</summary>
+    // Raster scratch reused across draws; never part of saved state (restores reallocate it).
+    [NonSerialized] private Rgba32[]? objScratchPixels;
+    [NonSerialized] private byte[]? objScratchPriorities;
+    [NonSerialized] private Rgba32[]? bg3ScratchPlane;
+
     public Rgba32[] Render()
     {
         Rgba32[] output = SnesLayerCompositor.CreateBackdrop(cgram, 256 * 224);
@@ -307,8 +248,11 @@ internal sealed partial class PauseMenuState
         // the low-priority full-area map to paint over BG2's high-priority holder/chrome.
         // Build OAM first and then follow the literal Mode-1-with-BG3-priority ladder.
         PrepareRenderOam();
-        ResolvedObjFrame objects = SnesObjRenderer.RenderResolved(
-            oam, vram, cgram, PauseMenuLayout.ObjectSelection, 256, 224);
+        objScratchPixels ??= new Rgba32[256 * 224];
+        objScratchPriorities ??= new byte[256 * 224];
+        SnesObjRenderer.RenderResolved(oam, vram, cgram, PauseMenuLayout.ObjectSelection,
+            objScratchPixels, objScratchPriorities, 256, 224);
+        var objects = new ResolvedObjFrame(objScratchPixels, objScratchPriorities);
 
         // Back to front for BGMODE=$09:
         // OBJ0, BG3-low, OBJ1, BG2-low, BG1-low, OBJ2, BG2-high, BG1-high,
@@ -404,7 +348,11 @@ internal sealed partial class PauseMenuState
 
     private void CompositePauseBg3(Span<Rgba32> output, bool priority)
     {
-        Rgba32[] plane = SnesBgTilemapRenderer.Render2Bpp(
+        Rgba32[] plane = bg3ScratchPlane ??= new Rgba32[32 * 8 * 32 * 8];
+        // The renderer skips tiles of the other priority, so clear the reused plane first.
+        plane.AsSpan().Clear();
+        SnesBgTilemapRenderer.Render2Bpp(
+            plane,
             vram,
             cgram,
             tilemapBaseWord: 0x5800,
@@ -439,9 +387,18 @@ internal sealed partial class PauseMenuState
                 if (transitionBrightness > 0)
                     return;
 
-                if (transition == PauseMenuTransition.MapToEquipmentFadeOut)
+                // $82:9156/$9186 returns at black before the separate load dispatch.
+                transition = transition == PauseMenuTransition.MapToEquipmentFadeOut
+                    ? PauseMenuTransition.MapToEquipmentLoad : PauseMenuTransition.EquipmentToMapLoad;
+                return;
+
+            case PauseMenuTransition.MapToEquipmentLoad:
+            case PauseMenuTransition.EquipmentToMapLoad:
+                if (transition == PauseMenuTransition.MapToEquipmentLoad)
                 {
                     ScreenMode = 1;
+                    // $82:AB47 resets the selector on each equipment-page entry.
+                    SelectFirstCollectedEquipment();
                     // Equipment setup lights the arrow when reserves are nonempty;
                     // subsequent tank dispatches own animation and selection changes.
                     if (samus.ReserveEnergy != 0) SetReserveArrow(enabled: true);
@@ -456,10 +413,15 @@ internal sealed partial class PauseMenuState
                     transition = PauseMenuTransition.EquipmentToMapFadeIn;
                 }
                 transitionBrightness = 0;
+                transitionFadeCounter = PauseFadeTiming.CounterReload;
                 return;
 
             case PauseMenuTransition.MapToEquipmentFadeIn:
             case PauseMenuTransition.EquipmentToMapFadeIn:
+                // Load dispatches set delay/counter to one; $80:894D spends a
+                // counter-only update between brightness writes.
+                if (transitionFadeCounter-- > 0) return;
+                transitionFadeCounter = PauseFadeTiming.CounterReload;
                 transitionBrightness++;
                 if (transitionBrightness >= 15)
                 {
@@ -475,6 +437,14 @@ internal sealed partial class PauseMenuState
 
     private void SelectFirstCollectedEquipment()
     {
+        // $82:ABAD-$ABB5 selects the tank mode control whenever reserve capacity exists,
+        // including empty tanks. The first beam is only the no-reserve fallback.
+        if (samus.MaxReserveEnergy != 0)
+        {
+            selectedCategory = PauseEquipmentCategories.Reserves;
+            selectedItem = PauseReserveTransferRomData.ModeItem;
+            return;
+        }
         for (int categoryIndex = 1; categoryIndex <= 3; categoryIndex++)
         {
             PauseEquipmentCategoryDefinition category = PauseEquipmentCategories.Get(categoryIndex);
@@ -814,19 +784,6 @@ internal sealed partial class PauseMenuState
 
     private static ushort ReadCategoryMask(PauseEquipmentCategoryDefinition category, int item) =>
         PauseEquipmentRules.Mask(category.Category, item);
-
-    private static void RecolorLabel(Span<byte> bytes)
-    {
-        for (int offset = 0; offset < bytes.Length; offset += 2)
-        {
-            var word = new SnesBgTilemapWord(unchecked((ushort)(
-                bytes[offset] | (bytes[offset + 1] << 8))))
-                .WithPaletteIndex(PauseMenuLayout.DisabledEquipmentPaletteIndex);
-            bytes[offset] = unchecked((byte)word.Raw);
-            bytes[offset + 1] = unchecked((byte)(word.Raw >> 8));
-        }
-    }
-
 }
 
 internal enum PauseMenuTransition
@@ -836,4 +793,6 @@ internal enum PauseMenuTransition
     MapToEquipmentFadeIn,
     EquipmentToMapFadeOut,
     EquipmentToMapFadeIn,
+    MapToEquipmentLoad,
+    EquipmentToMapLoad,
 }

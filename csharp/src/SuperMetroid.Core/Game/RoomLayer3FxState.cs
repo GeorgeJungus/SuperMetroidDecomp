@@ -58,8 +58,16 @@ public sealed class RoomLayer3FxState
     private ushort lavaAcidBg2WaveTimer;
     private int lavaAcidBg2WavePhase;
     // The spawned BG3 HDMA object's first pass installs its pre-instruction;
-    // subsequent passes execute it before the main-loop RNG call.
+    // subsequent passes execute it before the main-loop RNG call. The water lists at
+    // $88:D856 have the same shape, so this latch serves every liquid; the serialized
+    // name predates water's use of it.
     private bool lavaAcidBg3PreInstructionInstalled;
+    // A liquid's scroll HDMA objects own every per-frame liquid update. A direct
+    // HDMA-object deletion ($A9:8C0C) ends them until the next room load.
+    private bool liquidHdmaObjectsDeleted;
+
+    /// <summary>HDMA-object variable two of the lava/acid BG3 object: the ambient sound timer.</summary>
+    private ushort lavaSoundTimer;
     private LiquidRisePhase liquidRisePhase;
     private readonly List<RoomFxSoundRequest> soundRequests = [];
     [NonSerialized] private SamusPowerBombExplosionState? audioPowerBomb;
@@ -126,15 +134,6 @@ public sealed class RoomLayer3FxState
         ushort randomNumber,
         ushort roomHeaderPointer = 0) =>
         LoadCore(bus, vram, cgram, fxPointer, doorPointer, randomNumber, roomHeaderPointer, null);
-
-    /// <summary>Loads an explicit immutable FX definition through the normal room-load path.</summary>
-    internal void LoadDefinition(ISnesAddressSpace bus, SnesVram vram, SnesCgram cgram,
-        RoomFxRecordDefinition definition, ushort randomNumber)
-    {
-        ArgumentNullException.ThrowIfNull(definition);
-        LoadCore(bus, vram, cgram, definition.Pointer, definition.DoorPointer,
-            randomNumber, 0, definition);
-    }
 
     private void LoadCore(ISnesAddressSpace bus, SnesVram vram, SnesCgram cgram,
         ushort fxPointer, ushort doorPointer, ushort randomNumber, ushort roomHeaderPointer,
@@ -220,26 +219,67 @@ public sealed class RoomLayer3FxState
     }
 
     /// <summary>
-    /// Runs the shared-state portion of $88:B3B0 before main-loop RNG generation.
-    /// $88:C3E9 installs the callback on the first HDMA pass; $88:B44A-B44E swaps
-    /// the shared RNG bytes on subsequent unfrozen passes, even off screen.
-    /// Visual/VRAM updates remain in <see cref="Step"/> at their existing owner seam.
+    /// True for the liquids whose BG3 HDMA pre-instruction moves the surface: lava and
+    /// acid ($88:B3B0) and water ($88:C48E). That motion belongs to the HDMA pass.
+    /// </summary>
+    public bool MovesLiquidInHdmaPass =>
+        Type is RoomFxType.Lava or RoomFxType.Acid || RoomFxTypes.UsesWater(Type);
+
+    /// <summary>
+    /// Runs liquid motion and shared-state writes from $88:B3B0 and $88:C48E before
+    /// main-loop RNG generation. $88:C3E9 and $88:D85E install the callback on the
+    /// first HDMA pass; lava/acid's $88:B44A-B44E then swaps the shared RNG bytes on
+    /// subsequent unfrozen passes, even off screen. Rising/tidal motion also runs during
+    /// door fades and pause entry. Visual/VRAM updates remain in <see cref="Step"/>,
+    /// which must not advance that motion twice.
     /// </summary>
     public void AdvanceHdmaSharedState(Bank80SystemState system, bool timeIsFrozen)
     {
         ArgumentNullException.ThrowIfNull(system);
-        if (Type is not (RoomFxType.Lava or RoomFxType.Acid))
+        if (!MovesLiquidInHdmaPass || liquidHdmaObjectsDeleted)
             return;
+        bool lavaOrAcid = Type is RoomFxType.Lava or RoomFxType.Acid;
+        EarthquakeRequest = null;
+        soundRequests.Clear();
         if (!lavaAcidBg3PreInstructionInstalled)
         {
             lavaAcidBg3PreInstructionInstalled = true;
+            // $88:C3E7 sets the sound timer in the same pass that installs the pre-instruction.
+            if (lavaOrAcid)
+                lavaSoundTimer = RoomFxRomData.LavaAcid.AmbientSoundPeriod;
             return;
         }
-        if (!timeIsFrozen)
+        if (timeIsFrozen)
+            return;
+        if (!lavaOrAcid)
         {
-            ushort random = system.RandomNumber;
-            system.SetRandomNumber(unchecked((ushort)((random << 8) | (random >> 8))));
+            // $88:C4A3-C4BB: the rising function and tide; water leaves the RNG alone.
+            AdvanceLiquidMotion(system.RandomNumber, system.MainGameLoopCarry);
+            return;
         }
+        ushort random = system.RandomNumber;
+        AdvanceLiquidMotion(random, system.MainGameLoopCarry);
+        QueueLavaAmbientSound(random);
+        system.SetRandomNumber(unchecked((ushort)((random << 8) | (random >> 8))));
+    }
+
+    /// <summary>
+    /// Ports <c>$88:B421-$B446</c>: while a lava surface's Y is not negative, its timer
+    /// counts down and, on reaching zero, reloads and queues a random ambient sound.
+    /// Acid shares the pre-instruction but not this sound.
+    /// </summary>
+    private void QueueLavaAmbientSound(ushort random)
+    {
+        if (Type != RoomFxType.Lava || unchecked((short)CurrentYPosition) < 0)
+            return;
+        lavaSoundTimer = unchecked((ushort)(lavaSoundTimer - 1));
+        if (lavaSoundTimer != 0)
+            return;
+        lavaSoundTimer = RoomFxRomData.LavaAcid.AmbientSoundPeriod;
+        soundRequests.Add(new RoomFxSoundRequest(
+            RoomFxRomData.LavaAcid.AmbientSound(random),
+            RoomFxRomData.LavaAcid.AmbientSoundMaximumQueued,
+            SoundSuppressed: audioPowerBomb?.IsActive == true));
     }
 
     /// <summary>Runs the active bank-$88 pre-instruction and rain animtile handler.</summary>
@@ -249,15 +289,20 @@ public sealed class RoomLayer3FxState
         ushort cameraX,
         ushort cameraY,
         bool timeIsFrozen,
+        bool mainGameLoopCarry,
         ushort randomNumber = 0,
         ushort firefleaDarknessLevel = 0,
-        SamusPowerBombExplosionState? powerBomb = null)
+        SamusPowerBombExplosionState? powerBomb = null,
+        bool liquidMotionAlreadyAdvanced = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(vram);
         audioPowerBomb = powerBomb;
-        soundRequests.Clear();
-        EarthquakeRequest = null;
+        if (!liquidMotionAlreadyAdvanced)
+        {
+            soundRequests.Clear();
+            EarthquakeRequest = null;
+        }
         if (Type == RoomFxType.Fireflea)
         {
             LayerBlendConfiguration = LayerBlendingConfiguration.Fireflea;
@@ -274,15 +319,18 @@ public sealed class RoomLayer3FxState
         // tilemap can name anything other than stale standard-HUD characters.
         animatedTiles.Step(bus, vram, artwork: animatedTileArtwork);
 
+        if (liquidHdmaObjectsDeleted && MovesLiquidInHdmaPass)
+            return;
+
         if (Type is RoomFxType.Lava or RoomFxType.Acid)
         {
-            StepLavaAcid(bus, cameraX, cameraY, randomNumber);
+            StepLavaAcid(bus, cameraX, cameraY, randomNumber, mainGameLoopCarry, liquidMotionAlreadyAdvanced);
             return;
         }
 
         if (RoomFxTypes.UsesWater(Type))
         {
-            StepWater(bus, cameraX, cameraY, randomNumber);
+            StepWater(bus, cameraX, cameraY, randomNumber, mainGameLoopCarry, liquidMotionAlreadyAdvanced);
             return;
         }
 
@@ -447,11 +495,12 @@ public sealed class RoomLayer3FxState
         ISnesAddressSpace bus,
         ushort cameraX,
         ushort cameraY,
-        ushort randomNumber)
+        ushort randomNumber,
+        bool mainGameLoopCarry,
+        bool liquidMotionAlreadyAdvanced)
     {
-        StepLiquidRise(randomNumber);
-        StepLiquidTide();
-        CurrentYPosition = ComputeTidalYPosition();
+        if (!liquidMotionAlreadyAdvanced)
+            AdvanceLiquidMotion(randomNumber, mainGameLoopCarry);
         waterSurfaceScreenY = unchecked((short)(CurrentYPosition - cameraY));
         HorizontalScroll = unchecked((ushort)(
             cameraX + unchecked((sbyte)(waterHorizontalSubscroll >> 8))));
@@ -484,6 +533,13 @@ public sealed class RoomLayer3FxState
         }
     }
 
+    private void AdvanceLiquidMotion(ushort randomNumber, bool mainGameLoopCarry)
+    {
+        StepLiquidRise(randomNumber, mainGameLoopCarry);
+        StepLiquidTide();
+        CurrentYPosition = ComputeTidalYPosition();
+    }
+
     /// <summary>
     /// Ports the visible outputs of <c>$88:B3B0</c> and <c>$88:B4D5</c>. The liquid
     /// surface and BG3 plane follow the room camera, while one of two sixteen-scanline BG2
@@ -493,11 +549,12 @@ public sealed class RoomLayer3FxState
         ISnesAddressSpace bus,
         ushort cameraX,
         ushort cameraY,
-        ushort randomNumber)
+        ushort randomNumber,
+        bool mainGameLoopCarry,
+        bool liquidMotionAlreadyAdvanced)
     {
-        StepLiquidRise(randomNumber);
-        StepLiquidTide();
-        CurrentYPosition = ComputeTidalYPosition();
+        if (!liquidMotionAlreadyAdvanced)
+            AdvanceLiquidMotion(randomNumber, mainGameLoopCarry);
         waterSurfaceScreenY = unchecked((short)(CurrentYPosition - cameraY));
         HorizontalScroll = cameraX;
         // Lava/acid $88:B3B0 uses the same surface-relative BG3VOFS equation as water
@@ -526,7 +583,7 @@ public sealed class RoomLayer3FxState
     /// 16.16 base position toward the target. Door-specific Norfair entries rely on this
     /// sequence to raise lava into the visible viewport.
     /// </summary>
-    private void StepLiquidRise(ushort randomNumber = 0)
+    private void StepLiquidRise(ushort randomNumber, bool mainGameLoopCarry)
     {
         switch (liquidRisePhase)
         {
@@ -542,14 +599,14 @@ public sealed class RoomLayer3FxState
             }
 
             case LiquidRisePhase.Waiting:
-                PublishRisingLiquidFeedback(randomNumber);
+                PublishRisingLiquidFeedback(randomNumber, mainGameLoopCarry);
                 Timer = unchecked((ushort)(Timer - 1));
                 if (Timer == 0)
                     liquidRisePhase = LiquidRisePhase.Moving;
                 return;
 
             case LiquidRisePhase.Moving:
-                PublishRisingLiquidFeedback(randomNumber);
+                PublishRisingLiquidFeedback(randomNumber, mainGameLoopCarry);
                 if (AdvanceBaseYToTarget())
                 {
                     PackedYVelocity = 0;
@@ -568,13 +625,13 @@ public sealed class RoomLayer3FxState
     /// writes used while lava or acid waits and moves. Sound cadence and screen shake are
     /// parallel outputs of the cartridge FX actor; neither is inferred by the renderer.
     /// </summary>
-    private void PublishRisingLiquidFeedback(ushort randomNumber)
+    private void PublishRisingLiquidFeedback(ushort randomNumber, bool mainGameLoopCarry)
     {
         // Water's $88:C44C/$C458 callbacks only wait/move. Lava and acid's
         // parallel callbacks additionally request sound and a global earthquake.
         if (Type is not (RoomFxType.Lava or RoomFxType.Acid))
             return;
-        HandleEarthquakeSoundEffect(randomNumber);
+        HandleEarthquakeSoundEffect(randomNumber, mainGameLoopCarry);
         EarthquakeRequest = new RoomFxEarthquakeRequest(
             RoomFxRomData.Earthquake.RisingLiquidType,
             RoomFxRomData.Earthquake.RisingLiquidTimerBits);
@@ -586,7 +643,15 @@ public sealed class RoomLayer3FxState
     /// word resets selection to zero. Constant sound selection and the index bound
     /// replace those words; the independently retained rhythm supplies only delays.
     /// </summary>
-    private void HandleEarthquakeSoundEffect(ushort randomNumber)
+    /// <param name="randomNumber">Current RNG word, sampled without advancing it; its low two bits add zero through three updates to the next earthquake-sound delay.</param>
+    /// <param name="mainGameLoopCarry">
+    /// Carry entering the routine. <c>QueueSound_Lib2_Max6</c> restores it with <c>PLP</c>,
+    /// so <c>ADC .baseTimer</c> at $88:B245 adds it. Both callers' HDMA objects are the first
+    /// their FX spawns after the door's <c>Delete_HDMAObjects</c>, so they run in slot zero,
+    /// which inherits <see cref="Bank80SystemState.MainGameLoopCarry"/>; a later slot would
+    /// see the clear carry from <c>CPX #$0C</c>.
+    /// </param>
+    private void HandleEarthquakeSoundEffect(ushort randomNumber, bool mainGameLoopCarry)
     {
         if (unchecked((short)earthquakeSoundTimer) < 0)
             return;
@@ -605,12 +670,13 @@ public sealed class RoomLayer3FxState
             MaximumQueued: 6,
             SoundSuppressed: audioPowerBomb?.IsActive == true));
         earthquakeSoundTimer = unchecked((ushort)(
-            baseTimers[earthquakeSoundSequenceIndex] + (randomNumber & 3)));
+            baseTimers[earthquakeSoundSequenceIndex] + (randomNumber & 3) + (mainGameLoopCarry ? 1 : 0)));
         earthquakeSoundSequenceIndex++;
     }
 
     /// <summary>The statue HDMA pre-instructions call the same $88:B21D earthquake sound owner.</summary>
-    internal void PublishStatueEarthquakeSound(ushort randomNumber) => HandleEarthquakeSoundEffect(randomNumber);
+    internal void PublishStatueEarthquakeSound(ushort randomNumber, bool mainGameLoopCarry) =>
+        HandleEarthquakeSoundEffect(randomNumber, mainGameLoopCarry);
 
     /// <summary>Ports <c>RaiseOrLowerFx</c> at $88:868C for the shared liquid words.</summary>
     private bool AdvanceBaseYToTarget()
@@ -675,7 +741,8 @@ public sealed class RoomLayer3FxState
             return;
         }
 
-        short sample = EnemyTrigonometryTables.SignedSine((byte)(tidePhase >> 8));
+        // $88:B2DF/$B316 index the negative-cosine prefix, not the sine origin.
+        short sample = EnemyTrigonometryTables.SignedNegativeCosineWord(tidePhase >> 8);
         tideFixedOffset = sample * scale << 8;
         tidePhase = unchecked((ushort)(
             tidePhase + (sample >= 0 ? positiveDelta : negativeDelta)));
@@ -730,11 +797,20 @@ public sealed class RoomLayer3FxState
         lavaAcidBg2WavePhase = 0;
         liquidRisePhase = LiquidRisePhase.Dormant;
         lavaAcidBg3PreInstructionInstalled = false;
+        liquidHdmaObjectsDeleted = false;
+        lavaSoundTimer = 0;
         soundRequests.Clear();
         EarthquakeRequest = null;
         earthquakeSoundTimer = 0;
         earthquakeSoundSequenceIndex = 0;
     }
+
+    /// <summary>
+    /// Deletes the liquid's scroll HDMA objects, as zeroing their channel words does: no
+    /// later pass moves the liquid, queues its ambient sound or (for lava/acid) swaps the
+    /// RNG bytes. Effects without HDMA-owned liquid motion are unaffected.
+    /// </summary>
+    public void DeleteLiquidHdmaObjects() => liquidHdmaObjectsDeleted = true;
 
     private static short SignedHighByte(ushort value) => unchecked((sbyte)(value >> 8));
 

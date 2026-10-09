@@ -1,15 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-/// <summary>One compiled escape-Etecoon mechanics word at its bank-$B3 address.</summary>
-internal readonly record struct EscapeEtecoonInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled control words for the escape-sequence Etecoon's low/high-tide walking,
 /// waiting, gratitude, and departure programs. Spritemap selections resolve installed artwork.
 /// </summary>
-internal static class EscapeEtecoonInstructionProgramDefinitions
+internal abstract class EscapeEtecoonInstructionProgramDefinitions
 {
     /// <summary><c>InstList_EtecoonEscape_RunningLeft_LowTide_0</c> at $B3:E556.</summary>
     internal const ushort RunningLeftLowTide = 0xe556;
@@ -25,13 +20,11 @@ internal static class EscapeEtecoonInstructionProgramDefinitions
     internal const ushort Stationary = 0xe5c6;
     /// <summary><c>InstList_EtecoonEscape_ExpressGratitudeThenEscape_0</c> at $B3:E5DA.</summary>
     internal const ushort ExpressGratitudeThenEscape = 0xe5da;
-    /// <summary><c>Instruction_EtecoonEscape_XPositionPlusY</c>, adjacent code at $B3:E610.</summary>
-    internal const ushort FirstAdjacentCodeRoutine = 0xe610;
 
-    internal static int MechanicsWordCount => 63;
-    internal static int PresentationWordCount => 30;
+    public static int MechanicsWordCount => 63;
+    public static int PresentationWordCount => 30;
 
-    internal static EscapeEtecoonInstructionMechanicsWord MechanicsWord(int index)
+    public static InstructionMechanicsWord MechanicsWord(int index)
     {
         if ((uint)index >= MechanicsWordCount)
             throw new IndexOutOfRangeException();
@@ -97,11 +90,11 @@ internal static class EscapeEtecoonInstructionProgramDefinitions
         return new((ushort)(ExpressGratitudeThenEscape + offset), value);
     }
 
-    private static EscapeEtecoonInstructionMechanicsWord FourPoseLoop(ushort start, int word, ushort duration) =>
+    private static InstructionMechanicsWord FourPoseLoop(ushort start, int word, ushort duration) =>
         new((ushort)(start + (word < 5 ? 4 * word : 18)),
             word < 4 ? duration : word == 4 ? CommonEnemyInstructionCodes.Goto : start);
 
-    internal static ushort PresentationWordAddress(int index)
+    public static ushort PresentationWordAddress(int index)
     {
         if ((uint)index >= PresentationWordCount)
             throw new IndexOutOfRangeException();
@@ -122,25 +115,11 @@ internal static class EscapeEtecoonInstructionProgramDefinitions
     {
         for (int index = 0; index < MechanicsWordCount; index++)
         {
-            EscapeEtecoonInstructionMechanicsWord word = MechanicsWord(index);
+            InstructionMechanicsWord word = MechanicsWord(index);
             if (word.Address == address)
                 return word.Value;
         }
         throw new InvalidDataException(
             $"Escape Etecoon instruction mechanics pointer $B3:{address:X4} is not compiled.");
-    }
-
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xb30000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        for (int index = 0; index < MechanicsWordCount; index++)
-        {
-            ushort wordAddress = MechanicsWord(index).Address;
-            if (bankAddress == wordAddress || bankAddress == wordAddress + 1)
-                return true;
-        }
-        return false;
     }
 }

@@ -33,13 +33,13 @@ internal static partial class Program
             AssertEqual(frame == 59, result.SpawnExplosion, "native fuse expiration frame");
         }
         AssertEqual(1, spawns, "one expiration across complete fuse");
-        VerifyPowerBombRetainedRadiusSpeed();
+        Suite(nameof(VerifyPowerBombRetainedRadiusSpeed), () => VerifyPowerBombRetainedRadiusSpeed());
         Console.WriteLine("Power Bomb fuse: native boundary/flag/wrap cases and complete 60-frame fuse agree.");
     }
 
     private static void VerifyPowerBombRetainedRadiusSpeed()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var explosion = new SamusPowerBombExplosionState { PresentationColors = RetailPresentationFixture().PowerBombFixedColors };
         explosion.Arm();
         explosion.Spawn(128, 128);

@@ -8,7 +8,7 @@ internal static partial class Program
 {
     private static void VerifyMessageSnapshots()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var vram = new SnesVram();
         byte[] graphics = new byte[SnesPpuLayout.VramByteCount];
         new Random(32107).NextBytes(graphics);
@@ -24,7 +24,7 @@ internal static partial class Program
             if (id == GameplayMessageId.None) continue;
             var state = CreateGameplayMessageFixture();
             AssertTrue(GameplayMessageBoxRenderer.Capture(state) is null, "inactive message has no overlay");
-            state.Begin(bus, id);
+            state.Begin(bus, id, 0);
             int previousRadius = -1;
             bool previousYes = true;
             bool toggledSave = false, releasedSave = false;
@@ -42,7 +42,7 @@ internal static partial class Program
                     RenderLayer[] layers = layer is null ? [] : [layer];
                     var packet = new RenderFrameSnapshot(new(++samples, 1, (ushort)tick),
                         new LayeredRenderSnapshot(memory, layers, 3, 15));
-                    AssertTrue(expected.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(RoundTripRenderPacket(packet))),
+                    AssertTrue(expected.AsSpan().SequenceEqual(RenderForComparison(RoundTripRenderPacket(packet))),
                         $"message {id}, radius {state.RadiusPixels}");
                     if (layer is not null)
                     {
@@ -63,8 +63,8 @@ internal static partial class Program
             }
             AssertTrue(!state.IsActive, $"message {id} completes reveal/close fixture");
             // Reuse the same live owner after closing, replacing its tilemap and radius.
-            state.Begin(bus, GameplayMessageIds.SaveCompleted);
-            AssertTrue(held is not null && heldPixels!.AsSpan().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(held)),
+            state.Begin(bus, GameplayMessageIds.SaveCompleted, 0);
+            AssertTrue(held is not null && heldPixels!.AsSpan().SequenceEqual(RenderForComparison(held)),
                 "retained message survives closing and reuse of the source owner");
         }
 

@@ -6,6 +6,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Desktop;
+using SuperMetroid.Core.Runtime;
 
 /// <summary>Unpaced, room-local CPU baseline. Not a presentation, waveOut-underrun, or five-minute soak gate.</summary>
 internal static class SimulationProfile
@@ -40,9 +41,9 @@ internal static class SimulationProfile
 
     private static object Measure(ushort room, bool paused)
     {
-        var game = new SuperMetroidGame(SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom("Super Metroid.smc"),
+        var game = RepositoryInstallation.CreateGame(SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"),
             new SuperMetroidGameOptions { SkipOpeningCinematic = true, Invincibility = true });
-        using var audio = new SpcAudioEngine();
+        using var audio = DesktopAccess.CreateAudioEngine();
         using var publicationProfile = new RenderPublicationProfile();
         long sequence = 0;
         long nonzeroPcmSamples = 0;
@@ -71,7 +72,7 @@ internal static class SimulationProfile
             Step(tick % 47 == 0 ? (ushort)SnesButton.Start : (ushort)0);
         if (game.GameState != SuperMetroidGameState.MainGameplay) throw new InvalidOperationException("Profile failed startup.");
         game.RuntimeForVerification!.LoadCartridgeRoomForDebug(room, 0, 0);
-        game.RuntimeForVerification.RunNmi(0, true);
+        game.RuntimeForVerification!.RunNmi(0, true);
         Step(0);
         if (paused)
         {

@@ -3,18 +3,37 @@ namespace SuperMetroid.Core.Audio;
 /// <summary>Stable JSON operation names for decoded SPC music content.</summary>
 public static class AudioMusicInstructionOperations
 {
+    /// <summary>Case-sensitive terminator shared by track and channel definitions: a zero track word or zero channel opcode, with no operands or following instructions.</summary>
     public const string End = "end";
+    /// <summary>Channel operation for pitched-note opcodes <c>$80-$C7</c>; uses the instruction's timing prefix and has no argument bytes.</summary>
     public const string Note = "note";
+    /// <summary>Channel opcode <c>$C8</c>, continuing the previous note without a fresh key-on; accepts an optional timing prefix and no argument bytes.</summary>
     public const string Tie = "tie";
+    /// <summary>Channel opcode <c>$C9</c>, a rest rather than a pitched or percussion note; accepts an optional timing prefix and no argument bytes.</summary>
     public const string Rest = "rest";
+    /// <summary>Channel operation for percussion opcodes <c>$CA-$DF</c>, selecting an instrument relative to the driver's percussion base; timing remains in the prefix and no argument bytes follow.</summary>
     public const string Percussion = "percussion";
+    /// <summary>Track-level phrase routing: <c>Value</c> is an APU RAM pointer at least <c>$0100</c> to eight channel-program pointers, and <c>Target</c> must be null.</summary>
     public const string PlayPhrase = "playPhrase";
+    /// <summary>Track control word <c>$0080</c> enables the driver's fast-forward mode; <c>Value</c> must be that word and <c>Target</c> must be null.</summary>
     public const string FastForwardOn = "fastForwardOn";
+    /// <summary>Track control word <c>$0081</c> disables the driver's fast-forward mode; <c>Value</c> must be that word and <c>Target</c> must be null.</summary>
     public const string FastForwardOff = "fastForwardOff";
+    /// <summary>Track repeat record with a nonzero low-byte count in <c>Value</c> (excluding <c>$80/$81</c>) and a required APU RAM track target in <c>Target</c>; distinct from a channel pattern-call effect.</summary>
     public const string Repeat = "repeat";
+
+    // Each manifest instruction names its effect; build the camel-case names once.
+    private static readonly Dictionary<SpcMusicEffect, string> effectOperations =
+        Enum.GetValues<SpcMusicEffect>().Distinct().ToDictionary(effect => effect, effect =>
+        {
+            string name = effect.ToString();
+            return char.ToLowerInvariant(name[0]) + name[1..];
+        });
 
     internal static string ForEffect(SpcMusicEffect effect)
     {
+        if (effectOperations.TryGetValue(effect, out string? operation))
+            return operation;
         string name = effect.ToString();
         return char.ToLowerInvariant(name[0]) + name[1..];
     }
@@ -136,8 +155,9 @@ internal static class SpcMusicDefinitionCodec
             if (ended)
                 throw new InvalidDataException($"Music program '{program.Id}' contains data after end.");
             ValidateTiming(program.Id, instruction.Timing);
-            foreach (byte timing in instruction.Timing)
-                bytes.Add(timing);
+            // Index the operand lists: enumerating an IReadOnlyList boxes an enumerator per list.
+            for (int index = 0; index < instruction.Timing.Count; index++)
+                bytes.Add(instruction.Timing[index]);
 
             if (instruction.Operation == AudioMusicInstructionOperations.End)
             {
@@ -156,8 +176,8 @@ internal static class SpcMusicDefinitionCodec
                     instruction.Arguments.Count != SpcMusicTables.EffectByteLength(effectIndex))
                     throw InvalidProgramInstruction(program, instruction);
                 bytes.Add(instruction.Opcode);
-                foreach (byte argument in instruction.Arguments)
-                    bytes.Add(argument);
+                for (int index = 0; index < instruction.Arguments.Count; index++)
+                    bytes.Add(instruction.Arguments[index]);
                 continue;
             }
             string expected = GetNoteOperation(instruction.Opcode);
@@ -176,7 +196,10 @@ internal static class SpcMusicDefinitionCodec
     {
         Dictionary<string, AudioMusicProgramMetadata> programs = bank.MusicPrograms
             .ToDictionary(program => program.Id, StringComparer.Ordinal);
-        var writes = new Dictionary<int, byte>();
+        // Programs dominate the image; size the table once rather than rehashing as it grows.
+        int expectedBytes = bank.MusicPhrases.Count * SpcDriverData.ChannelCount * 2;
+        foreach (AudioMusicProgramMetadata program in bank.MusicPrograms) expectedBytes += program.ByteCapacity;
+        var writes = new Dictionary<int, byte>(expectedBytes);
         foreach (AudioMusicTrackMetadata track in bank.MusicTracks)
         {
             byte[] encoded = EncodeTrack(track);

@@ -13,7 +13,7 @@ internal static partial class Program
 {
     private static void VerifyReserveAutoFrontend()
     {
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(bus);
         runtime.InitializeHud(HudSnapshot.CeresDebug);
         runtime.InitializeStartingCeresRoom();
@@ -132,7 +132,8 @@ internal static partial class Program
                 "completed automatic refill publishes the native empty AUTO indicator");
         }
         var fields = typeof(SamusState).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).Where(f => !f.IsDefined(typeof(NonSerializedAttribute), false)).OrderBy(f => f.MetadataToken).ToArray();
-        var legacy = DebuggerStateFieldMigrations.SelectSerializedFields(typeof(SamusState), fields, fields.Length - 3);
+        var legacy = DebuggerStateFieldMigrations.WithoutIntroductions(typeof(SamusState), fields,
+            "_healthWarning", "<StationaryScriptControlLocked>k__BackingField", "<PreviousHealthForHurtCheck>k__BackingField");
         AssertTrue(legacy.SequenceEqual(fields.Where(f => f.Name is not "_healthWarning" and not "<StationaryScriptControlLocked>k__BackingField" and not "<PreviousHealthForHurtCheck>k__BackingField")),
             "pre-warning Samus layout omits warning, later stationary-command ownership and draw-time health history");
         samus.HealthWarning.Update(30, audio);
@@ -152,6 +153,8 @@ internal static partial class Program
         AssertTrue(samus.HealthWarning.IsActive, "ordinary gameplay acquires critical warning after unlock");
         AssertTrue(Enumerable.Range(0, positions[2]).Any(i => queues[2, i] == 2), "ordinary gameplay publishes actual warning command");
         runtime.InitializePostCeresZebesRoom();
+        // The Zebes handoff installs a fresh Samus that carries over only the inventory.
+        samus = runtime.Samus!;
         AssertTrue(!runtime.Enemies.HasGunshipHealthHandler, "initial post-Ceres descent does not install command 1A");
         var ship = runtime.Enemies.Slots[0];
         ship.VariableF = GunshipCodePointers.WaitForEntranceToOpen;

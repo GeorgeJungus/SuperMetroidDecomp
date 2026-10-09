@@ -5,13 +5,14 @@ internal static partial class Program
 {
     private static void VerifyCeresShaftCompiledRotation()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         ushort Word(int offset) => (ushort)(rom.ReadByte(CeresShaftRotationDefinitions.ReferenceAddress + offset) |
             rom.ReadByte(CeresShaftRotationDefinitions.ReferenceAddress + offset + 1) << 8);
-        // Numeric coefficient/phase proof is owned by LookupTableResearch's
-        // VerifyCeresRotation; this check covers actual per-frame publication only.
+        // Numeric coefficients/phases were proven by the #1165 research; this check covers
+        // actual per-frame publication only.
         var state = new CeresElevatorShaftRoomMainState();
-        state.Reset(active: true);
+        var scratch = new RoomMainScratchState();
+        state.Reset(active: true, scratch);
         var empty = new TestAddressSpace();
         ushort phaseWord = 34, timer = 60;
         int updates = 0;
@@ -24,9 +25,9 @@ internal static partial class Program
             int offset = (ushort)(phaseWord * 6);
             if (changed)
                 timer = Word(offset);
-            var actual = state.Step(empty, null, 0x8000, allowDeparture: false);
+            var actual = state.Step(empty, null, 0x8000, allowDeparture: false, scratch);
             AssertEqual(changed, actual.MatrixChanged, "shaft matrix publication frame");
-            AssertEqual(timer, actual.RotationTimer, "shaft native timer every frame");
+            AssertEqual(timer, state.RotationTimer, "shaft native timer every frame");
             if (changed)
             {
                 AssertEqual(Word(offset + 4), actual.Transform.MatrixA, "shaft native cosine every publication");
@@ -37,7 +38,7 @@ internal static partial class Program
                     : phaseWord == 67 ? (ushort)0x8044 : (ushort)(phaseWord + 1);
                 updates++;
             }
-            AssertEqual(phaseWord, actual.RotationIndex, "shaft forward/reverse native phase");
+            AssertEqual(phaseWord, scratch.Var1, "shaft forward/reverse native phase");
         }
     }
 }

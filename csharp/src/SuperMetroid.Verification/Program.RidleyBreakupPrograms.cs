@@ -32,8 +32,14 @@ internal static partial class Program
         AssertEqual(12, fragments.Length, "Ridley death spawns all twelve body/tail fragments");
         AssertEqual((ushort)0xca9b, fragments[0].CurrentInstruction, "reported tail orientation selects CA9B");
         foreach (var fragment in fragments)
+        {
+            AssertEqual(CommonEnemyEmptyExtendedFrameDefinitions.EmptySpritemap, fragment.SpritemapPointer,
+                "native breakup spawn installs empty frame before instruction processing");
             process(fragment, null, null, 0, 0, 0, 0);
-        var rom = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+            AssertTrue(fragment.SpritemapPointer != CommonEnemyEmptyExtendedFrameDefinitions.EmptySpritemap &&
+                fragment.SpritemapPointer != 0, "first breakup instruction replaces empty frame");
+        }
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         byte[] stockBytes = EnemySpritemapFiles.Extract(rom);
         var stock = EnemySpritemapCatalog.Load(new MemoryStream(stockBytes));
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -57,7 +63,7 @@ internal static partial class Program
         var draw = typeof(RoomEnemySystem).GetMethod("DrawEnemySpritemap", flags)!;
         for (int index = 0; index < RidleyExplosionInstructionProgramDefinitions.ProgramCount; index++)
         {
-            ushort operand = RidleyExplosionInstructionProgramDefinitions.PresentationWordAddress(index);
+            ushort operand = RidleyExplosionInstructionProgramDefinitionsTooling.PresentationWordAddress(index);
             ushort start = (ushort)(operand - 2);
             ushort expectedPointer = (ushort)(rom.ReadByte(0xa60000 | operand) | rom.ReadByte(0xa60000 | (operand + 1)) << 8);
             foreach (int offset in new[] { 0, 4 })
@@ -81,6 +87,19 @@ internal static partial class Program
             AssertTrue(expected.LowTable.SequenceEqual(actual.LowTable), "breakup exact OAM bytes");
             AssertTrue(expected.HighTable.SequenceEqual(actual.HighTable), "breakup exact OAM size/X bits");
         }
+        var expiring = fragments[0];
+        ushort deathX = expiring.XPosition, deathY = expiring.YPosition;
+        expiring.VariableF = 0; expiring.VariableB = 0; expiring.VariableC = 0;
+        expiring.XSubposition = 0; expiring.YSubposition = 0;
+        typeof(RoomEnemySystem).GetMethod("RunNorfairRidleyExplosionMain", flags)!.Invoke(enemies, [expiring]);
+        AssertEqual((ushort)0, expiring.EnemyDefinitionPointer, "native breakup expiry clears the actor immediately");
+        var explosion = enemies.EnemyProjectiles.Single(p => p.Kind == RoomEnemyProjectileKind.EnemyDeathExplosion);
+        AssertEqual(deathX, explosion.XPosition, "fragment death effect retains final X");
+        AssertEqual(deathY, explosion.YPosition, "fragment death effect retains final Y");
+        AssertEqual(RidleyExplosionDefinitions.EnemyDefinition, explosion.EnemyHeaderPointer, "fragment drop retains native header");
+        AssertEqual(EnemyDeathExplosionDefinitions.InstructionPointer((ushort)EnemyDeathAnimation.SmallExplosion),
+            explosion.InstructionPointer, "fragment expiry selects native small death animation");
+        AssertEqual((ushort)1, enemies.EnemiesKilled, "fragment death updates shared kill count");
         Console.WriteLine("Ridley breakup: death while grabbing releases Samus and runs all twelve fragment programs without cartridge access.");
         Console.WriteLine("All 29 breakup programs match native mechanics, frame selection, sleep and installed OAM.");
     }

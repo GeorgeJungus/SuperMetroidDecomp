@@ -12,6 +12,12 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public sealed partial class RoomEnemySystem
 {
+    /// <summary>
+    /// Set on the frame the main tube lands (`$A9:8C0C`), which deletes HDMA objects 0-3.
+    /// The runtime applies it to the HDMA owners; cleared at the start of each enemy frame.
+    /// </summary>
+    public bool MotherBrainDeletedHdmaObjects { get; private set; }
+
     private static readonly (ushort X, ushort Y)[] MotherBrainFakeDeathExplosionPositions =
     [
         (136, 116),
@@ -24,9 +30,19 @@ public sealed partial class RoomEnemySystem
         (120, 206),
     ];
 
-    private static readonly ushort[] MotherBrainFallingTubeXRadius = [16, 16, 8, 8, 16];
-    private static readonly ushort[] MotherBrainFallingTubeYRadius = [32, 32, 24, 24, 32];
-    private static readonly ushort[] MotherBrainFallingTubeFloor = [0x00f8, 0x00f8, 0x00f0, 0x00f0, 0x00f6];
+    /// <summary>
+    /// $A9:8B5D/8B67/8B71: collision radii and landing floor selected by piece role. The two
+    /// outer and two inner pieces share their values; the main tube has its own floor.
+    /// </summary>
+    private static (ushort XRadius, ushort YRadius, ushort Floor) MotherBrainFallingTubeBody(int tubeIndex) =>
+        tubeIndex switch
+        {
+            0 or 1 => (16, 32, 0x00f8),
+            2 or 3 => (8, 24, 0x00f0),
+            4 => (16, 32, 0x00f6),
+            _ => throw new InvalidDataException($"Mother Brain falling tube index {tubeIndex} is outside its five pieces."),
+        };
+    /// <summary>$A9:8C61: authored smoke puff X offsets cycled while a tube lands.</summary>
     private static readonly int[] MotherBrainFallingTubeSmokeXOffsets = [-8, 2, -4, 6];
 
     private Func<int, RoomScrollState>? _readMotherBrainRoomScrollState;
@@ -298,6 +314,8 @@ public sealed partial class RoomEnemySystem
         state.LastSoundEffect = 0x24;
     }
 
+    // Every spawn after the first ($A9:8983-$8ACB) begins with DEC timer : BPL return, so
+    // each waits out the $20 (or $02) its preceding clear step set.
     private void RunMotherBrainTubeCollapse(MotherBrainEnemyState state)
     {
         switch (state.TubeCollapseFunction)
@@ -337,6 +355,8 @@ public sealed partial class RoomEnemySystem
                     MotherBrainTubeCollapseFunction.SpawnBottomRightTube, 32);
                 return;
             case MotherBrainTubeCollapseFunction.SpawnBottomRightTube:
+                if (!DecrementMotherBrainTubeTimerPastZero(state))
+                    return;
                 SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomRight);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomRightTube;
                 return;
@@ -346,6 +366,8 @@ public sealed partial class RoomEnemySystem
                     MotherBrainTubeCollapseFunction.SpawnBottomMiddleLeftTube, 32);
                 return;
             case MotherBrainTubeCollapseFunction.SpawnBottomMiddleLeftTube:
+                if (!DecrementMotherBrainTubeTimerPastZero(state))
+                    return;
                 SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomMiddleLeft);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomMiddleLeftTube;
                 return;
@@ -377,6 +399,8 @@ public sealed partial class RoomEnemySystem
                     MotherBrainTubeCollapseFunction.SpawnBottomMiddleRightTube, 32);
                 return;
             case MotherBrainTubeCollapseFunction.SpawnBottomMiddleRightTube:
+                if (!DecrementMotherBrainTubeTimerPastZero(state))
+                    return;
                 SpawnMotherBrainFallingTube(MotherBrainFallingTubePopulationDefinitions.BottomMiddleRight);
                 state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.ClearBottomMiddleRightTube;
                 return;
@@ -507,16 +531,11 @@ public sealed partial class RoomEnemySystem
     private static void InitializeMotherBrainFallingTube(RoomEnemySlot tube)
     {
         int tubeIndex = tube.Parameter1 / 2;
-        if ((uint)tubeIndex >= MotherBrainFallingTubeXRadius.Length)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain falling tube parameter ${tube.Parameter1:X4} is outside table range.");
-        }
-
-        tube.XRadius = MotherBrainFallingTubeXRadius[tubeIndex];
-        tube.YRadius = MotherBrainFallingTubeYRadius[tubeIndex];
+        (ushort xRadius, ushort yRadius, ushort floor) = MotherBrainFallingTubeBody(tubeIndex);
+        tube.XRadius = xRadius;
+        tube.YRadius = yRadius;
         tube.VariableA = tubeIndex == 4 ? (ushort)0x8bcb : (ushort)0x8b88;
-        tube.VariableB = MotherBrainFallingTubeFloor[tubeIndex];
+        tube.VariableB = floor;
         tube.VariableC = 0;
         tube.VariableD = 0;
         tube.VariableE = 0;
@@ -580,6 +599,9 @@ public sealed partial class RoomEnemySystem
         StopMotherBrainRoomPalette(state);
         EarthquakeType = 0x0019;
         EarthquakeTimer = 0x0020;
+        // `$A9:8C0C/$8C0F` zero the channel words of HDMA objects 0-3, deleting the room's
+        // liquid scroll objects (and any X-ray object) for the rest of the encounter.
+        MotherBrainDeletedHdmaObjects = true;
         state.Head.YPosition = 196;
         state.Body.XPosition = 59;
         state.Body.YPosition = 279;

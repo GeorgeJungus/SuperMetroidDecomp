@@ -48,24 +48,10 @@ internal static class PauseMenuLayout
         if ((uint)row >= 2) throw new ArgumentOutOfRangeException(nameof(row));
         return ((25 + row) * 32 + column, label == PauseButtonLabel.Exit ? 4 : 5);
     }
-    /// <summary>Three-bit BG palette index applied to unavailable equipment labels.</summary>
-    public const int DisabledEquipmentPaletteIndex = 3;
     /// <summary>OBSEL value installed by the pause-screen PPU setup.</summary>
     public const byte ObjectSelection = 0x01;
     /// <summary>$82:B9C8 selects OBJ palette 7 for the Samus position indicator, independently overridable by authored sprite parts.</summary>
     public const ushort MapMarkerPaletteBits = 0x0e00;
-    /// <summary>
-    /// Byte offset of the reserve-supply hundreds digit in the mutable equipment tilemap,
-    /// matching <c>EquipmentScreenBG1Tilemap+$310</c> at $82:8FCE.
-    /// </summary>
-    public const int ReserveSupplyDigitsByteOffset = 0x0310;
-    /// <summary>Number of decimal digits written by $82:8F70.</summary>
-    public const int ReserveSupplyDigitCount = 3;
-    /// <summary>
-    /// Tilemap word for decimal zero used by $82:8F70; decimal digit values are added to
-    /// this word without altering its palette or priority fields.
-    /// </summary>
-    public const ushort ReserveSupplyDigitZeroTile = 0x0804;
 }
 
 /// <summary>Shared four-phase pulse for pause and file-select map markers at $82:B9FC.</summary>
@@ -100,7 +86,6 @@ internal readonly record struct PauseEquipmentCategoryDefinition(
     int Category,
     int OffsetTableAddress,
     int TilemapPointerTableAddress,
-    int BitmaskTableAddress,
     int ItemCount,
     int LabelWordCount);
 
@@ -131,10 +116,10 @@ internal static class PauseEquipmentCategories
     /// Invalid categories preserve the former array's IndexOutOfRangeException.</remarks>
     public static PauseEquipmentCategoryDefinition Get(int category) => category switch
     {
-        Reserves => new(Reserves, 0, 0, 0, 0, 0),
-        Beams => new(Beams, 0x82c06c, 0x82c08c, 0x82c04c, 5, 5),
-        Suits => new(Suits, 0x82c076, 0x82c096, 0x82c056, 6, 9),
-        Boots => new(Boots, 0x82c082, 0x82c0a2, 0x82c062, 3, 9),
+        Reserves => new(Reserves, 0, 0, 0, 0),
+        Beams => new(Beams, 0x82c06c, 0x82c08c, 5, 5),
+        Suits => new(Suits, 0x82c076, 0x82c096, 6, 9),
+        Boots => new(Boots, 0x82c082, 0x82c0a2, 3, 9),
         _ => throw new IndexOutOfRangeException(),
     };
 }

@@ -944,6 +944,8 @@ internal static class EnemyAiCodePointers
         public const ushort MotherBrainBodyShot = 0xb503;
         /// <summary>Mother Brain head shot callback at $A9:B507.</summary>
         public const ushort MotherBrainHeadShot = 0xb507;
+        /// <summary>Mother Brain body touch callback at $A9:B5C5, a bare RTL.</summary>
+        public const ushort MotherBrainBodyTouch = 0xb5c5;
         /// <summary>Mother Brain head touch callback at $A9:B5C6.</summary>
         public const ushort MotherBrainHeadTouch = 0xb5c6;
         /// <summary>Dead Torizo touch/shot callback at $A9:D433.</summary>
@@ -986,8 +988,6 @@ internal static class EnemyAiCodePointers
     {
         /// <summary>CommonB2_NormalEnemyShotAI at $B2:802D; calls common damage directly, without the gold Ninja's private death tail.</summary>
         public const ushort CommonShot = 0x802d;
-        /// <summary>ExtendedSpritemap_CommonB2_Nothing at $B2:804F; one point hitbox selecting the common touch/shot callbacks.</summary>
-        public const ushort EmptyExtendedSpritemap = 0x804f;
         /// <summary>Space Pirate Power Bomb callback at $B2:8767.</summary>
         public const ushort PowerBomb = 0x8767;
         /// <summary>Space Pirate touch callback at $B2:876C.</summary>

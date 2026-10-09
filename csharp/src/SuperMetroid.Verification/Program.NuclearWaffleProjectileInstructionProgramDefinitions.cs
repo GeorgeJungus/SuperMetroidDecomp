@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyNuclearWaffleProjectileInstructionProgramDefinitions()
     {
-        VerifyNuclearWaffleProjectileInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyNuclearWaffleProjectileInstructionProgramDefinitions), () => VerifyNuclearWaffleProjectileInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyNuclearWaffleProjectileInstructionProgramDefinitions(
@@ -16,17 +16,17 @@ internal static partial class Program
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         for (int index = 0;
-             index < NuclearWaffleProjectileInstructionProgramDefinitions.MechanicsWordCount;
+             index < NuclearWaffleProjectileInstructionProgramDefinitionsTooling.MechanicsWordCount;
              index++)
         {
-            NuclearWaffleProjectileInstructionMechanicsWord definition =
-                NuclearWaffleProjectileInstructionProgramDefinitions.MechanicsWord(index);
+            InstructionMechanicsWord definition =
+                NuclearWaffleProjectileInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadNuclearWaffleProjectileInstructionWord(rom, definition.Address),
                 $"Nuclear Waffle projectile mechanics word $86:{definition.Address:X4}");
         }
 
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidDataException("Projectile fixture requires installed sprites.");
         var executedOperands = new HashSet<ushort>();
         var guard = new NuclearWaffleProjectileInstructionReadGuard(rom);
@@ -157,9 +157,9 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (NuclearWaffleProjectileInstructionProgramDefinitions
+            if (NuclearWaffleProjectileInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling
                     .IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;

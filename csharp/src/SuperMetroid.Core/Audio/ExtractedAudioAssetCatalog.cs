@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Security.Cryptography;
 
 namespace SuperMetroid.Core.Audio;
@@ -10,6 +11,7 @@ namespace SuperMetroid.Core.Audio;
 /// </summary>
 public sealed class ExtractedAudioAssetCatalog
 {
+    /// <summary>JSON manifest filename beneath the selected audio root, identifying upload streams, canonical WAV samples, and authored bank/SFX definitions.</summary>
     public const string ManifestFileName = "audio-manifest.json";
     private readonly IReadOnlyDictionary<int, byte[]> streams;
     private readonly IReadOnlyDictionary<int, ManagedPcmSampleBank> sampleBanks;
@@ -41,12 +43,6 @@ public sealed class ExtractedAudioAssetCatalog
         this.contentIdentity = contentIdentity;
     }
 
-    /// <summary>Number of physical WAV assets after logical deduplication.</summary>
-    public int CanonicalSampleCount => canonicalSampleCount;
-
-    /// <summary>Total source-number aliases exposed across common and music banks.</summary>
-    public int SourceMappingCount => sampleBanks.Values.Sum(bank => bank.Samples.Count);
-
     /// <summary>
     /// Stable SHA-256 identity of the validated selected manifest. The canonical JSON contains
     /// every upload/WAV hash plus all editable routing, instrument, music, and SFX definitions,
@@ -55,6 +51,10 @@ public sealed class ExtractedAudioAssetCatalog
     public string ContentIdentity => contentIdentity;
 
     /// <summary>Loads and validates every stream named by an extracted manifest.</summary>
+    /// <param name="audioDirectory">Audio root containing the manifest and all of its relative upload/WAV files; referenced paths must remain beneath this root.</param>
+    /// <returns>An address-keyed catalog whose upload and PCM bytes are loaded into memory and whose authored definitions have passed compatibility validation.</returns>
+    /// <exception cref="InvalidDataException">The schema, hashes, required bank identities, sample aliases, or authored definitions are invalid.</exception>
+    /// <exception cref="FileNotFoundException">The manifest or a referenced audio file is missing.</exception>
     public static ExtractedAudioAssetCatalog Load(string audioDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(audioDirectory);
@@ -67,9 +67,7 @@ public sealed class ExtractedAudioAssetCatalog
                 manifestPath);
         }
 
-        AudioAssetManifest manifest = JsonSerializer.Deserialize<AudioAssetManifest>(
-            File.ReadAllText(manifestPath), AudioAssetJson.Options)
-            ?? throw new InvalidDataException($"Audio manifest '{manifestPath}' deserialized to null.");
+        AudioAssetManifest manifest = DeserializeManifest(manifestPath);
         if (manifest.FormatVersion != AudioAssetManifest.CurrentFormatVersion)
         {
             throw new InvalidDataException(
@@ -187,15 +185,40 @@ public sealed class ExtractedAudioAssetCatalog
             ComputeContentIdentity(manifest));
     }
 
-    private static string ComputeContentIdentity(AudioAssetManifest manifest) =>
-        Convert.ToHexString(SHA256.HashData(
-            JsonSerializer.SerializeToUtf8Bytes(manifest, AudioAssetJson.Options)));
+    /// <summary>SHA-256 of the canonical serialized manifest, hashed as it streams out.</summary>
+    private static string ComputeContentIdentity(AudioAssetManifest manifest)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using (var hashing = new HashingWriteStream(hash))
+            JsonSerializer.Serialize(hashing, manifest, AudioAssetJson.Options);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    /// <summary>A write-only stream that appends every byte to an incremental hash.</summary>
+    private sealed class HashingWriteStream(IncrementalHash hash) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) => hash.AppendData(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => hash.AppendData(buffer);
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
 
     /// <summary>
     /// Validates immutable stock audio first, then selects a complete compatible catalog from
     /// the persistent override directory when one exists. An invalid override never silently
     /// falls back to stock, and a valid override never conceals broken stock installation data.
     /// </summary>
+    /// <param name="stockDirectory">Complete stock catalog, validated before override selection.</param>
+    /// <param name="overrideDirectory">Persistent replacement catalog root; absence of its manifest selects stock without merging individual files.</param>
+    /// <returns>The complete validated override catalog when present and compatible, otherwise the validated stock catalog.</returns>
+    /// <exception cref="InvalidDataException">Stock or selected content is invalid, or overrides change fixed upload, bank, sample-source, or program/routing identities.</exception>
     public static ExtractedAudioAssetCatalog Load(string stockDirectory, string overrideDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
@@ -498,9 +521,17 @@ public sealed class ExtractedAudioAssetCatalog
 
     private static AudioAssetManifest ReadManifest(string root)
     {
-        string path = Path.Combine(root, ManifestFileName);
-        return JsonSerializer.Deserialize<AudioAssetManifest>(
-            File.ReadAllText(path), AudioAssetJson.Options)
+        return DeserializeManifest(Path.Combine(root, ManifestFileName));
+    }
+
+    /// <summary>
+    /// Streams the multi-megabyte manifest from its UTF-8 file rather than decoding it into one
+    /// UTF-16 string first; the stream reader accepts the same optional byte-order mark.
+    /// </summary>
+    private static AudioAssetManifest DeserializeManifest(string path)
+    {
+        using var file = File.OpenRead(path);
+        return JsonSerializer.Deserialize<AudioAssetManifest>(file, AudioAssetJson.Options)
             ?? throw new InvalidDataException($"Audio manifest '{path}' deserialized to null.");
     }
 
@@ -595,6 +626,7 @@ public sealed record AudioAssetManifest(
     IReadOnlyList<AudioSoundProgramMetadata> SoundPrograms,
     IReadOnlyList<AudioSoundLibraryMetadata> SoundLibraries)
 {
+    /// <summary>Accepted manifest schema version 4, including canonical PCM aliases and decoded, address-stable music/SFX programs.</summary>
     public const int CurrentFormatVersion = 4;
 }
 
@@ -714,5 +746,135 @@ internal static class AudioAssetJson
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        Converters = { new ExactByteListConverter(), new MusicInstructionConverter() },
     };
+
+    /// <summary>
+    /// Reads each music instruction straight into its record. The generic constructor path
+    /// allocated argument state per instruction across thousands of instructions per load.
+    /// Semantics match the default record binding: unknown members are skipped, the last
+    /// duplicate wins, absent members take their defaults, and the written JSON is identical.
+    /// </summary>
+    private sealed class MusicInstructionConverter : JsonConverter<AudioMusicInstructionMetadata>
+    {
+        // Operation names repeat across every program; keep one instance of each.
+        [ThreadStatic] private static Dictionary<string, string>? operations;
+
+        public override AudioMusicInstructionMetadata Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartObject)
+                throw new JsonException("Expected a music instruction object.");
+            string? operation = null;
+            byte opcode = 0;
+            IReadOnlyList<byte>? timing = null, arguments = null;
+            var bytes = (JsonConverter<IReadOnlyList<byte>>)options.GetConverter(typeof(IReadOnlyList<byte>));
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                    throw new JsonException("Expected a music instruction property.");
+                if (reader.ValueTextEquals("operation"u8))
+                {
+                    reader.Read();
+                    operation = reader.TokenType == JsonTokenType.Null ? null : Operation(ref reader);
+                }
+                else if (reader.ValueTextEquals("opcode"u8))
+                {
+                    reader.Read();
+                    opcode = reader.GetByte();
+                }
+                else if (reader.ValueTextEquals("timing"u8))
+                {
+                    reader.Read();
+                    timing = reader.TokenType == JsonTokenType.Null ? null : bytes.Read(ref reader, typeof(IReadOnlyList<byte>), options);
+                }
+                else if (reader.ValueTextEquals("arguments"u8))
+                {
+                    reader.Read();
+                    arguments = reader.TokenType == JsonTokenType.Null ? null : bytes.Read(ref reader, typeof(IReadOnlyList<byte>), options);
+                }
+                else
+                {
+                    reader.Read();
+                    reader.Skip();
+                }
+            }
+            if (reader.TokenType != JsonTokenType.EndObject)
+                throw new JsonException("Music instruction is not terminated.");
+            return new AudioMusicInstructionMetadata(operation!, opcode, timing!, arguments!);
+        }
+
+        private static string Operation(ref Utf8JsonReader reader)
+        {
+            if (reader.TokenType != JsonTokenType.String)
+                throw new JsonException("Music instruction operation must be a string.");
+            int length = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+            Span<char> text = length <= 128 ? stackalloc char[length] : new char[length];
+            int written = reader.CopyString(text);
+            var lookup = (operations ??= new(StringComparer.Ordinal)).GetAlternateLookup<ReadOnlySpan<char>>();
+            if (lookup.TryGetValue(text[..written], out string? known))
+                return known;
+            string name = new(text[..written]);
+            operations.Add(name, name);
+            return name;
+        }
+
+        public override void Write(Utf8JsonWriter writer, AudioMusicInstructionMetadata value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("operation"u8, value.Operation);
+            writer.WriteNumber("opcode"u8, value.Opcode);
+            writer.WritePropertyName("timing"u8);
+            JsonSerializer.Serialize(writer, value.Timing, options);
+            writer.WritePropertyName("arguments"u8);
+            JsonSerializer.Serialize(writer, value.Arguments, options);
+            writer.WriteEndObject();
+        }
+    }
+
+    /// <summary>
+    /// Reads every instruction's timing/argument bytes into one exact array instead of a
+    /// growing list. Writes the same JSON number array the default collection writer emits.
+    /// </summary>
+    private sealed class ExactByteListConverter : JsonConverter<IReadOnlyList<byte>>
+    {
+        public override IReadOnlyList<byte> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray)
+                throw new JsonException("Expected a JSON array of bytes.");
+            Span<byte> small = stackalloc byte[16];
+            byte[]? rented = null;
+            Span<byte> values = small;
+            int count = 0;
+            try
+            {
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (count == values.Length)
+                    {
+                        byte[] larger = System.Buffers.ArrayPool<byte>.Shared.Rent(values.Length * 2);
+                        values.CopyTo(larger);
+                        if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+                        rented = larger;
+                        values = larger;
+                    }
+                    values[count++] = reader.GetByte();
+                }
+                if (reader.TokenType != JsonTokenType.EndArray)
+                    throw new JsonException("Byte array is not terminated.");
+                return values[..count].ToArray();
+            }
+            finally
+            {
+                if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        public override void Write(Utf8JsonWriter writer, IReadOnlyList<byte> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            for (int index = 0; index < value.Count; index++)
+                writer.WriteNumberValue(value[index]);
+            writer.WriteEndArray();
+        }
+    }
 }

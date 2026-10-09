@@ -9,10 +9,15 @@ namespace SuperMetroid.Core.Game;
 /// </summary>
 public enum ShaktoolPreInstruction : ushort
 {
+    /// <summary><c>$AA:DCAA</c>, native <c>RTS_AADCAA</c>: suspends segment motion during the collision-response instruction sequence until its reset callback restores the segment functions.</summary>
     IdleAfterAttack = 0xdcaa,
+    /// <summary><c>$AA:DCAB</c>, native <c>RTS_AADCAB</c>: no-op function for the first, anchoring saw piece; this is not the central head's orientation routine.</summary>
     IdleHead = 0xdcab,
+    /// <summary><c>$AA:DCAC</c>, native <c>Function_Shaktool_ArmPiece_SetPosition_HandleCurling</c>: positions an arm relative to the preceding record, then advances its neighbor angle according to the curling flags.</summary>
     OrbitPreviousSegment = 0xdcac,
+    /// <summary><c>$AA:DCD7</c>, native <c>Function_Shaktool_Head</c>: performs the arm motion for the middle record and selects one of eight head animations from the adjacent segment angles and flip flag.</summary>
     OrbitAndOrientCenter = 0xdcd7,
+    /// <summary><c>$AA:DD25</c>, native <c>Function_Shaktool_FinalPiece</c>: collision-tests the final saw's orbital movement, updates the chain's curl state, and reverses its ends when obstructed.</summary>
     DriveTailAndReverseAtWalls = 0xdd25,
 }
 
@@ -26,33 +31,37 @@ public sealed class ShaktoolSegmentState
     private readonly RoomEnemySlot _slot;
 
     internal ShaktoolSegmentState(RoomEnemySlot slot) => _slot = slot;
-
-    public RoomEnemySlot Slot => _slot;
+    /// <summary>Native <c>facingAngle</c> at <c>$0FA8 + enemy index</c>, stored in variable A: the chain's target heading, also advanced during straightening and used by attack movement instructions; one wrapped 16-bit turn is <c>$10000</c>.</summary>
     public ushort TargetAngle
     {
         get => _slot.VariableA;
         internal set => _slot.VariableA = value;
     }
+    /// <summary>Native <c>neighborAngle</c> at <c>$0FAA + enemy index</c>, stored in variable B: the angle around the immediately preceding record, in wrapped 16-bit turns; its high byte indexes the 256-angle displacement table.</summary>
     public ushort OrbitAngle
     {
         get => _slot.VariableB;
         internal set => _slot.VariableB = value;
     }
+    /// <summary>Native <c>neighborAngleDelta</c> at <c>$0FAC + enemy index</c>, stored in variable C: the unsigned orbital increment per gameplay update in 1/65536-turn units; movement flags determine its sign, and straightening substitutes <c>$0100</c>.</summary>
     public ushort AngularVelocity
     {
         get => _slot.VariableC;
         internal set => _slot.VariableC = value;
     }
+    /// <summary>Native role-dependent word at <c>$0FAE + enemy index</c>, stored in variable D: the central head uses its low byte for eight orientation buckets and bit 15 for flipping; the final saw instead accumulates angular increments to detect full curling at <c>$F000</c>.</summary>
     public ushort OrientationAndAcceleration
     {
         get => _slot.VariableD;
         internal set => _slot.VariableD = value;
     }
+    /// <summary>Native <c>primaryPieceEnemyIndex</c> at <c>$0FB0 + enemy index</c>, stored in variable E: the byte-offset enemy index of the first record in the seven-piece chain, whose consecutive records are <c>$40</c> bytes apart.</summary>
     public ushort OwnerNativeIndex
     {
         get => _slot.VariableE;
         internal set => _slot.VariableE = value;
     }
+    /// <summary>Native <c>function</c> at <c>$0FB2 + enemy index</c>, stored in variable F: the bank-$AA segment motion callback run by Shaktool's main AI; collision-response instructions temporarily replace it with the no-op attack function.</summary>
     public ShaktoolPreInstruction PreInstruction
     {
         get => (ShaktoolPreInstruction)_slot.VariableF;
@@ -63,7 +72,6 @@ public sealed class ShaktoolSegmentState
 [Flags]
 internal enum ShaktoolMotionFlags : ushort
 {
-    None = 0,
     ReversedOnce = 0x2000,
     Straightening = 0x4000,
     Clockwise = 0x8000,
@@ -85,12 +93,6 @@ public sealed partial class RoomEnemySystem
 
     private readonly ShaktoolSegmentState?[] _shaktoolSegments =
         new ShaktoolSegmentState?[MaximumEnemyCount];
-
-    /// <summary>
-    /// Per-physical-slot Shaktool state. A live retail group occupies seven consecutive
-    /// non-null entries; every other room slot remains null.
-    /// </summary>
-    public IReadOnlyList<ShaktoolSegmentState?> ShaktoolSegments => _shaktoolSegments;
 
     private void ResetShaktoolRoomState() => Array.Clear(_shaktoolSegments);
 
@@ -565,33 +567,6 @@ public sealed partial class RoomEnemySystem
 
     private static ushort ReadShaktoolCommonSineSample(int fullTableIndex) =>
         unchecked((ushort)EnemyTrigonometryTables.SignedSine((byte)(fullTableIndex - 64)));
-
-    /// <summary>
-    /// Ports unused retail routine <c>$AA:DAE5</c>. No cartridge caller reaches it, so the
-    /// normal main AI deliberately does not invoke this helper; debugger audits can still
-    /// prove the seven authored attack lists independently.
-    /// </summary>
-    internal bool TryStartUnusedShaktoolAttack(RoomEnemySlot anySegment)
-    {
-        if ((_nextRandom!() & 0x8431) != 0)
-            return false;
-        StartUnusedShaktoolAttack(anySegment);
-        return true;
-    }
-
-    internal void StartUnusedShaktoolAttack(RoomEnemySlot anySegment)
-    {
-        RoomEnemySlot[] group = GetShaktoolGroup(anySegment);
-        for (int index = ShaktoolSegmentCount - 1; index >= 0; index--)
-        {
-            RoomEnemySlot segment = group[index];
-            RequireShaktoolState(segment).PreInstruction =
-                ShaktoolPreInstruction.IdleAfterAttack;
-            segment.CurrentInstruction =
-                ShaktoolInstructionDefinitions.AttackForSegment(index);
-            segment.InstructionTimer = 1;
-        }
-    }
 
     /// <summary>
     /// Implements Shaktool's fatal-shot tail at <c>$AA:DF34</c>, including its read

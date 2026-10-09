@@ -74,7 +74,6 @@ static void VerifySamusAerialMovement()
     AssertEqual(19, samus.Kinematics.YRadius, "next alpha publishes neutral jump radius");
     AerialMovementResult transitionFrame = SamusAerialMovement.StepNormalJump(
         bus, level, samus, (ushort)SnesButton.A, nmiFrameCounter: 0);
-    AssertTrue(transitionFrame.Vertical is null, "neutral-jump transition skips vertical movement");
     AssertEqual(77, samus.YPosition, "neutral-jump transition preserves Y");
     samus.AnimateNoFx(bus);
     AssertEqual(0xfd, samus.LastAnimationDelayCommand!.Value, "neutral-jump transition reaches FD");
@@ -84,7 +83,6 @@ static void VerifySamusAerialMovement()
     // The first real airborne frame moves by OLD 4.E000, then stores 4.C400 after gravity.
     AerialMovementResult firstRise = SamusAerialMovement.StepNormalJump(
         bus, level, samus, (ushort)SnesButton.A, nmiFrameCounter: 1);
-    AssertTrue(firstRise.Vertical is { Collided: false }, "first rise remains in air");
     AssertEqual(72, samus.YPosition, "first rise old-speed whole displacement");
     AssertEqual(0x2000, samus.Kinematics.YSubposition, "first rise old-speed fraction");
     AssertEqual(0x0004, samus.Kinematics.YSpeed, "first rise stored whole speed");
@@ -150,13 +148,16 @@ static void VerifySamusAerialMovement()
     };
     spinLeft.HorizontalSpeed.BaseSpeed = 1;
     spinLeft.ApplyOrdinaryJumpTransition(bus, SamusPoseIds.SpinJumpLeftPose);
-    AerialMovementResult spinFrame = SamusAerialMovement.StepSpinJump(
+    int spinStartX = (spinLeft.XPosition << 16) | spinLeft.Kinematics.XSubposition;
+    SamusAerialMovement.StepSpinJump(
         bus,
         level,
         spinLeft,
         (ushort)(SnesButton.Left | SnesButton.A),
         nmiFrameCounter: 0);
-    AssertEqual(-0x00016000, spinFrame.Horizontal.AcceptedDisplacement, "left spin jump reaches native cap");
+    AssertEqual(-0x00016000,
+        ((spinLeft.XPosition << 16) | spinLeft.Kinematics.XSubposition) - spinStartX,
+        "left spin jump reaches native cap");
     AssertEqual(2, spinLeft.HorizontalSpeed.AccelerationMode, "spin jump selects aerial mode two");
     AssertEqual(46, spinLeft.XPosition, "left spin jump whole X");
     AssertEqual(0xa000, spinLeft.Kinematics.XSubposition, "left spin jump fractional X");
@@ -270,7 +271,7 @@ static void VerifySamusAerialMovement()
     AssertEqual(19, fallLeft.Kinematics.YRadius, "next alpha publishes falling radius");
     AerialMovementResult firstFall = SamusAerialMovement.StepFalling(
         bus, level, fallLeft, controllerInput: 0, nmiFrameCounter: 0);
-    AssertEqual(0, firstFall.Vertical!.Value.AcceptedDisplacement, "walk-off starts with stationary fall frame");
+    AssertEqual(77, fallLeft.YPosition, "walk-off starts with stationary fall frame");
     AssertEqual(0x1c00, fallLeft.Kinematics.YSubspeed, "first fall frame primes gravity");
     AerialMovementResult fallResult = default;
     StepUntil(
@@ -575,8 +576,11 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         "spin Fire body expansion fits empty room");
     AssertEqual(SamusPoseIds.NormalJumpGunExtendedRightPose, spinFire.Pose,
         "spin Fire selects gun-extended normal jump");
+    AssertEqual(12, spinFire.Kinematics.YRadius,
+        "spin Fire retains source radius for the transition update");
+    spinFire.RefreshCollisionRadii(bus);
     AssertEqual(19, spinFire.Kinematics.YRadius,
-        "spin Fire expands to normal-jump radius");
+        "next alpha publishes normal-jump radius");
     AssertEqual(3, spinFire.Kinematics.YSpeed,
         "spin Fire preserves whole vertical speed");
     AssertEqual(0x4567, spinFire.Kinematics.YSubspeed,
@@ -653,8 +657,11 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         "spin Down body contraction fits empty room");
     AssertEqual(SamusPoseIds.NormalJumpAimDownLeftPose, spinAimDown.Pose,
         "spin Down selects compact left normal jump");
+    AssertEqual(12, spinAimDown.Kinematics.YRadius,
+        "spin Down retains source radius for the transition update");
+    spinAimDown.RefreshCollisionRadii(bus);
     AssertEqual(10, spinAimDown.Kinematics.YRadius,
-        "spin Down contracts to straight-down radius");
+        "next alpha publishes straight-down radius");
     AssertEqual(128, spinAimDown.YPosition,
         "spin Down contraction does not move the body center");
     AssertEqual(2, spinAimDown.Kinematics.YSpeed,
@@ -738,6 +745,7 @@ static void VerifySamusSpaceJumpAndScrewAttack()
     var screwBombPlms = new RoomPlmSystem();
     SamusState screwBombSamus = CreateFallingSpin(
         SamusPoseIds.ScrewAttackRightPose, 0x0008, speed: 3, subspeed: 0);
+    ushort screwBombY = screwBombSamus.YPosition;
     AerialMovementResult screwBombFrame = SamusAerialMovement.StepSpinJump(
         bus,
         screwBombLevel,
@@ -746,11 +754,10 @@ static void VerifySamusSpaceJumpAndScrewAttack()
         nmiFrameCounter: 0,
         controllerNewInput: 0,
         plms: screwBombPlms);
-    AssertTrue(screwBombFrame.Vertical is { Collided: false },
+    AssertTrue(screwBombSamus.YPosition != screwBombY,
         "Screw collision-bomb setup returns carry clear and preserves vertical travel");
-    AssertEqual(screwBombIndex,
-        screwBombFrame.Vertical!.Value.BrokenBombBlock!.Value.Index,
-        "Screw vertical collision publishes the exact BTS-4 block");
+    AssertTrue(screwBombPlms.PopulationSlots.Any(slot => slot.BlockIndex == screwBombIndex),
+        "Screw vertical collision reacts at the exact BTS-4 block");
     AssertEqual(0x0058,
         screwBombLevel.GetCollisionBlockByIndex(screwBombIndex).LevelWord,
         "Screw setup installs CE83's replacement visual before the PLM handler");
@@ -1076,6 +1083,25 @@ static void VerifySamusLiquidPhysics()
             $"grapple release medium {medium} handler survives before apex/collision");
     }
 
+    // #1269: a release that starts downward (zero angular velocity at the swing's bottom)
+    // makes $90:E61B publish "falling" (2) without any collision. $90:94BF reads that
+    // nonzero word and restores the normal handler after this single pass.
+    var fallingRelease = new SamusState
+    {
+        Pose = SamusPoseIds.NormalJumpForwardRightPose,
+        XPosition = 128,
+        YPosition = 128,
+        Kinematics = { XRadius = 5, YRadius = 12, YDirection = 2 },
+    };
+    fallingRelease.Grapple.ReleasedMovementActive = true;
+    SamusAerialMovement.ConfigureEnvironmentGravity(bus, fallingRelease);
+    var fallingResult = SamusAerialMovement.StepReleasedFromGrapple(
+        bus, CreateEmptyRoom(16, 16), fallingRelease, controllerInput: 0, nmiFrameCounter: 0);
+    AssertEqual(SamusVerticalCollisionResults.Falling, fallingRelease.SolidVerticalCollisionResult,
+        "downward release publishes the falling result");
+    AssertTrue(!fallingRelease.Grapple.ReleasedMovementActive,
+        "a falling release restores the normal handler after one pass");
+
     // Give the spin routine authentic metadata plus zero horizontal records in all three
     // tables. Water's remembered medium lowers only the inclusive minimum from $0280 to $0080.
     WritePoseDefinition(bus, SamusPoseIds.SpaceJumpRightPose,
@@ -1353,8 +1379,8 @@ static void VerifySamusAtmosphericEffects()
         "landing dust right X offset");
     AssertEqual(92, landing.LiquidPhysics.AtmosphericEffects.Slots[3].XPosition,
         "landing dust left X offset");
-    AssertEqual(112, landing.LiquidPhysics.AtmosphericEffects.Slots[2].YPosition,
-        "landing dust uses current bottom boundary");
+    AssertEqual(111, landing.LiquidPhysics.AtmosphericEffects.Slots[2].YPosition,
+        "landing dust uses pose-defined inclusive bottom pixel");
 
     // Whole speed five changes only the impact sound to hard `$04`; Screw Attack changes
     // only the preceding library-one termination to `$34`. A cinematic suppresses both
@@ -1380,11 +1406,18 @@ static void VerifySamusAtmosphericEffects()
         "Norfair cinematic still dispatches landing dust");
     landing.LiquidPhysics.CinematicFunctionActive = false;
 
+    landing.LiquidPhysics.ConfigureWater(surfaceY: 111);
+    landing.LiquidPhysics.HandleLandingSoundEffectsAndGraphics(
+        bus, landing, previousMovementType: SamusMovementType.Falling, previousPose: 0x29,
+        landing.Kinematics.YSpeed, landing.Kinematics.YSubspeed);
+    AssertEqual(6, landing.LiquidPhysics.AtmosphericEffects.Slots[2].Type,
+        "liquid exactly at the inclusive bottom does not suppress landing dust");
+
     // Active liquid returns without touching the landing slots. This is intentionally not
     // deletion: seed an unrelated type-seven record and prove its packed word survives.
     landing.LiquidPhysics.AtmosphericEffects.SetSlot(
         2, type: 7, animationFrame: 2, animationTimer: 9, worldX: 77, worldY: 88);
-    landing.LiquidPhysics.ConfigureWater(surfaceY: 111);
+    landing.LiquidPhysics.ConfigureWater(surfaceY: 110);
     landing.LiquidPhysics.BeginFrameSoundRequests();
     landing.LiquidPhysics.HandleLandingSoundEffectsAndGraphics(
         bus, landing, previousMovementType: SamusMovementType.Falling, previousPose: 0x29,
@@ -1434,16 +1467,14 @@ static void VerifySamusAtmosphericEffects()
         "landing splash right X offset");
     AssertEqual(97, landing.LiquidPhysics.AtmosphericEffects.Slots[3].XPosition,
         "landing splash left X offset");
-    AssertEqual(108, landing.LiquidPhysics.AtmosphericEffects.Slots[2].YPosition,
+    AssertEqual(107, landing.LiquidPhysics.AtmosphericEffects.Slots[2].YPosition,
         "landing splash rises four pixels above feet");
 
     Console.WriteLine(
         "  Samus atmosphere: liquid FX, footsteps, landing impact, packed timers, sound, and OAM agree.");
 }
 
-/// <summary>
-/// Verifies the cartridge's complete ten-way jump/fall turn selectors and the block-only
-/// wall-jump route. Every expectation below is a literal bank-$90/$91 table value; the test
-/// intentionally does not calculate a mirrored target from facing.
-/// </summary>
+// Verifies the cartridge's complete ten-way jump/fall turn selectors and the block-only
+// wall-jump route. Every expectation below is a literal bank-$90/$91 table value; the test
+// intentionally does not calculate a mirrored target from facing.
 }

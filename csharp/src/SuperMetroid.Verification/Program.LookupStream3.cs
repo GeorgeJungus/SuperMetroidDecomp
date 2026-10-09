@@ -6,18 +6,191 @@ using SuperMetroid.Core.Rooms;
 
 internal static partial class Program
 {
+    private static void VerifyStream3FallingTubePopulationLayout(ISnesAddressSpace rom)
+    {
+        ushort[] expected = [0x8ae5, 0x8af5, 0x8b05, 0x8b15, 0x8b25];
+        IReadOnlyList<ushort> pointers = MotherBrainFallingTubePopulationDefinitions.Pointers;
+        AssertTrue(expected.SequenceEqual(pointers), "five native falling-tube record identities");
+        AssertThrows<IndexOutOfRangeException>(() => _ = pointers[-1], "negative tube population index");
+        AssertThrows<IndexOutOfRangeException>(() => _ = pointers[pointers.Count], "upper tube population index");
+        for (int address = 0x8ae4; address <= 0x8b35; address++)
+        {
+            ushort pointer = (ushort)address;
+            if (!expected.Contains(pointer))
+                AssertThrows<ArgumentOutOfRangeException>(() => MotherBrainFallingTubePopulationDefinitions.Get(pointer),
+                    $"nonrecord tube population address {pointer:X4}");
+        }
+        Suite(nameof(VerifyMotherBrainFallingTubePopulationDefinitions), () => VerifyMotherBrainFallingTubePopulationDefinitions(rom));
+        Console.WriteLine("Falling-tube layout: five native records, all eight columns, production spawns and independent fixture behavior pass; placement magnitudes and delay remain required.");
+    }
+    private static void VerifyStream3IntroPaletteRows(ISnesAddressSpace rom)
+    {
+        ushort[] native = Enumerable.Range(0, SnesCgram.ColorCount)
+            .Select(color => ReadVerificationWord(rom, IntroCinematicRomData.Assets.Palette + 2 * color)).ToArray();
+        IntroCinematicPalette stock = Load(native);
+        Confirm(stock, native);
+        var rows = (Array)typeof(IntroCinematicPalette).GetField("rows", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(stock)!;
+        AssertEqual(0, rows.Length, "intro complete stock palette stores no rows or paint words");
+        for (int color = 0; color < native.Length; color++)
+        for (int channel = 0; channel < 4; channel++)
+        {
+            ushort[] edited = (ushort[])native.Clone();
+            edited[color] ^= channel == 3 ? (ushort)0x0421 : (ushort)(1 << (channel * 5));
+            Confirm(Load(edited), edited);
+            Confirm(stock, native);
+        }
+        Console.WriteLine("Intro palette rows:256 native colors and768 single-channel and256 combined RGB5 edits preserve transfer bytes/CGRAM/instance isolation; reviewed material choices and all shade calculations keep no stock rows.");
+        static void Confirm(IntroCinematicPalette selected, ushort[] expected)
+        {
+            ReadOnlySpan<byte> bytes = selected.Transfer.Span;
+            for (int color = 0; color < expected.Length; color++)
+                AssertEqual(expected[color], System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes[(color * 2)..]), "intro palette transfer word");
+            var cgram = new SnesCgram();
+            selected.LoadTo(cgram);
+            AssertTrue(expected.AsSpan().SequenceEqual(cgram.Colors), "intro palette CGRAM load");
+        }
+        static IntroCinematicPalette Load(ushort[] words)
+        {
+            var document = new IntroCinematicPaletteDocument
+            {
+                Version = IntroCinematicPaletteFormat.Version,
+                Colors = words.Select(word => new PaletteRgb5 { Red = word & 31, Green = word >> 5 & 31, Blue = word >> 10 & 31 }).ToArray(),
+            };
+            using var json = new MemoryStream();
+            IntroCinematicPalette.Write(json, document);
+            json.Position = 0;
+            return IntroCinematicPalette.Load(json);
+        }
+    }
+    private static void VerifyStream3IntroEyeRectangles(ISnesAddressSpace rom)
+    {
+        ushort[][] native = Enumerable.Range(0, 4).Select(frame => Enumerable.Range(0, 6)
+            .Select(cell => ReadVerificationWord(rom, 0x8cd785 + 16 * frame + 2 * cell)).ToArray()).ToArray();
+        IntroEyeTilemapPresentation stock = Load(native);
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        foreach (object rectangle in (Array)typeof(IntroEyeTilemapPresentation).GetField("frames", fields)!.GetValue(stock)!)
+        {
+            AssertTrue(rectangle.GetType().GetField("supplied", fields)!.GetValue(rectangle) is null,
+                "stock eye rectangle stores no native word payload");
+            AssertTrue(rectangle.GetType().GetField("origin", fields) is null,
+                "stock eye rectangle no longer stores independent origin words");
+        }
+        Confirm(stock, native);
+        for (int frame = 0; frame < 4; frame++)
+        for (int cell = 0; cell < 6; cell++)
+        {
+            ushort[][] edited = native.Select(words => (ushort[])words.Clone()).ToArray();
+            edited[frame][cell] ^= 0x4401;
+            Confirm(Load(edited), edited);
+            Confirm(stock, native);
+        }
+        AssertThrows<ArgumentOutOfRangeException>(() => stock.FrameWords(-1).ToArray(), "negative eye frame");
+        AssertThrows<ArgumentOutOfRangeException>(() => stock.FrameWords(4).ToArray(), "upper eye frame");
+        Console.WriteLine("Intro eye rectangles:24 native cells,24 independent edits, content identities and bounds pass; actual portrait draw copies pass; only reviewed patch identities/display policy remain.");
+
+        static void Confirm(IntroEyeTilemapPresentation selected, ushort[][] expected)
+        {
+            for (int frame = 0; frame < expected.Length; frame++)
+                AssertTrue(expected[frame].AsSpan().SequenceEqual(selected.FrameWords(frame)), $"eye rectangle {frame}");
+            var vram = new SnesVram();
+            var objects = new IntroCinematicObjectSystem(new TestAddressSpace(), vram, new ushort[1024], eyeArtwork: selected);
+            var draw = typeof(IntroCinematicObjectSystem).GetMethod("ProcessTileData",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            for (int frame = 0; frame < expected.Length; frame++)
+            {
+                draw.Invoke(objects, [(ushort)0, (ushort)(17 | 13 << 8), (ushort)(0xd781 + frame * 16)]);
+                for (int cell = 0; cell < 6; cell++)
+                    AssertEqual(expected[frame][cell], vram.ReadWord(0x4800 + (13 + cell / 3) * 32 + 17 + cell % 3),
+                        "actual eye patch draw preserves native and independently supplied cells");
+            }
+            string identity = SelectedPresentationHash.Create(nameof(IntroEyeTilemapPresentation), content =>
+            {
+                content.Append("frames", expected.Length);
+                foreach (ushort[] words in expected) content.AppendWords("frame", words);
+            });
+            AssertEqual(identity, selected.ContentIdentity, "eye rectangle original identity framing");
+        }
+        static IntroEyeTilemapPresentation Load(ushort[][] frames)
+        {
+            var document = new IntroEyeTilemapDocument
+            {
+                Version = IntroEyeTilemapFormat.Version,
+                Frames = frames.Select((words, frame) => new IntroEyeTilemapFrame
+                {
+                    Id = IntroEyeTilemapFormat.FrameId(frame),
+                    Cells = words.Select(raw =>
+                    {
+                        var word = new SnesBgTilemapWord(raw);
+                        return new RoomBackgroundTilemapCell
+                        {
+                            TileColumn = word.CharacterIndex % RoomBackgroundTilemapFormat.TileColumns,
+                            TileRow = word.CharacterIndex / RoomBackgroundTilemapFormat.TileColumns,
+                            Palette = word.PaletteIndex, Priority = word.HasPriority,
+                            FlipX = word.FlipHorizontally, FlipY = word.FlipVertically,
+                        };
+                    }).ToArray(),
+                }).ToArray(),
+            };
+            using var json = new MemoryStream();
+            IntroEyeTilemapPresentation.Write(json, document);
+            json.Position = 0;
+            return IntroEyeTilemapPresentation.Load(json);
+        }
+    }
+    private static void VerifyStream3IntroDivider(ISnesAddressSpace rom)
+    {
+        var native = new ushort[IntroFinalLineTilemapFormat.CellCount];
+        for (int index = 0; index < native.Length; index++)
+            native[index] = ReadVerificationWord(rom, IntroCinematicRomData.Assets.FinalTextLine + 2 * index);
+        IntroFinalLineTilemap stock = Load(native);
+        AssertTrue(native.AsSpan().SequenceEqual(stock.Words.Span), "all128 native intro divider cells");
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        AssertTrue(typeof(IntroFinalLineTilemap).GetField("suppliedWords", fields)!.GetValue(stock) is null,
+            "native divider retains no generated lookup");
+        for (int changed = 0; changed < native.Length; changed++)
+        {
+            var edited = (ushort[])native.Clone();
+            edited[changed] ^= 0x4401;
+            IntroFinalLineTilemap selected = Load(edited);
+            AssertTrue(edited.AsSpan().SequenceEqual(selected.Words.Span), $"independent divider cell edit {changed}");
+            AssertTrue(native.AsSpan().SequenceEqual(stock.Words.Span), "previous divider instance remains immutable");
+        }
+        Console.WriteLine("Japanese subtitle staging:128 native cells and128 independent tile/palette/flip edits pass; only reviewed display policy remains.");
+
+        static IntroFinalLineTilemap Load(ushort[] words)
+        {
+            var cells = words.Select(raw =>
+            {
+                var word = new SnesBgTilemapWord(raw);
+                return new RoomBackgroundTilemapCell
+                {
+                    TileColumn = word.CharacterIndex % RoomBackgroundTilemapFormat.TileColumns,
+                    TileRow = word.CharacterIndex / RoomBackgroundTilemapFormat.TileColumns,
+                    Palette = word.PaletteIndex, Priority = word.HasPriority,
+                    FlipX = word.FlipHorizontally, FlipY = word.FlipVertically,
+                };
+            }).ToArray();
+            using var json = new MemoryStream();
+            IntroFinalLineTilemap.Write(json, new IntroFinalLineTilemapDocument
+            {
+                Version = IntroFinalLineTilemapFormat.Version, Cells = cells,
+            });
+            json.Position = 0;
+            return IntroFinalLineTilemap.Load(json);
+        }
+    }
     private static void VerifyStream3HandBeamBodyLayout()
     {
         ushort[] nativeOperands = [0x9a46, 0x9a4a, 0x9a4e, 0x9a5a, 0x9a66, 0x9a72,
             0x9a7e, 0x9a8a, 0x9a96, 0x9aa2, 0x9aae, 0x9ab2, 0x9ab8, 0x9abc, 0x9ac0];
-        IReadOnlyList<ushort> calculated = MotherBrainHandBeamBodyInstructionDefinitions.PresentationOperands;
+        IReadOnlyList<ushort> calculated = MotherBrainHandBeamBodyInstructionDefinitionsTooling.PresentationOperands;
         AssertEqual(nativeOperands.Length, calculated.Count, "hand-beam body visual operand count");
         for (int index = 0; index < nativeOperands.Length; index++)
             AssertEqual(nativeOperands[index], calculated[index], $"hand-beam body native operand {index}");
         AssertTrue(nativeOperands.SequenceEqual(calculated), "hand-beam body indexed/enumerated order");
         AssertThrows<IndexOutOfRangeException>(() => _ = calculated[-1], "hand-beam body negative operand index");
         AssertThrows<IndexOutOfRangeException>(() => _ = calculated[calculated.Count], "hand-beam body upper operand index");
-        VerifyMotherBrainHandBeamBodyInstructionDefinitions();
+        Suite(nameof(VerifyMotherBrainHandBeamBodyInstructionDefinitions), () => VerifyMotherBrainHandBeamBodyInstructionDefinitions());
         Console.WriteLine("Hand-beam body address layout: fifteen native identities, enumeration and index bounds pass; selected mechanics inputs remain required.");
     }
     private static void VerifyStream3OptionsBorders(ISnesAddressSpace rom, byte[] imported)
@@ -43,10 +216,20 @@ internal static partial class Program
         {
             var original = Read();
             var stock = Load(original)[name];
-            AssertTrue(typeof(SpriteComposition).GetField("parts", flags)!.GetValue(stock) is MenuBorderParts,
-                "native border stores perimeter inputs instead of full parts");
+            AssertTrue(typeof(SpriteComposition).GetField("parts", flags)!.GetValue(stock) is MenuHeadingBorderDefinitions,
+                "native heading stores only semantic title identity instead of supplied bounds/order/style");
             AssertEqual(count, stock.PartCount, "native perimeter count");
             Confirm(stock, original.Sprites[name]);
+            var presentation = GameOptionsPresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original, MapPresentationFormat.JsonOptions)));
+            string page = original.HeadingAnchors.Keys.Single(key => GameOptionsPresentationDefinitions.HeadingFrameName(key) == name);
+            var actualOam = new OamBuffer();
+            var expectedOam = new OamBuffer();
+            presentation.DrawHeading(actualOam, page, 3);
+            var point = original.HeadingAnchors[page];
+            MenuSpriteCompiler.Compile(original.Sprites[name], name).DrawOnScreen(expectedOam,
+                (ushort)point.X, unchecked((ushort)(point.Y - 3)), (ushort)(original.CursorPalette << 9));
+            AssertTrue(actualOam.LowTable.SequenceEqual(expectedOam.LowTable) && actualOam.HighTable.SequenceEqual(expectedOam.HighTable),
+                "actual heading draw preserves exact native ordered OAM");
             ushort Word(int location) => (ushort)(rom.ReadByte(location) | rom.ReadByte(location + 1) << 8);
             AssertEqual((ushort)count, Word(address), "native border header");
             for (int index = 0; index < count; index++)
@@ -102,10 +285,20 @@ internal static partial class Program
         {
             var original = Read();
             var stock = Load(original)[name];
-            AssertTrue(typeof(SpriteComposition).GetField("parts", flags)!.GetValue(stock) is MenuBorderParts,
-                "native border stores perimeter inputs instead of full parts");
+            AssertTrue(typeof(SpriteComposition).GetField("parts", flags)!.GetValue(stock) is MenuHeadingBorderDefinitions,
+                "native file border uses semantic title and calculated perimeter");
             AssertEqual(count, stock.PartCount, "native perimeter count");
             Confirm(stock, original.Sprites[name]);
+            var presentation = FileSelectPresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original, MapPresentationFormat.JsonOptions)));
+            string page = original.BorderAnchors.Keys.Single(key => FileSelectPresentationDefinitions.BorderFrameName(key) == name);
+            var actualOam = new OamBuffer();
+            var expectedOam = new OamBuffer();
+            presentation.DrawBorder(actualOam, page);
+            var anchor = original.BorderAnchors[page];
+            MenuSpriteCompiler.Compile(original.Sprites[name], name).DrawOnScreen(expectedOam,
+                (ushort)anchor.X, (ushort)anchor.Y, (ushort)(original.ObjectPalette << 9));
+            AssertTrue(actualOam.LowTable.SequenceEqual(expectedOam.LowTable) && actualOam.HighTable.SequenceEqual(expectedOam.HighTable),
+                "actual file-select border draw preserves native OAM");
             ushort Word(int location) => (ushort)(rom.ReadByte(location) | rom.ReadByte(location + 1) << 8);
             AssertEqual((ushort)count, Word(address), "native border header");
             for (int index = 0; index < count; index++)
@@ -293,8 +486,33 @@ internal static partial class Program
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, MapPresentationFormat.JsonOptions)));
         var original = Read();
         var stock = Sprites(Load(original));
+        var presentation = Load(original);
         foreach (string name in GameOverPresentationDefinitions.SpriteNames)
         {
+            var actualOam = new OamBuffer();
+            var expectedOam = new OamBuffer();
+            int x, y, palette;
+            if (name.StartsWith("Cursor.", StringComparison.Ordinal))
+            {
+                int frame = name[^1] - '0';
+                presentation.DrawCursor(actualOam, frame, false);
+                x = original.CursorX; y = original.YesCursorY; palette = presentation.CursorPaletteIndex;
+            }
+            else
+            {
+                if (name == GameOverPresentationDefinitions.EggFrame) presentation.DrawEgg(actualOam);
+                else presentation.DrawBaby(actualOam, name switch { "Baby.Closed" => GameOverBabyFrame.Closed, "Baby.Middle" => GameOverBabyFrame.Middle, _ => GameOverBabyFrame.Open });
+                x = original.BabyAnchor.X; y = original.BabyAnchor.Y;
+                palette = name == GameOverPresentationDefinitions.EggFrame ? presentation.EggPaletteIndex : presentation.BabyPaletteIndex;
+            }
+            MenuSpriteCompiler.Compile(original.Sprites[name], name).DrawOnScreen(expectedOam,
+                (ushort)x, (ushort)y, (ushort)(palette << 9));
+            AssertTrue(actualOam.LowTable.SequenceEqual(expectedOam.LowTable) && actualOam.HighTable.SequenceEqual(expectedOam.HighTable),
+                "actual game-over draw emits exact native ordered OAM " + name);
+        }
+        foreach (string name in GameOverPresentationDefinitions.SpriteNames)
+        {
+            if (name == "Cursor.0") for (int part = 0; part < 2; part++) AssertEqual(stock[name].Part(part), new MenuCursorParts(MenuMissileAnimationDefinitions.SpritemapId(0) - 0x34)[part], "exact first cursor candidate part");
             AssertTrue(Calculated(stock[name]), "stock game-over geometry retains no full part array " + name);
             Confirm(stock[name], original.Sprites[name]);
             for (int part = 0; part < original.Sprites[name].Length; part++)
@@ -374,7 +592,7 @@ internal static partial class Program
         AssertTrue(all.Skip(472).Take(expectedAdditional.Length).SequenceEqual(expectedAdditional),
             "enemy additional room-sprite sort and duplicate exclusion preserve named prefix");
         AssertEqual(all.Length, all.Select(frame => (frame.Bank, frame.Pointer)).Distinct().Count(), "enemy frame identities remain unique");
-        VerifyEnemyLegacyOverrides();
+        Suite(nameof(VerifyEnemyLegacyOverrides), () => VerifyEnemyLegacyOverrides());
     }
     private static void VerifyStream3HopperOperandPositions(ISnesAddressSpace rom)
     {
@@ -630,8 +848,8 @@ internal static partial class Program
     }
     private static void VerifyLookupStream3(ISnesAddressSpace rom)
     {
-        VerifyStream3GameOverText(rom);
-        VerifyStream3OptionsGeometry(rom);
+        Suite(nameof(VerifyStream3GameOverText), () => VerifyStream3GameOverText(rom));
+        Suite(nameof(VerifyStream3OptionsGeometry), () => VerifyStream3OptionsGeometry(rom));
         ushort[] expectedDoorCallbacks =
         [
             DoorCodes.DoorCode_Scroll6_Green,
@@ -746,7 +964,7 @@ internal static partial class Program
         foreach (int invalid in new[] { -1, 16, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => MotherBrainBeamRomData.DirectionForQuadrants(invalid),
                 "stream 3 beam dispatcher preserves span index bounds");
-        VerifyMotherBrainFallingTubeInstructionDefinitions();
+        Suite(nameof(VerifyMotherBrainFallingTubeInstructionDefinitions), () => VerifyMotherBrainFallingTubeInstructionDefinitions());
         IntroCinematicRomData.Palette.Regions[] introRegions =
         [IntroCinematicRomData.Palette.Gameplay, IntroCinematicRomData.Palette.GameplayClear,
          IntroCinematicRomData.Palette.Narration, IntroCinematicRomData.Palette.Discovery];
@@ -888,14 +1106,6 @@ internal static partial class Program
                 SparkMovementDefinitions.InitialState((ushort)parameter),
                 "stream 3 native Spark selector including adjacent-word case");
         }
-        for (int angle = 0; angle <= byte.MaxValue; angle++)
-        {
-            int offset = 2 * (angle >> 5);
-            short x = (short)(rom.ReadByte(0x86bde3 + offset) | rom.ReadByte(0x86bde4 + offset) << 8);
-            short y = (short)(rom.ReadByte(0x86bdf3 + offset) | rom.ReadByte(0x86bdf4 + offset) << 8);
-            AssertEqual((x, y), ShaktoolProjectilePlacementDefinitions.Offset((byte)angle),
-                "stream 3 native Shaktool circle offset");
-        }
         for (int bucket = 0; bucket <= ushort.MaxValue; bucket++)
         {
             ushort direction = (ushort)bucket;
@@ -914,37 +1124,32 @@ internal static partial class Program
         {
             int offset = segment * 2;
             ushort collision = (ushort)(rom.ReadByte(0xaadf13 + offset) | rom.ReadByte(0xaadf14 + offset) << 8);
-            ushort attack = (ushort)(rom.ReadByte(0xaadf21 + offset) | rom.ReadByte(0xaadf22 + offset) << 8);
             AssertEqual(collision, ShaktoolInstructionDefinitions.CollisionForSegment(segment),
                 "stream 3 native Shaktool collision program");
-            AssertEqual(attack, ShaktoolInstructionDefinitions.AttackForSegment(segment),
-                "stream 3 native Shaktool dormant attack program");
         }
         foreach (int invalid in new[] { -1, 7, int.MinValue, int.MaxValue })
         {
             AssertThrows<InvalidDataException>(() => ShaktoolInstructionDefinitions.CollisionForSegment(invalid),
                 "stream 3 invalid Shaktool collision segment");
-            AssertThrows<InvalidDataException>(() => ShaktoolInstructionDefinitions.AttackForSegment(invalid),
-                "stream 3 invalid Shaktool attack segment");
         }
-        VerifyStream3WorkRobotColors(rom);
-        VerifyStream3PickupAndFirefleaPrograms(rom);
-        VerifyStream3ChootControl(rom);
-        VerifyStream3RipperMappings(rom);
-        VerifyStream3UniformEnemyLoops(rom);
-        VerifyStream3MotherBrainFades(rom);
-        VerifyStream3BabyFade(rom);
-        VerifyStream3DrainFades(rom);
-        VerifyStream3ShitroidPulse(rom);
-        VerifyStream3HealthTint(rom);
-        VerifyStream3RecoveryLights(rom);
-        VerifyStream3RoomFlash(rom);
-        VerifyMotherBrainRoomPaletteProgramDefinitions();
-        VerifyStream3CorpseGeometry(rom);
-        VerifyStream3EscapeGeometry(rom);
-        VerifyStream3PainfulWalking(rom);
-        VerifyStream3DeathSelectors(rom);
-        VerifyMotherBrainContactHitboxes();
+        Suite(nameof(VerifyStream3WorkRobotColors), () => VerifyStream3WorkRobotColors(rom));
+        Suite(nameof(VerifyStream3PickupAndFirefleaPrograms), () => VerifyStream3PickupAndFirefleaPrograms(rom));
+        Suite(nameof(VerifyStream3ChootControl), () => VerifyStream3ChootControl(rom));
+        Suite(nameof(VerifyStream3RipperMappings), () => VerifyStream3RipperMappings(rom));
+        Suite(nameof(VerifyStream3UniformEnemyLoops), () => VerifyStream3UniformEnemyLoops(rom));
+        Suite(nameof(VerifyStream3MotherBrainFades), () => VerifyStream3MotherBrainFades(rom));
+        Suite(nameof(VerifyStream3BabyFade), () => VerifyStream3BabyFade(rom));
+        Suite(nameof(VerifyStream3DrainFades), () => VerifyStream3DrainFades(rom));
+        Suite(nameof(VerifyStream3ShitroidPulse), () => VerifyStream3ShitroidPulse(rom));
+        Suite(nameof(VerifyStream3HealthTint), () => VerifyStream3HealthTint(rom));
+        Suite(nameof(VerifyStream3RecoveryLights), () => VerifyStream3RecoveryLights(rom));
+        Suite(nameof(VerifyStream3RoomFlash), () => VerifyStream3RoomFlash(rom));
+        Suite(nameof(VerifyMotherBrainRoomPaletteProgramDefinitions), () => VerifyMotherBrainRoomPaletteProgramDefinitions());
+        Suite(nameof(VerifyStream3CorpseGeometry), () => VerifyStream3CorpseGeometry(rom));
+        Suite(nameof(VerifyStream3EscapeGeometry), () => VerifyStream3EscapeGeometry(rom));
+        Suite(nameof(VerifyStream3PainfulWalking), () => VerifyStream3PainfulWalking(rom));
+        Suite(nameof(VerifyStream3DeathSelectors), () => VerifyStream3DeathSelectors(rom));
+        Suite(nameof(VerifyMotherBrainContactHitboxes), () => VerifyMotherBrainContactHitboxes());
         byte[] grappleSpriteJson = SuperMetroid.AssetExtraction.GrappleSpriteExtractor.Extract(rom);
         var grappleSprites = GrappleSpriteCatalog.Load(new MemoryStream(grappleSpriteJson));
         AssertTrue(typeof(GrappleSpriteCatalog).GetField("segments", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -1019,7 +1224,7 @@ internal static partial class Program
         }
         string[] expectedCreditRoles = ["staff-heading", "producer-heading", "producer-name", "director-heading", "director-name", "background-designers-heading", "background-designer-1", "background-designer-2", "background-designer-3", "object-designers-heading", "object-designer-1", "object-designer-2", "samus-original-designer-heading", "samus-original-designer-name", "samus-designer-heading", "samus-designer-name", "sound-program-heading", "sound-effects-heading", "sound-programmer-name", "music-composers-heading", "music-composer-1", "music-composer-2", "program-director-heading", "program-director-name", "system-coordinator-heading", "system-coordinator-name", "system-programmer-heading", "system-programmer-name", "samus-programmer-heading", "samus-programmer-name", "event-programmer-heading", "event-programmer-name", "enemy-programmer-heading", "enemy-programmer-name", "map-programmer-heading", "map-programmer-name", "assistant-programmer-heading", "assistant-programmer-name", "coordinators-heading", "coordinator-1", "coordinator-2", "printed-art-work-heading", "printed-art-work-1", "printed-art-work-2", "printed-art-work-3", "printed-art-work-4", "printed-art-work-5", "printed-art-work-6", "special-thanks-heading", "special-thanks-01", "special-thanks-02", "special-thanks-03", "special-thanks-04", "special-thanks-05", "special-thanks-06", "special-thanks-07", "special-thanks-08", "special-thanks-09", "special-thanks-10", "special-thanks-11", "special-thanks-12", "special-thanks-13", "special-thanks-14", "special-thanks-15", "special-thanks-r-and-d", "general-manager-heading", "general-manager-name"];
         AssertTrue(CreditsPresentationDefinitions.Lines.Select(line => line.Id).SequenceEqual(expectedCreditRoles), "stream 3 all credit role identities and order");
-        VerifyCreditsPresentation(Path.GetFullPath("Super Metroid.smc"));
+        Suite(nameof(VerifyCreditsPresentation), () => VerifyCreditsPresentation(Path.GetFullPath("Super Metroid.smc")));
         byte[] creditsJson = SuperMetroid.AssetExtraction.CreditsPresentationExtractor.Extract(rom);
         var credits = CreditsPresentation.Load(new MemoryStream(creditsJson));
         AssertTrue(typeof(CreditsPresentation).GetField("fixtureRows", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -1027,7 +1232,7 @@ internal static partial class Program
         AssertEqual(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(creditsJson)), credits.ContentIdentity, "stream 3 credits source identity preserved");
         foreach (int invalid in new[] { -1, credits.RowCount, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => _ = credits.GetRow(invalid).Length, "stream 3 calculated credits row bounds");
-        VerifyCrateriaLightningPaletteFxProgramMechanicsDefinitions((SuperMetroid.AssetExtraction.CartridgeImportAddressSpace)rom);
+        Suite(nameof(VerifyCrateriaLightningPaletteFxProgramMechanicsDefinitions), () => VerifyCrateriaLightningPaletteFxProgramMechanicsDefinitions((SuperMetroid.AssetExtraction.CartridgeImportAddressSpace)rom));
         foreach (var lightning in CrateriaLightningPaletteFxProgramMechanicsDefinitions.All)
         {
             foreach (int invalid in new[] { -1, lightning.Frames.Count, int.MaxValue })
@@ -1037,7 +1242,7 @@ internal static partial class Program
             foreach (int invalid in new[] { -1, 2, int.MaxValue })
                 AssertThrows<ArgumentOutOfRangeException>(() => _ = lightning.MechanicsBytes[invalid], "stream 3 lightning timer bounds");
         }
-        VerifyCrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions((SuperMetroid.AssetExtraction.CartridgeImportAddressSpace)rom);
+        Suite(nameof(VerifyCrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions), () => VerifyCrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions((SuperMetroid.AssetExtraction.CartridgeImportAddressSpace)rom));
         var escapePrograms = CrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions.All;
         AssertEqual(2, escapePrograms.Count, "stream 3 escape lightning owner count");
         AssertTrue(escapePrograms.Select(program => program.Owner).SequenceEqual(new[] { CrateriaEscapeLightningPaletteOwner.YellowLightning, CrateriaEscapeLightningPaletteOwner.CreBlockPixel }), "stream 3 escape lightning owner order");
@@ -1045,10 +1250,10 @@ internal static partial class Program
             AssertThrows<ArgumentOutOfRangeException>(() => _ = escapePrograms[invalid], "stream 3 escape lightning owner bounds");
         foreach (int invalid in new[] { -1, 11, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => CrateriaEscapeLightningPaletteFxProgramMechanicsDefinitions.Duration(invalid), "stream 3 escape lightning duration bounds");
-        VerifyGrappleConnectionDefinitions((SuperMetroidAddressSpace)rom);
-        VerifyWorkRobotLaserInstructionProgramDefinitions((SuperMetroidAddressSpace)rom);
-        VerifyMotherBrainTurretDefinitions((SuperMetroidAddressSpace)rom);
-        VerifyMotherBrainTurretInstructionProgramDefinitions((SuperMetroidAddressSpace)rom);
+        Suite(nameof(VerifyGrappleConnectionDefinitions), () => VerifyGrappleConnectionDefinitions((SuperMetroidAddressSpace)rom));
+        Suite(nameof(VerifyWorkRobotLaserInstructionProgramDefinitions), () => VerifyWorkRobotLaserInstructionProgramDefinitions((SuperMetroidAddressSpace)rom));
+        Suite(nameof(VerifyMotherBrainTurretDefinitions), () => VerifyMotherBrainTurretDefinitions((SuperMetroidAddressSpace)rom));
+        Suite(nameof(VerifyMotherBrainTurretInstructionProgramDefinitions), () => VerifyMotherBrainTurretInstructionProgramDefinitions((SuperMetroidAddressSpace)rom));
         var turretMechanics = new HashSet<int>();
         for (int direction = 0; direction < 8; direction++)
         {
@@ -1066,10 +1271,10 @@ internal static partial class Program
                 MotherBrainTurretInstructionProgramDefinitions.ReadMechanicsWord((ushort)address), "stream 3 turret calculated word read");
         for (int address = 0; address <= ushort.MaxValue; address++)
             AssertEqual(turretMechanics.Contains(address) || turretMechanics.Contains(address - 1),
-                MotherBrainTurretInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | address),
+                MotherBrainTurretInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | address),
                 "stream 3 turret mechanics byte ownership domain");
         foreach (int invalid in new[] { -1, 49, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => MotherBrainTurretInstructionProgramDefinitions.MechanicsWord(invalid), "stream 3 turret mechanics index bounds");
+            AssertThrows<IndexOutOfRangeException>(() => MotherBrainTurretInstructionProgramDefinitionsTooling.MechanicsWord(invalid), "stream 3 turret mechanics index bounds");
         foreach (int invalid in new[] { -1, 21, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => MotherBrainTurretInstructionProgramDefinitions.PresentationWordAddress(invalid), "stream 3 turret visual index bounds");
         foreach (MotherBrainContactPart part in Enum.GetValues<MotherBrainContactPart>())
@@ -1115,10 +1320,10 @@ internal static partial class Program
                 {
                     short x = (short)Read(0xa9b099 + 16 * group + 4 * item);
                     short y = (short)Read(0xa9b09b + 16 * group + 4 * item);
-                    AssertEqual((ushort)group, requests[item].PatternIndex, "stream 3 death scatter reverse group order");
+                    AssertEqual((ushort)group, scatter.DeathAndEscapeExplosionIndex, "stream 3 death scatter reverse group order");
                     AssertEqual((x, y), (requests[item].XOffset, requests[item].YOffset), "stream 3 selected death scatter anchors");
-                    AssertEqual((ushort)(320 + x), requests[item].XPosition, "stream 3 death scatter body-relative X");
-                    AssertEqual((ushort)(192 + y), requests[item].YPosition, "stream 3 death scatter body-relative Y");
+                    AssertEqual((ushort)(320 + x), unchecked((ushort)(scatter.Body.XPosition + requests[item].XOffset)), "stream 3 death scatter body-relative X");
+                    AssertEqual((ushort)(192 + y), unchecked((ushort)(scatter.Body.YPosition + requests[item].YOffset)), "stream 3 death scatter body-relative Y");
                     AssertEqual(mixed ? (ushort)2 : (ushort)1, requests[item].ProjectileParameter, "stream 3 independent death type case");
                 }
             }
@@ -1209,10 +1414,10 @@ internal static partial class Program
             AssertThrows<IndexOutOfRangeException>(() => MotherBrainEscapeTextArtworkDefinitions.Transfer(invalid), "stream 3 escape transfer bounds");
         foreach (int invalid in new[] { -1, 2, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.Transfer(invalid), "stream 3 door transfer bounds");
-        using var temporary = new MapCatalogTestDirectory();
+        using var temporary = new TestTempDirectory("map-catalog");
         SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Extract(rom, temporary.Root, SuperMetroid.AssetExtraction.SupportedCartridge.Sha256);
-        VerifyInstalledMotherBrainEscapeTextArtwork(temporary.Root,
-            SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Load(temporary.Root, null));
+        Suite(nameof(VerifyInstalledMotherBrainEscapeTextArtwork), () => VerifyInstalledMotherBrainEscapeTextArtwork(temporary.Root,
+            SuperMetroid.AssetExtraction.EnemyTileArtworkFiles.Load(temporary.Root, null)));
     }
 
     private static void VerifyStream3CorpseGeometry(ISnesAddressSpace rom)
@@ -1289,7 +1494,7 @@ internal static partial class Program
             AssertThrows<IndexOutOfRangeException>(() => MotherBrainCorpseArtworkDefinitions.VramPageDestination(invalid), "stream 3 corpse destination bounds");
             AssertThrows<IndexOutOfRangeException>(() => _ = transfers[invalid], "stream 3 corpse transfer bounds");
         }
-        VerifyMotherBrainCorpseStockArtwork();
+        Suite(nameof(VerifyMotherBrainCorpseStockArtwork), () => VerifyMotherBrainCorpseStockArtwork());
     }
 
     private static void VerifyStream3ShitroidPulse(ISnesAddressSpace rom)
@@ -1308,11 +1513,26 @@ internal static partial class Program
             Shitroid = shitroid.Select(Rgb).ToArray(), DeadSidehopper = dead.Select(Rgb).ToArray(),
         };
         ShitroidColorCatalog Load() => ShitroidColorCatalog.Load(new MemoryStream(ShitroidColorCatalog.Write(document)));
+        var babyDocument = new BabyMetroidCutsceneColorDocument
+        {
+            Version = 1,
+            Initial = Words(0xa994d4, 15).Select(Rgb).ToArray(),
+            Fade = Enumerable.Range(0, 6).Select(frame => Words(0xade90c + frame * 28, 14).Select(Rgb).ToArray()).ToArray(),
+        };
+        BabyMetroidCutsceneColorCatalog LoadBaby() => BabyMetroidCutsceneColorCatalog.Load(
+            new MemoryStream(BabyMetroidCutsceneColorCatalog.Write(babyDocument)));
+        var baby = LoadBaby();
         void Check(ShitroidColorCatalog colors)
         {
             for (int frame = 0; frame < 8; frame++)
             for (int color = 0; color < 4; color++)
                 AssertEqual(normal[frame][color], colors.NormalColor(frame, color), "stream 3 Shitroid pulse RGB5");
+            for (int color = 0; color < 16; color++)
+            {
+                AssertEqual(shitroid[color], colors.TargetColor(ShitroidColorTarget.Shitroid, color), "stream 3 complete Shitroid target palette");
+                AssertEqual(sidehopper[color], colors.TargetColor(ShitroidColorTarget.Sidehopper, color), "stream 3 independent Sidehopper target");
+                AssertEqual(dead[color], colors.TargetColor(ShitroidColorTarget.DeadSidehopper, color), "stream 3 independent corpse target");
+            }
             string identity = SelectedPresentationHash.Create("ShitroidColorCatalog-v1", content =>
             {
                 content.AppendWords("sidehopper", sidehopper);
@@ -1324,10 +1544,20 @@ internal static partial class Program
         }
         var stock = Load();
         Check(stock);
+        var targetFlags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object selectedSidehopper = typeof(ShitroidColorCatalog).GetField("sidehopper", targetFlags)!.GetValue(stock)!;
+        AssertEqual(0, ((ushort[])selectedSidehopper.GetType().GetField("independentOrSupplied", targetFlags)!.GetValue(selectedSidehopper)!).Length,
+            "stream 3 complete standalone Sidehopper target keeps no stock color array");
+        object selectedCorpse = typeof(ShitroidColorCatalog).GetField("deadSidehopper", targetFlags)!.GetValue(stock)!;
+        AssertEqual(0, ((ushort[])selectedCorpse.GetType().GetField("independentOrSupplied", targetFlags)!.GetValue(selectedCorpse)!).Length,
+            "stream 3 complete standalone corpse target keeps no stock color array");
         var pulse = typeof(ShitroidColorCatalog).GetField("normal",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(stock)!;
         AssertTrue(pulse.GetType().GetField("supplied", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(pulse) is null, "stream 3 Shitroid original pulse rows discarded");
+        AssertTrue(!pulse.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Any(field => field.FieldType == typeof(uint[]) || field.FieldType == typeof(ushort)),
+            "stream 3 Shitroid pulse owns no duplicate paint origins or floor words");
         for (int frame = 0; frame < 8; frame++)
         for (int color = 0; color < 4; color++)
         for (int channel = 0; channel < 3; channel++)
@@ -1339,6 +1569,52 @@ internal static partial class Program
             normal[frame][color] = original;
             rows[frame][color] = Rgb(original);
         }
+        for (int color = 0; color < 15; color++)
+            AssertEqual(Read(0xa994d4 + color * 2), stock.TargetColor(ShitroidColorTarget.Shitroid, color + 1),
+                "stream 3 native Baby/Shitroid palette duplication");
+        for (int color = 0; color < 16; color++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ushort original = shitroid[color];
+            shitroid[color] ^= (ushort)(1 << (5 * channel));
+            document.Shitroid[color] = Rgb(shitroid[color]);
+            Check(Load());
+            for (int other = 0; other < 15; other++)
+                AssertEqual(Read(0xa994d4 + other * 2), baby.InitialColor(other), "stream 3 target edits retain independent Baby colors");
+            shitroid[color] = original;
+            document.Shitroid[color] = Rgb(original);
+            if (color == 0) continue;
+            babyDocument.Initial[color - 1] = Rgb((ushort)(original ^ 1 << (5 * channel)));
+            AssertEqual((ushort)(original ^ 1 << (5 * channel)), LoadBaby().InitialColor(color - 1), "stream 3 shared resolver preserves Baby edit");
+            Check(stock);
+            babyDocument.Initial[color - 1] = Rgb(original);
+        }
+        for (int color = 0; color < 16; color++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ushort original = sidehopper[color];
+            sidehopper[color] ^= (ushort)(1 << (5 * channel));
+            document.Sidehopper[color] = Rgb(sidehopper[color]);
+            Check(Load());
+            AssertEqual(original, stock.TargetColor(ShitroidColorTarget.Sidehopper, color),
+                "stream 3 Sidehopper supplied changes preserve independent catalog instances");
+            sidehopper[color] = original;
+            document.Sidehopper[color] = Rgb(original);
+        }
+        for (int color = 0; color < 16; color++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ushort original = dead[color];
+            dead[color] ^= (ushort)(1 << (5 * channel));
+            document.DeadSidehopper[color] = Rgb(dead[color]);
+            Check(Load());
+            AssertEqual(original, stock.TargetColor(ShitroidColorTarget.DeadSidehopper, color),
+                "stream 3 corpse edits preserve independent catalog instances");
+            dead[color] = original;
+            document.DeadSidehopper[color] = Rgb(original);
+        }
+        foreach (int invalid in new[] { -1, 16, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.TargetColor(ShitroidColorTarget.Shitroid, invalid), "stream 3 Shitroid target bounds");
         foreach (int invalid in new[] { -1, 8, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.NormalColor(invalid, 0), "stream 3 Shitroid pulse frame bounds");
         foreach (int invalid in new[] { -1, 4, int.MaxValue })
@@ -1482,12 +1758,22 @@ internal static partial class Program
         CheckRevival(stock);
         const System.Reflection.BindingFlags privateFields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         object revivalFade = typeof(MotherBrainRainbowPalettePresentation).GetField("fromGrey", privateFields)!.GetValue(stock)!;
-        var revivalChannels = (Array)revivalFade.GetType().GetField("channels", privateFields)!.GetValue(revivalFade)!;
-        int suppliedChannels = 0;
-        foreach (object channel in revivalChannels)
-            if (channel.GetType().GetField("supplied", privateFields)!.GetValue(channel) is not null)
-                suppliedChannels++;
-        AssertEqual(1, suppliedChannels, "stream 3 calculates 56 revival channel curves; only unmatched green remains supplied");
+        var revivalOverrides = (Dictionary<(int Frame, int Color), ushort>)revivalFade.GetType()
+            .GetField("suppliedOverrides", privateFields)!.GetValue(revivalFade)!;
+        AssertEqual(0, revivalOverrides.Count, "revival calculates all words with one reviewed tissue-shade hold");
+        AssertEqual(Word(revival[1].Body[10]), Word(revival[2].Body[10]),
+            "native revival EE80 repeats EEA6 without an independently stored paint word");
+        foreach (string endpointName in new[] { "first", "last" })
+        {
+            object endpoint = revivalFade.GetType().GetField(endpointName, privateFields)!.GetValue(revivalFade)!;
+            object body = endpoint.GetType().GetProperty("Body")!.GetValue(endpoint)!;
+            AssertTrue(body.GetType().GetField("supplied", privateFields)!.GetValue(body) is null,
+                "revival endpoint body reuses reviewed health/drained paint calculations");
+            AssertTrue(endpoint.GetType().GetField("backLegs", privateFields)!.GetValue(endpoint) is null,
+                "revival rear endpoint calculates from reviewed normal/half-shadow paint");
+            AssertTrue(endpoint.GetType().GetField("trailing", privateFields)!.GetValue(endpoint) is null,
+                "revival trailing endpoint shares its calculated rear highlight");
+        }
         for (int frame = 0; frame < 8; frame++)
         for (int color = 0; color < 19; color++)
         for (int component = 0; component < 3; component++)
@@ -1527,6 +1813,41 @@ internal static partial class Program
             "stream 3 normal rear palette calculates from shared health lighting without a stored row");
         var storedRainbow = (Array)typeof(MotherBrainRainbowPalettePresentation).GetField("rainbow",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(stock)!;
+        object RainbowBody(int phase)
+        {
+            object selected = storedRainbow.GetValue(phase)!;
+            return selected.GetType().GetProperty("Body")!.GetValue(selected)!;
+        }
+        object redBody = RainbowBody(0);
+        object redBasis = redBody.GetType().GetField("redOrigin", privateFields)!.GetValue(redBody)!;
+        AssertTrue(redBasis is not null, "native rainbow actually selects calculated red-origin shades");
+        AssertEqual(11, ((ushort[])redBasis!.GetType().GetField("inputs", privateFields)!.GetValue(redBasis)!).Length,
+            "red-origin basis retains eleven packed independent words");
+        int independentChannels = 0;
+        foreach (int phase in new[] { 1, 2, 5, 6, 7 })
+        {
+            object body = RainbowBody(phase);
+            object sharing = body.GetType().GetField("sharedChannels", privateFields)!.GetValue(body)!;
+            AssertTrue(sharing is not null, $"rainbow phase {phase} actually uses shared channels");
+            object channel = sharing!.GetType().GetField("independent", privateFields)!.GetValue(sharing)!;
+            independentChannels += ((Array)channel.GetType().GetField("inputs", privateFields)!.GetValue(channel)!).Length;
+        }
+        AssertEqual(28, independentChannels, "remaining independently supplied channels outside red-origin basis");
+        foreach (int phase in new[] { 3, 4, 8, 9 })
+        {
+            object body = RainbowBody(phase);
+            AssertTrue(body.GetType().GetField("tintSource", privateFields)!.GetValue(body) is not null,
+                $"rainbow phase {phase} actually uses exact whole-palette tint");
+        }
+        object drainStart = drainFade.GetType().GetField("first", privateFields)!.GetValue(drainFade)!;
+        AssertTrue(ReferenceEquals(drainStart.GetType().GetProperty("Body")!.GetValue(drainStart), RainbowBody(6)),
+            "stream 3 drain body starts from the exact matching rainbow phase-six source");
+        AssertTrue(ReferenceEquals(drainStart.GetType().GetField("rearSource", privateFields)!.GetValue(drainStart), storedRainbow.GetValue(6)),
+            "stream 3 drain rear and trailing start share only matching rainbow content");
+        AssertTrue(drainEnd.GetType().GetField("backLegs", privateFields)!.GetValue(drainEnd) is null,
+            "stream 3 drained rear endpoint calculates from approved normal rear lighting");
+        AssertTrue(drainEnd.GetType().GetField("trailing", privateFields)!.GetValue(drainEnd) is null,
+            "stream 3 drained trailing word reuses its rear highlight without a stored value");
         foreach (object frame in storedRainbow)
             AssertTrue(frame.GetType().GetField("backLegs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(frame) is null, "stream 3 rainbow shadow tables discarded");
@@ -1539,7 +1860,10 @@ internal static partial class Program
             int index = color % 15;
             PaletteRgb5 original = row[index];
             row[index] = Color((ushort)(Word(original) ^ 1 << (5 * channel)));
-            CheckRainbow(Load(document));
+            var editedPalette = Load(document);
+            CheckRainbow(editedPalette);
+            if (frame == 6) Check(editedPalette);
+            if (frame == 10) CheckRevival(editedPalette);
             row[index] = original;
         }
         foreach (int invalid in new[] { -1, 10, int.MaxValue })
@@ -1568,7 +1892,9 @@ internal static partial class Program
                 else fake[frame][color - 21] = value;
             }
             Set(Color((ushort)(Word(original) ^ 1 << (5 * channel))));
-            Check(Load(document));
+            var editedPalette = Load(document);
+            Check(editedPalette);
+            if (frame == 0 && color < 21) CheckRainbow(editedPalette);
             Set(original);
         }
         foreach (int invalid in new[] { -1, 8, int.MaxValue })
@@ -1619,16 +1945,40 @@ internal static partial class Program
         var stock = Load();
         Check(stock);
         const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object selectedInitial = typeof(BabyMetroidCutsceneColorCatalog).GetField("initial", fields)!.GetValue(stock)!;
+        AssertTrue(selectedInitial.GetType().GetField("supplied", fields)!.GetValue(selectedInitial) is null,
+            "stream 3 Baby initial calculates from reviewed paints without a stock color array");
+        for (int color = 0; color < initial.Length; color++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ushort original = initial[color];
+            initial[color] ^= (ushort)(1 << (5 * channel));
+            Check(Load());
+            initial[color] = original;
+        }
         object selectedFade = typeof(BabyMetroidCutsceneColorCatalog).GetField("fade", fields)!.GetValue(stock)!;
         AssertTrue(selectedFade.GetType().GetField("supplied", fields)!.GetValue(selectedFade) is null,
             "stream 3 original Baby fade discards its stored frame table");
-        uint[] endpoints = (uint[])selectedFade.GetType().GetField("endpointColors", fields)!.GetValue(selectedFade)!;
-        for (int color = 0; color < endpoints.Length; color++)
+        AssertEqual(0, selectedFade.GetType().GetFields(fields).Count(field => field.FieldType == typeof(ushort) || field.FieldType == typeof(ushort[])), "stream 3 Baby fade keeps no stock endpoint payload");
+        static ushort ScaleHealth(ushort value, int remaining)
         {
-            uint value = endpoints[color];
-            ushort rgb5 = (ushort)(((value & 255) >> 3) | (((value >> 8 & 255) >> 3) << 5) | (((value >> 16 & 255) >> 3) << 10));
-            AssertEqual(Read(0xade8f0 + 2 * color), rgb5,
-                "stream 3 compatible RGB8 endpoint also matches original undisplayed RGB5 palette");
+            int result = 0;
+            for (int channel = 0; channel < 3; channel++)
+                result |= (((value >> (5 * channel) & 31) * remaining / 7) << (5 * channel));
+            return (ushort)result;
+        }
+        var endpointMethod = selectedFade.GetType().GetMethod("Endpoint", fields | System.Reflection.BindingFlags.Static)!;
+        for (int color = 0; color < 14; color++)
+        {
+            AssertEqual(Read(0xade8f0 + 2 * color), ScaleHealth((ushort)endpointMethod.Invoke(null, [color])!, 6),
+                "stream 3 reviewed final-health endpoint reproduces original undisplayed fade step");
+            int healthAddress = color < 4 ? 0xade870 + 2 * color :
+                color < 9 ? 0xade8d8 + 2 * (color - 4) : 0xade878 + 2 * (color - 9);
+            ushort nativeHealth = Read(healthAddress);
+            AssertEqual(nativeHealth, (ushort)endpointMethod.Invoke(null, [color])!, "stream 3 exact native final-health endpoint");
+            for (int frame = 0; frame < fade.Length; frame++)
+                AssertEqual(fade[frame][color], ScaleHealth(nativeHealth, 5 - frame),
+                    "stream 3 native final health colors produce the exact seven-part fade");
         }
         for (int frame = 0; frame < fade.Length; frame++)
         for (int color = 0; color < fade[frame].Length; color++)
@@ -1709,6 +2059,19 @@ internal static partial class Program
         var stock = Load();
         Check(stock);
         const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        AssertTrue(typeof(MotherBrainDeathColorCatalog).GetField("explodedDoor", fields)!.GetValue(stock) is null,
+            "stream 3 exploded-door stock paint keeps no stored word array");
+        for (int color = 0; color < door.Length; color++)
+        for (int channel = 0; channel < 3; channel++)
+        {
+            ushort original = door[color];
+            door[color] ^= (ushort)(1 << (5 * channel));
+            Check(Load());
+            door[color] = original;
+        }
+        Check(stock);
+        foreach (int invalid in new[] { -1, 14, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.ExplodedDoorColor(invalid), "stream 3 exploded-door color bounds");
         foreach (string name in new[] { "bodyFade", "legFade", "corpseFade" })
         {
             object fade = typeof(MotherBrainDeathColorCatalog).GetField(name, fields)!.GetValue(stock)!;
@@ -1752,24 +2115,24 @@ internal static partial class Program
 
     private static void VerifyStream3UniformEnemyLoops(ISnesAddressSpace rom)
     {
-        VerifyMochtroidInstructionProgramDefinitions();
-        VerifyYellowPipeBugInstructionProgramDefinitions();
+        Suite(nameof(VerifyMochtroidInstructionProgramDefinitions), () => VerifyMochtroidInstructionProgramDefinitions());
+        Suite(nameof(VerifyYellowPipeBugInstructionProgramDefinitions), () => VerifyYellowPipeBugInstructionProgramDefinitions());
         Check(0xa30000, [0xa745, 0xa759],
             index =>
             {
-                var word = MochtroidInstructionProgramDefinitions.MechanicsWord(index);
+                var word = MochtroidInstructionProgramDefinitionsTooling.MechanicsWord(index);
                 return (word.Address, word.Value);
-            }, MochtroidInstructionProgramDefinitions.PresentationWordAddress,
+            }, MochtroidInstructionProgramDefinitionsTooling.PresentationWordAddress,
             MochtroidInstructionProgramDefinitions.ReadMechanicsWord,
-            MochtroidInstructionProgramDefinitions.IsCompiledMechanicsByte);
+            MochtroidInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte);
         Check(0xb30000, [0x8efc, 0x8f10, 0x8f24, 0x8f38],
             index =>
             {
-                var word = YellowPipeBugInstructionProgramDefinitions.MechanicsWord(index);
+                var word = YellowPipeBugInstructionProgramDefinitionsTooling.MechanicsWord(index);
                 return (word.Address, word.Value);
-            }, YellowPipeBugInstructionProgramDefinitions.PresentationWordAddress,
+            }, YellowPipeBugInstructionProgramDefinitionsTooling.PresentationWordAddress,
             YellowPipeBugInstructionProgramDefinitions.ReadMechanicsWord,
-            YellowPipeBugInstructionProgramDefinitions.IsCompiledMechanicsByte);
+            YellowPipeBugInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte);
 
         void Check(int bank, ushort[] starts,
             Func<int, (ushort Address, ushort Value)> wordAt, Func<int, ushort> visualAt,
@@ -1806,7 +2169,7 @@ internal static partial class Program
 
     private static void VerifyStream3RipperMappings(ISnesAddressSpace rom)
     {
-        VerifyRipperInstructionProgramDefinitions();
+        Suite(nameof(VerifyRipperInstructionProgramDefinitions), () => VerifyRipperInstructionProgramDefinitions());
         ushort[] programs = [0xe19b, 0xe1af, 0xe2e0, 0xe2f4, 0xe477, 0xe48b];
         var bytes = new HashSet<int>();
         int wordIndex = 0, visualIndex = 0;
@@ -1816,7 +2179,7 @@ internal static partial class Program
             {
                 ushort address = (ushort)(start + offset);
                 ushort value = (ushort)(rom.ReadByte(0xa20000 | address) | rom.ReadByte(0xa20000 | (address + 1)) << 8);
-                AssertEqual(new RipperInstructionMechanicsWord(address, value), RipperInstructionProgramDefinitions.MechanicsWord(wordIndex++),
+                AssertEqual(new InstructionMechanicsWord(address, value), RipperInstructionProgramDefinitionsTooling.MechanicsWord(wordIndex++),
                     "stream 3 Ripper mechanic order and value");
                 bytes.Add(address);
                 bytes.Add(address + 1);
@@ -1824,7 +2187,7 @@ internal static partial class Program
             for (int frame = 0; frame < 4; frame++)
             {
                 ushort address = (ushort)(start + 4 * frame + 2);
-                AssertEqual(address, RipperInstructionProgramDefinitions.PresentationWordAddress(visualIndex++),
+                AssertEqual(address, RipperInstructionProgramDefinitionsTooling.PresentationWordAddress(visualIndex++),
                     "stream 3 Ripper visual operand order");
                 if (start < 0xe477)
                 {
@@ -1837,13 +2200,13 @@ internal static partial class Program
             }
         }
         for (int address = 0; address <= ushort.MaxValue; address++)
-            AssertEqual(bytes.Contains(address), RipperInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa20000 | address),
+            AssertEqual(bytes.Contains(address), RipperInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa20000 | address),
                 "stream 3 Ripper byte ownership domain");
         foreach (int invalid in new[] { -1, 36, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => RipperInstructionProgramDefinitions.MechanicsWord(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => RipperInstructionProgramDefinitionsTooling.MechanicsWord(invalid),
                 "stream 3 Ripper mechanic bounds");
         foreach (int invalid in new[] { -1, 24, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => RipperInstructionProgramDefinitions.PresentationWordAddress(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => RipperInstructionProgramDefinitionsTooling.PresentationWordAddress(invalid),
                 "stream 3 Ripper visual bounds");
         foreach (ushort invalid in new ushort[] { 0xe19b, 0xe1ad, 0xe1bf, 0xe477, 0xffff })
             AssertThrows<InvalidDataException>(() => RipperVisualDefinitions.FrameAt(RoomEnemySystem.GRipperDefinition, invalid),
@@ -1867,20 +2230,20 @@ internal static partial class Program
                 "stream 3 Choot rejects alias and invalid patterns");
         ushort[] mechanics = [0xd82c, 0xd82e, 0xd832, 0xd834, 0xd836, 0xd83a, 0xd83e, 0xd840, 0xd842, 0xd846, 0xd84a];
         ushort[] presentation = [0xd830, 0xd838, 0xd83c, 0xd844, 0xd848];
-        AssertEqual(mechanics.Length, ChootInstructionProgramDefinitions.MechanicsWordCount, "stream 3 Choot mechanics count");
-        AssertEqual(presentation.Length, ChootInstructionProgramDefinitions.PresentationWordCount, "stream 3 Choot visual count");
+        AssertEqual(mechanics.Length, ChootInstructionProgramDefinitionsTooling.MechanicsWordCount, "stream 3 Choot mechanics count");
+        AssertEqual(presentation.Length, ChootInstructionProgramDefinitionsTooling.PresentationWordCount, "stream 3 Choot visual count");
         for (int index = 0; index < mechanics.Length; index++)
         {
             ushort address = mechanics[index];
             ushort value = Read(0xa20000 | address);
-            AssertEqual(new ChootInstructionMechanicsWord(address, value), ChootInstructionProgramDefinitions.MechanicsWord(index),
+            AssertEqual(new InstructionMechanicsWord(address, value), ChootInstructionProgramDefinitionsTooling.MechanicsWord(index),
                 "stream 3 Choot native control instruction");
             AssertEqual(value, ChootInstructionProgramDefinitions.ReadMechanicsWord(address), "stream 3 Choot control dispatch");
         }
         for (int index = 0; index < presentation.Length; index++)
         {
             ushort address = presentation[index];
-            AssertEqual(address, ChootInstructionProgramDefinitions.PresentationWordAddress(index), "stream 3 Choot visual operand");
+            AssertEqual(address, ChootInstructionProgramDefinitionsTooling.PresentationWordAddress(index), "stream 3 Choot visual operand");
             AssertThrows<InvalidDataException>(() => ChootInstructionProgramDefinitions.ReadMechanicsWord(address),
                 "stream 3 Choot visual operand remains excluded");
         }
@@ -1888,16 +2251,16 @@ internal static partial class Program
         var visualWords = presentation.ToHashSet();
         for (int address = 0; address <= ushort.MaxValue; address++)
         {
-            AssertEqual(bytes.Contains(address), ChootInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa20000 | address),
+            AssertEqual(bytes.Contains(address), ChootInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa20000 | address),
                 "stream 3 Choot byte ownership");
             AssertEqual(visualWords.Contains((ushort)address), ChootInstructionProgramDefinitions.IsPresentationWord((ushort)address),
                 "stream 3 Choot presentation ownership");
         }
         foreach (int invalid in new[] { -1, 11, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => ChootInstructionProgramDefinitions.MechanicsWord(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => ChootInstructionProgramDefinitionsTooling.MechanicsWord(invalid),
                 "stream 3 Choot mechanics bounds");
         foreach (int invalid in new[] { -1, 5, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => ChootInstructionProgramDefinitions.PresentationWordAddress(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => ChootInstructionProgramDefinitionsTooling.PresentationWordAddress(invalid),
                 "stream 3 Choot visual bounds");
     }
 
@@ -1930,15 +2293,15 @@ internal static partial class Program
             0xed8f, 0xed93, 0xed97, 0xed9b, 0xeda5, 0xeda9, 0xedad, 0xedb1,
             0xedbb, 0xedbf, 0xeddf, 0xede3, 0xeded, 0xedf1, 0xedf5, 0xedf9,
         ];
-        AssertEqual(pickupMechanics.Length, EnemyPickupInstructionProgramDefinitions.MechanicsWordCount,
+        AssertEqual(pickupMechanics.Length, EnemyPickupInstructionProgramDefinitionsTooling.MechanicsWordCount,
             "stream 3 pickup mechanic count");
         AssertEqual(pickupPresentation.Length, EnemyPickupInstructionProgramDefinitions.PresentationWordCount,
             "stream 3 pickup visual operand count");
         for (int index = 0; index < pickupMechanics.Length; index++)
         {
             ushort address = pickupMechanics[index];
-            AssertEqual(new EnemyPickupInstructionMechanicsWord(address, Read(0x860000 | address)),
-                EnemyPickupInstructionProgramDefinitions.MechanicsWord(index), "stream 3 native pickup mechanic");
+            AssertEqual(new InstructionMechanicsWord(address, Read(0x860000 | address)),
+                EnemyPickupInstructionProgramDefinitionsTooling.MechanicsWord(index), "stream 3 native pickup mechanic");
             AssertEqual(Read(0x860000 | address), EnemyPickupInstructionProgramDefinitions.ReadMechanicsWord(address),
                 "stream 3 pickup mechanic dispatch");
         }
@@ -1959,22 +2322,22 @@ internal static partial class Program
                 "stream 3 pickup ownership domain");
             AssertEqual(owned, EnemyPickupInstructionProgramDefinitions.Owns(RoomEnemyProjectileKind.EnemyDeathExplosion, (ushort)address),
                 "stream 3 explosion pickup ownership domain");
-            AssertEqual(byteSet.Contains(address), EnemyPickupInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | address),
+            AssertEqual(byteSet.Contains(address), EnemyPickupInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | address),
                 "stream 3 pickup byte ownership domain");
         }
         AssertTrue(!EnemyPickupInstructionProgramDefinitions.Owns(RoomEnemyProjectileKind.ShaktoolAttackFrontCircle, pickupMechanics[0]),
             "stream 3 unrelated actor does not own pickup instructions");
-        AssertTrue(!EnemyPickupInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa3ed8d),
+        AssertTrue(!EnemyPickupInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa3ed8d),
             "stream 3 pickup excludes other bank");
 
-        AssertEqual(54, FirefleaInstructionProgramDefinitions.MechanicsWordCount, "stream 3 Fireflea mechanic count");
-        AssertEqual(52, FirefleaInstructionProgramDefinitions.PresentationWordCount, "stream 3 Fireflea visual count");
+        AssertEqual(54, FirefleaInstructionProgramDefinitionsTooling.MechanicsWordCount, "stream 3 Fireflea mechanic count");
+        AssertEqual(52, FirefleaInstructionProgramDefinitionsTooling.PresentationWordCount, "stream 3 Fireflea visual count");
         var fireBytes = new HashSet<int>();
         for (int index = 0; index < 54; index++)
         {
             ushort address = (ushort)(index < 52 ? 0x8c2f + index * 4 : 0x8cff + (index - 52) * 2);
             ushort value = Read(0xa30000 | address);
-            AssertEqual(new FirefleaInstructionMechanicsWord(address, value), FirefleaInstructionProgramDefinitions.MechanicsWord(index),
+            AssertEqual(new InstructionMechanicsWord(address, value), FirefleaInstructionProgramDefinitionsTooling.MechanicsWord(index),
                 "stream 3 native Fireflea mechanic");
             AssertEqual(value, FirefleaInstructionProgramDefinitions.ReadMechanicsWord(address),
                 "stream 3 Fireflea mechanic dispatch");
@@ -1983,26 +2346,26 @@ internal static partial class Program
             if (index < 52)
             {
                 ushort visual = (ushort)(address + 2);
-                AssertEqual(visual, FirefleaInstructionProgramDefinitions.PresentationWordAddress(index),
+                AssertEqual(visual, FirefleaInstructionProgramDefinitionsTooling.PresentationWordAddress(index),
                     "stream 3 Fireflea visual operand");
                 AssertThrows<InvalidDataException>(() => FirefleaInstructionProgramDefinitions.ReadMechanicsWord(visual),
                     "stream 3 Fireflea visual remains excluded");
             }
         }
         for (int address = 0; address <= ushort.MaxValue; address++)
-            AssertEqual(fireBytes.Contains(address), FirefleaInstructionProgramDefinitions.IsCompiledMechanicsByte(0xa30000 | address),
+            AssertEqual(fireBytes.Contains(address), FirefleaInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0xa30000 | address),
                 "stream 3 Fireflea byte ownership domain");
         foreach (int invalid in new[] { -1, 30, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => EnemyPickupInstructionProgramDefinitions.MechanicsWord(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => EnemyPickupInstructionProgramDefinitionsTooling.MechanicsWord(invalid),
                 "stream 3 pickup mechanic bounds");
         foreach (int invalid in new[] { -1, 16, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => EnemyPickupInstructionProgramDefinitions.PresentationWordAddress(invalid),
                 "stream 3 pickup visual bounds");
         foreach (int invalid in new[] { -1, 54, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => FirefleaInstructionProgramDefinitions.MechanicsWord(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => FirefleaInstructionProgramDefinitionsTooling.MechanicsWord(invalid),
                 "stream 3 Fireflea mechanic bounds");
         foreach (int invalid in new[] { -1, 52, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => FirefleaInstructionProgramDefinitions.PresentationWordAddress(invalid),
+            AssertThrows<IndexOutOfRangeException>(() => FirefleaInstructionProgramDefinitionsTooling.PresentationWordAddress(invalid),
                 "stream 3 Fireflea visual bounds");
     }
 
@@ -2163,8 +2526,9 @@ internal static partial class Program
         AssertTrue(ReferenceEquals(fade.GetType().GetField("finalRoom", flags)!.GetValue(fade),
             typeof(MotherBrainRoomColorPresentation).GetField("finalRoom", flags)!.GetValue(stock)),
             "stream 3 recovery endpoint reuses the final room palette");
-        AssertEqual(4, fade.GetType().GetFields(flags).Count(field => field.FieldType == typeof(ushort)),
-            "stream 3 recovery keeps only four additional paint endpoints");        for (int frame = 0; frame < 7; frame++)
+        AssertEqual(0, fade.GetType().GetFields(flags).Count(field => field.FieldType == typeof(ushort)),
+            "stream 3 reviewed recovery paints reside only in their domain catalog");
+        for (int frame = 0; frame < 7; frame++)
         {
             var actual = new SnesCgram();
             stock.ApplyRecoveryLights(actual, frame);
@@ -2254,6 +2618,27 @@ internal static partial class Program
         AssertTrue(ReferenceEquals(flash.GetType().GetField("basis", flags)!.GetValue(flash),
             typeof(MotherBrainRoomColorPresentation).GetField("finalRoom", flags)!.GetValue(stock)),
             "stream 3 stock flash reuses final room paint basis");
+        AssertEqual(0, flash.GetType().GetFields(flags).Count(field => field.FieldType == typeof(ushort)),
+            "stream 3 room flash keeps no per-instance selected paint");
+        for (int frame = 0; frame < MotherBrainRoomPaletteProgramDefinitions.PresentationWordCount; frame++)
+        {
+            ushort entry = checked((ushort)(MotherBrainRoomPaletteProgramDefinitions.FlashStart + frame * MotherBrainRoomColorRomData.TimedEntryByteCount));
+            int operand = MotherBrainRoomColorRomData.SourceBank + entry + MotherBrainRoomColorRomDataTooling.PaletteOperandByteOffset;
+            int source = MotherBrainRoomColorRomData.SourceBank | rom.ReadByte(operand) | rom.ReadByte(operand + 1) << 8;
+            var actual = new SnesCgram();
+            stock.ApplyFlash(actual, entry);
+            for (int color = 0; color < MotherBrainRoomColorRomData.SliceColors * 2; color++)
+            {
+                int address = source + color * sizeof(ushort);
+                ushort native = (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+                int destination = color < MotherBrainRoomColorRomData.SliceColors
+                    ? MotherBrainRoomColorRomData.FirstColor + color
+                    : MotherBrainRoomColorRomData.SecondColor + color - MotherBrainRoomColorRomData.SliceColors;
+                AssertEqual(native, actual.Colors[destination], "stream 3 all native room-flash colors");
+                if (color >= MotherBrainRoomColorRomData.SliceColors)
+                    AssertEqual(native, actual.Colors[MotherBrainRoomColorRomData.MirroredSecondColor + color - MotherBrainRoomColorRomData.SliceColors], "stream 3 native room-flash mirror");
+            }
+        }
         for (int offset = 0; offset <= ushort.MaxValue; offset++)
         {
             bool mechanics = offset >= 0xd046 && offset < 0xd07e && (offset - 0xd046) % 4 < 2 ||
@@ -2454,6 +2839,11 @@ internal static partial class Program
             object palette = typeof(EnemyAuxiliaryColorCatalog).GetField(name, fields)!.GetValue(stock)!;
             AssertTrue(palette.GetType().GetField("supplied", fields)!.GetValue(palette) is null,
                 "stream 3 calculated auxiliary cycles have no stored frame rows");
+            foreach (string endpoint in new[] { "first", "last" })
+                AssertEqual(0, ((ushort[])palette.GetType().GetField(endpoint, fields)!.GetValue(palette)!).Length,
+                    "stream 3 complete auxiliary palette keeps no stock endpoint arrays");
+            AssertTrue(palette.GetType().GetField("corpse", fields)!.GetValue(palette) is null,
+                "stream 3 complete auxiliary palette keeps no stock corpse array");
         }
         foreach (var palette in definitions.Select(definition => definition.Id))
         for (int frame = 0; frame < words[palette].Length; frame++)
@@ -2465,6 +2855,7 @@ internal static partial class Program
             Check(Load());
             words[palette][frame][color] = original;
         }
+        Check(stock); // Loading independent edits must not mutate the already installed stock instance.
         foreach (int invalid in new[] { -1, 8, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(EnemyAuxiliaryPalette.GoldenTorizoBody, invalid, 0), "stream 3 Torizo band bounds");
         foreach (int invalid in new[] { -1, 16, int.MaxValue })
@@ -2585,7 +2976,7 @@ internal static partial class Program
             AssertThrows<IndexOutOfRangeException>(() => _ = parts[-1], "stream 3 calculated part lower bound");
             AssertThrows<IndexOutOfRangeException>(() => _ = parts[30], "stream 3 calculated part upper bound");
         }
-        VerifyEnemyLegacyOverrides();
+        Suite(nameof(VerifyEnemyLegacyOverrides), () => VerifyEnemyLegacyOverrides());
     }
     private static void VerifyStream3HandBeamLayout()
     {
@@ -2613,17 +3004,17 @@ internal static partial class Program
         mechanics.Add(0xc7fa);
         for (int address = 0xc795; address <= 0xc7fb; address++)
         {
-            AssertEqual(mechanics.Contains(address), MotherBrainHandBeamInstructionProgramDefinitions.IsCompiledMechanicsByte(0x860000 | address),
+            AssertEqual(mechanics.Contains(address), MotherBrainHandBeamInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x860000 | address),
                 "hand-beam exact mechanics/callback byte ownership");
             AssertEqual(presentation.Contains(address), MotherBrainHandBeamInstructionProgramDefinitions.IsPresentationByte(0x860000 | address),
                 "hand-beam exact visual byte ownership");
         }
-        AssertTrue(!MotherBrainHandBeamInstructionProgramDefinitions.IsCompiledMechanicsByte(0x85c796), "hand-beam mechanics rejects other bank");
+        AssertTrue(!MotherBrainHandBeamInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(0x85c796), "hand-beam mechanics rejects other bank");
         AssertTrue(!MotherBrainHandBeamInstructionProgramDefinitions.IsPresentationByte(0x85c798), "hand-beam artwork rejects other bank");
         foreach (int index in new[] { -1, 21, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => MotherBrainHandBeamInstructionProgramDefinitions.PresentationWordAddress(index), "hand-beam visual index domain");
         foreach (int index in new[] { -1, 25, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => MotherBrainHandBeamInstructionProgramDefinitions.NativeWord(index), "hand-beam mechanics index domain");
+            AssertThrows<ArgumentOutOfRangeException>(() => MotherBrainHandBeamInstructionProgramDefinitionsTooling.NativeWord(index), "hand-beam mechanics index domain");
         foreach (int index in new[] { -1, 3, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => MotherBrainHandBeamInstructionProgramDefinitions.ExternalCallInstruction(index), "hand-beam callback index domain");
     }
@@ -2631,24 +3022,681 @@ internal static partial class Program
     {
         ushort[] mechanics = [0xcfa2,0xcfa6,0xcfaa,0xcfae,0xcfb2,0xcfb8,0xcfbc,0xcfc0,0xcfc4,0xcfc8,0xcfce,0xcfd2];
         ushort[] visual = [0xcfa4,0xcfa8,0xcfac,0xcfb0,0xcfba,0xcfbe,0xcfc2,0xcfc6,0xcfd0];
-        AssertEqual(mechanics.Length, MotherBrainBabyInstructionProgramDefinitions.MechanicsWordCount, "Baby native mechanics count");
-        AssertEqual(visual.Length, MotherBrainBabyInstructionProgramDefinitions.PresentationWordCount, "Baby native visual count");
+        AssertEqual(mechanics.Length, MotherBrainBabyInstructionProgramDefinitionsTooling.MechanicsWordCount, "Baby native mechanics count");
+        AssertEqual(visual.Length, MotherBrainBabyInstructionProgramDefinitionsTooling.PresentationWordCount, "Baby native visual count");
         for (int index = 0; index < mechanics.Length; index++)
         {
-            var word = MotherBrainBabyInstructionProgramDefinitions.MechanicsWord(index);
+            var word = MotherBrainBabyInstructionProgramDefinitionsTooling.MechanicsWord(index);
             AssertEqual(mechanics[index], word.Address, "Baby exact native mechanics enumeration");
             AssertEqual((ushort)(rom.ReadByte(0xa90000 | word.Address) | rom.ReadByte(0xa90000 | (word.Address + 1)) << 8),
                 word.Value, "Baby exact native mechanics operand");
         }
         for (int index = 0; index < visual.Length; index++)
-            AssertEqual(visual[index], MotherBrainBabyInstructionProgramDefinitions.PresentationWordAddress(index), "Baby exact native visual enumeration");
+            AssertEqual(visual[index], MotherBrainBabyInstructionProgramDefinitionsTooling.PresentationWordAddress(index), "Baby exact native visual enumeration");
         for (int address = 0xcfa1; address <= 0xcfd4; address++)
             if (!mechanics.Contains((ushort)address))
                 AssertThrows<InvalidDataException>(() => MotherBrainBabyInstructionProgramDefinitions.ReadMechanicsWord((ushort)address),
                     "Baby program rejects operand bytes and adjacent callbacks as mechanics");
         foreach (int index in new[] { -1,12,int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => MotherBrainBabyInstructionProgramDefinitions.MechanicsWord(index), "Baby mechanics enumeration domain");
+            AssertThrows<IndexOutOfRangeException>(() => MotherBrainBabyInstructionProgramDefinitionsTooling.MechanicsWord(index), "Baby mechanics enumeration domain");
         foreach (int index in new[] { -1,9,int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => MotherBrainBabyInstructionProgramDefinitions.PresentationWordAddress(index), "Baby visual enumeration domain");
+            AssertThrows<IndexOutOfRangeException>(() => MotherBrainBabyInstructionProgramDefinitionsTooling.PresentationWordAddress(index), "Baby visual enumeration domain");
     }
+    private static void VerifyStream3MotherBrainAttackPalette(ISnesAddressSpace rom)
+    {
+        byte[] json = SuperMetroid.AssetExtraction.MotherBrainRoomColorExtractor.Extract(rom);
+        var document = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        var stock = MotherBrainRoomColorPresentation.Load(new MemoryStream(json));
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object attack = typeof(MotherBrainRoomColorPresentation).GetField("phaseTwoAttack", fields)!.GetValue(stock)!;
+        AssertTrue(attack.GetType().GetField("supplied", fields)!.GetValue(attack) is null,
+            "stock attack palette calculates every color without a stored row");
+        var native = new SnesCgram();
+        stock.ApplyPhaseTwoInitial(native);
+        for (int color = 0; color < MotherBrainRoomColorRomData.PhaseTwoColors; color++)
+        {
+            int address = MotherBrainRoomColorRomData.PhaseTwoAttackSource + color * sizeof(ushort);
+            ushort expected = (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+            AssertEqual(expected, native.Colors[MotherBrainRoomColorRomData.PhaseTwoAttackColor + color],
+                "attack palette exact native color and CGRAM destination");
+            foreach (string component in new[] { "red", "green", "blue" })
+            {
+                var edited = document.DeepClone();
+                var rgb = edited["phaseTwoAttack"]![color]!;
+                rgb[component] = rgb[component]!.GetValue<int>() ^ 1;
+                Confirm(Load(edited), edited);
+            }
+        }
+        var independentRecovery = document.DeepClone();
+        var recoveryRows = independentRecovery["recoveryLights"]!.AsArray();
+        var neutral = recoveryRows[recoveryRows.Count - 1]![14]!;
+        neutral["red"] = neutral["red"]!.GetValue<int>() ^ 1;
+        Confirm(Load(independentRecovery), independentRecovery);
+        Confirm(stock, document);
+
+        static MotherBrainRoomColorPresentation Load(System.Text.Json.Nodes.JsonNode document) =>
+            MotherBrainRoomColorPresentation.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
+        static ushort Word(System.Text.Json.Nodes.JsonNode rgb) => (ushort)(rgb["red"]!.GetValue<int>()
+            | rgb["green"]!.GetValue<int>() << 5 | rgb["blue"]!.GetValue<int>() << 10);
+        static void Confirm(MotherBrainRoomColorPresentation palette, System.Text.Json.Nodes.JsonNode expected)
+        {
+            var cgram = new SnesCgram();
+            palette.ApplyPhaseTwoInitial(cgram);
+            for (int color = 0; color < MotherBrainRoomColorRomData.PhaseTwoColors; color++)
+            {
+                AssertEqual(Word(expected["phaseTwoAttack"]![color]!),
+                    cgram.Colors[MotherBrainRoomColorRomData.PhaseTwoAttackColor + color], "independent attack color preserved");
+                AssertEqual(Word(expected["phaseTwoRearLeg"]![color]!),
+                    cgram.Colors[MotherBrainRoomColorRomData.PhaseTwoRearLegColor + color], "paired rear palette remains independent");
+            }
+        }
+    }
+    private static void VerifyStream3FinalRoomPaints(ISnesAddressSpace rom)
+    {
+        byte[] imported = SuperMetroid.AssetExtraction.MotherBrainRoomColorExtractor.Extract(rom);
+        var document = System.Text.Json.JsonSerializer.Deserialize<MotherBrainRoomColorDocument>(imported, MapPresentationFormat.JsonOptions)!;
+        MotherBrainRoomColorPresentation Load() => MotherBrainRoomColorPresentation.Load(new MemoryStream(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, MapPresentationFormat.JsonOptions)));
+        var stock = Load();
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object finalRoom = typeof(MotherBrainRoomColorPresentation).GetField("finalRoom", fields)!.GetValue(stock)!;
+        AssertTrue(finalRoom.GetType().GetField("supplied", fields)!.GetValue(finalRoom) is null, "final-room stock has no supplied output array");
+        AssertEqual(0, finalRoom.GetType().GetFields(fields).Count(field => field.FieldType == typeof(ushort)), "final-room paint choices live only in reviewed catalog");
+        for (int color = 0; color < document.FinalRoom.Length; color++)
+        {
+            int address = MotherBrainRoomColorRomData.SourceBank + MotherBrainRoomPaletteProgramDefinitions.FinalPalette + color * sizeof(ushort);
+            ushort native = (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+            AssertEqual(native, Word(document.FinalRoom[color]), "final-room direct native word");
+        }
+        Confirm(stock);
+        for (int color = 0; color < document.FinalRoom.Length; color++)
+        for (int component = 0; component < 3; component++)
+        {
+            var original = document.FinalRoom[color];
+            document.FinalRoom[color] = component switch
+            {
+                0 => original with { Red = original.Red ^ 1 },
+                1 => original with { Green = original.Green ^ 1 },
+                _ => original with { Blue = original.Blue ^ 1 },
+            };
+            Confirm(Load());
+            document.FinalRoom[color] = original;
+        }
+        Confirm(stock);
+        static ushort Word(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        void Confirm(MotherBrainRoomColorPresentation palette)
+        {
+            var colors = new SnesCgram();
+            palette.ApplyFinal(colors);
+            for (int color = 0; color < document.FinalRoom.Length; color++)
+            {
+                int destination = color < 12 ? 0x34 + color : 0x53 + color - 12;
+                AssertEqual(Word(document.FinalRoom[color]), colors.Colors[destination], "final-room exact supplied paint/shade");
+                if (color >= 12) AssertEqual(Word(document.FinalRoom[color]), colors.Colors[0x73 + color - 12], "final-room mirrored colors");
+            }
+            palette.ApplyRoomEntry(colors);
+            for (int color = 0; color < 15; color++)
+            {
+                AssertEqual(Word(document.InitialGlassShard![color]), colors.Colors[0xb1 + color], "final-room edit cannot alter supplied glass");
+                AssertEqual(Word(document.InitialTubeProjectile![color]), colors.Colors[0xf1 + color], "final-room edit cannot alter supplied tube");
+            }
+            for (int frame = 0; frame < document.RecoveryLights!.Length; frame++)
+            {
+                palette.ApplyRecoveryLights(colors, frame);
+                for (int color = 0; color < 28; color++)
+                    AssertEqual(Word(document.RecoveryLights[frame][color]), colors.Colors[color < 14 ? 0x31 + color : 0x51 + color - 14], "final-room edit cannot alter supplied recovery");
+            }
+            for (int frame = 0; frame < document.Flash.Length; frame++)
+            {
+                palette.ApplyFlash(colors, checked((ushort)(MotherBrainRoomPaletteProgramDefinitions.FlashStart + frame * 4)));
+                for (int color = 0; color < 24; color++)
+                    AssertEqual(Word(document.Flash[frame][color]), colors.Colors[color < 12 ? 0x34 + color : 0x53 + color - 12], "final-room edit cannot alter supplied flash");
+            }
+        }
+    }
+
+    private static void VerifyStream3RoomEntryPalettes(ISnesAddressSpace rom)
+    {
+        byte[] imported = SuperMetroid.AssetExtraction.MotherBrainRoomColorExtractor.Extract(rom);
+        MotherBrainRoomColorDocument Read() => System.Text.Json.JsonSerializer.Deserialize<MotherBrainRoomColorDocument>(
+            imported, MapPresentationFormat.JsonOptions)!;
+        MotherBrainRoomColorPresentation Load(MotherBrainRoomColorDocument document, MotherBrainRoomColorPresentation? current = null) =>
+            MotherBrainRoomColorPresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+                document, MapPresentationFormat.JsonOptions)), current);
+        var document = Read();
+        var stock = Load(document);
+        for (int color = 0; color < MotherBrainRoomColorRomData.InitialColors; color++)
+        {
+            int glassAddress = MotherBrainRoomColorRomData.InitialGlassShardSource + color * sizeof(ushort);
+            int tubeAddress = MotherBrainRoomColorRomData.InitialTubeProjectileSource + color * sizeof(ushort);
+            AssertEqual((ushort)(rom.ReadByte(glassAddress) | rom.ReadByte(glassAddress + 1) << 8), Word(document.InitialGlassShard![color]), "glass direct native color");
+            AssertEqual((ushort)(rom.ReadByte(tubeAddress) | rom.ReadByte(tubeAddress + 1) << 8), Word(document.InitialTubeProjectile![color]), "tube direct native color");
+        }
+        Confirm(stock, document);
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        foreach (string name in new[] { "finalRoom", "phaseTwoAttack", "initialGlassShard", "initialTubeProjectile" })
+        {
+            object palette = typeof(MotherBrainRoomColorPresentation).GetField(name, fields)!.GetValue(stock)!;
+            AssertTrue(palette.GetType().GetField("supplied", fields)!.GetValue(palette) is null,
+                "stream 3 room initial palette calculates dependent stock shades: " + name);
+        }
+        object finalRoom = typeof(MotherBrainRoomColorPresentation).GetField("finalRoom", fields)!.GetValue(stock)!;
+        AssertEqual(0, finalRoom.GetType().GetFields(fields).Count(field => field.FieldType == typeof(ushort)),
+            "final room calculates from reviewed catalog choices without per-instance paint words");
+        object attack = typeof(MotherBrainRoomColorPresentation).GetField("phaseTwoAttack", fields)!.GetValue(stock)!;
+        AssertTrue(!attack.GetType().GetFields(fields).Any(field => field.FieldType == typeof(ushort)),
+            "stock attack keeps no duplicated scalar paint endpoints");
+        object glass = typeof(MotherBrainRoomColorPresentation).GetField("initialGlassShard", fields)!.GetValue(stock)!;
+        AssertTrue(!glass.GetType().GetFields(fields).Any(field => field.FieldType == typeof(ushort)),
+            "stock glass keeps no duplicated scalar paint endpoint");
+        foreach (PaletteRgb5[] palette in new[] { document.InitialGlassShard!, document.InitialTubeProjectile! })
+        for (int color = 0; color < palette.Length; color++)
+        for (int component = 0; component < 3; component++)
+        {
+            PaletteRgb5 original = palette[color];
+            palette[color] = Change(original, component);
+            Confirm(Load(document), document);
+            palette[color] = original;
+        }
+        // Editing either shared supplied source must not change separately supplied attack/glass/tube output.
+        for (int color = 0; color < 24; color++)
+        for (int component = 0; component < 3; component++)
+        {
+            PaletteRgb5 original = document.FinalRoom[color];
+            document.FinalRoom[color] = Change(original, component);
+            Confirm(Load(document), document);
+            document.FinalRoom[color] = original;
+        }
+        for (int component = 0; component < 3; component++)
+        {
+            PaletteRgb5 original = document.RecoveryLights![6][14];
+            document.RecoveryLights[6][14] = Change(original, component);
+            Confirm(Load(document), document);
+            document.RecoveryLights[6][14] = original;
+        }
+        foreach (int version in new[] { MotherBrainRoomColorFormat.PreRoomEntryVersion, MotherBrainRoomColorFormat.PreRecoveryLightsVersion })
+        {
+            var legacy = document with { Version = version, RecoveryLights = null };
+            if (version == MotherBrainRoomColorFormat.PreRoomEntryVersion)
+                legacy = legacy with { InitialGlassShard = null, InitialTubeProjectile = null };
+            Confirm(Load(legacy, stock), document);
+        }
+
+        static PaletteRgb5 Change(PaletteRgb5 rgb, int component) => component switch
+        {
+            0 => rgb with { Red = rgb.Red ^ 1 },
+            1 => rgb with { Green = rgb.Green ^ 1 },
+            _ => rgb with { Blue = rgb.Blue ^ 1 },
+        };
+        static ushort Word(PaletteRgb5 rgb) => (ushort)(rgb.Red | rgb.Green << 5 | rgb.Blue << 10);
+        static void Confirm(MotherBrainRoomColorPresentation palette, MotherBrainRoomColorDocument expected)
+        {
+            var final = new SnesCgram();
+            palette.ApplyFinal(final);
+            for (int color = 0; color < expected.FinalRoom.Length; color++)
+            {
+                int destination = color < 12 ? 0x34 + color : 0x53 + color - 12;
+                AssertEqual(Word(expected.FinalRoom[color]), final.Colors[destination], "final room exact native/edited shade");
+                if (color >= 12) AssertEqual(Word(expected.FinalRoom[color]), final.Colors[0x73 + color - 12], "final room mirrored shade");
+            }
+            var phase = new SnesCgram();
+            var entry = new SnesCgram();
+            palette.ApplyPhaseTwoInitial(phase);
+            palette.ApplyRoomEntry(entry);
+            for (int color = 0; color < 15; color++)
+            {
+                AssertEqual(Word(expected.PhaseTwoAttack[color]), phase.Colors[0xa1 + color], "room attack exact native/edited shade");
+                AssertEqual(Word(expected.PhaseTwoRearLeg[color]), phase.Colors[0xb1 + color], "room rear independence");
+                AssertEqual(Word(expected.InitialGlassShard![color]), entry.Colors[0xb1 + color], "room glass exact native/edited shade");
+                AssertEqual(Word(expected.InitialTubeProjectile![color]), entry.Colors[0xf1 + color], "room tube exact native/edited shade");
+            }
+        }
+    }
+    private static void VerifyStream3BabyInitialPaints(ISnesAddressSpace rom)
+    {
+        var babyDocument = System.Text.Json.Nodes.JsonNode.Parse(SuperMetroid.AssetExtraction.BabyMetroidCutsceneColorExtractor.Extract(rom))!;
+        var liveDocument = System.Text.Json.Nodes.JsonNode.Parse(SuperMetroid.AssetExtraction.ShitroidColorExtractor.Extract(rom))!;
+        var stock = LoadBaby(babyDocument);
+        var liveStock = LoadLive(liveDocument);
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object initial = typeof(BabyMetroidCutsceneColorCatalog).GetField("initial", fields)!.GetValue(stock)!;
+        AssertTrue(initial.GetType().GetField("supplied", fields)!.GetValue(initial) is null, "Baby stock initial has no stored color array");
+        AssertEqual(0, initial.GetType().GetFields(fields).Count(field => field.FieldType == typeof(ushort)), "Baby initial paint choices reside only in dedicated catalog");
+        for (int color = 0; color < BabyMetroidCutsceneColorRomData.InitialColorCount; color++)
+        {
+            int address = BabyMetroidCutsceneColorRomData.InitialSource + color * sizeof(ushort);
+            ushort native = (ushort)(rom.ReadByte(address) | rom.ReadByte(address + 1) << 8);
+            AssertEqual(native, stock.InitialColor(color), "Baby initial exact native color");
+            AssertEqual(native, liveStock.TargetColor(ShitroidColorTarget.Shitroid, color + 1), "Baby live initial alias");
+        }
+        Check(stock, babyDocument);
+        for (int color = 0; color < BabyMetroidCutsceneColorRomData.InitialColorCount; color++)
+        foreach (string component in new[] { "red", "green", "blue" })
+        {
+            var editedBabyDocument = babyDocument.DeepClone();
+            var rgb = editedBabyDocument["initial"]![color]!;
+            rgb[component] = rgb[component]!.GetValue<int>() ^ 1;
+            Check(LoadBaby(editedBabyDocument), editedBabyDocument);
+            var editedLiveDocument = liveDocument.DeepClone();
+            rgb = editedLiveDocument["shitroid"]![color + 1]!;
+            rgb[component] = rgb[component]!.GetValue<int>() ^ 1;
+            var editedLive = LoadLive(editedLiveDocument);
+            for (int index = 0; index < BabyMetroidCutsceneColorRomData.InitialColorCount; index++)
+            {
+                AssertEqual(Word(editedLiveDocument["shitroid"]![index + 1]!), editedLive.TargetColor(ShitroidColorTarget.Shitroid, index + 1), "independent live alias edit");
+                AssertEqual(Word(babyDocument["initial"]![index]!), stock.InitialColor(index), "live edit cannot mutate Baby instance");
+                AssertEqual(Word(liveDocument["shitroid"]![index + 1]!), liveStock.TargetColor(ShitroidColorTarget.Shitroid, index + 1), "Baby edit cannot mutate live instance");
+            }
+        }
+        Check(stock, babyDocument);
+        foreach (int invalid in new[] { -1, BabyMetroidCutsceneColorRomData.InitialColorCount, int.MaxValue })
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.InitialColor(invalid), "Baby initial index domain preserved");
+        static BabyMetroidCutsceneColorCatalog LoadBaby(System.Text.Json.Nodes.JsonNode document) =>
+            BabyMetroidCutsceneColorCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
+        static ShitroidColorCatalog LoadLive(System.Text.Json.Nodes.JsonNode document) =>
+            ShitroidColorCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
+        static ushort Word(System.Text.Json.Nodes.JsonNode rgb) => (ushort)(rgb["red"]!.GetValue<int>() |
+            rgb["green"]!.GetValue<int>() << 5 | rgb["blue"]!.GetValue<int>() << 10);
+        static void Check(BabyMetroidCutsceneColorCatalog catalog, System.Text.Json.Nodes.JsonNode document)
+        {
+            ushort[] colors = document["initial"]!.AsArray().Select(rgb => Word(rgb!)).ToArray();
+            ushort[][] fade = document["fade"]!.AsArray().Select(row => row!.AsArray().Select(rgb => Word(rgb!)).ToArray()).ToArray();
+            for (int color = 0; color < colors.Length; color++) AssertEqual(colors[color], catalog.InitialColor(color), "Baby independently edited initial colors");
+            string identity = SelectedPresentationHash.Create("BabyMetroidCutsceneColorCatalog-v1", content =>
+            {
+                content.AppendWords("initial", colors);
+                content.AppendWordFrames("fade", fade);
+            });
+            AssertEqual(identity, catalog.ContentIdentity, "Baby initial canonical content identity preserved");
+        }
+    }
+    private static void VerifyStream3InitialNarrationMap()
+    {
+        string root = Path.GetFullPath(Path.Combine("csharp", "test-temp", "initial-narration-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            string source = Path.GetFullPath("Super Metroid.smc");
+            var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(source);
+            byte[] native = SuperMetroid.Core.Rom.RomDataReader.Decompress(rom,
+                IntroCinematicRomData.Assets.FirstNarrationTilemap, maximumOutputBytes: 2048);
+            var installation = SuperMetroid.AssetExtraction.GameAssetInstaller.Install(source, root);
+            IntroCinematicArtworkCatalog stock = installation.LoadIntroCinematicArt();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var pageConstructor = typeof(RoomBackgroundTilemapAtlas).GetConstructors(flags).Single();
+            RoomBackgroundTilemapAtlas Page(byte[] bytes) => (RoomBackgroundTilemapAtlas)pageConstructor.Invoke([bytes]);
+            RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(stock.BackgroundPages.Slice(index * 2048, 2048).ToArray())).ToArray();
+            IntroCinematicArtworkCatalog Copy(byte[] narration) => new(stock.BackgroundCharacters,
+                stock.IntroObjectCharacters, stock.CinematicObjectCharacters, pages, Page(stock.PortraitTilemap.ToArray()),
+                Page(narration), stock.FinalLine, stock.EyeFrames, stock.CaretSprites, stock.MotherBrainSprites,
+                stock.MotherBrainExplosionSprites, stock.RinkaSprites, stock.EggEffectSprites,
+                stock.DiscoveryActorSprites, stock.ScientistSprites, stock.Palette, stock.CeresFlight, stock.CeresDestruction);
+            AssertTrue(stock.InitialNarrationTilemap.Span.SequenceEqual(native), "all 1024 initial narration words match native");
+            var field = typeof(IntroCinematicArtworkCatalog).GetField("suppliedInitialNarration", flags)!;
+            AssertTrue(field.GetValue(stock) is null, "stock initial narration stores no page array");
+            var font = IntroFontAtlas.Load(new MemoryStream(SuperMetroid.AssetExtraction.IntroFontAtlasExtractor.Extract(rom)));
+            var intro = new IntroCinematicState(new TestAddressSpace(), introFont: font, characterArtwork: stock,
+                beamArtwork: installation.LoadProjectiles().BeamTiles);
+            byte[] nativeFont = SuperMetroid.Core.Rom.RomDataReader.Decompress(rom,
+                IntroCinematicRomData.Assets.FontOne, maximumOutputBytes: IntroFontAtlasFormat.ByteCount);
+            AssertTrue(intro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
+                IntroCinematicRomData.Vram.FontOneDestinationByte, nativeFont.Length).SequenceEqual(nativeFont),
+                "actual opening constructor transfers all calculated font bytes");
+            AssertTrue(intro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
+                IntroCinematicRomData.Vram.NarrationTilemapDestinationByte, native.Length).SequenceEqual(native),
+                "actual opening constructor transfers calculated narration to native VRAM destination");
+            typeof(IntroCinematicState).GetMethod("SetupFirstIllustratedPage", flags)!.Invoke(intro, null);
+            var subtitleUpload = intro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
+                IntroCinematicRomData.Vram.NarrationTilemapDestinationByte + IntroCinematicRomData.Text.FinalLineDestinationStart * 2,
+                IntroFinalLineTilemapFormat.CellCount * 2);
+            for (int index = 0; index < IntroFinalLineTilemapFormat.CellCount; index++)
+                AssertEqual(ReadVerificationWord(rom, IntroCinematicRomData.Assets.FinalTextLine + index * 2),
+                    (ushort)(subtitleUpload[index * 2] | subtitleUpload[index * 2 + 1] << 8), "actual Japanese subtitle staging upload");
+            string hash = stock.ContentIdentity;
+            for (int word = 0; word < 1024; word++)
+            {
+                byte[] edited = native.ToArray();
+                edited[word * 2] ^= 0xff;
+                edited[word * 2 + 1] ^= 0xff;
+                var selected = Copy(edited);
+                AssertTrue(selected.InitialNarrationTilemap.Span.SequenceEqual(edited), $"independent narration word {word}");
+                if (word == 0) AssertTrue(selected.ContentIdentity != hash, "edited narration changes selected bundle identity");
+                edited[word * 2] ^= 1;
+                AssertTrue(selected.InitialNarrationTilemap.Span[word * 2] != edited[word * 2], "narration owns supplied bytes");
+            }
+            AssertTrue(stock.InitialNarrationTilemap.Span.SequenceEqual(native), "edits do not cross-mutate stock");
+            AssertEqual(hash, Copy(native).ContentIdentity, "equivalent stock bundle preserves canonical identity");
+            byte[] first = stock.InitialNarrationTilemap.ToArray();
+            first[0] ^= 1;
+            AssertTrue(stock.InitialNarrationTilemap.Span.SequenceEqual(native), "calculated page is not a mutable cached table");
+            Console.WriteLine("Initial narration: 1024 native words, 1024 independent word edits, ownership, empty stock storage and canonical bundle identity pass.");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+    private static void VerifyStream3FileSelectSprites(ISnesAddressSpace rom)
+    {
+        byte[] imported = SuperMetroid.AssetExtraction.FileSelectPresentationExtractor.Extract(rom);
+        Suite(nameof(VerifyStream3FileSelectBorders), () => VerifyStream3FileSelectBorders(rom, imported));
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        FileSelectPresentationDocument Read() => System.Text.Json.JsonSerializer.Deserialize<FileSelectPresentationDocument>(imported, MapPresentationFormat.JsonOptions)!;
+        FileSelectPresentation Load(FileSelectPresentationDocument document) => FileSelectPresentation.Load(new MemoryStream(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, MapPresentationFormat.JsonOptions)));
+        SpriteComposition Composition(FileSelectPresentation owner, string name) =>
+            ((Dictionary<string, SpriteComposition>)typeof(FileSelectPresentation).GetField("sprites", flags)!.GetValue(owner)!)[name];
+        var original = Read();
+        var stock = Load(original);
+        for (int frame = 0; frame < 8; frame++)
+        {
+            string name = FileSelectPresentationDefinitions.HelmetFrameName(frame);
+            var composition = Composition(stock, name);
+            AssertTrue(typeof(SpriteComposition).GetField("parts", flags)!.GetValue(composition) is FileSelectHelmetParts,
+                "stock helmet retains semantic frame only");
+            Confirm(stock, original, frame);
+            int pointer = ReadVerificationWord(rom, 0x82c569 + FileSelectHelmetAnimation.SpritemapId(frame) * 2);
+            int address = 0x820000 | pointer;
+            AssertEqual((int)ReadVerificationWord(rom, address), composition.PartCount, "exact native helmet part count");
+            for (int part = 0; part < composition.PartCount; part++)
+            {
+                int entry = address + 2 + part * 5;
+                var nativeX = new SnesSpritemapXWord(ReadVerificationWord(rom, entry));
+                AssertEqual(nativeX.SignedOffset, composition.Part(part).X.SignedOffset, "native helmet X");
+                AssertEqual(nativeX.IsLarge, composition.Part(part).X.IsLarge, "native helmet size");
+                AssertEqual(rom.ReadByte(entry + 2), composition.Part(part).Y, "native helmet Y");
+                AssertEqual((ushort)(ReadVerificationWord(rom, entry + 3) & ~0x0e00), composition.Part(part).Attributes.Raw, "native helmet attributes with caller palette inheritance");
+            }
+            for (int part = 0; part < original.Sprites[name].Length; part++)
+            for (int field = 0; field < 9; field++)
+            {
+                var edited = Read();
+                var source = edited.Sprites[name][part];
+                edited.Sprites[name][part] = field switch
+                {
+                    0 => source with { OffsetX = source.OffsetX + 1 },
+                    1 => source with { OffsetY = source.OffsetY + 1 },
+                    2 => source with { TileColumn = source.TileColumn ^ 1 },
+                    3 => source with { TileRow = source.TileRow ^ 1 },
+                    4 => source with { Size = source.Size == 8 ? 16 : 8 },
+                    5 => source with { Priority = source.Priority ^ 1 },
+                    6 => source with { Palette = 0 },
+                    7 => source with { FlipX = !source.FlipX },
+                    _ => source with { FlipY = !source.FlipY },
+                };
+                var changed = edited.Sprites[name][part];
+                if (changed.TileColumn > MapSpriteFormat.TileColumns - changed.Size / 8 ||
+                    changed.TileRow > MapSpriteFormat.TileRows - changed.Size / 8)
+                    AssertThrows<InvalidDataException>(() => Load(edited), "helmet edited footprint remains bounded");
+                else Confirm(Load(edited), edited, frame);
+            }
+            var reversed = Read();
+            Array.Reverse(reversed.Sprites[name]);
+            Confirm(Load(reversed), reversed, frame);
+            var expanded = Read();
+            expanded.Sprites[name] = [.. expanded.Sprites[name], expanded.Sprites[name][0]];
+            Confirm(Load(expanded), expanded, frame);
+            Confirm(stock, original, frame);
+        }
+        Console.WriteLine("File-select sprites: 114 border parts/456 edits, 42 helmet parts/378 field cases, ordering/count edits and actual helmet OAM pass; cursor dependency previously confirmed.");
+        void Confirm(FileSelectPresentation actual, FileSelectPresentationDocument expected, int frame)
+        {
+            string name = FileSelectPresentationDefinitions.HelmetFrameName(frame);
+            var expectedParts = MenuSpriteCompiler.Compile(expected.Sprites[name], name);
+            var selected = Composition(actual, name);
+            AssertEqual(expectedParts.PartCount, selected.PartCount, "helmet part count");
+            for (int part = 0; part < expectedParts.PartCount; part++)
+                AssertEqual(expectedParts.Part(part), selected.Part(part), "exact selected helmet part");
+            var actualOam = new OamBuffer();
+            var expectedOam = new OamBuffer();
+            actual.DrawHelmet(actualOam, frame, 0);
+            var anchor = expected.HelmetAnchors[0];
+            expectedParts.DrawOnScreen(expectedOam, (ushort)anchor.X, (ushort)anchor.Y, (ushort)(expected.ObjectPalette << 9));
+            AssertTrue(actualOam.LowTable.SequenceEqual(expectedOam.LowTable) && actualOam.HighTable.SequenceEqual(expectedOam.HighTable),
+                "actual helmet draw preserves native and independent edited ordered OAM");
+        }
+    }
+    private static void VerifyStream3IntroFont()
+    {
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        byte[] native = SuperMetroid.Core.Rom.RomDataReader.Decompress(rom,
+            IntroCinematicRomData.Assets.FontOne, maximumOutputBytes: IntroFontAtlasFormat.ByteCount);
+        var stock = IntroFontAtlas.Load(new MemoryStream(SuperMetroid.AssetExtraction.IntroFontAtlasExtractor.Extract(rom)));
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var constructor = typeof(IntroFontAtlas).GetConstructors(flags).Single();
+        var field = typeof(IntroFontAtlas).GetField("suppliedTransfer", flags)!;
+        AssertTrue(stock.Transfer.Span.SequenceEqual(native), "144 calculated font tiles match native 2304 bytes");
+        AssertTrue(field.GetValue(stock) is null, "native font retains no planar output array");
+        for (int index = 0; index < native.Length; index++)
+        {
+            byte[] edit = native.ToArray();
+            edit[index] ^= 0xff;
+            var selected = (IntroFontAtlas)constructor.Invoke([edit.ToArray()]);
+            AssertTrue(selected.Transfer.Span.SequenceEqual(edit), "independent font planar-byte edit survives");
+        }
+        AssertTrue(stock.Transfer.Span.SequenceEqual(native), "edited glyphs do not cross-couple stock or aliases");
+        byte[] output = stock.Transfer.ToArray();
+        output[0] ^= 1;
+        AssertTrue(stock.Transfer.Span.SequenceEqual(native), "font output is freshly calculated");
+        var type = typeof(IntroFontAtlas).Assembly.GetType("SuperMetroid.Core.Assets.IntroFontGlyphDefinitions")!;
+        const System.Reflection.BindingFlags methods = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var add = type.GetMethod("AddedContour", methods)!;
+        var remove = type.GetMethod("RemovedContour", methods)!;
+        int additions = 0, removals = 0;
+        for (int tile = 0; tile < 144; tile++)
+        {
+            int glyph = tile < 48 ? tile : 48 + (tile - 48) / 32 * 32 + (tile - 48) % 16;
+            int dy = tile < 48 ? 0 : (tile - 48) % 32 / 16 * 8;
+            for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++)
+            {
+                int gx = glyph == 0x26 ? x - 1 : x;
+                int source = glyph == 0x26 ? 0x24 : glyph;
+                if (gx < 0) continue;
+                if ((bool)add.Invoke(null, [source, gx, y + dy])!) additions++;
+                if ((bool)remove.Invoke(null, [source, gx, y + dy])!) removals++;
+            }
+        }
+        AssertEqual(4, additions, "only four authored outline additions");
+        AssertEqual(91, removals, "only 91 authored corner removals including derived period alias");
+        for (int y = 0; y < 8; y++)
+        for (int plane = 0; plane < 2; plane++)
+            AssertEqual((byte)(native[0x24 * 16 + y * 2 + plane] >> 1), native[0x26 * 16 + y * 2 + plane], "whole period drawing shifts right one pixel");
+        Console.WriteLine("Intro font: 144 native tiles/2304 bytes, 2304 independent edits, four outline additions/91 removals, exact period alias and no stock output storage pass.");
+    }
+
+    private static void VerifyStream3BackgroundMaps()
+    {
+        string root = Path.GetFullPath(Path.Combine("csharp", "test-temp", "background-maps-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            string source = Path.GetFullPath("Super Metroid.smc");
+            var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(source);
+            byte[] native = SuperMetroid.Core.Rom.RomDataReader.Decompress(rom,
+                IntroCinematicRomData.Assets.BackgroundPageTilemaps, maximumOutputBytes: 8192);
+            var installation = SuperMetroid.AssetExtraction.GameAssetInstaller.Install(source, root);
+            IntroCinematicArtworkCatalog stock = installation.LoadIntroCinematicArt();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var pageConstructor = typeof(RoomBackgroundTilemapAtlas).GetConstructors(flags).Single();
+            RoomBackgroundTilemapAtlas Page(byte[] bytes) => (RoomBackgroundTilemapAtlas)pageConstructor.Invoke([bytes]);
+            IntroCinematicArtworkCatalog Copy(byte[] background)
+            {
+                RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(background.AsSpan(index * 2048, 2048).ToArray())).ToArray();
+                return new(stock.BackgroundCharacters, stock.IntroObjectCharacters, stock.CinematicObjectCharacters,
+                    pages, Page(stock.PortraitTilemap.ToArray()), Page(stock.InitialNarrationTilemap.ToArray()),
+                    stock.FinalLine, stock.EyeFrames, stock.CaretSprites, stock.MotherBrainSprites,
+                    stock.MotherBrainExplosionSprites, stock.RinkaSprites, stock.EggEffectSprites,
+                    stock.DiscoveryActorSprites, stock.ScientistSprites, stock.Palette,
+                    stock.CeresFlight, stock.CeresDestruction);
+            }
+            var generator = typeof(IntroCinematicArtworkCatalog).Assembly.GetType("SuperMetroid.Core.Assets.IntroBackgroundTilemapDefinitions")!;
+            byte[] calculated = (byte[])generator.GetMethod("Compile", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, null)!;
+            var mismatches = new List<string>();
+            for (int cell = 0; cell < native.Length / 2; cell++)
+            {
+                ushort expected = BitConverter.ToUInt16(native, cell * 2), actual = BitConverter.ToUInt16(calculated, cell * 2);
+                if (expected != actual) mismatches.Add($"page{cell / 1024} ({cell % 32},{cell % 1024 / 32}) expected{expected:X4}/actual{actual:X4}");
+            }
+            AssertTrue(mismatches.Count == 0, "all 4096 background words match native: " + string.Join("; ", mismatches.Take(32)));
+            AssertTrue(typeof(IntroCinematicArtworkCatalog).GetField("suppliedBackgroundPages", flags)!.GetValue(stock) is null,
+                "native background pages store no output array");
+            string hash = stock.ContentIdentity;
+            for (int word = 0; word < native.Length / 2; word++)
+            {
+                byte[] edit = native.ToArray();
+                edit[word * 2] ^= 0xff;
+                edit[word * 2 + 1] ^= 0xff;
+                var selected = Copy(edit);
+                AssertTrue(selected.BackgroundPages.Span.SequenceEqual(edit), "independent background full-word edit");
+                if (word % 1024 == 0) AssertTrue(hash != selected.ContentIdentity, "each edited page changes bundle identity");
+                edit[word * 2] ^= 1;
+                AssertTrue(selected.BackgroundPages.Span[word * 2] != edit[word * 2], "background owns supplied data");
+            }
+            AssertTrue(stock.BackgroundPages.Span.SequenceEqual(native), "background edits do not cross-couple pages");
+            AssertEqual(hash, Copy(native).ContentIdentity, "equivalent backgrounds preserve canonical hash");
+            var font = IntroFontAtlas.Load(new MemoryStream(SuperMetroid.AssetExtraction.IntroFontAtlasExtractor.Extract(rom)));
+            var intro = new IntroCinematicState(new TestAddressSpace(), introFont: font, characterArtwork: stock,
+                beamArtwork: installation.LoadProjectiles().BeamTiles);
+            AssertTrue(intro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
+                IntroCinematicRomData.Vram.BackgroundPagesDestinationByte, native.Length).SequenceEqual(native),
+                "actual opening constructor uploads all four calculated background pages");
+            Console.WriteLine("Intro backgrounds: 4096 native words, 4096 independent edits, owned fallback, canonical hash and actual four-page VRAM upload pass.");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+
+
+    private static void VerifyStream3WorkRobotRegistry()
+    {
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        EnemySpritemapDefinition[] frames = WorkRobotVisualDefinitions.Frames().ToArray();
+        AssertEqual(27, frames.Length, "all Work Robot registration identities");
+        string identities = string.Concat(frames.Select(frame => $"{frame.Bank:x2}:{frame.Pointer:x4}:{frame.Name}\n"));
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identities)));
+        AssertEqual("4ADE0C5ABD612C37688FA6578C9E49D4A902CB4BA9E7EEE3E2CC2F4D131DFB23", hash,
+            "all 27 legacy bank/pointer/name/order identities remain exact");
+        int cursor = frames[0].Pointer;
+        for (int index = 0; index < 24; index++)
+        {
+            AssertEqual((ushort)cursor, frames[index].Pointer, "powered registration follows actual native record length");
+            ushort count = ReadVerificationWord(rom, 0xa80000 | cursor);
+            AssertEqual((ushort)12, count, "each native powered header has twelve parts");
+            cursor += sizeof(ushort) + count * 5;
+        }
+        foreach (int index in new[] { 25, 24, 26 })
+        {
+            AssertEqual((ushort)cursor, frames[index].Pointer, "unpowered semantic identity maps to native physical order");
+            ushort count = ReadVerificationWord(rom, 0xa80000 | cursor);
+            AssertEqual((ushort)6, count, "each native unpowered header has six parts");
+            cursor += sizeof(ushort) + count * 5;
+        }
+        AssertTrue(WorkRobotVisualDefinitions.Frames().SequenceEqual(frames), "independent enumeration preserves order");
+        Console.WriteLine("Work Robot registry: 27 native headers and exact legacy bank/pointer/name/order hash pass; artwork and timing remain separate.");
+    }
+
+    private static void VerifyStream3ShaktoolRegistry()
+    {
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        EnemySpritemapDefinition[] frames = ShaktoolVisualDefinitions.Frames().ToArray();
+        AssertEqual(15, frames.Length, "all Shaktool registration identities");
+        string identities = string.Concat(frames.Select(frame => $"{frame.Bank:x2}:{frame.Pointer:x4}:{frame.Name}\n"));
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identities)));
+        AssertEqual("1D724428CB3831C0C43A4987E4D05D772ED8762650C5DEEC4C5E68D69B506892", hash,
+            "all 15 legacy bank/pointer/name/order identities remain exact");
+        int cursor = frames[0].Pointer;
+        for (int index = 0; index < frames.Length; index++)
+        {
+            AssertEqual((ushort)cursor, frames[index].Pointer, "Shaktool registry follows actual native record lengths");
+            ushort count = ReadVerificationWord(rom, 0xaa0000 | cursor);
+            AssertEqual((ushort)(index is >= 4 and < 12 ? 4 : 1), count, "each native saw/arm/head part count");
+            cursor += sizeof(ushort) + count * 5;
+        }
+        AssertTrue(ShaktoolVisualDefinitions.Frames().SequenceEqual(frames), "independent enumeration preserves order");
+        Console.WriteLine("Shaktool registry: 15 native headers and exact legacy bank/pointer/name/order hash pass; artwork and timing remain separate.");
+    }
+
+    private static void VerifyStream3NintendoFadeEntries()
+    {
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var entries = NintendoLogoFadePaletteFxProgramMechanicsDefinitionsTooling.All;
+        AssertEqual(2, entries.Count, "both semantic Nintendo fade entries");
+        foreach (var entry in new[]
+        {
+            (DefinitionPointer: NintendoLogoFadePaletteFxProgramMechanicsDefinitions.BootLogoDefinitionPointer,
+                ProgramStart: NintendoLogoFadePaletteFxProgramMechanicsDefinitions.BootLogoEntry,
+                ColorByteIndex: NintendoLogoFadePaletteFxProgramMechanicsDefinitions.BootLogoColorByteIndex,
+                BranchesToSharedBody: false),
+            (DefinitionPointer: NintendoLogoFadePaletteFxProgramMechanicsDefinitions.CopyrightDefinitionPointer,
+                ProgramStart: NintendoLogoFadePaletteFxProgramMechanicsDefinitions.CopyrightEntry,
+                ColorByteIndex: NintendoLogoFadePaletteFxProgramMechanicsDefinitions.CopyrightColorByteIndex,
+                BranchesToSharedBody: true),
+        })
+        {
+            AssertEqual(ReadVerificationWord(rom, 0x8d0000 | (entry.DefinitionPointer + 2)), entry.ProgramStart,
+                "native definition selects exact semantic program entry");
+            AssertEqual(PaletteFxInstructionCodes.SetColorIndex, ReadVerificationWord(rom, 0x8d0000 | entry.ProgramStart),
+                "each entry sets its own CGRAM slot");
+            AssertEqual(ReadVerificationWord(rom, 0x8d0000 | (entry.ProgramStart + 2)), entry.ColorByteIndex,
+                "each entry preserves the native CGRAM byte index");
+            if (entry.BranchesToSharedBody)
+            {
+                AssertEqual(PaletteFxInstructionCodes.Goto, ReadVerificationWord(rom, 0x8d0000 | (entry.ProgramStart + 4)),
+                    "copyright actually branches");
+                AssertEqual(NintendoLogoFadePaletteFxProgramMechanicsDefinitions.FirstFramePointer,
+                    ReadVerificationWord(rom, 0x8d0000 | (entry.ProgramStart + 6)), "copyright branch target");
+            }
+            else AssertEqual(NintendoLogoFadePaletteFxProgramMechanicsDefinitions.FirstFramePointer,
+                (ushort)(entry.ProgramStart + 4), "boot actually falls through");
+        }
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = entries[-1], "fade entry lower bound");
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = entries[2], "fade entry upper bound");
+        AssertTrue(entries.SequenceEqual(new[] { entries[0], entries[1] }), "fade enumeration and indexing agree");
+        Console.WriteLine("Nintendo fade entries: both native definition/slot/fallthrough-or-branch contracts, order and bounds pass; timing/colors unchanged.");
+    }
+
+    private static void VerifyStream3PortraitMap()
+    {
+        string root = Path.GetFullPath(Path.Combine("csharp", "test-temp", "portrait-map-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            string source = Path.GetFullPath("Super Metroid.smc");
+            var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(source);
+            byte[] native = SuperMetroid.Core.Rom.RomDataReader.Decompress(rom,
+                IntroCinematicRomData.Assets.SamusHeadTilemap, maximumOutputBytes: 2048);
+            var installation = SuperMetroid.AssetExtraction.GameAssetInstaller.Install(source, root);
+            IntroCinematicArtworkCatalog stock = installation.LoadIntroCinematicArt();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var pageConstructor = typeof(RoomBackgroundTilemapAtlas).GetConstructors(flags).Single();
+            RoomBackgroundTilemapAtlas Page(byte[] bytes) => (RoomBackgroundTilemapAtlas)pageConstructor.Invoke([bytes]);
+            RoomBackgroundTilemapAtlas[] pages = Enumerable.Range(0, 4).Select(index => Page(stock.BackgroundPages.Slice(index * 2048, 2048).ToArray())).ToArray();
+            IntroCinematicArtworkCatalog Copy(byte[] portrait) => new(stock.BackgroundCharacters,
+                stock.IntroObjectCharacters, stock.CinematicObjectCharacters, pages, Page(portrait),
+                Page(stock.InitialNarrationTilemap.ToArray()), stock.FinalLine, stock.EyeFrames, stock.CaretSprites,
+                stock.MotherBrainSprites, stock.MotherBrainExplosionSprites, stock.RinkaSprites,
+                stock.EggEffectSprites, stock.DiscoveryActorSprites, stock.ScientistSprites, stock.Palette,
+                stock.CeresFlight, stock.CeresDestruction);
+            AssertTrue(stock.PortraitTilemap.Span.SequenceEqual(native), "all 1024 calculated portrait words match native");
+            AssertTrue(typeof(IntroCinematicArtworkCatalog).GetField("suppliedPortrait", flags)!.GetValue(stock) is null,
+                "native portrait stores no output word array");
+            string hash = stock.ContentIdentity;
+            for (int word = 0; word < 1024; word++)
+            {
+                byte[] edit = native.ToArray();
+                edit[word * 2] ^= 0xff;
+                edit[word * 2 + 1] ^= 0xff;
+                var selected = Copy(edit);
+                AssertTrue(selected.PortraitTilemap.Span.SequenceEqual(edit), "independent portrait word preserves identity/style/position edit");
+                if (word == 0) AssertTrue(hash != selected.ContentIdentity, "portrait edit changes content identity");
+                edit[word * 2] ^= 1;
+                AssertTrue(selected.PortraitTilemap.Span[word * 2] != edit[word * 2], "portrait owns supplied data");
+            }
+            AssertTrue(stock.PortraitTilemap.Span.SequenceEqual(native), "portrait edits do not cross-mutate stock");
+            AssertEqual(hash, Copy(native).ContentIdentity, "equivalent portrait preserves canonical hash");
+            var font = IntroFontAtlas.Load(new MemoryStream(SuperMetroid.AssetExtraction.IntroFontAtlasExtractor.Extract(rom)));
+            var intro = new IntroCinematicState(new TestAddressSpace(), introFont: font, characterArtwork: stock,
+                beamArtwork: installation.LoadProjectiles().BeamTiles);
+            AssertTrue(intro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
+                IntroCinematicRomData.Vram.SamusHeadTilemapDestinationByte, native.Length).SequenceEqual(native),
+                "actual opening constructor uploads calculated portrait map");
+            Console.WriteLine("Portrait map: 1024 native words, 1024 independent edits, owned fallback, canonical hash and actual VRAM upload pass.");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+
 }

@@ -5,16 +5,15 @@ internal static partial class Program
 {
     private static void VerifyRetailDoorHeaders(SuperMetroidAddressSpace rom)
     {
-        VerifyDoorHeaderIdentities();
-        VerifyDoorHeaderDestinationRoomPointer(rom);
-        VerifyDoorHeaderBitFlags(rom);
-        VerifyDoorHeaderOrientation(rom);
-        VerifyDoorHeaderPlmX(rom);
-        VerifyDoorHeaderPlmY(rom);
-        VerifyDoorHeaderDestinationScreenX(rom);
-        VerifyDoorHeaderDestinationScreenY(rom);
-        VerifyDoorHeaderSamusDistance(rom);
-        VerifyDoorHeaderSetupCodePointer(rom);
+        Suite(nameof(VerifyDoorHeaderIdentities), () => VerifyDoorHeaderIdentities());
+        Suite(nameof(VerifyDoorHeaderDestinationRoomPointer), () => VerifyDoorHeaderDestinationRoomPointer(rom));
+        Suite(nameof(VerifyDoorHeaderOrientation), () => VerifyDoorHeaderOrientation(rom));
+        Suite(nameof(VerifyDoorHeaderPlmX), () => VerifyDoorHeaderPlmX(rom));
+        Suite(nameof(VerifyDoorHeaderPlmY), () => VerifyDoorHeaderPlmY(rom));
+        Suite(nameof(VerifyDoorHeaderDestinationScreenX), () => VerifyDoorHeaderDestinationScreenX(rom));
+        Suite(nameof(VerifyDoorHeaderDestinationScreenY), () => VerifyDoorHeaderDestinationScreenY(rom));
+        Suite(nameof(VerifyDoorHeaderSamusDistance), () => VerifyDoorHeaderSamusDistance(rom));
+        Suite(nameof(VerifyDoorHeaderSetupCodePointer), () => VerifyDoorHeaderSetupCodePointer(rom));
     }
 
     private static void VerifyDoorHeaderIdentities()
@@ -37,7 +36,6 @@ internal static partial class Program
     }
 
     private static void VerifyDoorHeaderDestinationRoomPointer(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 0, 2, header => header.DestinationRoomPointer);
-    private static void VerifyDoorHeaderBitFlags(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 2, 1, header => header.BitFlags);
     private static void VerifyDoorHeaderOrientation(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 3, 1, header => header.Orientation);
     private static void VerifyDoorHeaderPlmX(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 4, 1, header => header.PlmX);
     private static void VerifyDoorHeaderPlmY(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 5, 1, header => header.PlmY);

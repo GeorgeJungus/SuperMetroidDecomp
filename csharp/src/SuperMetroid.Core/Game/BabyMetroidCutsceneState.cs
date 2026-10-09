@@ -31,23 +31,17 @@ public sealed partial class BabyMetroidCutsceneState
     public const ushort DrainingMotherBrainInstructionList =
         MotherBrainBabyInstructionProgramDefinitions.DrainingMotherBrain;
     // `$A9:93BB-$93CA` is shared by Mother Brain's brain shake and the latched Baby.
-    // `Enemy.frameCounter & 6` is a byte offset into these four 16-bit entries.
+    // `Enemy.frameCounter & 6` is a byte offset into these four 16-bit entries. The jitter
+    // is authored: X steps 0,-1,0,1 but Y does not mirror it (see residualScalarInputsReview).
     private static ReadOnlySpan<short> ShakingXOffsets => [0, -1, 0, 1];
     private static ReadOnlySpan<short> ShakingYOffsets => [0, 1, -1, 1];
-
-    // `$A9:CDFC-$CE22` is stored as ten interleaved X/Y word pairs. The death handler
-    // increments its shared index before looking up a pair, so a freshly cleared counter
-    // deliberately begins at entry one rather than entry zero.
-    private static ReadOnlySpan<short> DeathExplosionXOffsets =>
-        [-24, -20, 16, 30, 14, -2, -2, -31, -4, 19];
-
-    private static ReadOnlySpan<short> DeathExplosionYOffsets =>
-        [-24, 20, -30, -3, -13, 18, -32, 8, -10, 19];
 
     // Enemy header `$A0:ECBF` declares width/height `$24`. Despite the header macro's
     // friendly names, `$A0:8AFF/$8B05` copy those words directly into the enemy slot's
     // X/Y *radius* fields; there is no diameter-to-radius division anywhere in between.
+    /// <summary>Horizontal collision half-extent, 36 room pixels from the Baby's center, copied without halving from <c>EnemyHeaders_BabyMetroidCutscene</c> at $A0:ECBF.</summary>
     public const ushort XHitboxRadius = 0x0024;
+    /// <summary>Vertical collision half-extent, 36 room pixels from the Baby's center, copied without halving from <c>EnemyHeaders_BabyMetroidCutscene</c> at $A0:ECBF.</summary>
     public const ushort YHitboxRadius = 0x0024;
 
     // Shared bank-$86 component math indexes this 16-bit sign-extended table with an
@@ -172,18 +166,19 @@ public sealed partial class BabyMetroidCutsceneState
     /// <summary>Which of the two native rainbow-palette handlers is currently installed.</summary>
     public BabyMetroidSamusRainbowPhase SamusRainbowPhase { get; private set; }
 
-    /// <summary>True when enemy property `$0100` suppresses the Baby's spritemap.</summary>
-    public bool IsInvisible => Properties.HasAny(EnemyProperties.Invisible);
-
     /// <summary>True after enemy property `$0200` marks the cutscene actor deleted.</summary>
     public bool IsDeleted => Properties.HasAny(EnemyProperties.Deleted);
 
     /// <summary>
     /// Ports <c>$A9:C710</c>. The population record supplies <c>$2800</c>; initialization
     /// ORs <c>$3000</c>, overwrites the population coordinates, and waits at X/Y
-    /// <c>$140/$60</c> before beginning the dash.
+    /// <c>$140/$60</c> before beginning the dash. Neither <c>$A0:9275</c> nor this
+    /// initializer writes the fractions, so the Baby keeps those of its slot's previous
+    /// occupant and moves from them.
     /// </summary>
     public void Initialize(
+        ushort inheritedXSubposition,
+        ushort inheritedYSubposition,
         ushort populationProperties =
             (ushort)(EnemyProperties.ProcessInstructions |
                 EnemyProperties.ProcessOffScreen))
@@ -213,8 +208,8 @@ public sealed partial class BabyMetroidCutsceneState
         SamusRainbowPhase = BabyMetroidSamusRainbowPhase.Inactive;
         XPosition = 0x0140;
         YPosition = 0x0060;
-        XSubposition = 0;
-        YSubposition = 0;
+        XSubposition = inheritedXSubposition;
+        YSubposition = inheritedYSubposition;
         XVelocity = 0;
         YVelocity = 0;
         Speed = 0;
@@ -227,11 +222,14 @@ public sealed partial class BabyMetroidCutsceneState
     /// Executes one complete main-AI call: function first, then the unconditional enemy
     /// velocity mover at <c>$A9:C782</c>. Flash/palette presentation is intentionally kept
     /// as inspectable state because it does not alter this entrance's coordinates.
+    /// Every Baby routine reads the physical head enemy <c>Enemy[1]</c>'s coordinates, which
+    /// the head AI has already moved this frame; <paramref name="head"/> carries them.
     /// </summary>
     public BabyMetroidCutsceneStepResult Step(
         ISnesAddressSpace bus,
         SamusState samus,
         MotherBrainRainbowBeamAttackSequence motherBrain,
+        MotherBrainHeadPosition head,
         ushort layer1X = 0,
         ushort layer1Y = 0,
         ushort enemyFrameCounter = 0,
@@ -246,24 +244,15 @@ public sealed partial class BabyMetroidCutsceneState
         BabyMetroidCutscenePhase phaseBefore = Phase;
         BabyMetroidCutscenePoint before = Capture();
         bool brainCollision = false;
-        bool samusStandingRequested = false;
         bool bodyStumbleRequested = false;
-        bool motherBrainInterrupted = false;
         bool latchSoundQueued = false;
         // `$A9:C98C-C9C2` emits three independent `$86:E509` allocations when the Baby
         // finally lets go. Keep the individual room coordinates and parameter instead of
         // collapsing that native side effect into a boolean: allocation order matters when
         // the shared eighteen-slot enemy-projectile pool is nearly full.
         var releaseDustClouds = new List<BabyMetroidReleaseDustRequest>(capacity: 3);
-        bool samusCrouchingRequested = false;
         bool ambientCrySoundQueued = false;
-        bool samusTouchCollision = false;
-        bool healingCompleted = false;
         bool samusRainbowActivated = false;
-        bool samusAnimationFrozen = false;
-        bool samusRainbowDisabled = false;
-        bool hyperBeamEnabled = false;
-        bool phaseThreeHandoff = false;
         BabyMetroidDeathExplosionRequest? deathExplosion = null;
         BabyMetroidPaletteTransferRequest? babyPaletteTransfer = null;
         MotherBrainSpriteTileTransferRequest? attackTileTransfer = null;
@@ -299,8 +288,8 @@ public sealed partial class BabyMetroidCutsceneState
             case BabyMetroidCutscenePhase.GetRightUpInMotherBrainsFace:
                 UpdateSpeedAndAngle(bus, angleDelta: 0xfa00, targetAngle: 0x8200, targetSpeed: 0x0e00);
                 brainCollision = CollidesWithRectangle(
-                    motherBrain.BrainXPosition,
-                    motherBrain.BrainYPosition,
+                    head.X,
+                    head.Y,
                     rectangleXRadius: 4,
                     rectangleYRadius: 4);
 
@@ -316,22 +305,21 @@ public sealed partial class BabyMetroidCutsceneState
                 {
                     Phase = BabyMetroidCutscenePhase.LatchOntoMotherBrain;
                     samus.Drained.PutStanding(bus, samus); // Drained Samus command one.
-                    samusStandingRequested = true;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.LatchOntoMotherBrain:
             {
-                ushort targetY = unchecked((ushort)(motherBrain.BrainYPosition - 0x0018));
+                ushort targetY = unchecked((ushort)(head.Y - 0x0018));
                 GraduallyAccelerateTowardsPoint(
-                    motherBrain.BrainXPosition,
+                    head.X,
                     targetY,
                     accelerationDivisor: 0x10,
                     wrongWayOffScreenXSpeed: 0x0400,
                     layer1X,
                     layer1Y);
                 brainCollision = CollidesWithRectangle(
-                    motherBrain.BrainXPosition,
+                    head.X,
                     targetY,
                     rectangleXRadius: 8,
                     rectangleYRadius: 8);
@@ -349,8 +337,8 @@ public sealed partial class BabyMetroidCutsceneState
 
             case BabyMetroidCutscenePhase.ActivateRainbowBeamAndMotherBrainBody:
             {
-                ushort targetX = motherBrain.BrainXPosition;
-                ushort targetY = unchecked((ushort)(motherBrain.BrainYPosition - 0x0018));
+                ushort targetX = head.X;
+                ushort targetY = unchecked((ushort)(head.Y - 0x0018));
                 bool reachedTarget = AccelerateTowardsPoint(targetX, targetY, acceleration: 0x0200);
                 if (reachedTarget)
                 {
@@ -364,7 +352,6 @@ public sealed partial class BabyMetroidCutsceneState
                     Phase = BabyMetroidCutscenePhase.WaitForMotherBrainToTurnToCorpse;
                     PaletteHandlerDelay = 1;
                     motherBrain.InterruptFinalBeamForBabyDrain();
-                    motherBrainInterrupted = true;
                     latchSoundQueued = true; // Sound library one, effect `$40`.
                 }
                 break;
@@ -374,9 +361,9 @@ public sealed partial class BabyMetroidCutsceneState
             {
                 int shakingIndex = (enemyFrameCounter & 6) >> 1;
                 XPosition = unchecked((ushort)(
-                    motherBrain.BrainXPosition + ShakingXOffsets[shakingIndex]));
+                    head.X + ShakingXOffsets[shakingIndex]));
                 YPosition = unchecked((ushort)(
-                    motherBrain.BrainYPosition + ShakingYOffsets[shakingIndex] - 0x0018));
+                    head.Y + ShakingYOffsets[shakingIndex] - 0x0018));
                 if (motherBrain.Phase2CorpseState != 0)
                 {
                     Phase = BabyMetroidCutscenePhase.StopDraining;
@@ -388,8 +375,8 @@ public sealed partial class BabyMetroidCutsceneState
             case BabyMetroidCutscenePhase.StopDraining:
                 // Shaking ceases immediately: every wait call pins to the unoffset brain
                 // coordinate before decrementing `$40`. BMI expires only after 65 calls.
-                XPosition = motherBrain.BrainXPosition;
-                YPosition = unchecked((ushort)(motherBrain.BrainYPosition - 0x0018));
+                XPosition = head.X;
+                YPosition = unchecked((ushort)(head.Y - 0x0018));
                 FunctionTimer = unchecked((ushort)(FunctionTimer - 1));
                 if ((FunctionTimer & 0x8000) != 0)
                 {
@@ -414,16 +401,16 @@ public sealed partial class BabyMetroidCutsceneState
                     // enemy's current room coordinate and passes animation parameter nine
                     // to the ordinary highest-free-slot allocator.
                     releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(
-                        unchecked((ushort)(motherBrain.BrainXPosition - 0x0010)),
-                        unchecked((ushort)(motherBrain.BrainYPosition - 0x0008)),
+                        unchecked((ushort)(head.X - 0x0010)),
+                        unchecked((ushort)(head.Y - 0x0008)),
                         ProjectileParameter: 0x0009));
                     releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(
-                        motherBrain.BrainXPosition,
-                        unchecked((ushort)(motherBrain.BrainYPosition - 0x0010)),
+                        head.X,
+                        unchecked((ushort)(head.Y - 0x0010)),
                         ProjectileParameter: 0x0009));
                     releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(
-                        unchecked((ushort)(motherBrain.BrainXPosition + 0x0010)),
-                        unchecked((ushort)(motherBrain.BrainYPosition - 0x0008)),
+                        unchecked((ushort)(head.X + 0x0010)),
+                        unchecked((ushort)(head.Y - 0x0008)),
                         ProjectileParameter: 0x0009));
                     Phase = BabyMetroidCutscenePhase.MoveToTheCeiling;
                 }
@@ -431,7 +418,7 @@ public sealed partial class BabyMetroidCutsceneState
 
             case BabyMetroidCutscenePhase.MoveToTheCeiling:
             {
-                ushort targetX = motherBrain.BrainXPosition;
+                ushort targetX = head.X;
                 const ushort targetY = 0;
                 GraduallyAccelerateTowardsPoint(
                     targetX,
@@ -449,7 +436,6 @@ public sealed partial class BabyMetroidCutsceneState
                 if (ceilingCollision)
                 {
                     samus.Drained.PutCrouchingOrFalling(bus, samus);
-                    samusCrouchingRequested = true;
                     Phase = BabyMetroidCutscenePhase.MoveToSamus;
                     MovementTablePointer = BabyMetroidRouteDefinitions.FirstRecordPointer;
                 }
@@ -554,7 +540,6 @@ public sealed partial class BabyMetroidCutsceneState
                     samus.Health = samus.MaxHealth;
                     samus.ReserveEnergy = samus.MaxReserveEnergy;
                     Phase = BabyMetroidCutscenePhase.IdleUntilNoHealth;
-                    healingCompleted = true;
                 }
                 break;
             }
@@ -600,13 +585,14 @@ public sealed partial class BabyMetroidCutsceneState
 
             case BabyMetroidCutscenePhase.StareDownMotherBrain:
                 // Literal target from `$CB2D`: four pixels left of Samus and Y `$60`.
-                // The helper's Y index zero means divisor `$10`; its wrong-way X extra is
-                // zero here, unlike the earlier off-screen-safe entrance helpers.
+                // The helper's Y index zero means divisor `$10`. This leg and the next two
+                // enter at `$A9:F466`, which stores a `$10` wrong-way off-screen X extra,
+                // not the `$400` of the entrance helpers.
                 GraduallyAccelerateTowardsPoint(
                     unchecked((ushort)(samus.XPosition - 4)),
                     0x0060,
                     accelerationDivisor: 0x0010,
-                    wrongWayOffScreenXSpeed: 0,
+                    wrongWayOffScreenXSpeed: 0x0010,
                     layer1X,
                     layer1Y);
                 if (CollidesWithRectangle(
@@ -623,7 +609,7 @@ public sealed partial class BabyMetroidCutsceneState
                     0x0110,
                     0x0040,
                     accelerationDivisor: 0x0010,
-                    wrongWayOffScreenXSpeed: 0,
+                    wrongWayOffScreenXSpeed: 0x0010,
                     layer1X,
                     layer1Y);
                 if (CollidesWithRectangle(0x0110, 0x0040, 4, 4))
@@ -638,7 +624,7 @@ public sealed partial class BabyMetroidCutsceneState
                     0x0131,
                     0x00a0,
                     accelerationDivisor: 0x0010,
-                    wrongWayOffScreenXSpeed: 0,
+                    wrongWayOffScreenXSpeed: 0x0010,
                     layer1X,
                     layer1Y);
                 if (CollidesWithRectangle(0x0131, 0x00a0, 4, 4))
@@ -668,8 +654,8 @@ public sealed partial class BabyMetroidCutsceneState
                 // centre. Index `$C` maps to divisor four and therefore accelerates much
                 // more aggressively than the staging leg.
                 GraduallyAccelerateTowardsPoint(
-                    motherBrain.BrainXPosition,
-                    unchecked((ushort)(motherBrain.BrainYPosition - 0x0020)),
+                    head.X,
+                    unchecked((ushort)(head.Y - 0x0020)),
                     accelerationDivisor: 0x0004,
                     wrongWayOffScreenXSpeed: 0x0400,
                     layer1X,
@@ -694,10 +680,13 @@ public sealed partial class BabyMetroidCutsceneState
 
             case BabyMetroidCutscenePhase.TakeFinalBlow:
             {
-                // `$A9:CE4C` uses the same four offsets, doubled, around a saved origin.
+                // `ShakeBabyMetroidCutscene` ($A9:CEDB) first adds `$FFFF` to the Y velocity,
+                // which the common mover then applies, and places the Baby at the saved origin
+                // plus the undoubled shaking offsets.
+                YVelocity = unchecked((ushort)(YVelocity + 0xffff));
                 int shakingIndex = (enemyFrameCounter & 6) >> 1;
-                XPosition = unchecked((ushort)(FatalBlowOriginX + 2 * ShakingXOffsets[shakingIndex]));
-                YPosition = unchecked((ushort)(FatalBlowOriginY + 2 * ShakingYOffsets[shakingIndex]));
+                XPosition = unchecked((ushort)(FatalBlowOriginX + ShakingXOffsets[shakingIndex]));
+                YPosition = unchecked((ushort)(FatalBlowOriginY + ShakingYOffsets[shakingIndex]));
                 FunctionTimer = unchecked((ushort)(FunctionTimer - 1));
                 if ((FunctionTimer & 0x8000) != 0)
                 {
@@ -730,7 +719,6 @@ public sealed partial class BabyMetroidCutsceneState
                     // `$CC8B` also installs the first rainbow handler; neither handler is
                     // executed until the Baby's following enemy-AI call.
                     SamusDrainedState.FreezeForHyperBeamAcquisition(samus);
-                    samusAnimationFrozen = true;
                     SamusRainbowPhase = BabyMetroidSamusRainbowPhase.ActivateWhenEnemyIsLow;
                     Phase = BabyMetroidCutscenePhase.DeathSequence;
                 }
@@ -818,11 +806,8 @@ public sealed partial class BabyMetroidCutsceneState
 
                 motherBrain.BeginPhase3RecoveryFromBabyCutscene();
                 samus.Drained.DisableRainbowAndStartStandingAnimation(samus);
-                samusRainbowDisabled = true;
                 samus.Drained.EnableHyperBeam(samus);
-                hyperBeamEnabled = true;
                 Properties = Properties.With(EnemyProperties.Deleted);
-                phaseThreeHandoff = true;
                 break;
             }
 
@@ -845,7 +830,6 @@ public sealed partial class BabyMetroidCutsceneState
                 samus.Kinematics.XRadius,
                 samus.Kinematics.YRadius))
         {
-            samusTouchCollision = true;
             bool reachedLatchPoint = AccelerateTowardsPoint(
                 samus.XPosition,
                 unchecked((ushort)(samus.YPosition - 0x0014)),
@@ -875,40 +859,24 @@ public sealed partial class BabyMetroidCutsceneState
         return new BabyMetroidCutsceneStepResult(
             phaseBefore,
             Phase,
-            before,
-            Capture(),
-            XVelocity,
-            YVelocity,
-            Speed,
-            Angle,
-            FunctionTimer,
-            brainCollision,
-            samusStandingRequested,
             bodyStumbleRequested,
-            motherBrainInterrupted,
             latchSoundQueued,
-            InstructionList,
             releaseDustClouds.ToArray(),
-            samusCrouchingRequested,
-            MovementTablePointer,
             ambientCrySoundQueued,
-            samusTouchCollision,
-            healingCompleted,
-            Health,
-            samusRainbowActivated,
-            samusAnimationFrozen,
-            samusRainbowDisabled,
-            hyperBeamEnabled,
-            phaseThreeHandoff,
             deathExplosion,
             babyPaletteTransfer,
             attackTileTransfer,
             backgroundPaletteTransfer);
     }
 
-    /// <summary>
-    /// Applies <c>$86:C381-$C3A8</c>'s Baby half of an onion-ring collision. The projectile
-    /// system owns explosion/deletion and the Mother Brain cry flag; the enemy slot owns
-    /// this flash timer and saturating health subtraction.
-    /// </summary>
+    // $86:C381-$C3A8's Baby half of an onion-ring collision is implemented in the
+    // other partial declaration: the projectile system owns explosion/deletion and
+    // the Mother Brain cry flag; the enemy slot owns the flash timer and saturating
+    // health subtraction.
 }
+
+/// <summary>
+/// Mother Brain's head enemy coordinates (<c>Enemy[1]</c> X/Y at <c>$0FBA/$0FBE</c>) as the
+/// Baby's routines read them.
+/// </summary>
+public readonly record struct MotherBrainHeadPosition(ushort X, ushort Y);

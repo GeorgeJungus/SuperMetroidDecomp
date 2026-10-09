@@ -9,7 +9,7 @@ internal static partial class Program
 {
     private static void VerifySporeSpawnCeilingVisuals()
     {
-        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        var rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Spore ceiling stock oracle revision");
@@ -175,8 +175,11 @@ internal static partial class Program
         AssertEqual(expectedPhysical,
             level.GetCollisionBlockByIndex(blockIndex).LevelWord,
             $"Spore Spawn {(clear ? "clear" : "crumble")} edited art retains physical word");
+        // The redraw identifies its block by the block's DrawPLM BG1 ring destination.
+        ushort blockDestination = level.CreateBackgroundStreamer()
+            .BuildPlmLevelBlockUpdate(blockIndex, 0).TopRowDestination;
         AssertTrue(plms.TilemapUpdates.Any(update =>
-                update.BlockIndex == blockIndex &&
+                update.TopRowDestination == blockDestination &&
                 update.TopRow[0] == expectedVisual),
             $"Spore Spawn {(clear ? "clear" : "crumble")} edit reaches immediate redraw");
         AssertEqual(expectedVisual,

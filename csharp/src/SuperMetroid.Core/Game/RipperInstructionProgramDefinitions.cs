@@ -1,14 +1,10 @@
 namespace SuperMetroid.Core.Game;
 
-internal readonly record struct RipperInstructionMechanicsWord(
-    ushort Address,
-    ushort Value);
-
 /// <summary>
 /// Compiled engine-control words for the GRipper, Ripper II, and Ripper animation loops.
 /// Interleaved spritemap operands are selected by the installed visual catalog.
 /// </summary>
-internal static class RipperInstructionProgramDefinitions
+internal abstract class RipperInstructionProgramDefinitions
 {
     /// <summary><c>InstList_GRipper_MovingLeft</c> at $A2:E19B.</summary>
     internal const ushort GRipperMovingLeft = 0xe19b;
@@ -37,38 +33,17 @@ internal static class RipperInstructionProgramDefinitions
     /// grapple/freeze behavior or the one-tick list reset on direction reversal.</summary>
     private const ushort AlternateVisualHoldTicks = 7;
 
-    private static ushort VisualHold(int phase) =>
+    internal static ushort VisualHold(int phase) =>
         (phase & 1) == 0 ? NeutralVisualHoldTicks : AlternateVisualHoldTicks;
-    internal static int MechanicsWordCount => 36;
-    internal static int PresentationWordCount => 24;
 
     /// <summary>Three family pairs; each direction is four timed records followed by Goto and its target.</summary>
-    private static ushort ProgramStart(int program) => (ushort)((program / 2) switch
+    internal static ushort ProgramStart(int program) => (ushort)((program / 2) switch
     {
         0 => GRipperMovingLeft + 20 * (program & 1),
         1 => Ripper2MovingRight + 20 * (program & 1),
         2 => RipperMovingRight + 20 * (program & 1),
         _ => throw new ArgumentOutOfRangeException(nameof(program)),
     });
-
-    internal static RipperInstructionMechanicsWord MechanicsWord(int index)
-    {
-        if ((uint)index >= MechanicsWordCount)
-            throw new IndexOutOfRangeException();
-        ushort start = ProgramStart(index / 6);
-        int record = index % 6;
-        int offset = record < 4 ? record * 4 : 16 + 2 * (record - 4);
-        ushort value = record < 4 ? VisualHold(record) :
-            record == 4 ? CommonEnemyInstructionCodes.Goto : start;
-        return new((ushort)(start + offset), value);
-    }
-
-    internal static ushort PresentationWordAddress(int index)
-    {
-        if ((uint)index >= PresentationWordCount)
-            throw new IndexOutOfRangeException();
-        return (ushort)(ProgramStart(index / 4) + 4 * (index % 4) + 2);
-    }
 
     internal static ushort ReadMechanicsWord(ushort address)
     {
@@ -78,15 +53,7 @@ internal static class RipperInstructionProgramDefinitions
             $"Ripper-family instruction mechanics pointer $A2:{address:X4} is not compiled.");
     }
 
-    internal static bool IsCompiledMechanicsByte(int address)
-    {
-        if ((address & 0xff0000) != 0xa20000)
-            return false;
-        ushort bankAddress = unchecked((ushort)address);
-        return TryRead(bankAddress, out _) || TryRead(unchecked((ushort)(bankAddress - 1)), out _);
-    }
-
-    private static bool TryRead(ushort address, out ushort value)
+    internal static bool TryRead(ushort address, out ushort value)
     {
         for (int program = 0; program < 6; program++)
         {

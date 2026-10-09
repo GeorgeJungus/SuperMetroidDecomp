@@ -19,11 +19,11 @@ internal static partial class Program
         var baseline = new MotherBrainPresentationFixture(Build(stockOam, stockBg2));
         var mixed = MotherBrainBodyVisualDefinitions.Frames.ToArray()
             .Where(frame => MotherBrainBodyVisualDefinitions.HasBg2(frame.Pointer)).ToArray();
-        var physicalFrames = MotherBrainBodyInstructionProgramDefinitions.AllWords
+        var physicalFrames = MotherBrainBodyInstructionProgramDefinitionsTooling.AllWords
             .Where(word => word.Word < 0x8000)
             .Select(word => MotherBrainBodyInstructionProgramDefinitions.ReadVisualSelector(
                 checked((ushort)(word.Address + 2)))).ToHashSet();
-        physicalFrames.UnionWith(MotherBrainHandBeamBodyInstructionDefinitions.PresentationOperands.ToArray()
+        physicalFrames.UnionWith(MotherBrainHandBeamBodyInstructionDefinitionsTooling.PresentationOperands.ToArray()
             .Select(MotherBrainHandBeamBodyInstructionDefinitions.ReadVisualSelector));
         AssertTrue(physicalFrames.SetEquals(MotherBrainBodyVisualDefinitions.Frames.ToArray()
             .Select(frame => frame.Pointer)), "installed body inventory covers every compiled program selector, not only exercised paths");
@@ -76,8 +76,7 @@ internal static partial class Program
         var fields = (FieldInfo[])typeof(DebuggerObjectGraphSerializer).GetMethod("GetSerializableFields",
             BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [typeof(EnemyTileArtworkCatalog)])!;
         FieldInfo[] legacy = fields.Where(field => field.Name != "<MotherBrainBodyBg2Frames>k__BackingField").ToArray();
-        AssertTrue(DebuggerStateFieldMigrations.SelectSerializedFields(typeof(EnemyTileArtworkCatalog),
-            fields, legacy.Length).SequenceEqual(legacy), "historical enemy catalogs omit only the new visual owner");
+        AssertTrue(LegacyLayout(typeof(EnemyTileArtworkCatalog), fields, legacy).SequenceEqual(legacy), "historical enemy catalogs omit only the new visual owner");
         using var state = new MemoryStream();
         EnemyTileArtworkCatalog bundle = Build(stockOam, stockBg2);
         DebuggerObjectGraphSerializer.Serialize(state, bundle); state.Position = 0;
@@ -153,7 +152,7 @@ internal static partial class Program
     /// <summary>Invokes import-only parsers for the 17 statically inventoried body roots.</summary>
     private static void VerifyMotherBrainBodyStockPresentation()
     {
-        var source = CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         MotherBrainBodyBg2FrameCatalog bg2 = MotherBrainBodyBg2FrameCatalog.Load(new MemoryStream(
             MotherBrainBodyBg2FrameFiles.Extract(source), writable: false));
         EnemyExtendedFrameCatalog oam = EnemyExtendedFrameCatalog.Load(new MemoryStream(
@@ -171,7 +170,7 @@ internal static partial class Program
         }
         Console.WriteLine($"PASS stock import: 17 Mother Brain roots, {limbs} OAM limbs/{sprites} sprites, " +
             $"16 BG2 frames/{runs} ordered runs/{tiles} tile words. Production runtime receives no cartridge source.");
-        using var temporary = new MapCatalogTestDirectory();
+        using var temporary = new TestTempDirectory("map-catalog");
         string stockPath = Path.Combine(temporary.Root, "stock"), overridePath = Path.Combine(temporary.Root, "overrides");
         EnemyTileArtworkFiles.Extract(source, stockPath, SupportedCartridge.Sha256);
         EnemyTileArtworkFiles.ValidateStock(stockPath);

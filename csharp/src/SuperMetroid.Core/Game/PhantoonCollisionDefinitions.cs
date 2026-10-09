@@ -27,9 +27,9 @@ internal static class PhantoonCollisionDefinitions
     /// <summary>$A7:DD9B, Phantoon's active shot callback.</summary>
     internal const ushort ShotAi = 0xdd9b;
 
-    // REQUIRED: chosen half widths, tentacle near/far extent and all Y bounds.
-    // Native pixel-centered reflection supplies opposite X edges; it does not
-    // explain the selected silhouette extents or vertical positions.
+    // Authored silhouette inputs, retained for #1165: half widths, tentacle near/far extents and
+    // the vertical bounds are fitted to the drawing. Pixel-centered reflection supplies every
+    // opposite X edge, so only these extents are stored.
     private const short BodyHalfWidth = 33;
     private const short EyeHalfWidth = 9;
     private const short CenterTentacleHalfWidth = 12;
@@ -84,7 +84,6 @@ internal static class PhantoonCollisionDefinitions
     internal readonly struct ComponentSequence(ushort list, int count) : IReadOnlyList<PhantoonCollisionComponent>
     {
         public int Count => count;
-        public int Length => Count;
         public PhantoonCollisionComponent this[int index] => (uint)index < Count
             ? new(0, 0, list) : throw new IndexOutOfRangeException();
         public IEnumerator<PhantoonCollisionComponent> GetEnumerator()
@@ -98,7 +97,6 @@ internal static class PhantoonCollisionDefinitions
     internal readonly struct HitboxSequence(ushort list) : IReadOnlyList<PhantoonCollisionHitbox>
     {
         public int Count => list == FullBodyList ? RequiredVerticalBounds.Length : 1;
-        public int Length => Count;
         public PhantoonCollisionHitbox this[int index]
         {
             get

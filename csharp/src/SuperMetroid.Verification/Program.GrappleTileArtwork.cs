@@ -8,8 +8,8 @@ internal static partial class Program
 {
     private static void VerifyGrappleTileArtwork(SuperMetroidAddressSpace bus)
     {
-        VerifyGrappleSpriteArtwork(bus);
-        VerifyGrappleFlarePlacement(bus);
+        Suite(nameof(VerifyGrappleSpriteArtwork), () => VerifyGrappleSpriteArtwork(bus));
+        Suite(nameof(VerifyGrappleFlarePlacement), () => VerifyGrappleFlarePlacement(bus));
         byte[] png = GrappleTileExtractor.Extract(bus);
         var stock = GrappleTileAtlas.Load(new MemoryStream(png));
         var image = IndexedPng.Read(new MemoryStream(png), GrappleTileDefinitions.Width, GrappleTileDefinitions.Height);
@@ -52,7 +52,7 @@ internal static partial class Program
                 AssertEqual(a.Entries[i].EncodedVramDestination, b.Entries[i].EncodedVramDestination, "Grapple atlas preserves transfer ordering and destination");
             }
             AssertTrue(oa.LowTable.SequenceEqual(ob.LowTable) && oa.HighTable.SequenceEqual(ob.HighTable) && oa.LowTable.SequenceEqual(oc.LowTable) && oa.HighTable.SequenceEqual(oc.HighTable), "Grapple PNG edits do not change rope OBJ placement or composition");
-            AssertTrue(SaveGrappleFixture(native).SequenceEqual(SaveGrappleFixture(selected)) && SaveGrappleFixture(native).SequenceEqual(SaveGrappleFixture(changed)), "Grapple PNG edits preserve entire rope/animation simulation state");
+            AssertTrue(GraphDigest(native).SequenceEqual(GraphDigest(selected)) && GraphDigest(native).SequenceEqual(GraphDigest(changed)), "Grapple PNG edits preserve entire rope/animation simulation state");
             var va = new SnesVram(); var vb = new SnesVram(); var vc = new SnesVram();
             va.LoadBytes(0, poison); vb.LoadBytes(0, poison); vc.LoadBytes(0, poison);
             ImportedVramOracle.Drain(a, va, bus); b.DrainTo(vb, ReferenceMutableMemory.From(guard), stock); c.DrainTo(vc, ReferenceMutableMemory.From(guard), edited);
@@ -69,7 +69,7 @@ internal static partial class Program
                 BeamStartX = 100, BeamStartY = 100, AnchorX = 200, AnchorY = 60, FlareCounter = 1,
             };
         }
-        VerifyGrappleTileBinding(bus, stock, edited);
+        Suite(nameof(VerifyGrappleTileBinding), () => VerifyGrappleTileBinding(bus, stock, edited));
         using var wrong = new MemoryStream();
         IndexedPng.Write(wrong, 8, 8, new byte[64], SnesGraphics.DiagnosticPalette(16)); wrong.Position = 0;
         AssertThrows<InvalidDataException>(() => GrappleTileAtlas.Load(wrong), "Wrong Grapple PNG dimensions rejected");

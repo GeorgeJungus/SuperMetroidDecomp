@@ -7,8 +7,8 @@ internal static partial class Program
 {
     private static void VerifyPolypRockInstructionProgramDefinitions()
     {
-        VerifyPolypRockInstructionProgramDefinitions(
-            SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")));
+        Suite(nameof(VerifyPolypRockInstructionProgramDefinitions), () => VerifyPolypRockInstructionProgramDefinitions(
+            SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
     private static void VerifyPolypRockInstructionProgramDefinitions(
@@ -19,7 +19,7 @@ internal static partial class Program
              index < PolypRockInstructionProgramDefinitions.MechanicsWordCount;
              index++)
         {
-            PolypRockInstructionMechanicsWord definition =
+            InstructionMechanicsWord definition =
                 PolypRockInstructionProgramDefinitions.MechanicsWord(index);
             AssertEqual(definition.Value,
                 ReadPolypRockInstructionWord(rom, definition.Address),
@@ -54,9 +54,9 @@ internal static partial class Program
         AssertEqual(PolypRockInstructionProgramDefinitions.PresentationWord,
             rock.PresentationOperandAddress,
             "Polyp rock selects its installed presentation binding without cartridge reads");
-        var spriteArtwork = runtimeFixtureInstallation.Value.LoadEnemyTiles().ProjectileSpritemaps
+        var spriteArtwork = RepositoryInstallation.EnemyTiles.ProjectileSpritemaps
             ?? throw new InvalidOperationException("Polyp rock fixture requires installed projectile artwork.");
-        VerifyExecutedProjectileFrame(rom, rock, spriteArtwork, new HashSet<ushort>());
+        Suite(nameof(VerifyExecutedProjectileFrame), () => VerifyExecutedProjectileFrame(rom, rock, spriteArtwork, new HashSet<ushort>()));
         AssertEqual(PolypRockInstructionProgramDefinitions.Sleep,
             rock.InstructionPointer,
             "Polyp rock reaches its terminal sleep after the authored frame");
@@ -140,8 +140,8 @@ internal static partial class Program
 
         public byte ReadByte(int address)
         {
-            if (PolypRockInstructionProgramDefinitions.IsCompiledMechanicsByte(address) ||
-                CommonEnemyProjectileInstructionProgramDefinitions.IsCompiledMechanicsByte(address))
+            if (PolypRockInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address) ||
+                CommonEnemyProjectileInstructionProgramDefinitionsTooling.IsCompiledMechanicsByte(address))
             {
                 ForbiddenReadAttempts++;
                 throw new InvalidOperationException(

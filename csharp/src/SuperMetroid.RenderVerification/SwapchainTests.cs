@@ -6,6 +6,10 @@ using SuperMetroid.Rendering.Direct3D11;
 
 internal static partial class SwapchainTests
 {
+    /// <summary>Reads the worker mailbox's private publication counters under its own lock.</summary>
+    private static RenderMailboxCounterView MailboxCounters(D3D11RenderWorker worker) =>
+        PrivateState.Field<LatestRenderFrameMailbox>(worker, "mailbox").VerificationCounters;
+
     internal static void RunWorker(D3D11RenderDevice selection)
     {
         nint window = CreateWindowExW(0, "STATIC", "Hidden GPU worker verification", 0, 0, 0, 640, 480, 0, 0, 0, 0);
@@ -33,14 +37,14 @@ internal static partial class SwapchainTests
             long previousRedraws = worker.RetainedRedraws;
             worker.Resize(800, 600);
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.RetainedRedraws > previousRedraws && worker.LastDrawnSize == (800, 600); });
-            if (worker.MailboxMetrics.Published != 1000 || worker.LastConsumedSequence != 1000)
+            if (MailboxCounters(worker).Published != 1000 || worker.LastConsumedSequence != 1000)
                 throw new InvalidOperationException("Retained redraw consumed or manufactured a simulation frame.");
             previousRedraws = worker.RetainedRedraws;
             Interlocked.Exchange(ref injectedLoss, D3D11RecoveryPolicy.DeviceRemoved);
             worker.Resize(801, 601);
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.DeviceRecoveries == 1 &&
                 worker.RetainedRedraws > previousRedraws && worker.LastDrawnSize == (801, 601); });
-            if (worker.MailboxMetrics.Published != 1000 || worker.LastConsumedSequence != 1000)
+            if (MailboxCounters(worker).Published != 1000 || worker.LastConsumedSequence != 1000)
                 throw new InvalidOperationException("Device recovery manufactured a simulation frame.");
             var loss = worker.LastDeviceLoss;
             if (loss is null || loss.FailureHResult != D3D11RecoveryPolicy.DeviceRemoved ||
@@ -53,9 +57,9 @@ internal static partial class SwapchainTests
             worker.Publish(new(new(1001,2,0), new Rgba32(91,27,173)));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.DeviceRecoveries == 2 && worker.LastConsumedSequence == 1001; });
             if (worker.LastDeviceLoss?.FailureHResult != D3D11RecoveryPolicy.DeviceReset ||
-                worker.LastDeviceLoss.Frame?.Generation != 2)
+                worker.LastDeviceLoss!.Frame?.Generation != 2)
                 throw new InvalidOperationException("Reset diagnostic retained obsolete frame/failure context.");
-            var metrics = worker.MailboxMetrics;
+            RenderMailboxCounterView metrics = MailboxCounters(worker);
             var timings = worker.CaptureTimings();
             if (timings.CpuComposition.Observed == 0 || timings.CpuDisplayAndPresent.Observed == 0)
                 throw new InvalidOperationException("Worker did not record CPU submission/presentation timings.");
@@ -116,13 +120,13 @@ internal static partial class SwapchainTests
             var packet = new RenderFrameSnapshot(new(1, 1, 0), new Rgba32(173,91,27));
             renderer.Render(packet);
             _ = presenter.TryAcquireFrameOpportunity();
-            var outcome = presenter.Present(renderer, packet.Identity, gate);
+            var outcome = presenter.Present(renderer, packet.Identity, gate, null);
             if (outcome == D3D11PresentationResult.StaleGeneration) throw new InvalidOperationException("Current frame was rejected.");
             gate.AdvanceGeneration(2);
-            if (presenter.Present(renderer, packet.Identity, gate) != D3D11PresentationResult.StaleGeneration)
+            if (presenter.Present(renderer, packet.Identity, gate, null) != D3D11PresentationResult.StaleGeneration)
                 throw new InvalidOperationException("Swapchain presented stale generation.");
             bool mismatch = false;
-            try { presenter.Present(renderer, new(2,2,0), gate); }
+            try { presenter.Present(renderer, new(2,2,0), gate, null); }
             catch (InvalidOperationException) { mismatch = true; }
             if (!mismatch) throw new InvalidOperationException("Swapchain accepted mismatched GPU frame identity.");
             foreach (var size in new[] { (319,601), (1,1), (800,600) })
@@ -130,7 +134,7 @@ internal static partial class SwapchainTests
                 presenter.Resize(size.Item1, size.Item2);
                 packet = new(new(packet.Identity.Sequence + 1, 2, 0), new Rgba32(27,91,173));
                 renderer.Render(packet);
-                outcome = presenter.Present(renderer, packet.Identity, gate);
+                outcome = presenter.Present(renderer, packet.Identity, gate, null);
                 if (outcome == D3D11PresentationResult.StaleGeneration) throw new InvalidOperationException("Resized frame was rejected.");
             }
             Console.WriteLine($"{device.Kind}: hidden flip swapchain creation, readiness, resize and generation checks passed; last status {outcome}.");

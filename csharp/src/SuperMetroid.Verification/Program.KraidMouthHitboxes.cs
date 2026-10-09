@@ -6,8 +6,8 @@ internal static partial class Program
 {
     private static void VerifyKraidMouthHitboxes(SuperMetroidAddressSpace rom)
     {
-        VerifyKraidMouthShapeCases(rom);
-        VerifyKraidLowHalfBoundaryMapping(rom);
+        Suite(nameof(VerifyKraidMouthShapeCases), () => VerifyKraidMouthShapeCases(rom));
+        Suite(nameof(VerifyKraidLowHalfBoundaryMapping), () => VerifyKraidLowHalfBoundaryMapping(rom));
         ushort Word(int a) => (ushort)(rom.ReadByte(a) | rom.ReadByte(a + 1) << 8);
         ushort PointerWord(ushort pointer) => (ushort)(
             rom.ReadByte(0xa70000 | pointer) |
@@ -27,8 +27,7 @@ internal static partial class Program
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var guarded = new KraidMouthLowHalfReadGuard(rom);
         typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(enemies, guarded);
-        var overlaps = typeof(RoomEnemySystem).GetMethod("KraidMouthHitboxOverlapsShot", flags)!
-            .CreateDelegate<Func<RoomEnemySlot, ushort, SamusProjectileSlot, bool>>(enemies);
+        Func<RoomEnemySlot, ushort, SamusProjectileSlot, bool> overlaps = enemies.KraidMouthHitboxOverlapsShot;
         var body = enemies.Slots[0];
         var shot = new SamusProjectileSystem().Slots[0];
         body.XPosition = 256;

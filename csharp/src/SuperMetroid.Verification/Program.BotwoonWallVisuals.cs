@@ -39,7 +39,7 @@ internal static partial class Program
             foreach (ushort pointer in new ushort[] {0,0x930e,0x9310,0xffff})
                 AssertThrows<InvalidDataException>(() => catalog.GetWord(pointer, 0, 0), "Botwoon visual pointer domain");
         }
-        VerifyBotwoonWallVisualSeparation(custom);
+        Suite(nameof(VerifyBotwoonWallVisualSeparation), () => VerifyBotwoonWallVisualSeparation(custom));
     }
 
     private static void VerifyBotwoonWallVisualIdMapping()
@@ -53,7 +53,7 @@ internal static partial class Program
 
     private static void VerifyBotwoonWallVisuals()
     {
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         string testRoot = Path.GetFullPath(Path.Combine("csharp", "test-temp",
             "botwoon-wall-visual-" + Guid.NewGuid().ToString("N")));
@@ -153,8 +153,10 @@ internal static partial class Program
         AssertEqual((ushort)0x00ff,
             level.GetCollisionBlockByIndex(blockIndex).LevelWord,
             "edited Botwoon wall art retains the physical clear word");
+        // A PLM redraw identifies its block by the BG1 ring destination it targets.
+        ushort blockDestination = streamer.BuildPlmLevelBlockUpdate(blockIndex, 0).TopRowDestination;
         AssertTrue(plms.TilemapUpdates.Any(update =>
-                update.BlockIndex == blockIndex &&
+                update.TopRowDestination == blockDestination &&
                 update.TopRow[0] == 0x0058),
             "Botwoon wall edit reaches immediate redraw");
         AssertEqual((ushort)0x0058,

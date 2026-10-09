@@ -157,11 +157,6 @@ static void VerifyRoomEnemyLoading()
     AssertEqual(0, slot.ShakeTimer, "room load clears shake timer");
     AssertEqual(0x804f, slot.SpritemapPointer,
         "extended actor receives native extended-nothing map after initialization");
-    AssertEqual(0x3100, slot.Spawn.NameWords.Word0, "spawn name first word");
-    AssertEqual(0x3104, slot.Spawn.NameWords.Word4, "spawn name fifth copied word");
-    AssertEqual(0x3106, slot.Spawn.NameWords.Word6, "spawn name skips source word five");
-    AssertEqual(0x0600, slot.Spawn.PaletteIndex,
-        "spawn snapshot retains pre-initialization palette index");
 
     RoomEnemyDefinition definition = slot.Definition;
     AssertEqual(0x110e, definition.HurtSoundEffect, "definition hurt SFX offset $0E");
@@ -240,8 +235,6 @@ private sealed class EnemyTileSourceReadGuard(TestAddressSpace source) :
     public RoomEnemyDefinition ReadEnemyDefinition(ushort pointer) =>
         source.ReadEnemyDefinition(pointer);
 
-    public RoomEnemySpawnNameWords ReadEnemySpawnNameWords(ushort pointer) =>
-        source.ReadEnemySpawnNameWords(pointer);
 
     public RoomEnemyPopulationDefinition ReadEnemyPopulation(ushort pointer) =>
         source.ReadEnemyPopulation(pointer);
@@ -505,7 +498,7 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
             foreach (ushort initial in new ushort[] { 0, 1, 2, 10, ushort.MaxValue })
             {
                 ripper.Properties = (ushort)(EnemyProperties.Invisible | EnemyProperties.ProcessOffScreen |
-                    (intangible ? EnemyProperties.IgnoreSamusCollision : EnemyProperties.None));
+                    (intangible ? EnemyProperties.IgnoreSamusCollision : default(EnemyProperties)));
                 ripper.InvincibilityTimer = initial;
                 ripper.FlashTimer = 16;
                 ripper.FrozenTimer = 400;
@@ -703,8 +696,8 @@ static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool verifyXra
 
 private static EnemyTileArtworkCatalog CreateCeresDoorFixtureArtwork(TestAddressSpace bus)
 {
-    string directory = Path.GetFullPath(Path.Combine("csharp", "test-temp",
-        "ceres-door-fixture-" + Guid.NewGuid().ToString("N")));
+    using var directoryScratch = new TestTempDirectory("ceres-door-fixture");
+    string directory = directoryScratch.Root;
     SuperMetroid.AssetExtraction.CeresDoorVisualFiles.Extract(bus, directory);
     var visuals = SuperMetroid.AssetExtraction.CeresDoorVisualFiles.Load(
         File.ReadAllBytes(Path.Combine(directory, CeresDoorVisualFormat.TilesFileName)),
@@ -1167,8 +1160,8 @@ static void VerifyCeresRidleyRoomEntry()
                     EnemyPaletteSheet.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = fixturePalette }))),
             }, spritemaps: EnemySpritemapCatalog.Load(fixtureSpriteJson),
             ceresDoorVisual: CreateCeresDoorFixtureArtwork(bus).CeresDoorVisual,
-            ceresEscapeTiles: runtimeFixtureInstallation.Value.LoadEnemyTiles().CeresEscapeTiles,
-            ceresEscapeOverlayTilemaps: runtimeFixtureInstallation.Value.LoadEnemyTiles().CeresEscapeOverlayTilemaps),
+            ceresEscapeTiles: RepositoryInstallation.EnemyTiles.CeresEscapeTiles,
+            ceresEscapeOverlayTilemaps: RepositoryInstallation.EnemyTiles.CeresEscapeOverlayTilemaps),
         CeresRidleyColors = CeresRidleyColorCatalog.Load(new MemoryStream(
             SuperMetroid.AssetExtraction.CeresRidleyColorExtractor.Extract(bus))),
         CeresRidleyMode7Colors = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(
@@ -1181,8 +1174,11 @@ static void VerifyCeresRidleyRoomEntry()
          address < 0xa6c4cb;
          address++)
         bus.WriteByte(address, 0);
+    bool ceresBossDefeated = false;
     enemies.Load(bus, populationPointer, tilesetPointer, vram, cgram, () => 0x1234,
-        readRandomNumber: () => 0x1234);
+        readRandomNumber: () => 0x1234,
+        isAreaBossDefeated: () => ceresBossDefeated,
+        setAreaBossDefeated: () => ceresBossDefeated = true);
 
     RoomEnemySlot ridley = enemies.Slots[0];
     RidleyEnemyState state = enemies.CeresRidley
@@ -1240,7 +1236,7 @@ static void VerifyCeresRidleyRoomEntry()
     AssertEqual((ushort)RidleyAiFunction.InitialDelay, (ushort)state.Function,
         "Ceres Ridley door-clear transition");
     AssertEqual(511, state.FunctionTimer, "Ceres Ridley first delay decrement");
-    var nativeRidleyRom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(
+    var nativeRidleyRom = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(
         Path.GetFullPath("Super Metroid.smc"));
     ushort initialRidleyMap = (ushort)(nativeRidleyRom.ReadByte(0xa6e53e) |
         nativeRidleyRom.ReadByte(0xa6e53f) << 8);
@@ -1260,12 +1256,14 @@ static void VerifyCeresRidleyRoomEntry()
         "Ceres Ridley eye fade enables composite animation");
     AssertEqual(0, state.TailFunctionIndex,
         "Ceres Ridley resting tail has not started its liftoff motion");
-    AssertTrue(
-        state.TailSegments
+    // Native evidence (100% movie, source frame 3645): once the eye fade enables
+    // composite animation, all seven inactive segments share the tail-root position
+    // and stay there through the body fade until liftoff.
+    AssertEqual(1, state.TailSegments
             .Select(segment => (segment.XPosition, segment.YPosition))
             .Distinct()
-            .Count() > 1,
-        "Ceres Ridley resting tail is articulated before liftoff");
+            .Count(),
+        "Ceres Ridley resting tail segments share the tail root before liftoff");
 
     for (int frame = 0; frame < 32; frame++)
         enemies.StepFrame(cameraX: 0, cameraY: 0, timeIsFrozen: false);
@@ -1348,7 +1346,7 @@ static void VerifyCeresRidleyRoomEntry()
     bool observedNormalRidleyPalette = false;
     bool observedFlashRidleyPalette = false;
     int nativeExplosionFrames = NativeProjectileLifetime(
-        SuperMetroid.AssetExtraction.CartridgeImportAddressSpace.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")), 0x93867b) + 1;
+        SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")), 0x93867b) + 1;
     WriteTestWord(bus, SamusBeamPreInstructionCodes.UnchargedTable, SamusBeamPreInstructionCodes.NoWave);
     for (int hit = 0; hit < 100; hit++)
     {
@@ -1361,7 +1359,8 @@ static void VerifyCeresRidleyRoomEntry()
         samus.XPosition = unchecked((ushort)(ridley.XPosition + 8));
         samus.YPosition = ridley.YPosition;
         sharedProjectiles.StepFrame(bus, air, samus, 0, 0);
-        SamusProjectileFrameResult fired = projectiles.StepFrame(
+        SamusProjectileSlotObservation slotsBeforeFire = projectiles.ObserveSlots();
+        projectiles.StepFrame(
             bus,
             air,
             samus,
@@ -1370,7 +1369,7 @@ static void VerifyCeresRidleyRoomEntry()
             0,
             0,
             sharedProjectiles);
-        AssertEqual((int?)0, fired.FiredSlot,
+        AssertEqual((int?)0, slotsBeforeFire.FiredSlot(projectiles),
             $"Ceres Ridley hit {hit + 1} allocates the power-beam slot");
         AssertTrue(projectiles.Slots[0].XPosition - projectiles.Slots[0].XRadius > ridley.XPosition + 8,
             $"Ceres Ridley hit {hit + 1} is outside the header collision radius");
@@ -1413,9 +1412,16 @@ static void VerifyCeresRidleyRoomEntry()
 
     int retreatFrames = 0;
     bool observedFakeRetreat = false;
+    ushort? retreatBackgroundColor = null;
     while (enemies.CeresStatus != 1 && retreatFrames < 1024)
     {
         enemies.StepFrame(0, 0, timeIsFrozen: false, samus);
+        // $A6:A9E3 writes BG palette five as the retreat delay expires; the next frame's
+        // first getaway step replaces it with the Mode-7 zoom palette from $51.
+        if (state.Function == RidleyAiFunction.CeresPublishEscapeHandoff)
+            retreatBackgroundColor ??= cgram.Colors[0x51];
+        // Room main follows enemy AI, so the handoff frame also takes getaway step zero.
+        enemies.RunCeresRidleyGetawayRoomMain(samus, 0);
         observedFakeRetreat |= state.Function is
             RidleyAiFunction.CeresFakeRetreatMoveToPosition or
             RidleyAiFunction.CeresFakeRetreatRising or
@@ -1437,7 +1443,7 @@ static void VerifyCeresRidleyRoomEntry()
         .ToArray();
     AssertEqual(2, mode7Walls.Length,
         "Ceres Ridley spawns both native Mode-7 wall actors");
-    AssertEqual(0x6100, cgram.Colors[0x51],
+    AssertEqual((ushort?)0x6100, retreatBackgroundColor,
         "Ceres Ridley retreat copies BG palette-five colors");
     AssertEqual(0x6200, cgram.Colors[0x21],
         "Ceres Ridley retreat copies BG palette-two colors");
@@ -1455,15 +1461,19 @@ static void VerifyCeresRidleyRoomEntry()
         timerPng.Position = 0;
         enemies.EscapeTimerArtwork = EscapeTimerTileAtlas.Load(timerPng);
     }
-    enemies.StepFrame(0, 0, timeIsFrozen: false, samus, vramWriteQueue: escapeWrites);
     AssertTrue(enemies.SoundRequests.Contains(
             new EnemySoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4e), MaximumQueued: 6)),
-        "first Mode-7 getaway entry publishes QueueSfx2_Max6($4E)");
+        "handoff frame's first Mode-7 getaway entry publishes QueueSfx2_Max6($4E)");
+    void GetawayFrame()
+    {
+        enemies.StepFrame(0, 0, timeIsFrozen: false, samus, vramWriteQueue: escapeWrites);
+        enemies.RunCeresRidleyGetawayRoomMain(samus, 0);
+    }
     ushort expectedX = 0xff80, expectedY = 0x20;
     for (ushort curveOffset = 0; curveOffset < 224; curveOffset += 2)
     {
         if (curveOffset != 0)
-            enemies.StepFrame(0, 0, timeIsFrozen: false, samus, vramWriteQueue: escapeWrites);
+            GetawayFrame();
         var curve = CeresRidleyGetawayDefinitions.FromByteIndex(curveOffset);
         expectedX = unchecked((ushort)(expectedX - curve.XVelocity));
         expectedY = unchecked((ushort)(expectedY + curve.YVelocity));
@@ -1472,7 +1482,7 @@ static void VerifyCeresRidleyRoomEntry()
         AssertEqual(expectedY, state.Mode7VerticalOffset, "Ceres real getaway vertical integration");
         AssertTrue(!state.Mode7Finished, "Ceres getaway retains all 112 authored motion frames");
     }
-    enemies.StepFrame(0, 0, timeIsFrozen: false, samus, vramWriteQueue: escapeWrites);
+    GetawayFrame();
     AssertTrue(state.Mode7Finished, "Ceres Ridley consumes the Mode-7 terminator");
     AssertEqual((ushort)RidleyAiFunction.CeresActivateSelfDestruct, (ushort)state.Function,
         "Ceres Ridley Mode-7 terminator installs shared self-destruct dispatcher");
@@ -1565,6 +1575,8 @@ static void VerifyCeresRidleyRoomEntry()
     }
     AssertTrue(enemies.CeresEscapeStartedThisFrame,
         "Ceres escape starts only after the complete English warning is typed");
+    AssertTrue(ceresBossDefeated,
+        "$A6:C131 sets the area-boss bit within the escape-start enemy pass");
     AssertTrue(typewriterFrames > 128,
         "Ceres English warning remains visible long enough to type all three lines");
     AssertEqual(0x3594, vram.ReadWord(0x5105),
