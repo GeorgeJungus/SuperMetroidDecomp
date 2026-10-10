@@ -36,22 +36,22 @@ internal sealed class IntroCinematicObjectSystem
     private ushort spriteInstructionPointer =
         CinematicCodePointers.Lists.IntroTextCaret;
     private ushort spriteInstructionTimer = 1;
-    private ushort spriteMapPointer;
-    private ushort caretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
-    private ushort caretY = IntroCinematicRomData.ObjectSystem.CaretFirstTextY;
     private bool typewriterSoundToggle;
     // Nullable for older debugger snapshots that predate text-glow state.
     private CinematicTextGlowSystem? textGlow;
+    private readonly IntroJapaneseSubtitles subtitles;
 
     public IntroCinematicObjectSystem(
         ISnesAddressSpace bus,
         SnesVram vram,
         ushort[] textTilemap,
+        IntroJapaneseSubtitles subtitles,
         CartridgeAudioState? audio = null,
         IntroNarrationPresentation? narrationPresentation = null,
         IntroEyeTilemapPresentation? eyeArtwork = null)
     {
         this.bus = bus ?? throw new ArgumentNullException(nameof(bus));
+        this.subtitles = subtitles ?? throw new ArgumentNullException(nameof(subtitles));
         this.vram = vram ?? throw new ArgumentNullException(nameof(vram));
         this.textTilemap = textTilemap ?? throw new ArgumentNullException(nameof(textTilemap));
         this.audio = audio;
@@ -80,13 +80,13 @@ internal sealed class IntroCinematicObjectSystem
     public bool IntroFinishRequested { get; private set; }
 
     /// <summary>The bank-$8C spritemap selected by the current sprite timing record.</summary>
-    public ushort SpriteMapPointer => spriteMapPointer;
+    public ushort SpriteMapPointer { get; private set; }
 
     /// <summary>Current native X coordinate of the persistent text caret object.</summary>
-    public ushort CaretX => caretX;
+    public ushort CaretX { get; private set; } = IntroCinematicRomData.ObjectSystem.CaretLeftX;
 
     /// <summary>Current native Y coordinate; $F8 deliberately hides it below the viewport.</summary>
-    public ushort CaretY => caretY;
+    public ushort CaretY { get; private set; } = IntroCinematicRomData.ObjectSystem.CaretFirstTextY;
 
     /// <summary>Reapply the active eye rectangle after restoring a state or changing art.</summary>
     public void BindEyeArtwork(IntroEyeTilemapPresentation? value)
@@ -109,8 +109,8 @@ internal sealed class IntroCinematicObjectSystem
     /// </summary>
     public void PlaceCaretOffScreen()
     {
-        caretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
-        caretY = IntroCinematicRomData.ObjectSystem.CaretInitialY;
+        CaretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
+        CaretY = IntroCinematicRomData.ObjectSystem.CaretInitialY;
     }
 
     /// <summary>
@@ -120,8 +120,7 @@ internal sealed class IntroCinematicObjectSystem
     public void StartEnglishPageOne()
     {
         StartNarration(
-            IntroNarrationPageId.Page1,
-            CinematicCodePointers.BackgroundLists.IntroTextPage1);
+            IntroNarrationPageId.Page1);
     }
 
     /// <summary>
@@ -130,8 +129,7 @@ internal sealed class IntroCinematicObjectSystem
     public void StartEnglishPageTwo()
     {
         StartNarration(
-            IntroNarrationPageId.Page2,
-            CinematicCodePointers.BackgroundLists.IntroTextPage2);
+            IntroNarrationPageId.Page2);
         PageTwoAwaitingInput = false;
         ResetCaret();
     }
@@ -142,8 +140,7 @@ internal sealed class IntroCinematicObjectSystem
     public void StartEnglishPageThree()
     {
         StartNarration(
-            IntroNarrationPageId.Page3,
-            CinematicCodePointers.BackgroundLists.IntroTextPage3);
+            IntroNarrationPageId.Page3);
         PageThreeAwaitingInput = false;
         ResetCaret();
     }
@@ -152,8 +149,7 @@ internal sealed class IntroCinematicObjectSystem
     public void StartEnglishPageFour()
     {
         StartNarration(
-            IntroNarrationPageId.Page4,
-            CinematicCodePointers.BackgroundLists.IntroTextPage4);
+            IntroNarrationPageId.Page4);
         PageFourAwaitingInput = false;
         ResetCaret();
     }
@@ -162,8 +158,7 @@ internal sealed class IntroCinematicObjectSystem
     public void StartEnglishPageFive()
     {
         StartNarration(
-            IntroNarrationPageId.Page5,
-            CinematicCodePointers.BackgroundLists.IntroTextPage5);
+            IntroNarrationPageId.Page5);
         PageFiveAwaitingInput = false;
         ResetCaret();
     }
@@ -177,8 +172,7 @@ internal sealed class IntroCinematicObjectSystem
             startIndex: IntroCinematicRomData.Text.GameplayBlankStartIndex,
             count: IntroCinematicRomData.Text.GameplayBlankWordCount);
         StartNarration(
-            IntroNarrationPageId.Page6,
-            CinematicCodePointers.BackgroundLists.IntroTextPage6);
+            IntroNarrationPageId.Page6);
         IntroFinishRequested = false;
         ResetCaret();
 
@@ -189,7 +183,8 @@ internal sealed class IntroCinematicObjectSystem
     }
 
     /// <summary>Runs the same post-state-function object order as game state $25.</summary>
-    public void Step()
+    /// <param name="newlyPressed">This frame's controller rising edges, read by the Japanese subtitles.</param>
+    public void Step(ushort newlyPressed)
     {
         if (narrationPage is not null && narrationProgram is null)
         {
@@ -197,6 +192,7 @@ internal sealed class IntroCinematicObjectSystem
                 "Opening narration host content must be rebound after state restoration.");
         }
         StepSpriteObject();
+        subtitles.Step(newlyPressed, MarkAwaitingInput);
         StepBgObject(ref eyeInstructionPointer, ref eyeInstructionTimer);
         if (narrationProgram is not null)
             StepInstalledNarration();
@@ -226,7 +222,7 @@ internal sealed class IntroCinematicObjectSystem
         }
     }
 
-    private void StartNarration(IntroNarrationPageId page, ushort nativePointer)
+    private void StartNarration(IntroNarrationPageId page)
     {
         textInstructionTimer = IntroNarrationDefinitions.InitialMarkerDelayFrames;
         narrationCharacterIndex = 0;
@@ -247,6 +243,9 @@ internal sealed class IntroCinematicObjectSystem
             return;
         if (narrationInitialMarkerPending)
         {
+            // Each page list opens with Instruction_HandleCreatingSubtitle_PageN.
+            subtitles.BeginPage(narrationPage ?? throw new InvalidDataException(
+                "Installed narration started without an active page identity."));
             narrationInitialMarkerPending = false;
             textInstructionTimer = IntroNarrationDefinitions.InitialMarkerDelayFrames;
             return;
@@ -262,16 +261,16 @@ internal sealed class IntroCinematicObjectSystem
             (textGlow ??= new()).Spawn(character.Column, character.Row, 1, 1);
             if (next is { } following)
             {
-                caretX = unchecked((ushort)(following.Column *
+                CaretX = unchecked((ushort)(following.Column *
                     IntroCinematicRomData.ObjectSystem.CharacterPixelSize));
-                caretY = unchecked((ushort)(following.Row *
+                CaretY = unchecked((ushort)(following.Row *
                     IntroCinematicRomData.ObjectSystem.CharacterPixelSize -
                     IntroCinematicRomData.ObjectSystem.CharacterBaselineOffset));
             }
             else
             {
-                caretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
-                caretY = unchecked((ushort)((character.Row + 1) *
+                CaretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
+                CaretY = unchecked((ushort)((character.Row + 1) *
                     IntroCinematicRomData.ObjectSystem.CharacterPixelSize));
             }
 
@@ -305,33 +304,29 @@ internal sealed class IntroCinematicObjectSystem
 
     private void FinishInstalledNarration(IntroNarrationPageId page)
     {
+        if (page == IntroNarrationPageId.Page6)
+        {
+            IntroFinishRequested = true;
+            return;
+        }
+        // Instruction_SpawnBlinkingMarkers_WaitForInput_PageN ($8B:AE5B and siblings) first
+        // sets the caret blinking. Japanese pages two to five then wait for the press that
+        // shows their second subtitle, whose object selects the page's input wait.
+        SetCaretBlinking();
+        if (subtitles.FinishPage(page))
+            MarkAwaitingInput(page);
+    }
+
+    private void MarkAwaitingInput(IntroNarrationPageId page)
+    {
         switch (page)
         {
-            case IntroNarrationPageId.Page1:
-                PageOneAwaitingInput = true;
-                SetCaretBlinking();
-                break;
-            case IntroNarrationPageId.Page2:
-                PageTwoAwaitingInput = true;
-                SetCaretBlinking();
-                break;
-            case IntroNarrationPageId.Page3:
-                PageThreeAwaitingInput = true;
-                SetCaretBlinking();
-                break;
-            case IntroNarrationPageId.Page4:
-                PageFourAwaitingInput = true;
-                SetCaretBlinking();
-                break;
-            case IntroNarrationPageId.Page5:
-                PageFiveAwaitingInput = true;
-                SetCaretBlinking();
-                break;
-            case IntroNarrationPageId.Page6:
-                IntroFinishRequested = true;
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(page), page, null);
+            case IntroNarrationPageId.Page1: PageOneAwaitingInput = true; break;
+            case IntroNarrationPageId.Page2: PageTwoAwaitingInput = true; break;
+            case IntroNarrationPageId.Page3: PageThreeAwaitingInput = true; break;
+            case IntroNarrationPageId.Page4: PageFourAwaitingInput = true; break;
+            case IntroNarrationPageId.Page5: PageFiveAwaitingInput = true; break;
+            default: throw new ArgumentOutOfRangeException(nameof(page), page, null);
         }
     }
 
@@ -347,7 +342,7 @@ internal sealed class IntroCinematicObjectSystem
             if ((instructionOrDuration & CinematicCodePointers.InstructionCommandBit) == 0)
             {
                 spriteInstructionTimer = instructionOrDuration;
-                spriteMapPointer = ReadBank8B(Add(
+                SpriteMapPointer = ReadBank8B(Add(
                     pointer,
                     IntroCinematicRomData.ObjectSystem.RecordDurationToPositionByteCount));
                 spriteInstructionPointer = Add(
@@ -366,7 +361,7 @@ internal sealed class IntroCinematicObjectSystem
                         IntroCinematicRomData.ObjectSystem.RecordDurationToPositionByteCount));
                     break;
                 case CinematicCodePointers.CinematicSpriteObject_Instruction_Delete:
-                    spriteMapPointer = 0;
+                    SpriteMapPointer = 0;
                     spriteInstructionPointer = 0;
                     return;
                 case CinematicCodePointers.CinematicSpriteObject_Instruction_Sleep:
@@ -396,7 +391,7 @@ internal sealed class IntroCinematicObjectSystem
                 ushort dataPointer = ReadBank8C(Add(
                     pointer,
                     IntroCinematicRomData.ObjectSystem.RecordDurationToDataPointerByteCount));
-                ProcessTileData(pointer, tilePosition, dataPointer);
+                ProcessTileData(tilePosition, dataPointer);
                 instructionPointer = Add(
                     pointer,
                     IntroCinematicRomData.ObjectSystem.BackgroundRecordByteCount);
@@ -483,7 +478,6 @@ internal sealed class IntroCinematicObjectSystem
     }
 
     private void ProcessTileData(
-        ushort instructionRecordPointer,
         ushort packedPosition,
         ushort dataPointer)
     {
@@ -527,8 +521,8 @@ internal sealed class IntroCinematicObjectSystem
     {
         // RestIntroTextCaret ($8B:ADEE) moves the persistent slot back from Y=$F8 before
         // restoring its non-blinking list. Position is state, not a renderer constant.
-        caretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
-        caretY = IntroCinematicRomData.ObjectSystem.CaretFirstTextY;
+        CaretX = IntroCinematicRomData.ObjectSystem.CaretLeftX;
+        CaretY = IntroCinematicRomData.ObjectSystem.CaretFirstTextY;
         spriteInstructionPointer = CinematicCodePointers.Lists.IntroTextCaret;
         spriteInstructionTimer = 1;
     }

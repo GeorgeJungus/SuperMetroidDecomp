@@ -20,15 +20,12 @@ public sealed partial class IntroCinematicState
 {
     // Final frame, reused by every render: a returned frame is valid until this scene renders again.
     [NonSerialized] private Rgba32[]? frameBuffer;
-
-    /// <summary>Current host appearance; snapshots retain simulation state, not external overrides.</summary>
-    [NonSerialized] private ProjectileTrailCatalog? trailArtwork;
     [NonSerialized] private bool trailArtworkRefreshPending;
     /// <summary>Gets or sets the host-owned projectile-trail artwork used by flashbacks.</summary>
-    public ProjectileTrailCatalog? TrailArtwork
+    [field: NonSerialized]     public ProjectileTrailCatalog? TrailArtwork
     {
-        get => trailArtwork;
-        set { trailArtwork = value; trailArtworkRefreshPending = value?.Tiles is not null; }
+        get;
+        set { field = value; trailArtworkRefreshPending = value?.Tiles is not null; }
     }
     /// <summary>Current timed-projectile composition selected by the host.</summary>
     [field: NonSerialized]
@@ -39,7 +36,7 @@ public sealed partial class IntroCinematicState
         get => flashbackProjectiles.FrameBindings;
         set => flashbackProjectiles.FrameBindings = value;
     }
-    [NonSerialized] private IntroNarrationPresentation? narrationPresentation;
+
     [NonSerialized] private IntroFontAtlas? introFont;
     [NonSerialized] private IntroCinematicArtworkCatalog? characterArtwork;
     [NonSerialized] private BeamTileCatalog? beamArtwork;
@@ -55,12 +52,12 @@ public sealed partial class IntroCinematicState
         babyDiscovery?.Samus.TileTransfers.BindArtwork(value);
     }
     /// <summary>Current host-owned narration content; debugger states retain only playback state.</summary>
-    public IntroNarrationPresentation? NarrationPresentation
+    [field: NonSerialized]     public IntroNarrationPresentation? NarrationPresentation
     {
-        get => narrationPresentation;
+        get;
         set
         {
-            narrationPresentation = value;
+            field = value;
             objects?.BindNarration(value);
         }
     }
@@ -93,8 +90,8 @@ public sealed partial class IntroCinematicState
             baseline.Colors.CopyTo(introPalette);
             if (Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.WaitForInitialMusicQueue)
                 value.Palette.LoadTo(cgram);
-            if (Phase >= IntroCinematicPhase.WaitForPageOneMusicQueue &&
-                Phase < IntroCinematicPhase.CeresFlight)
+            if (Phase is >= IntroCinematicPhase.WaitForPageOneMusicQueue and
+                < IntroCinematicPhase.CeresFlight)
             {
                 // The divider occupies only rows 24-27. Preserve live typewriter
                 // words and caret state in every other row on debugger rebind.
@@ -152,6 +149,7 @@ public sealed partial class IntroCinematicState
     private byte[] japaneseBlankCharacter = [];
     private readonly ushort[] introPalette = new ushort[SnesCgram.ColorCount];
     private IntroCinematicObjectSystem? objects;
+    private readonly IntroJapaneseSubtitles subtitles;
     private CinematicPaletteFader? paletteFader;
     private SamusState? flashbackSamus;
     /// <summary>$1A57 during the Mother Brain flashback: $8B:AF65 sets it, $8B:B842 clears it.</summary>
@@ -179,16 +177,19 @@ public sealed partial class IntroCinematicState
     /// <param name="characterArtwork">The installed opening-cinematic BG and OBJ artwork.</param>
     /// <param name="beamArtwork">Optional installed beam graphics used by gameplay flashbacks.</param>
     /// <param name="samusBodyArtwork">Optional installed Samus body artwork used by gameplay flashbacks.</param>
+    /// <param name="japaneseText">The options menu's Japanese text setting (native <c>AltText</c>).</param>
     public IntroCinematicState(
         ISnesAddressSpace bus,
         CartridgeAudioState? audio = null,
         IntroFontAtlas? introFont = null,
         IntroCinematicArtworkCatalog? characterArtwork = null,
         BeamTileCatalog? beamArtwork = null,
-        SamusBodyArtworkCatalog? samusBodyArtwork = null)
+        SamusBodyArtworkCatalog? samusBodyArtwork = null,
+        bool japaneseText = false)
     {
         ArgumentNullException.ThrowIfNull(bus);
         this.bus = bus;
+        subtitles = new IntroJapaneseSubtitles(japaneseText);
         this.audio = audio;
         this.introFont = introFont ?? throw new InvalidOperationException(
             "Opening cinematic requires the installed font atlas.");
@@ -267,8 +268,8 @@ public sealed partial class IntroCinematicState
     /// enum precede it in time even though they follow it numerically.
     /// </summary>
     private bool InitialNarrationCardResident =>
-        Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.SetupPageOne ||
-        Phase < IntroCinematicPhase.WaitForPageOneMusicQueue;
+        Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.SetupPageOne or
+        < IntroCinematicPhase.WaitForPageOneMusicQueue;
 
     /// <summary>Gets the current opening-cinematic state-machine phase.</summary>
     public IntroCinematicPhase Phase { get; private set; }
@@ -392,7 +393,7 @@ public sealed partial class IntroCinematicState
                 break;
 
             case IntroCinematicPhase.PageOneAwaitingInput:
-                if (controller.NewlyPressed != 0)
+                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
                     SetupMotherBrainFlashback();
                 break;
 
@@ -413,7 +414,7 @@ public sealed partial class IntroCinematicState
                 break;
 
             case IntroCinematicPhase.PageTwoAwaitingInput:
-                if (controller.NewlyPressed != 0)
+                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
                     SetupBabyDiscoveryCrossfade();
                 break;
 
@@ -434,7 +435,7 @@ public sealed partial class IntroCinematicState
                 break;
 
             case IntroCinematicPhase.PageThreeAwaitingInput:
-                if (controller.NewlyPressed != 0)
+                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
                     SetupBabyMetroidDelivery();
                 break;
 
@@ -455,7 +456,7 @@ public sealed partial class IntroCinematicState
                 break;
 
             case IntroCinematicPhase.PageFourAwaitingInput:
-                if (controller.NewlyPressed != 0)
+                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
                     SetupBabyMetroidExamination();
                 break;
 
@@ -476,8 +477,12 @@ public sealed partial class IntroCinematicState
                 break;
 
             case IntroCinematicPhase.PageFiveAwaitingInput:
-                if (controller.NewlyPressed != 0)
+                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
                     SetupPageSix();
+                break;
+
+            case IntroCinematicPhase.StartPageSix:
+                StartPageSix();
                 break;
 
             case IntroCinematicPhase.PageSixText:
@@ -496,7 +501,7 @@ public sealed partial class IntroCinematicState
                     // the fourteen-frame delayed music command has completed.
                     ceresFlight = new IntroCeresFlightState(bus, audio
                         ?? throw new InvalidOperationException("The Ceres flight waits on the cartridge music queue."),
-                        characterArtwork?.CeresFlight);
+                        characterArtwork?.CeresFlight, subtitles.Enabled);
                     Phase = IntroCinematicPhase.CeresFlight;
                 }
                 break;
@@ -508,7 +513,7 @@ public sealed partial class IntroCinematicState
 
         if (objects is not null)
         {
-            objects.Step();
+            objects.Step(controller.NewlyPressed);
             if (objects.PageOneAwaitingInput)
             {
                 if (Phase == IntroCinematicPhase.PageOneText)
@@ -595,7 +600,7 @@ public sealed partial class IntroCinematicState
         // Handle_CinematicSpriteObjects ($8B:93EF) runs after the cinematic function, so the
         // actors a scene setup spawns take their first step in that same dispatch.
         babyDiscovery?.Step(nmiFrameCounter, crossfadeCounter);
-        scientistCutscene?.Step(bus, crossfadeCounter, introCrossfadeCounter);
+        scientistCutscene?.Step(crossfadeCounter, introCrossfadeCounter);
     }
 
     /// <summary>Renders the current cinematic phase into the reusable 256-by-224 RGBA frame buffer.</summary>
@@ -935,9 +940,19 @@ public sealed partial class IntroCinematicState
 
     private void SetupPageSix()
     {
-        // English takes B1F4's direct fall-through into B207: no palette transition. Only
-        // the English text region, caret, eye stream, and final page object are replaced.
+        // $8B:B1EB seeds IntroCrossFadeTimer. English takes B1F4's direct fall-through into
+        // B207; Japanese text selects B207 as the next dispatch's cinematic function.
         introCrossfadeCounter = IntroCinematicRomData.Palette.CrossfadeInitialCounter;
+        if (subtitles.Enabled)
+            Phase = IntroCinematicPhase.StartPageSix;
+        else
+            StartPageSix();
+    }
+
+    private void StartPageSix()
+    {
+        // $8B:B207 has no palette transition. Only the English text region, caret, eye
+        // stream, and final page object are replaced.
         objects!.StartEnglishPageSix();
         scientistCutscene = null;
         Phase = IntroCinematicPhase.PageSixText;
@@ -1174,7 +1189,7 @@ public sealed partial class IntroCinematicState
         // compressed cinematic sheet starts later and must not be replaced.
         if (trailArtworkRefreshPending)
         {
-            trailArtwork!.Tiles!.LoadTo(vram);
+            TrailArtwork!.Tiles!.LoadTo(vram);
             trailArtworkRefreshPending = false;
         }
         var oam = new OamBuffer();
@@ -1188,7 +1203,7 @@ public sealed partial class IntroCinematicState
             flashbackProjectiles.HandleTrailsAndDraw(bus, oam, 0, 0, timeIsFrozen: false, TrailArtwork);
             flashbackProjectiles.DrawExplosions(bus, oam, 0, 0, ProjectileCompositions);
         }
-        flashbackRinkas?.Draw(bus, oam, characterArtwork?.RinkaSprites);
+        flashbackRinkas?.Draw(oam, characterArtwork?.RinkaSprites);
         flashbackMotherBrainExplosions?.Draw(oam,
             (characterArtwork ?? throw new InvalidOperationException(
                 "Intro Mother Brain explosions require installed character artwork.")).MotherBrainExplosionSprites);
@@ -1272,7 +1287,7 @@ public sealed partial class IntroCinematicState
     {
         var oam = new OamBuffer();
         oam.BeginFrame();
-        scientistCutscene!.Draw(bus, oam, characterArtwork?.ScientistSprites);
+        scientistCutscene!.Draw(oam, characterArtwork?.ScientistSprites);
         oam.FinalizeFrame();
         return oam;
     }
@@ -1489,8 +1504,9 @@ public sealed partial class IntroCinematicState
             bus,
             vram,
             textTilemap,
+            subtitles,
             audio,
-            narrationPresentation,
+            NarrationPresentation,
             characterArtwork?.EyeFrames);
         audio?.QueueMusicDelayed8(MusicCommand.Stop);
         audio?.QueueMusicDelayed8(
@@ -1641,4 +1657,6 @@ public enum IntroCinematicPhase
     Initial,
     /// <summary>$8B:A66F: the dispatch after the first narration's fade-out that sets up page one.</summary>
     SetupPageOne,
+    /// <summary>$8B:B207: with Japanese text, the dispatch after page five's input that starts page six.</summary>
+    StartPageSix,
 }

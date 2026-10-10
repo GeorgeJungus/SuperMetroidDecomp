@@ -104,6 +104,20 @@ public sealed partial class SuperMetroidRuntime
     /// <summary>Host testing option: both escape countdowns stop at one second, without changing their earlier timing.</summary>
     public bool PreventEscapeTimeout { get; private set; }
 
+    /// <summary>
+    /// Set when the escape countdown expired during this runtime's frame: <c>$90:E0EC</c>
+    /// writes game state $23 from inside gameplay. The frontend dispatcher consumes it.
+    /// </summary>
+    public bool TimeUpRequested { get; private set; }
+
+    /// <summary>Takes the pending time-up publication; the dispatcher may still override it.</summary>
+    public bool ConsumeTimeUpRequest()
+    {
+        bool requested = TimeUpRequested;
+        TimeUpRequested = false;
+        return requested;
+    }
+
     /// <summary>Nonpersistent host map visibility used by gameplay HUD updates.</summary>
     public MapRevealMode MapRevealMode { get; private set; }
 
@@ -447,21 +461,19 @@ public sealed partial class SuperMetroidRuntime
     /// <summary>Ceiling and falling-sand character animation selected by the current room FX record.</summary>
     public RoomSandAnimatedTilesState SandAnimatedTiles { get; } = new();
 
-    private RoomSpikeAnimatedTilesState? _roomSpikes;
-
     /// <summary>FX-selected horizontal spikes; older debugger states restart the absent owner at frame zero.</summary>
     public RoomSpikeAnimatedTilesState RoomSpikes
     {
         get
         {
-            if (_roomSpikes is null)
+            if (field is null)
             {
-                _roomSpikes = new();
+                field = new();
                 if (ActiveRoom is { } room)
-                    _roomSpikes.LoadRoom(_addressSpace, room.State.FxPointer,
+                    field.LoadRoom(_addressSpace, room.State.FxPointer,
                         ActiveDoor?.Pointer ?? 0, room.AreaIndex);
             }
-            return _roomSpikes;
+            return field;
         }
     }
 
@@ -781,7 +793,7 @@ public sealed partial class SuperMetroidRuntime
         {
             // Native cancellation, drop, wall-jump and swing-release tails all
             // reload the equipped beam palette before returning to inactive.
-            (beamArtwork?.Palettes ?? throw new InvalidOperationException(
+            (BeamArtwork?.Palettes ?? throw new InvalidOperationException(
                 "Grapple cleanup requires installed beam artwork."))
                 .LoadTo(Cgram, Samus.EquippedBeams & SamusGrappleRomData.Palettes.EquippedSelectionMask);
         }
@@ -797,7 +809,7 @@ public sealed partial class SuperMetroidRuntime
     private void LoadGrapplePalette()
     {
         // Both ordinary HUD firing and debug entry select the installed native palette.
-        (beamArtwork?.Palettes ?? throw new InvalidOperationException(
+        (BeamArtwork?.Palettes ?? throw new InvalidOperationException(
             "Grapple palette requires installed beam artwork."))
             .LoadTo(Cgram, SamusGrappleRomData.Palettes.FiringSelection);
         Cgram.SetColor(SamusGrappleRomData.Palettes.FlareColorIndex, SamusGrappleRomData.Palettes.FlareColor);
@@ -967,6 +979,35 @@ public sealed partial class SuperMetroidRuntime
         TourianStatues.StepDescent(this);
     }
 
+    /// <summary>
+    /// Runs <c>$90:A337</c>'s movement-type table for a pose stored without
+    /// <c>InitializeSamusPose_1</c>: the cached <c>$0A1F</c> type, not the pose, selects the mover.
+    /// </summary>
+    private void StepUninitializedPoseMovement()
+    {
+        RoomLevelData level = LevelData ?? throw new InvalidOperationException(
+            "Uninitialized-pose movement requires active room level data.");
+        switch (Samus!.ReadMovementType(_addressSpace))
+        {
+            case SamusMovementType.Special:
+                // `$90:A7DA` only clears the momentum-transition selector.
+                break;
+            case SamusMovementType.SpinJumping:
+                LastAerialSamusMovement = SamusAerialMovement.StepSpinJump(
+                    _addressSpace, level, Samus, Controller1.Current, NmiFrameCounter,
+                    Controller1.NewlyPressed, Plms);
+                break;
+            case SamusMovementType.NormalJumping:
+                LastAerialSamusMovement = SamusAerialMovement.StepNormalJump(
+                    _addressSpace, level, Samus, Controller1.Current, NmiFrameCounter, Plms);
+                break;
+            default:
+                throw new NotSupportedException(
+                    $"Cached movement type ${(byte)Samus.ReadMovementType(_addressSpace):X2} under " +
+                    $"uninitialized pose ${Samus.Pose:X2} has no translated $90:A337 mover.");
+        }
+    }
+
     /// <summary>Runs one accepted NMI and publishes an empty finalized OAM frame without advancing gameplay owners.</summary>
     public void RunBlankGameplayFrame(ushort controllerInput)
     {
@@ -974,6 +1015,22 @@ public sealed partial class SuperMetroidRuntime
         Oam.BeginFrame();
         Oam.FinalizeFrame();
         PublishDoorScrollingIrqNmiRequest();
+    }
+
+    /// <summary>
+    /// Layer-one fraction words <c>$090F</c>/<c>$0913</c> left in WRAM by an earlier gameplay
+    /// owner. No load path writes them, so this runtime's first camera starts from them.
+    /// </summary>
+    internal ushort InheritedLayer1XSubposition { get; private set; }
+
+    /// <inheritdoc cref="InheritedLayer1XSubposition"/>
+    internal ushort InheritedLayer1YSubposition { get; private set; }
+
+    /// <summary>Adopts the layer-one fraction words that survived the previous runtime.</summary>
+    internal void AdoptLayer1Subpositions(ushort xSubposition, ushort ySubposition)
+    {
+        InheritedLayer1XSubposition = xSubposition;
+        InheritedLayer1YSubposition = ySubposition;
     }
 
     /// <summary>Low-byte NMI frame counter at WRAM <c>$05B5</c>.</summary>
@@ -1214,12 +1271,13 @@ public sealed partial class SuperMetroidRuntime
         // Door destination drawing borrows this frame path, but native state $0B
         // ($82:E737) does not call the palette-FX handler. Its colors must remain
         // owned by the gradual room fade until the door transition releases them.
-        if (!Enemies.ElevatorDoorTransitionActive && Samus?.Xray.ArePaletteFxSuspended != true)
+        if (RoomPaletteFx.HandlerEnabled && !Enemies.ElevatorDoorTransitionActive &&
+            Samus?.Xray.ArePaletteFxSuspended != true)
         {
             RoomPaletteFx.Step(
                 _addressSpace,
                 Cgram,
-                mapPresentation?.RoomPaletteFx ?? throw new InvalidOperationException(
+                MapPresentation?.RoomPaletteFx ?? throw new InvalidOperationException(
                     "Gameplay palette FX requires installed map presentation colors."),
                 Samus?.YPosition ?? 0,
                 Samus?.EquippedItems ?? 0,
@@ -1230,10 +1288,13 @@ public sealed partial class SuperMetroidRuntime
                 nmiFrameCounter: NmiFrameCounter,
                 powerBomb: BombProjectiles.PowerBombExplosion);
         }
-        LastHyperBeamPaletteFxStep = Samus?.Drained.HyperBeamPaletteFx.Step(
-            _addressSpace,
-            Cgram,
-            beamArtwork?.HyperBeamFxColors);
+        // Hyper Beam's palette object lives in the same native pool and handler.
+        LastHyperBeamPaletteFxStep = RoomPaletteFx.HandlerEnabled
+            ? Samus?.Drained.HyperBeamPaletteFx.Step(
+                _addressSpace,
+                Cgram,
+                BeamArtwork?.HyperBeamFxColors)
+            : null;
 
         // The bank-$82 main loop clears high OAM and resets its stack before dispatching
         // game state, then finalizes unused entries afterward. Samus is emitted before the
@@ -1408,7 +1469,7 @@ public sealed partial class SuperMetroidRuntime
                 }
 
                 if (!TimeIsFrozen && !AlphaInputLocked() && ActiveRoom is { } insideRoom)
-                    SamusInsideBlockReactions.PrepareFrame(_addressSpace, LevelData, Samus, insideRoom.AreaIndex,
+                    SamusInsideBlockReactions.PrepareFrame(LevelData, Samus, insideRoom.AreaIndex,
                         System.HasAnyBossBits(insideRoom.AreaIndex, BossBits.AreaBoss), Plms);
 
                 // Alpha order is cooldown -> movement-type HUD projectile producer ->
@@ -1531,6 +1592,13 @@ public sealed partial class SuperMetroidRuntime
                     ? movementBeforeXrayAdmission : Samus.ReadMovementType(_addressSpace);
                 if (!enemyMainAlreadyRan)
                     RunEnemyMainPhase(processingListPrepared: true, previousCameraPoint);
+                // A carry-set Samus command issued by enemy AI cleared alpha's prospective
+                // poses and commands ($90:F093), so nothing pending is committed this frame.
+                if (Samus.ConsumePendingPoseTransitionCancellation())
+                {
+                    ProspectiveSamusPose = null;
+                    ProspectiveSamusFallbackPose = null;
+                }
                 // Actor commands replace beta before its dispatch in this same update.
                 stationaryScriptControlLocked = Samus.StationaryScriptControlLocked;
                 if (!TimeIsFrozen && !deathOwnsSamus)
@@ -1646,13 +1714,26 @@ public sealed partial class SuperMetroidRuntime
                 // `$53/$54` is shared while ownership, duration, and termination are not.
                 else if (Samus.CeresRidleyEjection.IsActive)
                 {
-                    // `$90:E1C8` suppresses only the damage-boost result `$4F/$50` selected
-                    // from pose `$53/$54`; it does not replace the complete input handler.
-                    // Those are the only records in the two retail transition tables, so
-                    // clearing the sampled prospective value is the literal gamma-handler
-                    // side effect without abusing Samus.InputLocked.
-                    ProspectiveSamusPose = null;
-                    ProspectiveSamusFallbackPose = null;
+                    // `$90:E12E` installs the hurt pose and clears every prospective pose and
+                    // command (`$90:E1A5-$E1B7`). Afterwards `$90:E1C8` suppresses only a
+                    // damage-boost result `$4F/$50` selected from pose `$53/$54`; it does not
+                    // replace the complete input handler. A lookup failure there keeps the
+                    // knockback pose and its Stop command, which clears the X acceleration
+                    // mode when the pose is committed.
+                    if (Samus.CeresRidleyEjection.InitializationPending)
+                    {
+                        ProspectiveSamusPose = null;
+                        ProspectiveSamusFallbackPose = null;
+                    }
+                    else
+                    {
+                        if (ProspectiveSamusPose?.ProspectivePose is
+                            (ushort)SamusPoseId.DamageBoostLeftPose or (ushort)SamusPoseId.DamageBoostRightPose)
+                            ProspectiveSamusPose = null;
+                        if (ProspectiveSamusFallbackPose is
+                            (ushort)SamusPoseId.DamageBoostLeftPose or (ushort)SamusPoseId.DamageBoostRightPose)
+                            ProspectiveSamusFallbackPose = null;
+                    }
                     LastCeresRidleyEjection = Samus.CeresRidleyEjection.Step(
                         _addressSpace,
                         LevelData,
@@ -1735,7 +1816,12 @@ public sealed partial class SuperMetroidRuntime
                 // The rainbow-beam lock is beta `$E8D9` itself: once command one restores
                 // `$E725` during enemy AI, this same frame's beta dispatches the knockback
                 // pose's type-$0A mover below, as `$90:A5FC` does natively.
+                // The controller-held standing/crouching phases last only while Samus keeps a
+                // drained body: a pose the movement installs (a wall jump out of a drained
+                // spin) returns her to the ordinary movement and input dispatch.
                 else if (Samus.Drained.Phase != DrainedSamusPhase.Inactive &&
+                    !(Samus.Drained.Phase is DrainedSamusPhase.Standing or DrainedSamusPhase.Crouching &&
+                      !SamusState.IsDrainedPose(Samus.Pose)) &&
                     !(Samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked && !Samus.InputLocked) &&
                     (Samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked || !Samus.Shinespark.OwnsMovementHandler))
                 {
@@ -1748,6 +1834,14 @@ public sealed partial class SuperMetroidRuntime
                             LevelData,
                             Samus,
                             NmiFrameCounter);
+                    }
+                    else if (Samus.InitializedPose != Samus.Pose)
+                    {
+                        // Controllers $91:E571/$E60C store a drained pose without
+                        // InitializeSamusPose_1, and $90:A337 keeps dispatching the cached
+                        // $0A1F movement type. An airborne Samus therefore keeps her jump
+                        // physics in the drained pose until a real initializer runs.
+                        StepUninitializedPoseMovement();
                     }
                 }
                 // `$90:CFFA` replaces the normal movement-handler pointer. Windup, active
@@ -2558,6 +2652,20 @@ Landed: true, HitCeiling: false);
                     // here also covers the no-input “running speed was killed” branch.
                     Samus.ApplyRanIntoWallPoseChange(_addressSpace, wallCollisionPose);
                     animationTransitionApplied = true;
+                    // `$91:EADE` replaces only ProspectivePose. When alpha's table lookup
+                    // failed, UpdateSamusPose ($91:EBF0) still runs the command `$91:8304`
+                    // selected for the pre-wall movement type.
+                    if (ProspectiveSamusPose is null && ProspectiveSamusFallbackPose is not null)
+                    {
+                        SamusProspectivePoseChangeCommand command = SamusPoseChangeCommandDefinitions.ForLookupFailure(
+                            SamusState.ReadMovementType(_addressSpace, poseAtFrameStart));
+                        if (command is not (SamusProspectivePoseChangeCommand.Decelerate or SamusProspectivePoseChangeCommand.Stop))
+                            throw new InvalidDataException(
+                                $"Ran-into-wall source ${poseAtFrameStart:X2} selected unexpected lookup-failure command {command}.");
+                        Samus.HorizontalSpeed.ApplyDeceleratingInputFallback(
+                            command == SamusProspectivePoseChangeCommand.Decelerate && deceleratingFallbackHasMomentum,
+                            Samus.ReadFacingDirection(_addressSpace));
+                    }
                 }
 
                 // Morph landing has its own prospective-pose and collision tables. A hard
@@ -3520,7 +3628,7 @@ Landed: true, HitCeiling: false);
             // Producers up to PLM_Handler queued their sounds before DisplayMessageBox's
             // entry cancel; the frontend publishes this frame's requests at that boundary.
             CompletedGameplayAudioPublication++;
-            return Snapshot(escapeTimerExpired: false, infiniteAmmoGuard);
+            return Snapshot(infiniteAmmoGuard);
         }
         return FinishGameplayFrame(
             frameTail,
@@ -3695,8 +3803,13 @@ Landed: true, HitCeiling: false);
         // survives boarding, even though timer status stays active. Decide after the
         // actor transition, before liftoff can repurpose the timer's OBJ tiles as dust.
         bool runEscapeTimerHandler = !Enemies.HasGunshipHealthHandler;
-        bool escapeTimerExpired = runEscapeTimerHandler &&
-            EscapeTimer.Process(NmiFrameCounter, PreventEscapeTimeout);
+        if (runEscapeTimerHandler && EscapeTimer.Process(NmiFrameCounter, PreventEscapeTimeout))
+        {
+            // `$90:E0E6`: the expired countdown publishes game state $23 for the
+            // dispatcher, whites the target palettes and disables palette FX.
+            TimeUpRequested = true;
+            RoomPaletteFx.DisableHandler();
+        }
         if (runEscapeTimerHandler && EscapeTimer.IsActive)
             EscapeTimerRenderer.Draw(EscapeTimer, Oam,
                 (MapPresentation ?? throw new InvalidOperationException(
@@ -3798,7 +3911,7 @@ Landed: true, HitCeiling: false);
         // A resumed tail's frame already published its audio when it suspended.
         if (!resumedAfterMessageBox)
             CompletedGameplayAudioPublication++;
-        return Snapshot(escapeTimerExpired, infiniteAmmoGuard);
+        return Snapshot(infiniteAmmoGuard);
     }
 
     /// <summary>
@@ -4035,7 +4148,7 @@ Landed: true, HitCeiling: false);
         if (MessageBox.ConfirmationSelectionChangedThisFrame)
             MessageBoxSelectionSoundRequestedThisFrame = true;
         if (MessageBox.IsActive)
-            return Snapshot(escapeTimerExpired: false, infiniteAmmoGuard);
+            return Snapshot(infiniteAmmoGuard);
 
         ResolveClosedMessageBox();
         // The native PLM_Handler returns once the box and its item routine finish; the
@@ -4052,7 +4165,7 @@ Landed: true, HitCeiling: false);
                 infiniteAmmoGuard,
                 resumedAfterMessageBox: true);
         }
-        return Snapshot(escapeTimerExpired: false, infiniteAmmoGuard);
+        return Snapshot(infiniteAmmoGuard);
     }
 
     /// <summary>Applies the effects that follow a message box closing.</summary>
@@ -4156,7 +4269,6 @@ Landed: true, HitCeiling: false);
     }
 
     private RuntimeFrameResult Snapshot(
-        bool escapeTimerExpired,
         HostInfiniteAmmoFrameGuard infiniteAmmoGuard)
     {
         // Every translated producer gets to apply its normal amount of damage first. The

@@ -546,7 +546,7 @@ internal static partial class Program
                 bus,
                 cursor,
                 RoomFxRomDataRecordTooling.DoorPointerOffset);
-            if (doorPointer == 0 || doorPointer == RoomFxRomData.Record.TerminatorDoorPointer)
+            if (doorPointer is 0 or RoomFxRomData.Record.TerminatorDoorPointer)
                 yield break;
             yield return doorPointer;
             cursor = unchecked((ushort)(cursor + RoomFxRomData.Record.ByteCount));
@@ -615,8 +615,8 @@ internal static partial class Program
         RoomLayer3FxRenderSnapshot finalSnapshot = fx.CaptureForDisplay()
             ?? throw new InvalidDataException(
                 $"Room {definition.Room} rising lava published no final snapshot.");
-        AssertTrue(finalSnapshot.WaterSurfaceScreenY >= SnesGameplayFrameRenderer.HudHeight &&
-                finalSnapshot.WaterSurfaceScreenY < SnesGameplayFrameRenderer.Height,
+        AssertTrue(finalSnapshot.WaterSurfaceScreenY is >= SnesGameplayFrameRenderer.HudHeight and
+                < SnesGameplayFrameRenderer.Height,
             $"room {definition.Room} risen lava enters the gameplay viewport");
         var frame = new Rgba32[
             SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
@@ -664,7 +664,10 @@ internal static partial class Program
                 referenceSoundCount++;
             }
             runtime.StepFrame(0);
-            AssertEqual(expectedRequests, runtime.RoomLayer3Fx.SoundRequests.Count,
+            // Lava's ambient sound ($88:B421, #1269) shares the request list; this checks the
+            // earthquake cadence only.
+            AssertEqual(expectedRequests, runtime.RoomLayer3Fx.SoundRequests.Count(request =>
+                    request.SoundEffect == SoundEffectLibrary2Sounds.Earthquake),
                 $"room $02/$28 earthquake sound cadence frame {frame}");
         }
 
@@ -725,7 +728,9 @@ internal static partial class Program
             "room $02/$28 alternating shake BG2 Y");
 
         int appliedFrames = 2;
-        int emittedSounds = 1 + runtime.RoomLayer3Fx.SoundRequests.Count;
+        int EarthquakeSounds() => runtime.RoomLayer3Fx.SoundRequests.Count(request =>
+            request.SoundEffect == SoundEffectLibrary2Sounds.Earthquake);
+        int emittedSounds = 1 + EarthquakeSounds();
         int firstMovementFrame = -1;
         int targetFrame = -1;
         int lastShakeFrame = 2;
@@ -738,7 +743,7 @@ internal static partial class Program
                 appliedFrames++;
                 lastShakeFrame = frame;
             }
-            emittedSounds += runtime.RoomLayer3Fx.SoundRequests.Count;
+            emittedSounds += EarthquakeSounds();
             if (firstMovementFrame < 0 && runtime.RoomLayer3Fx.BaseYPosition != initialY)
                 firstMovementFrame = frame;
             if (targetFrame < 0 && runtime.RoomLayer3Fx.PackedYVelocity == 0)

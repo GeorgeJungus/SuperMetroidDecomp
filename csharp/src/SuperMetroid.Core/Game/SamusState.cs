@@ -17,21 +17,63 @@ namespace SuperMetroid.Core.Game;
 public sealed partial class SamusState
 {
 
-    private byte _pose = SamusPoseIds.FacingRightNormalPose;
-
     /// <summary>Current one-byte pose index, corresponding to WRAM <c>$0A1C</c>.</summary>
+    /// <remarks>
+    /// An ordinary write also models <c>InitializeSamusPose_1</c> ($91:F433), publishing the
+    /// pose's direction and movement type to <see cref="InitializedPose"/>. Only native
+    /// writers that skip that initializer use <see cref="WritePoseWithoutInitialization"/>.
+    /// </remarks>
     public byte Pose
     {
-        get => _pose;
+        get;
         set
         {
-            _pose = value;
+            field = value;
+            InitializedPose = value;
             // Bank $94 reads the global pose word directly while resolving special
             // elevator doors. Mirror every pose write into the collision snapshot so the
             // low-level dispatcher can reproduce that test without owning Samus state.
             Kinematics.CollisionPose = value;
         }
+    } = SamusPoseIds.FacingRightNormalPose;
+
+    /// <summary>
+    /// The pose whose definition bytes zero and one <c>InitializeSamusPose_1</c> last copied to
+    /// <c>$0A1E</c>/<c>$0A1F</c> (X direction and movement type). Movement dispatch and camera
+    /// tracking read those cached bytes, not the live pose.
+    /// </summary>
+    public byte InitializedPose { get; private set; } = SamusPoseIds.FacingRightNormalPose;
+
+    /// <summary>
+    /// Writes <c>$0A1C</c> as native code does when it skips <c>InitializeSamusPose_1</c>
+    /// (the drained-Samus controllers at $91:E571 and $91:E60C): the previous pose's
+    /// direction and movement type stay in force.
+    /// </summary>
+    internal void WritePoseWithoutInitialization(byte pose)
+    {
+        byte initialized = InitializedPose;
+        Pose = pose;
+        InitializedPose = initialized;
     }
+
+    /// <summary>
+    /// Set when a Samus command returns carry set during enemy AI: <c>Run_Samus_Command</c>
+    /// ($90:F093) then clears every prospective pose and command, so this frame's pending
+    /// transition is not committed. The runtime consumes it before the pose update.
+    /// </summary>
+    public bool PendingPoseTransitionCancelled { get; private set; }
+
+    /// <summary>Records <c>$90:F095-$F0A7</c>'s cancellation of the pending pose transition.</summary>
+    internal void CancelPendingPoseTransition() => PendingPoseTransitionCancelled = true;
+
+    /// <summary>Returns and clears the pending-transition cancellation.</summary>
+    internal bool ConsumePendingPoseTransitionCancellation()
+    {
+        bool cancelled = PendingPoseTransitionCancelled;
+        PendingPoseTransitionCancelled = false;
+        return cancelled;
+    }
+
 
     /// <summary>Current animation-frame index, corresponding to WRAM <c>$0A96</c>.</summary>
     public ushort AnimationFrame { get; set; }
@@ -417,7 +459,7 @@ public sealed partial class SamusState
         Kinematics = new SamusKinematicsState(this);
         // The backing field supplies the retail standing-right default without invoking
         // the setter before property initializers have constructed Kinematics.
-        Kinematics.CollisionPose = _pose;
+        Kinematics.CollisionPose = Pose;
     }
 
     /// <summary>
@@ -475,7 +517,7 @@ public sealed partial class SamusState
         RoomPlmSystem? plms,
         out int centerAdjustment)
     {
-        ushort targetRadius = ReadPoseYRadius(bus, targetPose);
+        ushort targetRadius = ReadPoseYRadius(targetPose);
         if (targetRadius <= Kinematics.YRadius)
         {
             centerAdjustment = 0;
@@ -512,13 +554,13 @@ public sealed partial class SamusState
             level,
             displacement: unchecked(-radiusDifference << 16),
             scanLeftToRight: (nmiFrameCounter & 1) == 0,
-            targetPose, plms, includeSolidEnemies: false);
+            targetPose, plms);
         BlockMoveResult downward = ProbeChangedPoseVertical(
             bus,
             level,
             displacement: radiusDifference << 16,
             scanLeftToRight: (nmiFrameCounter & 1) == 0,
-            targetPose, plms, includeSolidEnemies: false);
+            targetPose, plms);
 
         if (upward.Collided && downward.Collided)
         {
@@ -546,7 +588,7 @@ public sealed partial class SamusState
                 bus, level,
                 displacement: centerAdjustment << 16,
                 scanLeftToRight: (nmiFrameCounter & 1) == 0,
-                targetPose, plms: plms, includeSolidEnemies: false);
+                targetPose, plms: plms);
             if (opposite.Collided)
                 return LargerPoseCollisionOutcome.RetainSource;
             if (enemyUp.Collided)
@@ -565,7 +607,7 @@ public sealed partial class SamusState
                 bus, level,
                 displacement: centerAdjustment << 16,
                 scanLeftToRight: (nmiFrameCounter & 1) == 0,
-                targetPose, plms: plms, includeSolidEnemies: false);
+                targetPose, plms: plms);
             if (opposite.Collided)
                 return LargerPoseCollisionOutcome.RetainSource;
             if (enemyDown.Collided)
@@ -622,8 +664,7 @@ public sealed partial class SamusState
         int displacement,
         bool scanLeftToRight,
         byte targetPose,
-        RoomPlmSystem? plms,
-        bool includeSolidEnemies = true)
+        RoomPlmSystem? plms)
     {
         short wholePixels = unchecked((short)(displacement >> 16));
         if ((Math.Abs(wholePixels) & 0xfff8) != 0)
@@ -643,11 +684,8 @@ public sealed partial class SamusState
         {
             SamusKinematicsState probe = Kinematics.CreateCollisionProbe();
             probe.CollisionPose = targetPose;
-            BlockMoveResult result = SamusBlockCollision.MoveVertical(
-                bus, level, probe, amount, scanLeftToRight,
-                includeSolidEnemies: includeSolidEnemies, plms: plms,
-                publishQuicksandGrounding: false,
-                blockReactionDirection: SamusCollisionDirection.NonDirectionalProbe);
+            BlockMoveResult result = SamusBlockCollision.ProbeChangedPoseVertical(
+                bus, level, probe, amount, scanLeftToRight, plms);
             // Submerging sand clears native speed/gravity even during an observation.
             // Preserve these reaction writes without committing the probe's position.
             Kinematics.YSpeed = probe.YSpeed;
@@ -677,7 +715,7 @@ public sealed partial class SamusState
             return;
 
         Pose = fallbackPose;
-        ushort fallbackRadius = ReadPoseYRadius(bus, fallbackPose);
+        ushort fallbackRadius = ReadPoseYRadius(fallbackPose);
         // The collision fallback reads the prospective radius for center correction,
         // but leaves the live radius untouched until the next ordinary alpha phase.
         if (oldRadius < fallbackRadius)

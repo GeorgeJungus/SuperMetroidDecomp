@@ -46,7 +46,7 @@ internal static class DebuggerStateFieldMigrations
 
         // Runtime additions: statue owner (5ff0476a), timeout option (fc59514a), escape quake
         // (a74aa6d1), treadmill owner (e361a6b1), Ceres haze ownership (4f3e4bec).
-        new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!, ["_tourianStatues"],
+        new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!, ["<TourianStatues>k__BackingField"],
             "Older debugger state predates the statue sequence; it initializes on room entry."),
         new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!, ["<PreventEscapeTimeout>k__BackingField"],
             "Legacy runtime lacks the escape-timeout option; restoring it disabled."),
@@ -61,7 +61,7 @@ internal static class DebuggerStateFieldMigrations
         new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!,
             ["testerInventoryRecipient", "<GrantAllEquipmentEnabled>k__BackingField", "<UnlockTourianEnabled>k__BackingField"],
             "Older runtime predates inventory/Tourian tester policy; restoring disabled options and no inventory recipient."),
-        new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!, ["_roomSpikes"],
+        new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!, ["<RoomSpikes>k__BackingField"],
             "Older runtime has no horizontal-spike animation; restarting the selected room's spike loop at frame zero."),
         // The door-scrolling IRQ request is set only while a door scroll runs; builds
         // that did not model it never deferred NMI, which false reproduces.
@@ -86,7 +86,7 @@ internal static class DebuggerStateFieldMigrations
             "Older Samus state lacks pose/camera correction accumulators; restoring no pending correction."),
         new(typeof(SamusState).FullName!, ["<BombJumpPoseInputLocked>k__BackingField"],
             "Older Samus state lacks the bomb-jump pose lock; restoring it unlocked."),
-        new(typeof(SamusState).FullName!, ["_healthWarning"],
+        new(typeof(SamusState).FullName!, ["<HealthWarning>k__BackingField"],
             "Older Samus state lacks the low-health warning latch; it starts inactive until the next admitted native health check."),
         // #342 adds the previously unmodeled WRAM $0E00 latch. Neutral zero avoids inventing a
         // Fire press; the next normal draw/script update populates the native latch.
@@ -96,7 +96,7 @@ internal static class DebuggerStateFieldMigrations
             "Older Samus state lacks auto-jump history; restoring neutral history and ordinary input handling."),
         new(typeof(SamusState).FullName!, ["<ShinesparkPoseInputLocked>k__BackingField", "<CrystalFlashPoseInputLocked>k__BackingField"],
             "Older Samus state lacks special-movement pose locks; restoring both inactive."),
-        new(typeof(SamusState).FullName!, ["_poseHistory"],
+        new(typeof(SamusState).FullName!, ["<PoseHistory>k__BackingField"],
             "Older Samus state has no transition pose history; the unavailable history restores as zero until subsequent transitions populate it."),
         new(typeof(SamusState).FullName!, ["<StationaryScriptControlLocked>k__BackingField"],
             "Older Samus state lacks stationary script-handler ownership; retaining its saved input lock, with animation ownership unknown until the next script command."),
@@ -295,12 +295,39 @@ internal static class DebuggerStateFieldMigrations
         // The parent intro's fade initializer attaches the shared queue once both are restored.
         new("SuperMetroid.Core.Frontend.IntroCeresFlightState", ["audio"],
             "Legacy Ceres flight never queued its music; a capture during the music wait resumes with an empty queue."),
+        // #1275 Japanese intro text. Older builds played only the English intro, so their
+        // captures restore it: no subtitle objects, a zero subtitle timer, no katakana caption.
+        new(typeof(IntroCinematicState).FullName!, ["subtitles"], null, RestoreLegacyEnglishIntroSubtitles),
+        new("SuperMetroid.Core.Frontend.IntroCinematicObjectSystem", ["subtitles"], null),
+        new("SuperMetroid.Core.Frontend.IntroCeresFlightState", ["japaneseText", "spaceColonyJapaneseCaptionDrawn"], null),
+        // #1275 time-up. Older builds never expired an escape countdown or disabled palette FX
+        // and only ran the successful Ceres destruction.
+        new(typeof(EscapeTimer).FullName!, ["<CountdownExpired>k__BackingField"], null),
+        new(typeof(RoomPaletteFxSystem).FullName!, ["<HandlerEnabled>k__BackingField"], null,
+            paletteFx => Set(paletteFx, "<HandlerEnabled>k__BackingField", true)),
+        new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!, ["<TimeUpRequested>k__BackingField"], null),
+        new(typeof(SuperMetroidGame).FullName!, ["timeUpPaletteFade"], null),
+        new("SuperMetroid.Core.Frontend.CeresDestructionCinematicState", ["withSamus"], null),
+        // #1275: older builds ran game-over indexes zero and one without their NMI waits.
+        new("SuperMetroid.Core.Frontend.GameOverMenuState", ["<ResumesAfterNmiWait>k__BackingField"], null),
+        // #1275: older builds committed transitions that a carry-set Samus command cancelled.
+        new(typeof(SamusState).FullName!, ["<PendingPoseTransitionCancelled>k__BackingField"], null),
+        // #1275: older builds derived $0A1E/$0A1F from the live pose on every read.
+        new(typeof(SamusState).FullName!, ["<InitializedPose>k__BackingField"], null,
+            samus => Set(samus, "<InitializedPose>k__BackingField", ((SamusState)samus).Pose)),
+        // #1275: older builds cleared the layer-one fractions whenever a runtime was released.
+        new(typeof(SuperMetroidGame).FullName!, ["retainedLayer1XSubposition", "retainedLayer1YSubposition"], null),
+        new(typeof(SuperMetroid.Core.Runtime.SuperMetroidRuntime).FullName!,
+            ["<InheritedLayer1XSubposition>k__BackingField", "<InheritedLayer1YSubposition>k__BackingField"], null),
+        // #1275: older builds always faded a Yes answer into the area map.
+        new("SuperMetroid.Core.Frontend.GameOverMenuState",
+            ["continueLoadsCeresArrival", "<CeresArrivalRequested>k__BackingField"], null),
 
         new(typeof(PhantoonBlendingState).FullName!, ["<DisplayedMosaic>k__BackingField"],
             "Legacy Phantoon display state lacks MOSAIC history; restores ungrouped until the next accepted NMI."),
-        new(typeof(PhantoonEnemyState).FullName!, ["_blending"],
+        new(typeof(PhantoonEnemyState).FullName!, ["<Blending>k__BackingField"],
             "Legacy Phantoon state lacks blend HDMA history; setup restarts."),
-        new(typeof(PhantoonEnemyState).FullName!, ["_wave"],
+        new(typeof(PhantoonEnemyState).FullName!, ["<Wave>k__BackingField"],
             "Legacy Phantoon state lacks wave history; it restores inactive until its next native spawn."),
 
         new(typeof(SuperMetroid.Core.Rendering.OrdinaryGameplayRegisters).FullName!, ["<Bg2Mosaic>k__BackingField"],
@@ -653,6 +680,17 @@ internal static class DebuggerStateFieldMigrations
             if (Active(legacy[index]!))
                 slots.SetValue(legacy[index], scriptedSlots[index]);
         Set(system, "slots", slots);
+    }
+
+    /// <summary>Gives a legacy intro and its object system one shared English subtitle owner.</summary>
+    private static void RestoreLegacyEnglishIntroSubtitles(object intro)
+    {
+        Type subtitlesType = intro.GetType().Assembly.GetType("SuperMetroid.Core.Frontend.IntroJapaneseSubtitles", throwOnError: true)!;
+        object subtitles = Activator.CreateInstance(subtitlesType,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, binder: null, [false], culture: null)!;
+        Set(intro, "subtitles", subtitles);
+        if (Get(intro, "objects") is { } objects)
+            Set(objects, "subtitles", subtitles);
     }
 
     private static void Set(object instance, string field, object? value) =>

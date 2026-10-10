@@ -171,7 +171,7 @@ internal static partial class Program
             typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(
                 enemies, new CrocomireMeltingDefinitionReadGuard(rom, blockGraphics: true));
             typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(enemies, vram);
-            typeof(RoomEnemySystem).GetField("_crocomireDeath", flags)!.SetValue(enemies, death);
+            typeof(RoomEnemySystem).GetField("<CrocomireDeath>k__BackingField", flags)!.SetValue(enemies, death);
             var initialize = typeof(RoomEnemySystem).GetMethod(
                 "InitializeCrocomireMeltingGraphics", flags)!
                 .CreateDelegate<Action<CrocomireEnemyState>>(enemies);
@@ -245,7 +245,7 @@ internal static partial class Program
             enemies,
             new CrocomireMeltingDefinitionReadGuard(rom));
         typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(enemies, new SnesVram());
-        typeof(RoomEnemySystem).GetField("_crocomireDeath", flags)!.SetValue(enemies, death);
+        typeof(RoomEnemySystem).GetField("<CrocomireDeath>k__BackingField", flags)!.SetValue(enemies, death);
         var erase = typeof(RoomEnemySystem).GetMethod(
             "EraseNextCrocomireMeltingColumn",
             flags)!.CreateDelegate<Func<bool>>(enemies);
@@ -296,7 +296,7 @@ internal static partial class Program
         typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(
             enemies, new CrocomireMeltingDefinitionReadGuard(rom, blockGraphics: true));
         typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(enemies, vram);
-        typeof(RoomEnemySystem).GetField("_crocomireDeath", flags)!.SetValue(enemies, death);
+        typeof(RoomEnemySystem).GetField("<CrocomireDeath>k__BackingField", flags)!.SetValue(enemies, death);
         var initialize = typeof(RoomEnemySystem).GetMethod(
             "InitializeCrocomireMeltingGraphics", flags)!
             .CreateDelegate<Action<CrocomireEnemyState>>(enemies);
@@ -337,12 +337,19 @@ internal static partial class Program
         typeof(RoomEnemySystem).GetField("_bus", flags)!.SetValue(
             enemies, new CrocomireMeltingDefinitionReadGuard(rom, blockGraphics: true));
         typeof(RoomEnemySystem).GetField("_vram", flags)!.SetValue(enemies, vram);
-        typeof(RoomEnemySystem).GetField("_crocomireDeath", flags)!.SetValue(enemies, death);
-        var initialize = typeof(RoomEnemySystem).GetMethod(
-            "InitializeCrocomireMeltingTilemap", flags)!
-            .CreateDelegate<Action<CrocomireEnemyState, int, ushort>>(enemies);
+        typeof(RoomEnemySystem).GetField("<CrocomireDeath>k__BackingField", flags)!.SetValue(enemies, death);
+        // #1269 split the loader into the two native phases ($A4:9341 and $A4:93ED).
+        string loader = sourceAddress == CrocomireMeltingArtworkAddresses.FirstTilemap
+            ? "LoadFirstCrocomireMeltingTilemap"
+            : sourceAddress == CrocomireMeltingArtworkAddresses.SecondTilemap
+                ? "LoadSecondCrocomireMeltingTilemap"
+                : throw new ArgumentOutOfRangeException(nameof(sourceAddress));
+        var initialize = typeof(RoomEnemySystem).GetMethod(loader, flags)!
+            .CreateDelegate<Action<CrocomireEnemyState>>(enemies);
 
-        initialize(state, sourceAddress, bodyInstructionList);
+        initialize(state);
+        AssertEqual(bodyInstructionList, state.Body.CurrentInstruction,
+            $"installed Crocomire melt tilemap ${sourceAddress:X6} body program");
         AssertEqual((ushort)2, state.DeathSequenceIndex,
             $"installed Crocomire melt tilemap ${sourceAddress:X6} phase timing");
         AssertEqual((ushort)48, death.PixelsToErasePerColumn,
@@ -386,9 +393,9 @@ internal static partial class Program
                     $"Crocomire melting attempted migrated definition read ${address:X6}.");
             if (blockGraphics)
             {
-                if (address >= CrocomireMeltingArtworkAddresses.FirstTilemap &&
-                    address < CrocomireMeltingArtworkAddresses.SecondTilemap +
-                        (CrocomireMeltingArtworkFormat.TilemapCellCount + 1) * 2)
+                if (address is >= CrocomireMeltingArtworkAddresses.FirstTilemap and
+                    < (CrocomireMeltingArtworkAddresses.SecondTilemap +
+                        (CrocomireMeltingArtworkFormat.TilemapCellCount + 1) * 2))
                     throw new InvalidOperationException(
                         $"Crocomire melting attempted installed tilemap read ${address:X6}.");
                 foreach (CrocomireMeltingPass pass in CrocomireMeltingTransferDefinitions.Passes)

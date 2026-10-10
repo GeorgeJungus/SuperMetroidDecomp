@@ -806,13 +806,16 @@ public sealed partial class SuperMetroidRuntime
         {
             if (previousCamera is not null) Camera.InheritTrackingState(previousCamera);
             Camera.SetDoorTransitionPosition(cameraX, cameraY,
-                previousCamera?.XSubposition ?? 0, previousCamera?.YSubposition ?? 0);
+                previousCamera?.XSubposition ?? InheritedLayer1XSubposition,
+                previousCamera?.YSubposition ?? InheritedLayer1YSubposition);
         }
         else
         {
             Camera.SetPosition(cameraX, cameraY);
             if (previousCamera is not null)
                 Camera.RetainSubpositions(previousCamera);
+            else
+                Camera.RetainSubpositions(InheritedLayer1XSubposition, InheritedLayer1YSubposition);
         }
         BackgroundScroll.Layer2ScrollX = room.State.Layer2ScrollX;
         BackgroundScroll.Layer2ScrollY = room.State.Layer2ScrollY;
@@ -904,8 +907,8 @@ public sealed partial class SuperMetroidRuntime
                 door.Pointer,
                 RoomBackgroundTilemapArt,
                 RoomSkyTilemapArt,
-                mapPresentation?.HudTiles,
-                roomCharacterArt);
+                MapPresentation?.HudTiles,
+                RoomCharacterArt);
             if (backgroundResult.Bg3CharacterBaseWord is ushort bg3CharacterBaseWord)
                 GameplayHudCharacterBaseWord = bg3CharacterBaseWord;
         }
@@ -1280,7 +1283,7 @@ public sealed partial class SuperMetroidRuntime
             // each frame would reset its delay and prevent the acid from moving.
             ushort record = unchecked((ushort)(ActiveRoom!.State.FxPointer +
                 state.FxEntry * RoomFxRomData.Record.ByteCount));
-            LayerBlendingDefaultConfig = RoomLayer3Fx.ApplyEntry(_addressSpace, Cgram,
+            LayerBlendingDefaultConfig = RoomLayer3Fx.ApplyEntry(Cgram,
                 record);
             state.FxEntry = 0;
         }
@@ -1478,7 +1481,7 @@ public sealed partial class SuperMetroidRuntime
             YPosition = 0,
         };
         BindSamusPalettePresentation();
-        SamusState.LoadPowerSuitPalette(_addressSpace, Cgram, mapPresentation?.SamusSuitColors);
+        SamusState.LoadPowerSuitPalette(_addressSpace, Cgram, MapPresentation?.SamusSuitColors);
         ApplyTesterInventory();
 
         // Fresh-game loading has one deliberately non-general palette write after copying

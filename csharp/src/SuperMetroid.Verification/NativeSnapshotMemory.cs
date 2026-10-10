@@ -1,5 +1,5 @@
-/// <summary>Native WRAM identities used only to import the supplied Ridley movie initial-state fixture.</summary>
-internal static class RidleyMovieMemory
+/// <summary>Native WRAM identities used to import a supplied movie's initial snapshot and compare its replay.</summary>
+internal static class NativeSnapshotMemory
 {
     /// <summary>$90:C3C9: equipped-beam palette pointer table used by $90:ACCD.</summary>
     public const int BeamPalettePointers = 0x90c3c9;
@@ -560,8 +560,14 @@ internal static class RidleyMovieMemory
     public const int Events = 0xd820;
     /// <summary>$D8B0: opened_door_bit_array, imported from the original movie.</summary>
     public const int OpenedDoors = 0xd8b0;
-    /// <summary>$18F0: first HDMA object pre-instruction, imported from the original movie.</summary>
-    public const int AcidHdmaPreInstruction = 0x18f0;
+    /// <summary>$0E44: NumberOfTimesMainEnemyRoutineExecuted, the global enemy clock.</summary>
+    public const int MainEnemyRoutineCount = 0x0e44;
+    /// <summary>$18B4: HDMA object channel bitflags, six words; zero marks a free or deleted slot.</summary>
+    public const int HdmaObjectChannelBitflags = 0x18b4;
+    /// <summary>$18F0: HDMA object pre-instructions, six words.</summary>
+    public const int HdmaObjectPreInstructions = 0x18f0;
+    /// <summary>Number of HDMA object slots.</summary>
+    public const int HdmaObjectCount = 6;
     /// <summary>$B3B0: bank-$88 lava/acid BG3 pre-instruction, imported from the original movie.</summary>
     public const int AcidHdmaCallback = 0xb3b0;
     /// <summary>$0F78: enemy_data, imported from the original movie.</summary>
