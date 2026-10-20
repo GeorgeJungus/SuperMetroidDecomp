@@ -1,0 +1,163 @@
+using SuperMetroid.Tooling;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.CpuBusTestDoubles;
+
+namespace SuperMetroid.Verification.Enemies.Artwork;
+
+/// <summary>Checks Zebetite's eight-frame two-color pulse against native
+/// CGRAM updates while preserving its runtime gates and counter.</summary>
+internal static class EnemyTileArtworkZebetiteColorsVerification
+{
+    /// <summary>Compares live pulse frames with cartridge colors, then checks
+    /// one edited channel, override persistence, and malformed asset rejection.</summary>
+    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
+    [CpuBusBoundary("exact bus test: retail ROM oracle for installed Zebetite colors")]
+    internal static void VerifyInstalledZebetiteColors(ISnesAddressSpace bus,
+        string stockDirectory, EnemyTileArtworkCatalog stock)
+    {
+        if (stock.ZebetiteColors is null)
+            throw new InvalidDataException("Installed enemy artwork lacks Zebetite pulse colors.");
+        SnesCgram nativeCgram = SeedColors();
+        ushort nativeCounter = 0;
+        CartridgeReadGuard guard = new CartridgeReadGuard(bus).Forbid(
+            address => address is >= ZebetiteDefinitions.PaletteSource and
+                < (ZebetiteDefinitions.PaletteSource +
+                    ZebetiteColorFormat.FrameCount * ZebetiteColorFormat.ColorsPerFrame *
+                    sizeof(ushort)),
+            address => $"Installed Zebetite pulse read migrated ROM color ${address:X6}.");
+        (RoomEnemySystem installed, SnesCgram installedCgram) = Create(guard, stock);
+        for (int call = 0; call < ZebetiteColorFormat.FrameCount * 2; call++)
+        {
+            ReferenceCycle(nativeCgram, ref nativeCounter);
+            Cycle(installed);
+            AssertEqual((call + 1) & ZebetiteDefinitions.PaletteCycleMask,
+                Counter(installed),
+                "Installed Zebetite pulse retains physical-slot-zero counter and wrap");
+            AssertEqual((int)nativeCounter, Counter(installed),
+                "Installed Zebetite pulse keeps native frame selection");
+            AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
+                "Installed Zebetite pulse preserves full native CGRAM and neighbors");
+        }
+        AssertEqual(0, guard.ForbiddenReadAttempts,
+            "Installed Zebetite pulse never reads migrated ROM colors");
+
+        string stockPath = Path.Combine(stockDirectory, ZebetiteColorFormat.FileName);
+        byte[] stockBytes = File.ReadAllBytes(stockPath);
+        string overrides = Path.Combine(stockDirectory, "zebetite-color-overrides");
+        Directory.CreateDirectory(overrides);
+        string overridePath = Path.Combine(overrides, ZebetiteColorFormat.FileName);
+        JsonNode editedDocument = RequiredJson.Parse(stockBytes);
+        JsonNode red = editedDocument.Required("frames").Required(3).Required(1).Required("red");
+        editedDocument.Required("frames").Required(3).Required(1)["red"] = red.GetValue<int>() ^ 1;
+        byte[] selectedBytes = System.Text.Encoding.UTF8.GetBytes(editedDocument.ToJsonString());
+        File.WriteAllBytes(overridePath, selectedBytes);
+        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
+        (RoomEnemySystem selected, SnesCgram selectedCgram) = Create(guard, edited);
+        SnesCgram controlCgram = SeedColors();
+        ushort controlCounter = 0;
+        for (int call = 0; call < 2; call++)
+        {
+            Cycle(selected);
+            ReferenceCycle(controlCgram, ref controlCounter);
+            AssertTrue(new CgramPalettes(controlCgram).ImageEquals(new CgramPalettes(selectedCgram)),
+                "Zebetite edit leaves preceding pulse frames unchanged");
+        }
+        Cycle(selected);
+        ReferenceCycle(controlCgram, ref controlCounter);
+        for (int color = 0; color < SnesCgram.ColorCount; color++)
+            AssertEqual((ushort)(controlCgram.Colors[color].ToWord() ^
+                (color == ZebetiteDefinitions.PaletteDestinationColor + 1 ? 1 : 0)),
+                selectedCgram.Colors[color],
+                "Zebetite visual edit changes only one color channel at the selected frame");
+        AssertEqual((int)controlCounter, Counter(selected),
+            "Zebetite color edit does not change animation counter");
+        selected.ZebetiteBehavior.PaletteChangeNumber = 1;
+        int counterBeforeGate = Counter(selected);
+        Cycle(selected);
+        AssertEqual(counterBeforeGate, Counter(selected),
+            "Zebetite palette-change gate remains an engine-owned condition");
+        selected.ZebetiteBehavior.PaletteChangeNumber = 0;
+        (selected.SlotTable.Slots[0].SpeciesState<ZebetiteEnemyState>() ?? throw new InvalidOperationException("Verification requires the primary Zebetite state.")).IsSecondaryHalf = true;
+        Cycle(selected);
+        AssertEqual(counterBeforeGate, Counter(selected),
+            "Zebetite secondary-half gate remains an engine-owned condition");
+
+        EnemyTileArtworkFiles.Extract(bus, stockDirectory, SupportedCartridge.Sha256);
+        AssertTrue(selectedBytes.SequenceEqual(File.ReadAllBytes(overridePath)),
+            "Stock re-extraction preserves the Zebetite color override");
+        var reloaded = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
+        var persistedCgram = new SnesCgram();
+        (reloaded.ZebetiteColors ?? throw new InvalidOperationException("Verification requires reloaded.ZebetiteColors.")).Apply(persistedCgram, 3,
+            ZebetiteDefinitions.PaletteDestinationColor);
+        AssertEqual(selectedCgram.Colors[ZebetiteDefinitions.PaletteDestinationColor + 1],
+            persistedCgram.Colors[ZebetiteDefinitions.PaletteDestinationColor + 1],
+            "Reload retains edited Zebetite pulse color");
+
+        File.WriteAllText(overridePath, "broken");
+        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
+            "Corrupt Zebetite color override fails loudly");
+        File.WriteAllText(overridePath, "{\"version\":1,\"version\":1}");
+        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
+            "Duplicate Zebetite color property fails loudly");
+        var invalid = RequiredJson.Parse(stockBytes);
+        invalid.Required("frames").Required(0).Required(0)["green"] = 32;
+        AssertThrows<InvalidDataException>(() => ZebetiteColorCatalog.Load(
+            new MemoryStream(System.Text.Encoding.UTF8.GetBytes(invalid.ToJsonString()))),
+            "Out-of-range Zebetite RGB5 component rejected");
+        File.Delete(overridePath);
+        File.WriteAllText(stockPath, "broken stock");
+        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, null),
+            "Corrupt stock Zebetite colors fail manifest validation");
+        File.WriteAllBytes(stockPath, stockBytes);
+        Console.WriteLine("  Zebetite colors: 16 native RGB5 words, sixteen live pulse calls, full CGRAM, ROM guard, isolated edit, gates, persistence and strict failures pass.");
+
+        static (RoomEnemySystem Enemies, SnesCgram Cgram) Create(
+            ISnesAddressSpace source, EnemyTileArtworkCatalog artwork)
+        {
+            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+            SnesCgram cgram = SeedColors();
+            enemies.Presentation.BindCgram(cgram);
+            RoomEnemySlot primarySlot = enemies.SlotTable.Slots[0];
+            var primary = new ZebetiteEnemyState(primarySlot.Spawn.Population);
+            primarySlot.SetSpeciesState(primary, primary.ClearWithRecord);
+            return (enemies, cgram);
+        }
+
+        static int Counter(RoomEnemySystem enemies) => enemies.ZebetiteBehavior.SharedPaletteCycle;
+
+        // Independent $A6:FD5E pulse: advance modulo eight, copy two raw colors.
+        void ReferenceCycle(SnesCgram cgram, ref ushort counter)
+        {
+            counter = (ushort)((counter + 1) & 7);
+            for (int color = 0; color < 2; color++)
+            {
+                int address = 0xa6fd87 + counter * 4 + color * 2;
+                cgram.SetColor(0xac + color,
+                    Bgr555.FromWord(CartridgeImportSource.Require(bus).ReadCartridgeWord(address)));
+            }
+        }
+
+        static SnesCgram SeedColors()
+        {
+            var cgram = new SnesCgram();
+            for (int color = 0; color < SnesCgram.ColorCount; color++)
+                cgram.SetColor(color, Bgr555.FromWord((ushort)(color * 31)));
+            return cgram;
+        }
+
+        static void Cycle(RoomEnemySystem enemies)
+        {
+            enemies.ZebetiteBehavior.CycleZebetitePalette(enemies.SlotTable.Slots[0]);
+        }
+    }
+}

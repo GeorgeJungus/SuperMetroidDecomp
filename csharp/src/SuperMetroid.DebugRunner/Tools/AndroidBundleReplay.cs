@@ -2,12 +2,16 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Desktop;
-using SuperMetroid.AssetExtraction;
+using SuperMetroid.Core.Saves;
+using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.Core.Frontend.Recording;
+namespace SuperMetroid.DebugRunner.Tools;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Diagnostics;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 
 /// <summary>
 /// Replays one explicitly selected journal from an Android export without extracting
@@ -16,6 +20,7 @@ using SuperMetroid.AssetExtraction;
 /// </summary>
 internal static class AndroidBundleReplay
 {
+    /// <summary>Replays a selected Android journal from its saved seed or reset SRAM and prints video and audio digests.</summary>
     public static int Run(string bundlePath, string recordingName)
     {
         if (Path.GetFileName(recordingName) != recordingName || !recordingName.EndsWith(".smrec", StringComparison.Ordinal))
@@ -33,49 +38,50 @@ internal static class AndroidBundleReplay
             throw new InvalidDataException("Recording seed must name a sibling preserved debugger state.");
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
-        var importBus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        var importBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         SuperMetroidAddressSpace bus = importBus;
-        if (!SHA256.HashData(importBus.Rom).AsSpan().SequenceEqual(recording.RomSha256))
+        if (!SHA256.HashData(importBus.Rom).SequenceEqual(recording.RomSha256))
             throw new InvalidDataException("Local ROM does not match Android recording digest.");
-        var assets = ExtractedAudioAssetCatalog.Load(Path.GetFullPath("standalone-assets/audio"));
+        ClipAudioCatalog assets = RepositoryInstallation.Installation.LoadAudioClips();
+        SuperMetroid.Core.Frontend.Map.Artwork.AreaMapPresentationCatalog maps = RepositoryInstallation.Installation.LoadMaps();
+        SaveSlotStore journalSaves = SaveRamCodec.Decode(recording.InitialSaveRam, maps);
         string temporary = Directory.CreateTempSubdirectory("SuperMetroid-android-replay-").FullName;
         try
         {
             SuperMetroidGame game;
-            CartridgeAudioRenderer audio;
             if (seed is null)
             {
-                recording.InitialSaveRam.CopyTo(bus.SaveRam);
-                game = new SuperMetroidGame(bus, recording.GameOptions);
-                audio = new CartridgeAudioRenderer(assets);
+                game = new SuperMetroidGame(journalSaves, recording.GameOptions);
             }
             else
             {
-                var store = DebuggerSaveStateStoreTooling.ForCartridge(romPath, importBus.Rom, temporary);
+                GameInstallation installation = RepositoryInstallation.Installation;
+                var identity = GameContentIdentity.Create(installation.LoadAudioClips(), installation.LoadMaps(), installation.LoadProjectiles());
+                var store = DebuggerSaveStateStoreTooling.ForCartridge(romPath, importBus.Rom, identity, temporary);
                 using (var output = File.Create(store.GetSlotPath(0)))
                 using (var input = Required(bundle, "input-recordings/" + seed).Open()) input.CopyTo(output);
                 var loaded = store.Load(0);
                 bus = loaded.AddressSpace;
                 game = loaded.Game;
-                audio = new CartridgeAudioRenderer(assets, loaded.AudioPlayer
-                    ?? throw new InvalidDataException("Android seed omitted its managed audio graph."));
-                if (!bus.SaveRam.SequenceEqual(recording.InitialSaveRam))
-                    throw new InvalidDataException("Preserved seed SRAM differs from the journal reset header.");
+                // Compare decoded saves: the journal's image may hold padding or noncanonical marker bytes the store
+                // does not keep, so its canonical encoding is what a matching seed reproduces.
+                if (!SaveRamCodec.Encode(game.Saves, maps).SequenceEqual(SaveRamCodec.Encode(journalSaves, maps)))
+                    throw new InvalidDataException("Preserved seed saves differ from the journal reset header.");
             }
 
+            game.BindAudio(assets);
+            var samples = new short[CartridgeAudioSession.PcmSamplesPerFrame];
             using var videoHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var audioHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             for (int tick = 0; tick < recording.ControllerInputs.Length; tick++)
             {
-                game.SetAudioAcknowledgements(audio.ReadAcknowledgements());
-                var frame = game.StepCaptured(recording.ControllerInputs[tick], tick + 1, 1);
-                var pixels = frame.Snapshot is { } snapshot
-                    ? SoftwareFrameSnapshotRenderer.Render(snapshot) : frame.Frame.Pixels;
-                short[] samples = audio.RenderFrame(frame.Frame.AudioCommands);
+                var frame = game.StepCaptured(recording.InputAt(tick), tick + 1, 1);
+                var pixels = SoftwareFrameSnapshotRenderer.Render(frame.Snapshot);
+                game.CopyAudioFrame(samples);
                 videoHash.AppendData(MemoryMarshal.AsBytes(pixels.AsSpan()));
                 audioHash.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));
             }
-            Console.WriteLine($"Android bundle replay: {recordingName}; seed={seed ?? "reset SRAM"}; frames={recording.ControllerInputs.Length}; final={game.GameState}; room={game.GameplayActiveRoomPointer:X4}");
+            Console.WriteLine($"Android bundle replay: {recordingName}; seed={seed ?? "reset SRAM"}; frames={recording.ControllerInputs.Length}; final={game.GameState}; room={game.GameplayActiveRoom?.Name}");
             Console.WriteLine($"Video SHA256: {Convert.ToHexString(videoHash.GetHashAndReset())}");
             Console.WriteLine($"Audio SHA256: {Convert.ToHexString(audioHash.GetHashAndReset())}");
             return 0;
@@ -87,6 +93,7 @@ internal static class AndroidBundleReplay
         }
     }
 
+    /// <summary>Finds exactly one ZIP entry by its fixed internal path, rejecting absent or duplicate entries.</summary>
     private static ZipArchiveEntry Required(ZipArchive bundle, string name)
     {
         var entries = bundle.Entries.Where(entry => entry.FullName == name).ToArray();

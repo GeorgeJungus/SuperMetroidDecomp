@@ -1,28 +1,34 @@
 namespace SuperMetroid.Core.Hardware;
 
-/// <summary>
-/// Result of one native 65C816 word decrement. The flags describe the wrapped result, not
-/// the pre-decrement value, matching the processor's DEC/BEQ/BMI/BPL branch sequence.
-/// </summary>
-public readonly record struct NativeWordCounterStep(ushort Value)
-{
-    /// <summary>Whether DEC produced <c>$0000</c> and set the processor zero flag.</summary>
-    public bool IsZero => Value == 0;
-
-    /// <summary>Whether DEC produced a word with bit 15 set and set the negative flag.</summary>
-    public bool IsNegative => (Value & 0x8000) != 0;
-
-    /// <summary>Whether the result would take a BPL branch.</summary>
-    public bool IsNonNegative => !IsNegative;
-
-    /// <summary>Common native expiry predicate implemented as BEQ followed by BMI.</summary>
-    public bool IsZeroOrNegative => IsZero || IsNegative;
-}
-
 /// <summary>Shared operations for cartridge-owned wrapping and saturating word counters.</summary>
+[SnesEncodingOwner]
 public static class NativeWordCounter
 {
-    /// <summary>Executes one wrapping 16-bit DEC and exposes its resulting N/Z flags.</summary>
-    public static NativeWordCounterStep Decrement(ushort value) =>
-        new(unchecked((ushort)(value - 1)));
+    /// <summary>Executes one wrapping 16-bit DEC of a word, 0 through 65535, and exposes its resulting N/Z flags.</summary>
+    public static NativeWordCounterStep Decrement(int value) =>
+        new(unchecked((ushort)(Ensure.BetweenInclusive(0, ushort.MaxValue, value) - 1)));
+
+    /// <summary>
+    /// Executes one 8-bit <c>DEC</c> of a byte (for example an 8-bit color or brightness component), wrapping
+    /// <c>$00</c> to <c>$FF</c>. Guarded callers decrement only a nonzero byte, so they never wrap.
+    /// </summary>
+    public static byte DecrementByte(byte value) => unchecked((byte)(value - 1));
+
+    /// <summary>
+    /// Executes one 8-bit <c>DEC</c> of a byte held as an int, 0 through 255, wrapping <c>$00</c> to <c>$FF</c>.
+    /// </summary>
+    public static int DecrementByte(int value) => (Ensure.BetweenInclusive(0, byte.MaxValue, value) - 1) & byte.MaxValue;
+
+    /// <summary>
+    /// Executes one 16-bit <c>INC</c> of a word held as an int, 0 through 65535, wrapping <c>$FFFF</c> to <c>$0000</c>.
+    /// </summary>
+    public static int IncrementWord(int value) => (Ensure.BetweenInclusive(0, ushort.MaxValue, value) + 1) & ushort.MaxValue;
+
+    /// <summary>
+    /// Executes one 8-bit <c>DEC</c> of <paramref name="word"/>'s low byte, as the cartridge does for a
+    /// byte countdown packed beside independent state. The low byte wraps from <c>$00</c> to <c>$FF</c>
+    /// without borrowing into the high byte, which is kept unchanged; the step's flags are byte-width.
+    /// </summary>
+    public static NativeLowByteCounterStep DecrementLowByte(ushort word) =>
+        new(SnesLittleEndian.Word(unchecked((byte)(SnesLittleEndian.LowByte(word) - 1)), SnesLittleEndian.HighByte(word)));
 }

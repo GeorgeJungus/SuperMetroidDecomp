@@ -1,16 +1,21 @@
-using SuperMetroid.Core.Hardware;
+using System.Collections.Immutable;
 
 namespace SuperMetroid.Core.Assets;
 
 /// <summary>Immutable ordered visual parts. No collision, attack or attachment mechanics are stored here.</summary>
 public sealed class SpriteComposition
 {
-    private readonly IReadOnlyList<CompiledSpritePart> parts;
+    /// <summary>Ordered immutable OAM parts, including per-part palette inheritance choices.</summary>
+    internal readonly IReadOnlyList<CompiledSpritePart> parts;
+    /// <summary>Copies authored parts so later document edits cannot alter a compiled composition.</summary>
     internal SpriteComposition(CompiledSpritePart[] parts) => this.parts = (CompiledSpritePart[])parts.Clone();
+    /// <summary>Retains an already immutable calculated view without another array copy.</summary>
     private SpriteComposition(IReadOnlyList<CompiledSpritePart> parts) => this.parts = parts;
     /// <summary>Wraps an immutable calculated part view. The caller must supply an immutable view, never a mutable document/list.</summary>
     internal static SpriteComposition FromCalculated(IReadOnlyList<CompiledSpritePart> parts) => new(parts);
+    /// <summary>Number of OAM parts emitted in composition order.</summary>
     internal int PartCount => parts.Count;
+    /// <summary>Selects one compiled OAM part by its drawing ordinal.</summary>
     internal CompiledSpritePart Part(int index) => parts[index];
 
     /// <summary>Use an immutable calculated view only when every supplied visual field matches.
@@ -25,57 +30,40 @@ public sealed class SpriteComposition
         foreach (CompiledSpritePart part in parts)
         {
             content.Append("x-and-size", part.X.Raw);
-            content.Append("y", part.Y);
+            content.Append("y", part.Y.Raw);
             content.Append("attributes", part.Attributes.Raw);
             content.Append("inherit-palette", part.InheritPalette ? 1 : 0);
         }
     }
-    /// <summary>Appends all parts using the ordinary on-screen origin clipping path.</summary>
-    /// <param name="oam">Object-attribute buffer that receives the ordered parts.</param>
-    /// <param name="x">Horizontal composition origin in screen-space pixels.</param>
-    /// <param name="y">Vertical composition origin in screen-space pixels.</param>
+    /// <summary>
+    /// The composition as a whole frame over artwork whose character 0 is OBJ character <paramref name="firstCharacter"/>.
+    /// </summary>
+    internal SpriteFrame ToFrame(string name, int firstCharacter)
+    {
+        var converted = ImmutableArray.CreateBuilder<SpriteFramePart>(parts.Count);
+        foreach (CompiledSpritePart part in parts)
+            converted.Add(ObjPartFrames.Part(part.X, part.Y, part.Attributes, firstCharacter, part.InheritPalette));
+        return new(name, converted.MoveToImmutable());
+    }
+
+    /// <summary>Places every part as a sprite entry relative to <paramref name="origin"/> (#1358).</summary>
+    /// <param name="sprites">The screen's sprite entries.</param>
+    /// <param name="origin">Composition origin in screen-space pixels.</param>
     /// <param name="paletteBits">OBJ palette bits applied only to parts configured to inherit them.</param>
-    public void DrawOnScreen(OamBuffer oam, ushort x, ushort y, ushort paletteBits)
+    public void Draw(ScreenSprites sprites, Position16<OamPixels> origin, ushort paletteBits)
     {
+        Ensure.NotNull(sprites);
         _ = SnesObjAttributeWord.FromPaletteBits(paletteBits);
         foreach (var part in parts)
-            oam.AddOnScreenSpritePart(part.X, part.Y,
-                part.InheritPalette ? part.Attributes.WithPaletteBits(paletteBits) : part.Attributes, x, y);
+            sprites.AddPart(part.X, part.Y, part.InheritPalette ? part.Attributes.WithPaletteBits(paletteBits) : part.Attributes, origin);
     }
 
-    /// <summary>Preserves the cartridge's opposite Y-wrap clipping for negative origins.</summary>
-    public void DrawOffScreen(OamBuffer oam, ushort x, ushort y, ushort paletteBits)
+    /// <summary>Places all parts as sprite entries using the native off-screen origin's reversed vertical-wrap clipping (#1358).</summary>
+    public void DrawOffScreen(ScreenSprites sprites, Position16<OamPixels> origin, ushort paletteBits)
     {
+        Ensure.NotNull(sprites);
         _ = SnesObjAttributeWord.FromPaletteBits(paletteBits);
         foreach (var part in parts)
-            oam.AddOffScreenSpritePart(part.X, part.Y,
-                part.InheritPalette ? part.Attributes.WithPaletteBits(paletteBits) : part.Attributes,
-                x, y);
+            sprites.AddOffScreenPart(part.X, part.Y, part.InheritPalette ? part.Attributes.WithPaletteBits(paletteBits) : part.Attributes, origin);
     }
-}
-
-/// <summary>Runtime PPU representation compiled from authored offsets, regions, size and color selection.</summary>
-internal readonly record struct CompiledSpritePart(SnesSpritemapXWord X, byte Y, SnesObjAttributeWord Attributes, bool InheritPalette);
-
-/// <summary>One ordered region in an indexed tile sheet. Null palette inherits its drawing owner's current palette.</summary>
-public sealed record SpriteVisualPart
-{
-    /// <summary>Gets the signed horizontal pixel offset from the composition origin.</summary>
-    public required int OffsetX { get; init; }
-    /// <summary>Gets the signed vertical pixel offset from the composition origin.</summary>
-    public required int OffsetY { get; init; }
-    /// <summary>Gets the zero-based tile column in the presentation's indexed artwork atlas.</summary>
-    public required int TileColumn { get; init; }
-    /// <summary>Gets the zero-based tile row in the presentation's indexed artwork atlas.</summary>
-    public required int TileRow { get; init; }
-    /// <summary>Gets the square OBJ size in pixels, either 8 or 16.</summary>
-    public required int Size { get; init; }
-    /// <summary>Gets the SNES OBJ priority tier from 0 through 3.</summary>
-    public required int Priority { get; init; }
-    /// <summary>Gets the OBJ palette selector, or <see langword="null"/> to inherit the drawing owner's palette.</summary>
-    public required int? Palette { get; init; }
-    /// <summary>Gets whether the selected artwork region is reflected horizontally.</summary>
-    public required bool FlipX { get; init; }
-    /// <summary>Gets whether the selected artwork region is reflected vertically.</summary>
-    public required bool FlipY { get; init; }
 }

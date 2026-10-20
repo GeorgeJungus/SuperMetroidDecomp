@@ -1,38 +1,23 @@
 namespace SuperMetroid.Core.Assets;
 
-/// <summary>Immutable host color with four independent eight-bit channels, rather than a packed SNES CGRAM word or palette index.</summary>
-/// <param name="R">Red channel intensity, 0..255.</param>
-/// <param name="G">Green channel intensity, 0..255.</param>
-/// <param name="B">Blue channel intensity, 0..255.</param>
-/// <param name="A">Alpha channel, with 0 transparent and 255 opaque; omitted alpha defaults to full opacity.</param>
-public readonly record struct Rgba32(byte R, byte G, byte B, byte A = 255);
-
 /// <summary>Decoders for the native color and tile formats consumed by the SNES PPU.</summary>
 public static class SnesGraphics
 {
-
-    /// <summary>Converts one native 15-bit CGRAM word into host RGBA.</summary>
-    public static Rgba32 DecodeBgr555Color(ushort value)
-    {
-        // Despite the conventional name "BGR555", the little-endian numeric word places
-        // red in bits 0-4, green in 5-9, and blue in 10-14. Bit 15 is not a color bit.
-        return new Rgba32(Expand5(value), Expand5(value >> 5), Expand5(value >> 10));
-    }
 
     /// <summary>
     /// Decodes consecutive 8x8 SNES planar tiles into one byte-per-pixel palette indexes.
     /// Two-bit tiles occupy 16 bytes; four-bit tiles occupy 32 bytes.
     /// </summary>
-    public static byte[] DecodePlanarTiles(ReadOnlySpan<byte> data, int bitsPerPixel, int tilesPerRow, out int width, out int height)
+    public static byte[] DecodePlanarTiles(ReadOnlySpan<byte> data, int bitsPerPixel, int tilesPerRow, out Extent16<ImagePixels> size)
     {
         if (bitsPerPixel is not (2 or 4))
             throw new ArgumentOutOfRangeException(nameof(bitsPerPixel));
 
         int bytesPerTile = bitsPerPixel * 8;
         int tileCount = data.Length / bytesPerTile;
-        width = Math.Max(1, Math.Min(tilesPerRow, tileCount)) * 8;
-        height = Math.Max(1, (tileCount + tilesPerRow - 1) / tilesPerRow) * 8;
-        var pixels = new byte[width * height];
+        size = TileSheetSize(tileCount, tilesPerRow);
+        int width = size.X;
+        var pixels = new byte[size.Area];
 
         for (int tile = 0; tile < tileCount; tile++)
         {
@@ -64,12 +49,12 @@ public static class SnesGraphics
     /// Decodes Mode 7 tiles. Unlike ordinary planar tiles, each Mode 7 pixel is already
     /// stored as one chunky eight-bit palette index, so rows can be copied directly.
     /// </summary>
-    public static byte[] DecodeMode7Tiles(ReadOnlySpan<byte> data, int tilesPerRow, out int width, out int height)
+    public static byte[] DecodeMode7Tiles(ReadOnlySpan<byte> data, int tilesPerRow, out Extent16<ImagePixels> size)
     {
         int tileCount = data.Length / 64;
-        width = Math.Max(1, Math.Min(tilesPerRow, tileCount)) * 8;
-        height = Math.Max(1, (tileCount + tilesPerRow - 1) / tilesPerRow) * 8;
-        var pixels = new byte[width * height];
+        size = TileSheetSize(tileCount, tilesPerRow);
+        int width = size.X;
+        var pixels = new byte[size.Area];
         for (int tile = 0; tile < tileCount; tile++)
         {
             int tileX = tile % tilesPerRow * 8;
@@ -79,6 +64,12 @@ public static class SnesGraphics
         }
         return pixels;
     }
+
+    /// <summary>Sizes a sheet of complete 8x8 characters at the requested row
+    /// width, retaining one tile in each axis even for an empty source.</summary>
+    private static Extent16<ImagePixels> TileSheetSize(int tileCount, int tilesPerRow) =>
+        new(checked((ushort)(Math.Max(1, Math.Min(tilesPerRow, tileCount)) * 8)),
+            checked((ushort)(Math.Max(1, (tileCount + tilesPerRow - 1) / tilesPerRow) * 8)));
 
     /// <summary>
     /// Creates a grayscale palette for inspecting raw tile indexes when the tilemap has
@@ -94,8 +85,4 @@ public static class SnesGraphics
         }
         return colors;
     }
-
-    // Replicate the high three bits into the low end rather than merely shifting. This maps
-    // SNES 0..31 exactly onto the full 0..255 display range, including both endpoints.
-    private static byte Expand5(int value) => (byte)(((value & 31) << 3) | ((value & 31) >> 2));
 }

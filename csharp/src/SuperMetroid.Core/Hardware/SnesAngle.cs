@@ -6,18 +6,23 @@ namespace SuperMetroid.Core.Hardware;
 /// Keeping the fractional low byte allows grapple and neck motion to retain native 8.8
 /// angular precision while byte-angle callers share the same domain and named turns.
 /// </summary>
+[SnesEncodingOwner]
 public readonly record struct SnesAngle : IComparable<SnesAngle>
 {
     /// <summary>Number of high-byte sine-table units in one complete turn.</summary>
     public const int TableUnitsPerTurn = 0x100;
 
+    /// <summary>Retains the complete native angle word, including its fractional low byte.</summary>
     private SnesAngle(ushort rawValue) => RawValue = rawValue;
 
     /// <summary>The complete wrapping 8.8-turn word used by native state.</summary>
     public ushort RawValue { get; }
 
     /// <summary>The high-byte index consumed by 256-entry trigonometry tables.</summary>
-    public byte TableIndex => unchecked((byte)(RawValue >> 8));
+    public byte TableIndex => unchecked((byte)(SnesEightEight.WholeOf(RawValue)));
+
+    /// <summary>The high byte as the eight-bit angle the trigonometry routines read.</summary>
+    public SnesByteAngle ToByteAngle() => new(TableIndex);
 
     /// <summary>Zero turns.</summary>
     public static SnesAngle Zero { get; } = new(0x0000);

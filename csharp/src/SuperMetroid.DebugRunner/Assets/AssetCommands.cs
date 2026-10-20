@@ -1,12 +1,21 @@
 using System.Text.Json;
-using System.Runtime.InteropServices;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Audio;
-using SuperMetroid.Core.Rooms;
-using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Audio.Synthesis;
+namespace SuperMetroid.DebugRunner.Assets;
+using SuperMetroid.AssetExtraction.Compression;
+using SuperMetroid.AssetExtraction.ReferenceRendering;
 
+/// <summary>Debug-runner commands for installing, extracting, previewing and replacing cartridge-derived assets.</summary>
 internal static class AssetCommands
 {
+    /// <summary>JSON options: Indented output.</summary>
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
+/// <summary>Dispatches asset commands and reports path or malformed-asset failures to standard error with a nonzero exit code.</summary>
 public static int Run(string[] args)
 {
 try
@@ -38,19 +47,12 @@ if (args.Length == 3 && args[0].Equals("maps", StringComparison.OrdinalIgnoreCas
 
 if (args.Length is 4 or 5 && args[0].Equals("audio-replace", StringComparison.OrdinalIgnoreCase))
 {
-    string audioDirectory = ResolveWorkspacePath(args[1], mustAlreadyExist: true);
+    var installation = new GameInstallation(ResolveWorkspacePath(args[1], mustAlreadyExist: true));
     string replacementPath = ResolveWorkspacePath(args[3], mustAlreadyExist: true);
-    PcmSampleLoopReplacement loop = args.Length == 4
-        ? PcmSampleLoopReplacement.PreserveTime
-        : ParseLoopReplacement(args[4]);
-    AudioCanonicalSampleMetadata installed = PcmSampleReplacementInstaller.Install(
-        audioDirectory,
-        args[2],
-        replacementPath,
-        loop);
+    long? loopStart = args.Length == 4 ? null : ParseLoopStart(args[4]);
+    AudioClipOverride installed = AudioAssetOverrideInstaller.Replace(installation, args[2], replacementPath, loopStart);
     Console.WriteLine(
-        $"Installed {installed.Id}: {installed.SampleRate} Hz, {installed.SampleCount} samples, " +
-        $"loop={installed.LoopSampleIndex?.ToString() ?? "none"}, SHA-256 {installed.Sha256}.");
+        $"Installed {installed.Id} from {installed.File}, loop={installed.LoopStart?.ToString() ?? "none"}; restart the game to hear it.");
     return 0;
 }
 
@@ -58,10 +60,10 @@ if (args.Length == 2 && args[0].Equals("audio-override-init", StringComparison.O
 {
     var installation = new GameInstallation(ResolveWorkspacePath(args[1], mustAlreadyExist: true));
     string overrideDirectory = AudioAssetOverrideInstaller.Initialize(installation);
-    Console.WriteLine($"Editable audio override initialized at {overrideDirectory}");
+    Console.WriteLine($"Audio clip override initialized at {overrideDirectory}");
     Console.WriteLine(
-        $"Use 'assets audio-replace \"{overrideDirectory}\" <sample-id> <wav> [preserve|none|loop-sample]' " +
-        "or edit its audio-manifest.json, then restart the game.");
+        "Use 'assets audio-replace <installed-app-data-directory> <clip-id> <wav> [none|loop-frame]' with a " +
+        "16-bit stereo WAV at 32,040 Hz, then restart the game.");
     return 0;
 }
 
@@ -83,8 +85,8 @@ if (args.Length == 3 && args[0].Equals("room", StringComparison.OrdinalIgnoreCas
     string outputPath = ResolveWorkspacePath(args[2], mustAlreadyExist: false);
     RequireRawAssetDirectory(rawDirectory);
     RenderedRoom room = RoomRenderer.Render(rawDirectory, RoomRenderer.LandingSite);
-    PngWriterTooling.WriteRgba(outputPath, room.Width, room.Height, room.Pixels);
-    Console.WriteLine($"Rendered {RoomRenderer.LandingSite.Name} at {room.Width}x{room.Height} to {outputPath}");
+    PngWriterTooling.WriteRgba(outputPath, room.Size, room.Pixels);
+    Console.WriteLine($"Rendered {RoomRenderer.LandingSite.Name} at {room.Size.X}x{room.Size.Y} to {outputPath}");
     return 0;
 }
 
@@ -97,7 +99,7 @@ if (args.Length != 2)
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets <raw-assets-directory> <png-output-directory>");
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets audio <raw-assets-directory> <audio-output-directory>");
     Console.Error.WriteLine(
-        "  SuperMetroid.DebugRunner assets audio-replace <audio-directory> <sample-id> <wav> [preserve|none|loop-sample]");
+        "  SuperMetroid.DebugRunner assets audio-replace <installed-app-data-directory> <clip-id> <wav> [none|loop-frame]");
     Console.Error.WriteLine(
         "  SuperMetroid.DebugRunner assets audio-override-init <installed-app-data-directory>");
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets room <raw-assets-directory> <room.png>");
@@ -133,28 +135,29 @@ foreach (string path in Directory.EnumerateFiles(inputDirectory, "*.bin", Search
         int height = (colors.Count + width - 1) / width;
         Array.Resize(ref indexes, width * height);
         png = Path.Combine("palettes", name + ".png");
-        PngWriterTooling.WriteIndexedAsRgba(Path.Combine(outputDirectory, png), width, height, indexes, colors, scale: 8);
+        PngWriterTooling.WriteIndexedAsRgba(Path.Combine(outputDirectory, png), new Extent16<ImagePixels>(checked((ushort)width), checked((ushort)height)), indexes, colors, scale: 8);
     }
     else if (format is not null)
     {
         // A raw graphics blob has no single "correct" color until a tilemap or spritemap
         // selects a sub-palette. These standalone sheets therefore visualize pixel indexes.
         byte[] indexes;
-        int width, height, colorCount;
+        Extent16<ImagePixels> size;
+        int colorCount;
         if (format == TileFormat.Mode7)
         {
-            indexes = SnesGraphics.DecodeMode7Tiles(decoded, 16, out width, out height);
+            indexes = SnesGraphics.DecodeMode7Tiles(decoded, 16, out size);
             colorCount = 256;
         }
         else
         {
             int bits = format == TileFormat.Planar2Bpp ? 2 : 4;
-            indexes = SnesGraphics.DecodePlanarTiles(decoded, bits, 16, out width, out height);
+            indexes = SnesGraphics.DecodePlanarTiles(decoded, bits, 16, out size);
             colorCount = 1 << bits;
         }
         png = Path.Combine("tiles", name + ".png");
         PngWriterTooling.WriteIndexedAsRgba(
-            Path.Combine(outputDirectory, png), width, height, indexes,
+            Path.Combine(outputDirectory, png), size, indexes,
             SnesGraphics.DiagnosticPalette(colorCount));
     }
 
@@ -164,7 +167,7 @@ foreach (string path in Directory.EnumerateFiles(inputDirectory, "*.bin", Search
 
 // The manifest is deliberately human-readable: it is both an audit trail and the seed for
 // replacing hardcoded filenames with generated, strongly typed asset declarations later.
-var options = new JsonSerializerOptions { WriteIndented = true };
+var options = IndentedJson;
 File.WriteAllText(Path.Combine(outputDirectory, "manifest.json"), JsonSerializer.Serialize(records, options));
 Console.WriteLine($"Inventoried {records.Count} chunks; wrote {records.Count(r => r.Png is not null)} PNG previews to {outputDirectory}");
 return 0;
@@ -179,6 +182,7 @@ catch (Exception exception)
 
 }
 
+/// <summary>Resolves a CLI path from the caller's directory, anchoring repository standalone assets when needed.</summary>
 static string ResolveWorkspacePath(string argument, bool mustAlreadyExist)
 {
     ArgumentException.ThrowIfNullOrWhiteSpace(argument);
@@ -217,21 +221,17 @@ static string ResolveWorkspacePath(string argument, bool mustAlreadyExist)
     return Path.GetFullPath(Path.Combine(repositoryRoot, argument));
 }
 
-static PcmSampleLoopReplacement ParseLoopReplacement(string value)
+/// <summary>Parses a clip override's loop argument: <c>none</c>, or the frame it loops back to.</summary>
+static long? ParseLoopStart(string value)
 {
-    if (value.Equals("preserve", StringComparison.OrdinalIgnoreCase))
-        return PcmSampleLoopReplacement.PreserveTime;
     if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
-        return PcmSampleLoopReplacement.Disabled;
-    if (int.TryParse(value, System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture, out int sampleIndex) && sampleIndex >= 0)
-    {
-        return PcmSampleLoopReplacement.At(sampleIndex);
-    }
-    throw new ArgumentException(
-        $"Replacement loop '{value}' must be 'preserve', 'none', or a non-negative PCM sample index.");
+        return null;
+    if (long.TryParse(value, out long frame) && frame >= 0)
+        return frame;
+    throw new ArgumentException($"Loop '{value}' must be 'none' or a non-negative frame index.");
 }
 
+/// <summary>Recognizes the repository-owned standalone-assets path segment in either slash style.</summary>
 static bool ContainsStandaloneAssetsSegment(string path)
 {
     string normalized = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
@@ -241,6 +241,7 @@ static bool ContainsStandaloneAssetsSegment(string path)
             StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>Searches ancestors of both the process directory and executable directory for the solution marker.</summary>
 static string? FindRepositoryRoot()
 {
     // AppContext.BaseDirectory handles a directly launched Debug/Release executable;
@@ -258,6 +259,7 @@ static string? FindRepositoryRoot()
     return null;
 }
 
+/// <summary>Checks that a private extraction contains the Landing Site level data needed by room preview rendering.</summary>
 static void RequireRawAssetDirectory(string path)
 {
     if (!Directory.Exists(path))
@@ -280,6 +282,7 @@ static void RequireRawAssetDirectory(string path)
     }
 }
 
+/// <summary>Expands a full-file Super Metroid stream only when its output aligns to the selected palette or tile unit.</summary>
 static byte[] DecodeIfCompressed(byte[] stored, bool palette, TileFormat? format, out bool compressed)
 {
     compressed = false;
@@ -302,6 +305,7 @@ static byte[] DecodeIfCompressed(byte[] stored, bool palette, TileFormat? format
     return candidate;
 }
 
+/// <summary>Uses annotated asset labels to distinguish pixel graphics from tables and select the native tile encoding.</summary>
 static TileFormat? ClassifyTileFormat(string name)
 {
     // These prefixes come from semantic labels in the annotated disassembly. Tile tables,
@@ -322,8 +326,19 @@ static TileFormat? ClassifyTileFormat(string name)
     return TileFormat.Planar4Bpp;
 }
 
-internal enum TileFormat { Planar2Bpp, Planar4Bpp, Mode7 }
+/// <summary>Native decoded pixel layout used when creating standalone graphics previews.</summary>
+internal enum TileFormat
+{
+    /// <summary>Two-bit planar HUD and BG3 text characters, sixteen bytes per tile.</summary>
+    Planar2Bpp,
+    /// <summary>Four-bit planar sprite and ordinary background characters, thirty-two bytes per tile.</summary>
+    Planar4Bpp,
+    /// <summary>Chunky eight-bit Mode 7 characters, sixty-four bytes per tile.</summary>
+    Mode7,
+}
 
+/// <summary>Manifest entry carrying the optional generated PNG path for an extracted raw chunk.</summary>
+/// <param name="Png">Preview path when the chunk's native layout can be rendered as image tiles.</param>
 internal sealed record AssetRecord(
     string? Png);
 

@@ -1,6 +1,9 @@
 ﻿using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Map;
+
+namespace SuperMetroid.DebugRunner.Assets;
 
 /// <summary>
 /// Exports each area map as its lossless cartridge tilemap and station-reveal mask, plus a
@@ -14,13 +17,13 @@ internal static class MapAssetExtractor
         ArgumentException.ThrowIfNullOrWhiteSpace(romPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         string areasDirectory = Path.Combine(outputDirectory, "areas");
         Directory.CreateDirectory(areasDirectory);
         int areas = 0;
         foreach (AreaId area in Enum.GetValues<AreaId>())
         {
-            AreaMapCartridgeData map = SuperMetroid.AssetExtraction.AreaMapImporter.Load(bus, area);
+            AreaMapCartridgeData map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
             string stem = Path.Combine(areasDirectory, FileStem(area));
             File.WriteAllBytes(stem + ".tilemap.bin", map.RawTilemapBytes);
             File.WriteAllBytes(stem + ".station-reveal-mask.bin", map.StationRevealMaskBytes);
@@ -30,8 +33,8 @@ internal static class MapAssetExtractor
             {
                 for (int x = 0; x < AreaMapLayout.WidthInTiles; x++)
                 {
-                    bool discoverable = map.IsDiscoverable(x, y);
-                    bool stationVisible = map.IsRevealedByMapStation(x, y);
+                    bool discoverable = map.IsDiscoverable(new(checked((ushort)x), checked((ushort)y)));
+                    bool stationVisible = map.IsRevealedByMapStation(new(checked((ushort)x), checked((ushort)y)));
                     if (stationVisible && !discoverable)
                     {
                         throw new InvalidDataException(
@@ -44,8 +47,7 @@ internal static class MapAssetExtractor
 
             PngWriterTooling.WriteIndexedAsRgba(
                 stem + ".coverage.png",
-                AreaMapLayout.WidthInTiles,
-                AreaMapLayout.HeightInTiles,
+                new Extent16<ImagePixels>(AreaMapLayout.WidthInTiles, AreaMapLayout.HeightInTiles),
                 coverage,
                 [
                     new Rgba32(8, 8, 16, 255),

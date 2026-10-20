@@ -1,11 +1,14 @@
+using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction;
 
 /// <summary>Extracts the starting gameplay CGRAM image and shared room-sprite palette.</summary>
+[CpuBusBoundary("codec: ROM starting gameplay CGRAM image and room-sprite palette → GameplayBasePaletteCatalog")]
 public static class GameplayBasePaletteFiles
 {
     /// <summary>Writes the initial 256-color CGRAM image and 16 common-sprite colors as RGB5 JSON with a hashed manifest, then validates the resulting stock installation.</summary>
@@ -16,11 +19,11 @@ public static class GameplayBasePaletteFiles
     public static void Extract(ISnesAddressSpace bus, string directory,
         string sourceCartridgeSha256)
     {
-        ArgumentNullException.ThrowIfNull(bus);
+        Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory.CreateDirectory(directory);
         var document = new GameplayBasePaletteDocument(GameplayBasePaletteFormat.Version,
-            ReadColors(bus, GameplayBasePaletteFormat.InitialSourceAddress, SnesCgram.ColorCount),
+            ReadColors(bus, GameplayBasePaletteFormat.InitialSourceAddress, CgramPalettes.ColorCount),
             ReadColors(bus, GameplayBasePaletteFormat.CommonSpriteSourceAddress,
                 GameplayBasePaletteFormat.SpriteColorCount));
         byte[] bytes = GameplayBasePaletteCatalog.Write(document);
@@ -73,13 +76,13 @@ public static class GameplayBasePaletteFiles
     /// <param name="stockDirectory">Installed stock gameplay base-palette directory.</param>
     public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
 
+    /// <summary>Unpacks consecutive cartridge palette words into RGB5 channels for the exported base palettes.</summary>
     private static PaletteRgb5[] ReadColors(ISnesAddressSpace bus, int address, int count)
     {
         var colors = new PaletteRgb5[count];
         for (int color = 0; color < count; color++)
         {
-            ushort word = (ushort)(bus.ReadCartridgeByte(address + color * 2) |
-                bus.ReadCartridgeByte(address + color * 2 + 1) << 8);
+            ushort word = CartridgeImportSource.Require(bus).ReadCartridgeWord(address + color * 2);
             colors[color] = new PaletteRgb5
             {
                 Red = word & 31,
@@ -90,6 +93,7 @@ public static class GameplayBasePaletteFiles
         return colors;
     }
 
+    /// <summary>Records the schema, cartridge identity, and stock palette digest checked on load.</summary>
     private sealed record ArtworkManifest(int Version, string SourceCartridgeSha256,
         string ArtworkSha256);
 }

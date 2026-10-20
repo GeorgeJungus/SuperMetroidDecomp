@@ -1,5 +1,5 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Frontend.Title;
 
 namespace SuperMetroid.Core.Rendering;
 
@@ -12,12 +12,14 @@ public static class TitleGradientColorMath
     public static Rgba32 Apply(Rgba32 pixel, TitleGradientLine line, byte? objectPalette = null)
     {
         if (objectPalette is > 7) throw new ArgumentOutOfRangeException(nameof(objectPalette));
+        // Bit tests, not Enum.HasFlag: unoptimized JIT code boxes HasFlag's operands on every pixel.
+        ColorMathControlFlags control = line.Control;
         bool enabled = objectPalette.HasValue
-            ? objectPalette >= 4 && (line.Control & 0x10) != 0
-            : (line.Control & 1) != 0;
+            ? objectPalette >= 4 && (control & ColorMathControlFlags.Obj) != 0
+            : (control & ColorMathControlFlags.Bg1) != 0;
         if (!enabled || pixel.A == 0) return pixel;
-        bool subtract = (line.Control & 0x80) != 0;
-        byte Component(byte source, byte color)
+        bool subtract = (control & ColorMathControlFlags.Subtract) != 0;
+        byte Component(byte source, int color)
         {
             int value = subtract ? Math.Max(0, (source >> 3) - color) : Math.Min(31, (source >> 3) + color);
             return (byte)((value << 3) | (value >> 2));

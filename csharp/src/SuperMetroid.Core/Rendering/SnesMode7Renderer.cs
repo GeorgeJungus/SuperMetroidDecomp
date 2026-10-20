@@ -1,6 +1,7 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using System.Runtime.CompilerServices;
+using SuperMetroid.Core.Rooms.Backgrounds;
 
 namespace SuperMetroid.Core.Rendering;
 
@@ -11,11 +12,15 @@ namespace SuperMetroid.Core.Rendering;
 /// interleave is exactly why the title loader writes <c>$2119</c> and <c>$2118</c> in
 /// separate DMA passes at <c>$8B:9BFF-$8B:9C56</c>.
 /// </remarks>
+[PpuLayoutBoundary("backend: software PPU Mode 7 rasterizer")]
 public static class SnesMode7Renderer
 {
+    /// <summary>Mode 7's square tile-number map spans 128 cells per axis.</summary>
     private const int MapWidthInTiles = 128;
+    /// <summary>Each Mode 7 character occupies an eight-pixel square in high VRAM bytes.</summary>
     private const int CharacterWidth = 8;
-    private const int Mode7CoordinateMask = 0x03ff;
+    /// <summary>Wraps transformed source coordinates to the native 1024-pixel map.</summary>
+    private const int Mode7CoordinateMask = 1023;
 
     /// <summary>
     /// Projects Mode 7 directly over caller-owned storage. Transparent samples leave the
@@ -23,64 +28,59 @@ public static class SnesMode7Renderer
     /// backdrop and avoid a second full-frame raster plus copy.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static void CompositeViewport(
-        Span<Rgba32> output,
-        SnesVram vram,
-        SnesCgram cgram,
-        short matrixA,
-        short matrixB,
-        short matrixC,
-        short matrixD,
-        short centerX,
-        short centerY,
-        short horizontalOffset,
-        short verticalOffset,
-        int width = SnesPpuLayout.ScreenWidthPixels,
-        int height = SnesPpuLayout.ScreenHeightPixels,
-        bool fillOutsideWithCharacterZero = false, bool wrapOutsideMap = false)
+    public static void CompositeViewport(Span<Rgba32> output, SnesVram vram, IPaletteColors cgram, Mode7RenderRegisters registers, Extent16<ScreenPixels>? size = null) =>
+        CompositeViewport(output, vram, cgram, registers, map: null, size);
+
+    /// <summary>
+    /// Projects Mode 7 over caller-owned storage with tile numbers from <paramref name="map"/> (#1349), or from VRAM's
+    /// map plane when a frontend scene's map lives there.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void CompositeViewport(Span<Rgba32> output, SnesVram vram, IPaletteColors cgram, Mode7RenderRegisters registers,
+        Mode7MapSnapshot? map, Extent16<ScreenPixels>? size = null)
     {
-        ArgumentNullException.ThrowIfNull(vram);
-        ArgumentNullException.ThrowIfNull(cgram);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        if (output.Length != checked(width * height))
-        {
-            throw new ArgumentException(
-                "A Mode 7 destination must contain exactly width*height pixels.",
-                nameof(output));
-        }
+        Ensure.NotNull(vram);
+        Ensure.NotNull(cgram);
+        Extent16<ScreenPixels> viewport = size ?? SnesPpuLayout.ScreenSize;
+        int width = viewport.X;
+        int height = viewport.Y;
+        if (width == 0 || height == 0)
+            throw new ArgumentOutOfRangeException(nameof(size), viewport, "A Mode 7 viewport must have positive dimensions.");
+        Ensure.LengthEqual(output, width * height);
 
         // VRAM and CGRAM cannot change during a software scanout. Reading their backing
         // spans once removes two bounds-checking method calls and one BGR555 conversion
         // from every visible Mode 7 pixel, which is especially expensive under Debug JIT.
         ReadOnlySpan<byte> vramBytes = vram.Bytes;
-        ReadOnlySpan<ushort> cgramWords = cgram.Colors;
+        ReadOnlySpan<Bgr555> cgramColors = cgram.Colors;
         Span<Rgba32> palette = stackalloc Rgba32[SnesCgram.ColorCount];
         for (int color = 0; color < palette.Length; color++)
-            palette[color] = SnesGraphics.DecodeBgr555Color(cgramWords[color]);
+            palette[color] = cgramColors[color].ToRgba32();
 
-        int signedCenterX = (centerX << 19) >> 19;
-        int signedCenterY = (centerY << 19) >> 19;
-        int clippedH = ((horizontalOffset << 19) >> 19) - signedCenterX;
-        int clippedV = ((verticalOffset << 19) >> 19) - signedCenterY;
-        clippedH = (clippedH & 0x2000) != 0 ? clippedH | ~1023 : clippedH & 1023;
-        clippedV = (clippedV & 0x2000) != 0 ? clippedV | ~1023 : clippedV & 1023;
+        // The PPU reads the low thirteen bits of each register as a signed value.
+        int signedCenterX = SignExtend13(registers.Center.X);
+        int signedCenterY = SignExtend13(registers.Center.Y);
+        int clippedH = SignExtend13(registers.Scroll.X) - signedCenterX;
+        int clippedV = SignExtend13(registers.Scroll.Y) - signedCenterY;
+        // Bit 13 is the sign of the thirteen-bit register difference.
+        clippedH = (clippedH & (1 << 13)) != 0 ? clippedH | ~Mode7CoordinateMask : clippedH & Mode7CoordinateMask;
+        clippedV = (clippedV & (1 << 13)) != 0 ? clippedV | ~Mode7CoordinateMask : clippedV & Mode7CoordinateMask;
         for (int screenY = 0; screenY < height; screenY++)
         {
             // Mode 7 uses physical scanline one for the first displayed row. Truncate
             // each start-product's low six bits before adding, as the PPU does; one
             // algebraically combined matrix expression loses these hardware roundings.
-            int startX = ((matrixA * clippedH) & ~63) + ((matrixB * (screenY + 1)) & ~63)
-                + ((matrixB * clippedV) & ~63) + (signedCenterX << 8);
-            int startY = ((matrixC * clippedH) & ~63) + ((matrixD * (screenY + 1)) & ~63)
-                + ((matrixD * clippedV) & ~63) + (signedCenterY << 8);
+            int startX = ((registers.MatrixA * clippedH) & ~63) + ((registers.MatrixB * (screenY + 1)) & ~63)
+                + ((registers.MatrixB * clippedV) & ~63) + SnesEightEight.FromWhole(signedCenterX);
+            int startY = ((registers.MatrixC * clippedH) & ~63) + ((registers.MatrixD * (screenY + 1)) & ~63)
+                + ((registers.MatrixD * clippedV) & ~63) + SnesEightEight.FromWhole(signedCenterY);
             for (int screenX = 0; screenX < width; screenX++)
             {
-                int sourceX = (startX + matrixA * screenX) >> 8;
-                int sourceY = (startY + matrixC * screenX) >> 8;
+                int sourceX = SnesEightEight.WholeOf(startX + registers.MatrixA * screenX);
+                int sourceY = SnesEightEight.WholeOf(startY + registers.MatrixC * screenX);
 
                 bool outside = (uint)sourceX >= 1024 || (uint)sourceY >= 1024;
-                if (outside && !wrapOutsideMap && !fillOutsideWithCharacterZero)
+                if (outside && !registers.WrapOutsideMap && !registers.FillOutsideWithCharacterZero)
                     continue;
 
                 // With M7SEL bit seven clear, even outside samples use the map's
@@ -90,8 +90,9 @@ public static class SnesMode7Renderer
                 int wrappedY = sourceY & Mode7CoordinateMask;
                 int pixelX = wrappedX & 7;
                 int pixelY = wrappedY & 7;
-                int character = outside && !wrapOutsideMap
+                int character = outside && !registers.WrapOutsideMap
                     ? 0
+                    : map is not null ? map.TileAt(new Position16<TilemapCells>((ushort)(wrappedX >> 3), (ushort)(wrappedY >> 3)))
                     : vramBytes[((wrappedY >> 3) * MapWidthInTiles + (wrappedX >> 3)) * 2];
 
                 // Each 8-bpp Mode 7 character consumes 64 VRAM words. Its color indexes
@@ -104,4 +105,7 @@ public static class SnesMode7Renderer
             }
         }
     }
+
+    /// <summary>Interprets a Mode 7 center or scroll register using its low thirteen signed bits.</summary>
+    private static int SignExtend13(short register) => (register << 19) >> 19;
 }

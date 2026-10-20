@@ -14,7 +14,7 @@ public static class SoftwareMode7ObjSnapshotRenderer
     /// <exception cref="ArgumentException">A supplied output buffer does not contain exactly 57344 pixels.</exception>
     public static Rgba32[] Render(Mode7ObjRenderSnapshot snapshot, Rgba32[]? outputBuffer = null)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
+        Ensure.NotNull(snapshot);
         // Existing raster kernels consume hardware-model readers. Rehydrate private
         // scratch models during boundary extraction; never return them to simulation.
         // A later direct-span consumer can eliminate these copies without changing the
@@ -23,7 +23,7 @@ public static class SoftwareMode7ObjSnapshotRenderer
         SoftwarePpuSnapshotMemory memory = scratch.Memory(snapshot.Memory);
         SnesVram vram = memory.Vram;
         SnesCgram cgram = memory.Cgram;
-        OamBuffer oam = memory.Oam;
+        SpriteFrameBuffer sprites = memory.Sprites;
 
         Rgba32[] pixels = SnesLayerCompositor.CreateBackdrop(cgram,
             SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels, outputBuffer);
@@ -31,13 +31,10 @@ public static class SoftwareMode7ObjSnapshotRenderer
         {
             // The kernel preserves destination pixels for transparent samples, so it
             // can project directly over the backdrop without allocating a BG plane.
-            SnesMode7Renderer.CompositeViewport(pixels, vram, cgram,
-                bg.MatrixA, bg.MatrixB, bg.MatrixC, bg.MatrixD, bg.CenterX, bg.CenterY,
-                bg.HorizontalOffset, bg.VerticalOffset,
-                fillOutsideWithCharacterZero: bg.FillOutsideWithCharacterZero, wrapOutsideMap: bg.WrapOutsideMap);
+            SnesMode7Renderer.CompositeViewport(pixels, vram, cgram, bg);
         }
         if (snapshot.Gradient.IsEmpty)
-            SnesObjRenderer.CompositeUnfiltered(oam, vram, cgram, snapshot.ObjectSelection, pixels);
+            SnesObjRenderer.CompositeUnfiltered(sprites.Draws, cgram, pixels);
         else
         {
             // Only winning palette identity is needed by title color math. Rent this
@@ -46,7 +43,7 @@ public static class SoftwareMode7ObjSnapshotRenderer
             try
             {
                 Span<byte> palettes = rented.AsSpan(0, pixels.Length);
-                SnesObjRenderer.CompositeUnfiltered(oam, vram, cgram, snapshot.ObjectSelection, pixels, palettes);
+                SnesObjRenderer.CompositeUnfiltered(sprites.Draws, cgram, pixels, palettes);
                 for (int i = 0; i < pixels.Length; i++)
                     pixels[i] = TitleGradientColorMath.Apply(pixels[i], snapshot.Gradient[i / 256],
                         palettes[i] == byte.MaxValue ? null : palettes[i]);

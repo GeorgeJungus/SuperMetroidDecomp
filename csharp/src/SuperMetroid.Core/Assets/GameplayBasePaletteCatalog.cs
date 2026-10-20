@@ -1,15 +1,17 @@
 using System.Text.Json;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Assets;
 
 /// <summary>Editable starting CGRAM image and common sprite colors restored on room entry.</summary>
 public sealed class GameplayBasePaletteCatalog
 {
-    private readonly ushort[] initial;
-    private readonly ushort[] commonSprites;
+    /// <summary>Owned 256-color CGRAM image loaded at gameplay startup.</summary>
+    internal readonly Bgr555[] initial;
+    /// <summary>Owned sixteen-color palette reused by common room sprites.</summary>
+    internal readonly Bgr555[] commonSprites;
 
-    private GameplayBasePaletteCatalog(ushort[] initial, ushort[] commonSprites)
+    /// <summary>Retains validated RGB5 arrays detached from the editable document.</summary>
+    private GameplayBasePaletteCatalog(Bgr555[] initial, Bgr555[] commonSprites)
     {
         this.initial = initial;
         this.commonSprites = commonSprites;
@@ -18,32 +20,33 @@ public sealed class GameplayBasePaletteCatalog
     /// <summary>Identity of the decoded selected colors, independent of JSON encoding.</summary>
     public string ContentIdentity => SelectedPresentationHash.Create(nameof(GameplayBasePaletteCatalog), content =>
     {
-        content.AppendWords("initial", initial);
-        content.AppendWords("common sprites", commonSprites);
+        content.AppendColors("initial", initial);
+        content.AppendColors("common sprites", commonSprites);
     });
 
     /// <summary>Loads the complete selected 256-color starting image into CGRAM.</summary>
-    public void LoadInitial(SnesCgram cgram)
+    public void LoadInitial(IPaletteColors cgram)
     {
-        ArgumentNullException.ThrowIfNull(cgram);
-        for (int color = 0; color < initial.Length; color++)
-            cgram.SetColor(color, initial[color]);
+        Ensure.NotNull(cgram);
+        new CgramPalettes(cgram).LoadImage(initial);
     }
 
     /// <summary>Loads the selected 16-color common-sprite palette at a CGRAM color index.</summary>
-    public void LoadCommonSprites(SnesCgram cgram, int destination)
+    [PpuLayoutBoundary("codec: room-load sprite palette copies at their native CGRAM index operands")]
+    public void LoadCommonSprites(IPaletteColors cgram, int destination)
     {
-        ArgumentNullException.ThrowIfNull(cgram);
+        Ensure.NotNull(cgram);
         for (int color = 0; color < commonSprites.Length; color++)
-            cgram.SetColor(destination + color, commonSprites[color]);
+            new CgramPalettes(cgram).All.Write(destination + color, commonSprites[color]);
     }
 
     /// <summary>Copies the 16 enemy-projectile colors from the initial image to a CGRAM color index.</summary>
-    public void LoadEnemyProjectileSprites(SnesCgram cgram, int destination)
+    [PpuLayoutBoundary("codec: room-load sprite palette copies at their native CGRAM index operands")]
+    public void LoadEnemyProjectileSprites(IPaletteColors cgram, int destination)
     {
-        ArgumentNullException.ThrowIfNull(cgram);
+        Ensure.NotNull(cgram);
         for (int color = 0; color < GameplayBasePaletteFormat.SpriteColorCount; color++)
-            cgram.SetColor(destination + color,
+            new CgramPalettes(cgram).All.Write(destination + color,
                 initial[GameplayBasePaletteFormat.EnemyProjectileInitialColor + color]);
     }
 
@@ -55,7 +58,7 @@ public sealed class GameplayBasePaletteCatalog
         if (document.Version != GameplayBasePaletteFormat.Version)
             throw new InvalidDataException("Gameplay base palette has an unsupported version.");
         return new GameplayBasePaletteCatalog(
-            Compile(document.Initial, SnesCgram.ColorCount, "initial"),
+            Compile(document.Initial, CgramPalettes.ColorCount, "initial"),
             Compile(document.CommonSprites, GameplayBasePaletteFormat.SpriteColorCount,
                 "commonSprites"));
     }
@@ -69,53 +72,20 @@ public sealed class GameplayBasePaletteCatalog
         return bytes;
     }
 
-    private static ushort[] Compile(PaletteRgb5[]? source, int expected, string name)
+    /// <summary>Checks palette length and channel bounds before converting authoring colors to packed CGRAM values.</summary>
+    private static Bgr555[] Compile(PaletteRgb5[]? source, int expected, string name)
     {
         if (source is null || source.Length != expected)
             throw new InvalidDataException($"Gameplay {name} palette requires {expected} RGB5 colors.");
-        var result = new ushort[expected];
+        var result = new Bgr555[expected];
         for (int color = 0; color < expected; color++)
         {
             PaletteRgb5 entry = source[color] ??
                 throw new InvalidDataException($"Gameplay {name} color {color} is null.");
             if ((uint)entry.Red > 31 || (uint)entry.Green > 31 || (uint)entry.Blue > 31)
                 throw new InvalidDataException($"Gameplay {name} color {color} exceeds RGB5.");
-            result[color] = (ushort)(entry.Red | entry.Green << 5 | entry.Blue << 10);
+            result[color] = entry.ToBgr555();
         }
         return result;
     }
-}
-
-/// <summary>Defines the editable gameplay starting and common-sprite RGB5 colors.</summary>
-/// <param name="Version">Document schema revision.</param>
-/// <param name="Initial">Complete 256-color initial CGRAM image.</param>
-/// <param name="CommonSprites">Sixteen shared gameplay OBJ colors.</param>
-public sealed record GameplayBasePaletteDocument(int Version, PaletteRgb5[] Initial,
-    PaletteRgb5[] CommonSprites);
-
-/// <summary>Defines gameplay base-palette files, native sources, and fixed dimensions.</summary>
-public static class GameplayBasePaletteFormat
-{
-    /// <summary>Supported gameplay base-palette schema revision.</summary>
-    public const int Version = 1;
-    /// <summary>JSON filename containing the initial and common-sprite colors.</summary>
-    public const string ArtworkFileName = "gameplay-base-palettes.json";
-    /// <summary>Manifest filename selecting the installed gameplay base-palette asset.</summary>
-    public const string ManifestFileName = "gameplay-base-palettes-manifest.json";
-    /// <summary>Number of colors in a complete SNES OBJ palette row.</summary>
-    public const int SpriteColorCount = 16;
-    /// <summary>Complete starting CGRAM image at $9A:8000.</summary>
-    public const int InitialSourceAddress = 0x9a8000;
-    /// <summary>Shared gameplay OBJ palette at $9A:FC00.</summary>
-    public const int CommonSpriteSourceAddress = 0x9afc00;
-    /// <summary>Enemy-projectile OBJ colors begin at initial CGRAM index 208 ($9A:81A0).</summary>
-    public const int EnemyProjectileInitialColor = 208;
-    /// <summary>Gets the shared camel-case, case-insensitive, strict JSON serialization options.</summary>
-    public static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
-    };
 }

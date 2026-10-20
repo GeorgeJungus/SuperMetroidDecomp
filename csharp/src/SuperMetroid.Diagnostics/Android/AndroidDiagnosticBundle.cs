@@ -1,8 +1,8 @@
 using System.IO.Compression;
 using System.Text.Json;
-using SuperMetroid.Desktop;
+using SuperMetroid.Diagnostics.SaveStates;
 
-namespace SuperMetroid.Android;
+namespace SuperMetroid.Diagnostics.Android;
 
 /// <summary>
 /// Local, portable diagnostic package. Includes an explicit allowlist rather than the
@@ -11,6 +11,14 @@ namespace SuperMetroid.Android;
 /// </summary>
 internal static class AndroidDiagnosticBundle
 {
+    /// <summary>JSON options: Indented output.</summary>
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
+    /// <summary>
+    /// Creates a new ZIP from the explicit save, settings, log, selected state, and recording
+    /// allowlist, then records included paths and the private-data warning in its manifest.
+    /// Existing destinations are never overwritten.
+    /// </summary>
     public static string Create(string root, string destination, int slot)
     {
         string state = $"debug-states/SuperMetroid-debug-slot-{DebuggerSaveStateStore.SlotName(slot)}.smstate";
@@ -24,7 +32,6 @@ internal static class AndroidDiagnosticBundle
                 if (Path.GetExtension(path) is ".smrec" or ".json" or ".smstate")
                     files.Add("input-recordings/" + Path.GetFileName(path));
 
-        // CreateNew prevents a diagnostic export from overwriting any existing artifact.
         using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write);
         using var zip = new ZipArchive(output, ZipArchiveMode.Create);
         foreach (string name in files)
@@ -38,7 +45,7 @@ internal static class AndroidDiagnosticBundle
             selectedStatePresent = files.Contains(state),
             privateDataWarning = "Debugger states and recording seeds may embed cartridge data. Keep this bundle private.",
             files,
-        }, new JsonSerializerOptions { WriteIndented = true });
+        }, IndentedJson);
         return destination;
     }
 }

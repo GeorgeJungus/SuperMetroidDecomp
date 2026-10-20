@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Hardware;
-
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
@@ -13,28 +11,48 @@ namespace SuperMetroid.Core.Audio;
 /// </remarks>
 public sealed class CartridgeAudioState
 {
+    /// <summary>Commands awaiting bank-80 music dispatch in the native circular queue.</summary>
     private readonly MusicCommand[] _musicEntries =
         new MusicCommand[AudioRomData.Queues.MusicCapacity];
-    private readonly MusicCommandDelay[] _musicDelays =
+    /// <summary>Per-entry frame delays paired with queued music commands.</summary>
+    internal readonly MusicCommandDelay[] MusicDelays =
         new MusicCommandDelay[AudioRomData.Queues.MusicCapacity];
-    private readonly byte[,] _soundQueues = new byte[
+    /// <summary>Three independent unread SFX rings, one per SPC sound library.</summary>
+    internal readonly byte[,] SoundQueues = new byte[
         AudioRomData.Queues.SoundLibraryCount,
         AudioRomData.Queues.SoundCapacity];
-    private readonly byte[] _soundReadPositions =
+    /// <summary>Next unread position in each library's SFX ring.</summary>
+    internal readonly byte[] SoundReadPositions =
         new byte[AudioRomData.Queues.SoundLibraryCount];
-    private readonly byte[] _soundWritePositions =
+    /// <summary>Next insertion position in each library's SFX ring.</summary>
+    internal readonly byte[] SoundWritePositions =
         new byte[AudioRomData.Queues.SoundLibraryCount];
-    private readonly byte[] _soundStates = new byte[AudioRomData.Queues.SoundLibraryCount];
+    /// <summary>Per-library port handshake phase, from request through zero acknowledgement.</summary>
+    internal readonly byte[] SoundStates = new byte[AudioRomData.Queues.SoundLibraryCount];
+    /// <summary>Request byte currently awaiting each SPC library's acknowledgement.</summary>
     private readonly byte[] _currentSounds = new byte[AudioRomData.Queues.SoundLibraryCount];
+
+    /// <summary>The request bytes the three sound dispatchers last wrote to their APU ports; port 0 is zero.</summary>
+    internal CartridgeAudioAcknowledgements SoundPortWrites => new(0, _currentSounds[0], _currentSounds[1], _currentSounds[2]);
+    /// <summary>Two-frame hold before a recognized SFX request is cleared from the APU port.</summary>
     private readonly byte[] _soundClearDelays =
         new byte[AudioRomData.Queues.SoundLibraryCount];
+    /// <summary>Reset and upload port commands deferred until the next audio frame.</summary>
     private readonly List<CartridgeAudioCommand> _pendingImmediateCommands = [];
 
-    private byte _musicReadPosition;
-    private byte _musicWritePosition;
-    private ushort _musicTimer;
+    /// <summary>Slot of the music entry being retired or fetched by bank-80 dispatch, 0 through <see cref="AudioRomData.Queues.MusicIndexMask"/>.</summary>
+    internal int MusicReadPosition;
+    /// <summary>Insertion slot of the circular delayed-music command queue, 0 through <see cref="AudioRomData.Queues.MusicIndexMask"/>.</summary>
+    internal int MusicWritePosition;
+    /// <summary>
+    /// The music delay countdown. It expires on reaching zero, and a cleared timer wraps negative on the
+    /// next call, which is what fetches the next queued entry.
+    /// </summary>
+    internal NativeCountdown MusicTimer;
+    /// <summary>Music command currently awaiting delay expiry and APU dispatch.</summary>
     private MusicCommand _musicEntry;
-    private byte _soundHandlerDowntime;
+    /// <summary>Sound-handler calls, 0 through <see cref="AudioRomData.Queues.MusicAndSfxDowntimeFrames"/>, for which a music change forces all SFX ports to zero.</summary>
+    private int _soundHandlerDowntime;
 
     /// <summary>Creates empty native music/SFX queues and zeroed acknowledgement state, scheduling the common audio-bank upload and reset port writes for the next <see cref="AdvanceFrame"/> rather than executing them immediately.</summary>
     public CartridgeAudioState() => Reset();
@@ -49,13 +67,13 @@ public sealed class CartridgeAudioState
     internal bool DoorTransitionSoundsDisabled { get; set; }
 
     /// <summary>Music-data set most recently uploaded by a processed queue command.</summary>
-    public byte MusicDataIndex { get; private set; }
+    public int MusicDataIndex { get; private set; }
 
-    /// <summary>Track most recently written to APU port zero.</summary>
-    public byte MusicTrackIndex { get; private set; }
+    /// <summary>Track most recently written to APU port zero, 0 through 127.</summary>
+    public int MusicTrackIndex { get; private set; }
 
     /// <summary>Exact <c>HasQueuedMusic</c> result: any occupied delayed-command slot.</summary>
-    public bool HasQueuedMusic => _musicDelays.Any(delay => delay.Frames != 0);
+    public bool HasQueuedMusic => MusicDelays.Any(delay => delay.Frames != 0);
 
     /// <summary>
     /// Exact door-transition predicate at <c>$82:E2B5-$82:E2D7</c>: true while any of the
@@ -68,7 +86,7 @@ public sealed class CartridgeAudioState
         {
             for (int library = 0; library < AudioRomData.Queues.SoundLibraryCount; library++)
             {
-                if (((_soundWritePositions[library] - _soundReadPositions[library]) &
+                if (((SoundWritePositions[library] - SoundReadPositions[library]) &
                      AudioRomData.Queues.SoundIndexMask) != 0)
                 {
                     return true;
@@ -83,16 +101,16 @@ public sealed class CartridgeAudioState
     {
         DoorTransitionSoundsDisabled = false;
         Array.Clear(_musicEntries);
-        Array.Clear(_musicDelays);
-        Array.Clear(_soundQueues);
-        Array.Clear(_soundReadPositions);
-        Array.Clear(_soundWritePositions);
-        Array.Clear(_soundStates);
+        Array.Clear(MusicDelays);
+        Array.Clear(SoundQueues);
+        Array.Clear(SoundReadPositions);
+        Array.Clear(SoundWritePositions);
+        Array.Clear(SoundStates);
         Array.Clear(_currentSounds);
         Array.Clear(_soundClearDelays);
-        _musicReadPosition = 0;
-        _musicWritePosition = 0;
-        _musicTimer = 0;
+        MusicReadPosition = 0;
+        MusicWritePosition = 0;
+        MusicTimer = default;
         _musicEntry = default;
         _soundHandlerDowntime = 0;
         MusicDataIndex = 0;
@@ -104,9 +122,9 @@ public sealed class CartridgeAudioState
         _pendingImmediateCommands.Add(CartridgeAudioCommand.Upload(
             AudioRomData.Assets.InitialAudioBank));
         _pendingImmediateCommands.Add(CartridgeAudioCommand.WritePort(
-            AudioRomData.Apu.MusicPort, 0));
+            ApuPort.Music, 0));
         _pendingImmediateCommands.Add(CartridgeAudioCommand.WritePort(
-            AudioRomData.Apu.LibraryTwoPort, 0));
+            ApuPort.SoundLibrary2, 0));
     }
 
     /// <summary>Implements <c>QueueMusic_Delayed8</c> at $80:8FC1.</summary>
@@ -118,7 +136,7 @@ public sealed class CartridgeAudioState
         QueueMusic(command, delay, requireFreeSlot: false);
 
     /// <summary>Queues the data-bank and track operations performed by ordinary room loading.</summary>
-    public void QueueRoomMusic(byte dataIndex, byte trackIndex)
+    public void QueueRoomMusic(int dataIndex, int trackIndex)
     {
         // LoadRoomMusic first silences the current track and uploads a changed nonzero
         // room data set. LoadNewMusicTrackIfChanged then queues the room's selected track.
@@ -146,7 +164,7 @@ public sealed class CartridgeAudioState
     /// A zero room track inherits the current track; otherwise compare the native
     /// data/track pair and preserve the track byte until bank-$80 dispatch masks it.
     /// </summary>
-    internal void QueueRoomMusicTrack(byte dataIndex, byte trackIndex)
+    internal void QueueRoomMusicTrack(int dataIndex, int trackIndex)
     {
         if (trackIndex != 0 && (dataIndex != MusicDataIndex || trackIndex != MusicTrackIndex))
             QueueMusicDelayed(
@@ -158,12 +176,12 @@ public sealed class CartridgeAudioState
     /// Queues only $82:E071's changed nonzero music data bank. Saved-game loading
     /// shares this operation but lets the appearance coroutine schedule its own tracks.
     /// </summary>
-    public bool QueueRoomMusicData(byte dataIndex)
+    public bool QueueRoomMusicData(int dataIndex)
     {
         if (dataIndex == 0 || dataIndex == MusicDataIndex)
             return false;
         QueueMusicDelayed8(MusicCommand.Stop);
-        QueueMusicDelayed8(MusicCommand.LoadData(dataIndex));
+        QueueMusicDelayed8(MusicCommand.LoadData(checked((byte)dataIndex)));
         return true;
     }
 
@@ -179,12 +197,12 @@ public sealed class CartridgeAudioState
     /// </remarks>
     public void QueuePermanentItemFanfare()
     {
-        byte roomTrack = MusicTrackIndex;
+        int roomTrack = MusicTrackIndex;
 
         Array.Clear(_musicEntries);
-        Array.Clear(_musicDelays);
-        _musicReadPosition = _musicWritePosition;
-        _musicTimer = 0;
+        Array.Clear(MusicDelays);
+        MusicReadPosition = MusicWritePosition;
+        MusicTimer = default;
         _musicEntry = default;
 
         QueueMusicDelayed8(MusicCommand.SelectTrack(
@@ -208,7 +226,7 @@ public sealed class CartridgeAudioState
     }
 
     /// <summary>Queues one request through retail SFX library one, two, or three.</summary>
-    public void QueueSound(SoundEffectId soundEffect, byte maximumQueued)
+    public void QueueSound(SoundEffectId soundEffect, int maximumQueued)
         => QueueSoundAndGetAccumulator(soundEffect, maximumQueued);
 
     /// <summary>
@@ -225,7 +243,7 @@ public sealed class CartridgeAudioState
     /// after the occupancy threshold. Suppression leaves the queue unchanged.
     /// </param>
     public ushort QueueSoundAndGetAccumulator(
-        SoundEffectId soundEffect, byte maximumQueued, bool soundSuppressed = false)
+        SoundEffectId soundEffect, int maximumQueued, bool soundSuppressed = false)
     {
         if (maximumQueued is < 1 or > AudioRomData.Queues.MaximumSoundOccupancy)
         {
@@ -234,41 +252,39 @@ public sealed class CartridgeAudioState
         }
 
         int queue = SoundEffectLibraries.ToQueueIndex(soundEffect.Library);
-        int occupancy = (_soundWritePositions[queue] - _soundReadPositions[queue]) &
+        int occupancy = (SoundWritePositions[queue] - SoundReadPositions[queue]) &
             AudioRomData.Queues.SoundIndexMask;
         if (occupancy >= maximumQueued)
-            return (ushort)((soundEffect.Value << 8) | occupancy);
+            return SnesLittleEndian.Word(unchecked((byte)occupancy), checked((byte)soundEffect.Value));
 
-        ushort accumulator = (ushort)((occupancy << 8) | soundEffect.Value);
+        ushort accumulator = SnesLittleEndian.Word(checked((byte)soundEffect.Value), unchecked((byte)occupancy));
         if (soundSuppressed || DoorTransitionSoundsDisabled)
             return accumulator;
 
-        byte write = _soundWritePositions[queue];
+        byte write = SoundWritePositions[queue];
         byte next = unchecked((byte)(
             (write + 1) & AudioRomData.Queues.SoundIndexMask));
-        if (next == _soundReadPositions[queue])
+        if (next == SoundReadPositions[queue])
         {
             // A full native ring retains the lower-numbered (higher-priority) request.
-            if (soundEffect.Value < _soundQueues[queue, write])
-                _soundQueues[queue, write] = soundEffect.Value;
+            if (soundEffect.Value < SoundQueues[queue, write])
+                SoundQueues[queue, write] = checked((byte)soundEffect.Value);
             return accumulator;
         }
 
-        _soundQueues[queue, write] = soundEffect.Value;
-        _soundWritePositions[queue] = next;
-        _soundQueues[queue, next] = 0;
+        SoundQueues[queue, write] = checked((byte)soundEffect.Value);
+        SoundWritePositions[queue] = next;
+        SoundQueues[queue, next] = 0;
         return accumulator;
     }
 
-    /// <summary>Runs selected audio dispatch owners and returns their pending APU writes.</summary>
-    public IReadOnlyList<CartridgeAudioCommand> AdvanceFrame(
-        ISnesAddressSpace bus,
+    /// <summary>Runs selected audio dispatch owners and returns their pending APU writes, which only the session's port model consumes.</summary>
+    internal IReadOnlyList<CartridgeAudioCommand> AdvanceFrame(
         CartridgeAudioAcknowledgements acknowledgements,
         bool advanceMusicQueue = true,
         int soundEffectHandlerCalls = 1)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentOutOfRangeException.ThrowIfNegative(soundEffectHandlerCalls);
+        Ensure.AtLeastZero(soundEffectHandlerCalls);
         List<CartridgeAudioCommand> commands = [.. _pendingImmediateCommands];
         _pendingImmediateCommands.Clear();
         if (advanceMusicQueue) HandleMusicQueue(commands);
@@ -288,6 +304,7 @@ public sealed class CartridgeAudioState
         return commands.Count == 0 ? Array.Empty<CartridgeAudioCommand>() : commands.ToArray();
     }
 
+    /// <summary>Enqueues a delayed music command, optionally dropping it when the native ring has no free slot.</summary>
     private void QueueMusic(
         MusicCommand command,
         MusicCommandDelay delay,
@@ -299,31 +316,35 @@ public sealed class CartridgeAudioState
                 nameof(delay), delay, "Effective music queue delay must be at least eight frames.");
         }
 
-        byte next = unchecked((byte)(
-            (_musicWritePosition + 1) & AudioRomData.Queues.MusicIndexMask));
-        if (requireFreeSlot && next == _musicReadPosition)
+        int next = (MusicWritePosition + 1) & AudioRomData.Queues.MusicIndexMask;
+        if (requireFreeSlot && next == MusicReadPosition)
             return;
 
-        _musicEntries[_musicWritePosition] = command;
-        _musicDelays[_musicWritePosition] = delay;
-        _musicWritePosition = next;
+        _musicEntries[MusicWritePosition] = command;
+        MusicDelays[MusicWritePosition] = delay;
+        MusicWritePosition = next;
     }
 
+    /// <summary>Advances the bank-80 timer and emits either a data upload or music port write at expiry.</summary>
     private void HandleMusicQueue(List<CartridgeAudioCommand> commands)
     {
-        bool timerExpired = _musicTimer-- == 1;
-        if ((_musicTimer & AudioRomData.MusicWireFormat.ActiveTimerBit) == 0)
+        NativeWordCounterStep step = MusicTimer.Decrement();
+        MusicTimer = step.Remaining;
+        bool timerExpired = step.IsZero;
+        if (step.IsNonNegative)
         {
             if (!timerExpired)
                 return;
 
             if (_musicEntry.UsesDataUploadPath)
             {
-                MusicDataIndex = _musicEntry.DataIndex;
+                // The low byte of a queue word always fits the music-data identity.
+                byte dataIndex = checked((byte)_musicEntry.DataIndex);
+                MusicDataIndex = dataIndex;
                 MusicTrackIndex = byte.MaxValue;
                 AudioUploadAssetDefinition upload =
-                    AudioAssetCatalogData.ResolveDataIndex(_musicEntry.DataIndex);
-                commands.Add(CartridgeAudioCommand.Upload(upload.SnesAddress));
+                    AudioAssetCatalogDefinitions.ResolveDataIndex(dataIndex);
+                commands.Add(CartridgeAudioCommand.Upload(upload.Bank));
                 MusicTrackIndex = 0;
                 // `$80:8F89-$8FA2` retires the data entry and returns. The timer stays zero,
                 // so the next entry is fetched only on the following call when it underflows.
@@ -335,44 +356,46 @@ public sealed class CartridgeAudioState
             {
                 MusicTrackIndex = _musicEntry.TrackIndex;
                 commands.Add(CartridgeAudioCommand.WritePort(
-                    AudioRomData.Apu.MusicPort, MusicTrackIndex));
+                    ApuPort.Music, MusicTrackIndex));
             }
 
             ClearAndAdvanceMusicEntry();
             _soundHandlerDowntime = AudioRomData.Queues.MusicAndSfxDowntimeFrames;
         }
 
-        if (_musicReadPosition == _musicWritePosition)
+        if (MusicReadPosition == MusicWritePosition)
         {
-            _musicTimer = 0;
+            MusicTimer = default;
             return;
         }
 
-        _musicEntry = _musicEntries[_musicReadPosition];
-        _musicTimer = _musicDelays[_musicReadPosition].Frames;
+        _musicEntry = _musicEntries[MusicReadPosition];
+        MusicTimer = NativeCountdown.Start(MusicDelays[MusicReadPosition].Frames);
     }
 
+    /// <summary>Retires the processed music command and its delay before fetching the next entry.</summary>
     private void ClearAndAdvanceMusicEntry()
     {
-        _musicEntries[_musicReadPosition] = default;
-        _musicDelays[_musicReadPosition] = default;
-        _musicReadPosition = unchecked((byte)(
-            (_musicReadPosition + 1) & AudioRomData.Queues.MusicIndexMask));
+        _musicEntries[MusicReadPosition] = default;
+        MusicDelays[MusicReadPosition] = default;
+        MusicReadPosition = (MusicReadPosition + 1) & AudioRomData.Queues.MusicIndexMask;
     }
 
+    /// <summary>Either clears all three SFX ports during music downtime or advances their independent handshakes.</summary>
     private void HandleSoundEffects(
         CartridgeAudioAcknowledgements acknowledgements,
         List<CartridgeAudioCommand> commands)
     {
         if (_soundHandlerDowntime != 0)
         {
-            _soundHandlerDowntime--;
+            // Guarded by the nonzero test above: the downtime counts down to zero and never wraps.
+            _soundHandlerDowntime = Ensure.AtLeastZero(_soundHandlerDowntime - 1);
             for (byte queue = 0;
                 queue < AudioRomData.Queues.SoundLibraryCount;
                 queue++)
             {
                 commands.Add(CartridgeAudioCommand.WritePort(
-                    unchecked((byte)(queue + AudioRomData.Apu.FirstSoundPort)), 0));
+                    ApuPorts.ForSoundLibrary(queue), 0));
                 _currentSounds[queue] = 0;
             }
             return;
@@ -381,16 +404,17 @@ public sealed class CartridgeAudioState
         for (int queue = 0; queue < AudioRomData.Queues.SoundLibraryCount; queue++)
             HandleSoundEffectQueue(
                 queue,
-                acknowledgements[queue + AudioRomData.Apu.FirstSoundPort],
+                acknowledgements[ApuPorts.ForSoundLibrary(queue)],
                 commands);
     }
 
+    /// <summary>Performs request, echo, clear-delay, and zero-echo phases for one SPC sound library.</summary>
     private void HandleSoundEffectQueue(
         int queue,
-        byte acknowledgement,
+        int acknowledgement,
         List<CartridgeAudioCommand> commands)
     {
-        switch (_soundStates[queue])
+        switch (SoundStates[queue])
         {
             case 0: // $82:8A2C - send the next queued request to its APU port.
                 SendNextSound(queue, commands);
@@ -400,23 +424,23 @@ public sealed class CartridgeAudioState
                 if (acknowledgement != _currentSounds[queue])
                 {
                     commands.Add(CartridgeAudioCommand.WritePort(
-                        unchecked((byte)(queue + AudioRomData.Apu.FirstSoundPort)),
+                        ApuPorts.ForSoundLibrary(queue),
                         _currentSounds[queue]));
                 }
                 else
                 {
-                    _soundStates[queue] = 2;
+                    SoundStates[queue] = 2;
                     _soundClearDelays[queue] = 2;
                 }
                 break;
 
             case 2: // $82:8A6C - wait two frames, then clear both request and mirror.
-                if (--_soundClearDelays[queue] == 0)
+                if ((_soundClearDelays[queue] = NativeWordCounter.DecrementByte(_soundClearDelays[queue])) == 0)
                 {
                     commands.Add(CartridgeAudioCommand.WritePort(
-                        unchecked((byte)(queue + AudioRomData.Apu.FirstSoundPort)), 0));
+                        ApuPorts.ForSoundLibrary(queue), 0));
                     _currentSounds[queue] = 0;
-                    _soundStates[queue] = 3;
+                    SoundStates[queue] = 3;
                 }
                 break;
 
@@ -424,34 +448,35 @@ public sealed class CartridgeAudioState
                 if (acknowledgement != 0)
                 {
                     commands.Add(CartridgeAudioCommand.WritePort(
-                        unchecked((byte)(queue + AudioRomData.Apu.FirstSoundPort)), 0));
+                        ApuPorts.ForSoundLibrary(queue), 0));
                 }
                 else
                 {
-                    _soundStates[queue] = 0;
+                    SoundStates[queue] = 0;
                     SendNextSound(queue, commands);
                 }
                 break;
 
             default:
                 throw new InvalidDataException(
-                    $"SFX library {queue + 1} entered invalid retail dispatcher state {_soundStates[queue]}.");
+                    $"SFX library {queue + 1} entered invalid retail dispatcher state {SoundStates[queue]}.");
         }
     }
 
+    /// <summary>Dequeues one unread SFX request, writes its port, and enters the acknowledgement phase.</summary>
     private void SendNextSound(int queue, List<CartridgeAudioCommand> commands)
     {
-        if (_soundReadPositions[queue] == _soundWritePositions[queue])
+        if (SoundReadPositions[queue] == SoundWritePositions[queue])
             return;
 
-        byte read = _soundReadPositions[queue];
-        byte sound = _soundQueues[queue, read];
+        byte read = SoundReadPositions[queue];
+        byte sound = SoundQueues[queue, read];
         commands.Add(CartridgeAudioCommand.WritePort(
-            unchecked((byte)(queue + AudioRomData.Apu.FirstSoundPort)), sound));
+            ApuPorts.ForSoundLibrary(queue), sound));
         _currentSounds[queue] = sound;
-        _soundReadPositions[queue] = unchecked((byte)(
+        SoundReadPositions[queue] = unchecked((byte)(
             (read + 1) & AudioRomData.Queues.SoundIndexMask));
-        _soundStates[queue] = 1;
+        SoundStates[queue] = 1;
     }
 
 }

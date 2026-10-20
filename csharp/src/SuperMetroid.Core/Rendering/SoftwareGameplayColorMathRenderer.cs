@@ -1,14 +1,17 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using System.Buffers;
+using SuperMetroid.Core.Rooms.Backgrounds;
 
 namespace SuperMetroid.Core.Rendering;
 
 /// <summary>Source-aware reference for native Mode-1/window/color-math configurations.</summary>
+[PpuLayoutBoundary("backend: software PPU gameplay colour-math compositor")]
 public static class SoftwareGameplayColorMathRenderer
 {
+    /// <summary>Renders gameplay color math using pooled OBJ and priority scratch arrays.</summary>
     internal static Rgba32[] Render(SoftwarePpuSnapshotMemory memory, GameplayColorMathRenderLayer layer,
-        byte objectSelection, Rgba32[]? outputBuffer)
+        Rgba32[]? outputBuffer)
     {
         if (layer.Gameplay.Registers.MainScreenWindowMask != SnesMainScreenLayers.None)
             throw new NotSupportedException("Combining captured hardware windows with gameplay color math is not translated.");
@@ -23,7 +26,7 @@ public static class SoftwareGameplayColorMathRenderer
             try
             {
                 var palettes = ArrayPool<byte>.Shared.Rent(count);
-                try { return RenderWithScratch(memory, layer, objectSelection, output, objects, priorities, palettes); }
+                try { return RenderWithScratch(memory, layer, output, objects, priorities, palettes); }
                 finally { ArrayPool<byte>.Shared.Return(palettes); }
             }
             finally { ArrayPool<byte>.Shared.Return(priorities); }
@@ -31,8 +34,9 @@ public static class SoftwareGameplayColorMathRenderer
         finally { ArrayPool<Rgba32>.Shared.Return(objects); }
     }
 
+    /// <summary>Resolves Mode-1 main layers, reveal windows, subscreen operands, and fixed-color arithmetic per pixel.</summary>
     private static Rgba32[] RenderWithScratch(SoftwarePpuSnapshotMemory memory, GameplayColorMathRenderLayer layer,
-        byte objectSelection, Rgba32[] output, Rgba32[] objects, byte[] priorities, byte[] palettes)
+        Rgba32[] output, Rgba32[] objects, byte[] priorities, byte[] palettes)
     {
         var r = layer.Gameplay.Registers;
         int width = SnesPpuLayout.ScreenWidthPixels, height = SnesPpuLayout.ScreenHeightPixels;
@@ -41,20 +45,19 @@ public static class SoftwareGameplayColorMathRenderer
         Rgba32 backdrop = memory.Cgram.GetRgba(0);
         var colors = new Rgba32[256];
         for (int color = 0; color < colors.Length; color++) colors[color] = memory.Cgram.GetRgba(color);
-        var hud = new SnesBackgroundPixelSampler(memory.Vram, colors, SnesPpuLayout.GameplayHudTilemapWord,
-            r.HudCharacterWord, 32, 32, false);
-        var bg1Sampler = new SnesBackgroundPixelSampler(memory.Vram, colors, SnesPpuLayout.GameplayBg1TilemapWord,
-            r.Bg1CharacterWord, 64, 32, true);
-        var bg2Sampler = new SnesBackgroundPixelSampler(memory.Vram, colors, r.Bg2TilemapWord,
-            r.Bg2CharacterWord, r.Bg2WidthTiles, r.Bg2HeightTiles, true);
+        RoomBackgrounds rooms = layer.Gameplay.Rooms;
+        var hud = new SnesBackgroundPixelSampler(memory.Vram, colors,
+            rooms.Bg3.Window(0, SnesPpuLayout.TilemapPageWidthInTiles), r.HudCharacterWord, false);
+        var bg1Sampler = new SnesBackgroundPixelSampler(memory.Vram, colors, rooms.Bg1Source, r.Bg1CharacterWord, true);
+        var bg2Sampler = new SnesBackgroundPixelSampler(memory.Vram, colors,
+            rooms.Bg2Shown(new VramBgTilemap(memory.Vram, r.Bg2TilemapWord, r.Bg2MapSize), r.Bg2MapSize), r.Bg2CharacterWord, true);
         var subSampler = layer.Subscreen is { } subLayer ? new SnesBackgroundPixelSampler(memory.Vram, colors,
-            subLayer.TilemapWord, subLayer.CharacterWord, 32, subLayer.MapHeightTiles, false) : null;
-        SnesObjRenderer.RenderResolved(memory.Oam, memory.Vram, memory.Cgram, objectSelection,
-            objects.AsSpan(0, output.Length), priorities.AsSpan(0, output.Length), width, height,
-            palettes.AsSpan(0, output.Length));
+            subLayer.Plane.Window(subLayer.FirstRow, subLayer.MapHeightTiles),
+            subLayer.CharacterWord, false) : null;
+        SnesObjRenderer.RenderResolved(memory.Sprites.Draws, memory.Cgram, new ObjRasterTargets(objects.AsSpan(0, output.Length), priorities.AsSpan(0, output.Length), palettes.AsSpan(0, output.Length)), new Extent16<ScreenPixels>(checked((ushort)width), checked((ushort)height)));
         for (int y = 0; y < SnesPpuLayout.GameplayHudHeightPixels; y++)
         for (int x = 0; x < width; x++)
-            output[y * width + x] = hud.Sample(x, y, opaqueZero: true).Color;
+            output[y * width + x] = hud.Sample(new Position16<BgPlanePixels>((ushort)x, (ushort)y), opaqueZero: true).Color;
         for (int y = SnesPpuLayout.GameplayHudHeightPixels; y < height; y++)
         for (int x = 0; x < width; x++)
         {
@@ -74,14 +77,13 @@ public static class SoftwareGameplayColorMathRenderer
             // the reveal beam, BG2 outside it. Excluded rooms leave both unmasked.
             if ((!layer.RevealBlocks || inside) && showBg2)
             {
-                int sx = layer.Gameplay.HorizontalScrolls.IsEmpty ? r.Bg2X : layer.Gameplay.HorizontalScrolls[lineIndex];
-                int sy = layer.Gameplay.VerticalScrolls.IsEmpty ? r.Bg2Y : layer.Gameplay.VerticalScrolls[lineIndex];
-                var pixel = bg2Sampler.Sample(r.Bg2Mosaic.SourceX(x, (ushort)sx), r.Bg2Mosaic.SourceY(y, (ushort)sy));
+                var pixel = bg2Sampler.Sample(Bg2Source(r, layer.Gameplay, lineIndex, new Position16<ScreenPixels>((ushort)x, (ushort)y)));
                 Insert(pixel.Color, pixel.High ? 5 : 2, SnesColorMathControl.Bg2);
             }
             if ((!layer.RevealBlocks || !inside) && showBg1)
             {
-                var pixel = bg1Sampler.Sample(x + r.Bg1X, y + r.Bg1Y + SnesPpuLayout.FirstVisibleBackgroundScanline);
+                var pixel = bg1Sampler.Sample(r.Bg1Scroll.AsBgPlaneScroll() +
+                    new Offset16<BgPlanePixels>((short)x, (short)(y + SnesPpuLayout.FirstVisibleBackgroundScanline)));
                 Insert(pixel.Color, pixel.High ? 6 : 3, SnesColorMathControl.Bg1);
             }
             if (showObjects && priorities[i] != SnesObjRenderer.TransparentPriority)
@@ -96,14 +98,12 @@ public static class SoftwareGameplayColorMathRenderer
                 Rgba32 sub = default;
                 if (layer.SubscreenUsesBg2)
                 {
-                    int sx = layer.Gameplay.HorizontalScrolls.IsEmpty ? r.Bg2X : layer.Gameplay.HorizontalScrolls[lineIndex];
-                    int sy = layer.Gameplay.VerticalScrolls.IsEmpty ? r.Bg2Y : layer.Gameplay.VerticalScrolls[lineIndex];
-                    sub = bg2Sampler.Sample(r.Bg2Mosaic.SourceX(x, (ushort)sx), r.Bg2Mosaic.SourceY(y, (ushort)sy)).Color;
+                    sub = bg2Sampler.Sample(Bg2Source(r, layer.Gameplay, lineIndex, new Position16<ScreenPixels>((ushort)x, (ushort)y))).Color;
                 }
-                if (layer.AddSubscreen && layer.Subscreen is { } bg3 && y >= bg3.FirstScanline)
+                if (layer.AddSubscreen && layer.Subscreen is { } bg3 && subSampler is not null && y >= bg3.FirstScanline)
                 {
-                    BackgroundLineScroll scroll = bg3.Scrolls[y];
-                    var pixel = subSampler!.Sample(x + scroll.X, y + scroll.Y);
+                    Position16<BgPlanePixels> scroll = bg3.Scrolls[y];
+                    var pixel = subSampler.Sample(scroll + new Offset16<BgPlanePixels>((short)x, (short)y));
                     // Gameplay uses Mode 1 with BG3 priority: high BG3 beats both
                     // BG2 priorities; low BG3 is behind both. Transparent pixels
                     // never replace an opaque operand on the same subscreen.
@@ -135,5 +135,17 @@ public static class SoftwareGameplayColorMathRenderer
         }
         return output;
 
+    }
+
+    /// <summary>
+    /// The BG2 plane pixel sampled at a screen pixel: the line's HDMA scroll replacements (or the
+    /// latched registers), then mosaic grouping.
+    /// </summary>
+    private static Position16<BgPlanePixels> Bg2Source(OrdinaryGameplayRegisters r, OrdinaryGameplayRenderLayer gameplay,
+        int lineIndex, Position16<ScreenPixels> screen)
+    {
+        Position16<Bg2Pixels> scroll = gameplay.Bg2ScrollAt(lineIndex);
+        return new(unchecked((ushort)r.Bg2Mosaic.SourceX(screen.X, scroll.X)),
+            unchecked((ushort)r.Bg2Mosaic.SourceY(screen.Y, scroll.Y)));
     }
 }

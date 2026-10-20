@@ -1,5 +1,4 @@
-using SuperMetroid.Core.Game;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.Rendering;
 
@@ -11,8 +10,10 @@ internal static class EyeBeamWindowBuilder
     /// particular, a zero-width diagonal is a ray, not an infinite line, and the
     /// integer endpoints are accumulated before each row is written.
     /// </summary>
-    internal static ushort[] Build(int x, int y, int angle, int width)
+    internal static ushort[] Build(Offset16<ScreenPixels> apexOnScreen, int angle, int width)
     {
+        int x = apexOnScreen.X;
+        int y = apexOnScreen.Y;
         var rows = new ushort[EyeWindowRenderDefinitions.TableRows];
         Array.Fill(rows, EyeWindowRenderDefinitions.EmptyWindow);
         int quarter = SnesAngle.QuarterTurn.TableIndex;
@@ -27,29 +28,29 @@ internal static class EyeBeamWindowBuilder
         int ta = Tangent(a < half ? a : a - half);
         int tb = Tangent(b < half ? b : b - half);
         bool offScreen = x is < 0 or >= SnesGameplayFrameRenderer.Width;
-        int origin = unchecked((ushort)(x << 8));
+        int origin = unchecked((ushort)SnesEightEight.FromWhole(x));
         int apex = y - EyeWindowRenderDefinitions.ApexYOffset;
         int up = offScreen ? apex : apex - 1;
 
         if (width == 0 && (angle == quarter || angle == threeQuarter))
         {
             Set(rows, apex, offScreen ? EyeWindowRenderDefinitions.FullWindow :
-                (ushort)(angle == quarter ? x | EyeWindowRenderDefinitions.FullRightEdge : x << 8));
+                (ushort)(angle == quarter ? x | EyeWindowRenderDefinitions.FullRightEdge : SnesEightEight.FromWhole(x)));
         }
         else if (a < quarter && b >= quarter)
         {
             if (!offScreen) Set(rows, apex, (ushort)(x | EyeWindowRenderDefinitions.FullRightEdge));
             int left = offScreen ? origin - EyeWindowRenderDefinitions.FixedPointSpan : origin;
-            Ramp(rows, up, -1, left, ta, ushort.MaxValue, 1, 1);
-            Ramp(rows, y, 1, left, tb, ushort.MaxValue, 1, -1);
+            Ramp(rows, up, -1, new RampEdges(left, ta, ushort.MaxValue, 1), 1);
+            Ramp(rows, y, 1, new RampEdges(left, tb, ushort.MaxValue, 1), -1);
             if (offScreen) FillOffScreenMiddle(rows, up, y, origin, ta, tb, positive: true);
         }
         else if (a >= half && a < threeQuarter && b >= threeQuarter)
         {
-            if (!offScreen) Set(rows, apex, (ushort)(x << 8));
+            if (!offScreen) Set(rows, apex, (ushort)SnesEightEight.FromWhole(x));
             int right = offScreen ? origin + EyeWindowRenderDefinitions.FixedPointSpan : origin;
-            Ramp(rows, up, -1, 0, -1, right, -tb, 1);
-            Ramp(rows, y, 1, 0, -1, right, -ta, -1);
+            Ramp(rows, up, -1, new RampEdges(0, -1, right, -tb), 1);
+            Ramp(rows, y, 1, new RampEdges(0, -1, right, -ta), -1);
             if (offScreen) FillOffScreenMiddle(rows, up, y, origin, tb, ta, positive: false);
         }
         else if (a < quarter || a >= threeQuarter)
@@ -57,10 +58,7 @@ internal static class EyeBeamWindowBuilder
             if (!offScreen) Set(rows, apex, (ushort)(x * EyeWindowRenderDefinitions.ReplicateByte));
             bool leftPositive = a < threeQuarter;
             bool rightPositive = b < threeQuarter;
-            Ramp(rows, up, -1,
-                OffsetOrigin(origin, offScreen, leftPositive), leftPositive ? ta : -ta,
-                OffsetOrigin(origin, offScreen, rightPositive), rightPositive ? tb : -tb,
-                rightPositive ? 0 : 1, offScreen);
+            Ramp(rows, up, -1, new RampEdges(OffsetOrigin(origin, offScreen, leftPositive), leftPositive ? ta : -ta, OffsetOrigin(origin, offScreen, rightPositive), rightPositive ? tb : -tb), rightPositive ? 0 : 1, offScreen);
             if (offScreen && !leftPositive && !rightPositive)
                 PreserveOffScreenUpLeftEntry(rows, up, origin + EyeWindowRenderDefinitions.FixedPointSpan, ta, tb);
         }
@@ -69,10 +67,7 @@ internal static class EyeBeamWindowBuilder
             if (!offScreen) Set(rows, apex, (ushort)(x * EyeWindowRenderDefinitions.ReplicateByte));
             bool leftPositive = b < half;
             bool rightPositive = a < half;
-            Ramp(rows, y, 1,
-                OffsetOrigin(origin, offScreen, leftPositive), leftPositive ? tb : -tb,
-                OffsetOrigin(origin, offScreen, rightPositive), rightPositive ? ta : -ta,
-                rightPositive ? 0 : -1, offScreen);
+            Ramp(rows, y, 1, new RampEdges(OffsetOrigin(origin, offScreen, leftPositive), leftPositive ? tb : -tb, OffsetOrigin(origin, offScreen, rightPositive), rightPositive ? ta : -ta), rightPositive ? 0 : -1, offScreen);
             if (offScreen && !leftPositive && rightPositive && tb == 0)
             {
                 // Native down-split zero-gradient branch clears whole words first;
@@ -90,14 +85,17 @@ internal static class EyeBeamWindowBuilder
         return rows;
     }
 
-    private static int Tangent(int index)
+    /// <summary>Reads an absolute native tangent-table sample for a half-turn angle index.</summary>
+    internal static int Tangent(int index)
     {
         return AbsoluteTangentDefinitions.Sample(index);
     }
 
+    /// <summary>Shifts an off-screen ray origin by one fixed-point span toward its entering edge.</summary>
     private static int OffsetOrigin(int origin, bool offScreen, bool positive) =>
         !offScreen ? origin : origin + (positive ? -EyeWindowRenderDefinitions.FixedPointSpan : EyeWindowRenderDefinitions.FixedPointSpan);
 
+    /// <summary>Fills scanlines between off-screen upper and lower rays as the native rectangle branch does.</summary>
     private static void FillOffScreenMiddle(ushort[] rows, int up, int down, int origin,
         int upperStep, int lowerStep, bool positive)
     {
@@ -111,6 +109,7 @@ internal static class EyeBeamWindowBuilder
         do { Set(rows, top++, EyeWindowRenderDefinitions.FullWindow); } while (top <= bottom);
     }
 
+    /// <summary>Preserves the first entering row's native left-accumulator value in its right edge byte.</summary>
     private static void PreserveOffScreenUpLeftEntry(ushort[] rows, int start, int origin, int leftStep, int rightStep)
     {
         if (rightStep == 0) return;
@@ -123,10 +122,11 @@ internal static class EyeBeamWindowBuilder
         // completed LEFT accumulator), not DP_Temp25. Subsequent rows use the
         // right accumulator. Preserve this cartridge quirk rather than correcting
         // its one-row discontinuity with mathematically ideal cone geometry.
-        rows[entryRow] = (ushort)((rows[entryRow] & byte.MaxValue) |
+        rows[entryRow] = (ushort)((SnesLittleEndian.LowByte(rows[entryRow])) |
             (finalLeft & EyeWindowRenderDefinitions.FullRightEdge));
     }
 
+    /// <summary>Writes one encoded scanline window if its row falls inside the HDMA table.</summary>
     private static void Set(ushort[] rows, int y, ushort window)
     {
         if ((uint)y < rows.Length) rows[y] = window;
@@ -137,9 +137,10 @@ internal static class EyeBeamWindowBuilder
     /// early-exit adjustment can erase the final saturated row in the side-facing
     /// branches; preserving that detail avoids a one-pixel tail on the cone.
     /// </summary>
-    private static void Ramp(ushort[] rows, int y, int direction,
-        int left, int leftStep, int right, int rightStep, int finishAdjustment, bool offScreenDiagonal = false)
+    private static void Ramp(ushort[] rows, int y, int direction, RampEdges edges, int finishAdjustment,
+        bool offScreenDiagonal = false)
     {
+        int left = edges.Left, leftStep = edges.LeftStep, right = edges.Right, rightStep = edges.RightStep;
         while (direction < 0 ? y >= 0 : y < rows.Length)
         {
             left += leftStep;
@@ -147,7 +148,7 @@ internal static class EyeBeamWindowBuilder
             bool leftOutside = left is < 0 or > ushort.MaxValue;
             bool rightOutside = right is < 0 or > ushort.MaxValue;
             ushort window = (right < 0 && rightStep >= 0) || (left > ushort.MaxValue && leftStep <= 0) ? EyeWindowRenderDefinitions.EmptyWindow :
-                (ushort)((Math.Clamp(left, 0, ushort.MaxValue) >> 8) |
+                (ushort)(SnesEightEight.WholeOf(Math.Clamp(left, 0, ushort.MaxValue)) |
                          (Math.Clamp(right, 0, ushort.MaxValue) & EyeWindowRenderDefinitions.FullRightEdge));
             Set(rows, y, window);
             if (!offScreenDiagonal && leftOutside && rightOutside && (leftStep ^ left) >= 0 && (rightStep ^ right) >= 0)
@@ -161,4 +162,7 @@ internal static class EyeBeamWindowBuilder
             y += direction;
         }
     }
+
+    /// <summary>A ramp's starting left and right edges and how far each moves per row (#633).</summary>
+    private readonly record struct RampEdges(int Left, int LeftStep, int Right, int RightStep);
 }

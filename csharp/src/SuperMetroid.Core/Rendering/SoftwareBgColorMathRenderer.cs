@@ -4,19 +4,21 @@ using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Core.Rendering;
 
 /// <summary>Reference byte-domain color math from a detached BG plane and register rows.</summary>
+[PpuLayoutBoundary("backend: software PPU background colour-math rasterizer")]
 internal static class SoftwareBgColorMathRenderer
 {
-    internal static void Composite(Span<Rgba32> output, SnesVram vram, SnesCgram cgram, Bg2BppColorMathRenderLayer layer)
+    /// <summary>Samples each physical scanline's 2-bpp tiles from the BG3 plane, skips transparent color zero, and applies clipped byte-channel color math.</summary>
+    internal static void Composite(Span<Rgba32> output, SnesVram vram, IPaletteColors cgram, Bg2BppColorMathRenderLayer layer)
     {
         int width = SnesPpuLayout.ScreenWidthPixels, height = SnesPpuLayout.ScreenHeightPixels;
-        if (output.Length != width * height) throw new ArgumentException("BG math needs a native-sized frame.", nameof(output));
+        Ensure.LengthEqual(output, width * height);
         int yMask = layer.MapHeightTiles * SnesPpuLayout.BackgroundTileSizePixels - 1;
         ReadOnlySpan<byte> bytes = vram.Bytes;
         Span<Rgba32> palette = stackalloc Rgba32[SnesCgram.ColorCount];
         for (int i = 0; i < palette.Length; i++) palette[i] = cgram.GetRgba(i);
         for (int y = layer.FirstScanline; y < height; y++)
         {
-            BackgroundLineScroll scroll = layer.Scrolls[y];
+            Position16<BgPlanePixels> scroll = layer.Scrolls[y];
             int sy = (scroll.Y + y) & yMask;
             int previousTileX = -1, paletteOffset = 0;
             byte plane0 = 0, plane1 = 0;
@@ -30,8 +32,7 @@ internal static class SoftwareBgColorMathRenderer
                     // Fine scroll and per-line HDMA are resolved before caching.
                     // A tile run shares its map word, bitplane row and palette;
                     // no mutable state is cached across scanlines or frames.
-                    SnesBgTilemapWord tile = vram.ReadWord((layer.TilemapWord +
-                        (sy >> 3) * SnesPpuLayout.TilemapPageWidthInTiles + tileX) & (SnesPpuLayout.VramWordCount - 1));
+                    SnesBgTilemapWord tile = layer.Plane.WordAt(layer.FirstRow + (sy >> 3), tileX);
                     int py = tile.FlipVertically ? 7 - (sy & 7) : sy & 7;
                     int character = ((layer.CharacterWord + tile.CharacterIndex * 8) & (SnesPpuLayout.VramWordCount - 1)) * 2;
                     int addressMask = SnesPpuLayout.VramWordCount * 2 - 1;

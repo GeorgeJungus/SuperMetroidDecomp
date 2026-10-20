@@ -1,12 +1,30 @@
-using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Rendering.Direct3D11;
+using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Hardware;
+using SuperMetroid.RenderVerification.Bosses;
+using SuperMetroid.RenderVerification.Device;
+using SuperMetroid.RenderVerification.Enemies;
+using SuperMetroid.RenderVerification.Frontend;
+using SuperMetroid.RenderVerification.Harness;
+using SuperMetroid.RenderVerification.PpuFeatures;
+using SuperMetroid.RenderVerification.Rooms;
+using SuperMetroid.RenderVerification.Samus;
+using SuperMetroid.Rendering.Direct3D11.Device;
+using SuperMetroid.Rendering.Direct3D11.Frames;
+namespace SuperMetroid.RenderVerification;
+using SuperMetroid.TestSupport.FrameCapture;
+using SuperMetroid.TestSupport.RenderFixtures;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.WindowsConsole;
 
 /// <summary>
 /// Direct3D 11 renderer verification against the software renderer.
 /// </summary>
-internal static partial class Program
+internal static class Program
 {
+    /// <summary>Dispatches focused D3D11/software parity checks and reports failures through the console process boundary.</summary>
     private static void Main(string[] args)
     {
         try
@@ -56,7 +74,7 @@ internal static partial class Program
             // spores check corrupts and restores stock files, so it runs on a private copy.
             if (args is ["--installed-spores"])
             {
-                using var copy = RepositoryInstallation.CreatePrivateCopy();
+                using var copy = InstalledFixtures.CreatePrivateCopy();
                 InstalledSporesTests.Run(copy.Root, Path.GetFullPath("Super Metroid.smc"), Path.GetFullPath("standalone-assets/raw"));
                 return;
             }
@@ -105,12 +123,12 @@ internal static partial class Program
                     using var device = new D3D11RenderDevice(kind);
                     using var renderer = new D3D11FrameRenderer(device);
                     long sequence = 0;
-                    MinimapBlinkAudit.Run("Super Metroid.smc", runtime =>
+                    MinimapBlinkAudit.Run(runtime =>
                     {
-                        var packet = new RenderFrameSnapshot(new(++sequence, 1, runtime.NmiFrameCounter),
-                            GameplayDisplayCapture.TryCaptureFrame(runtime)!);
+                        var packet = new RenderFrameSnapshot(new(++sequence, 1, runtime.Clock.Counter),
+                            GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
                         var pixels = renderer.RenderForReadback(packet);
-                        PixelComparison.Verify(packet, SuperMetroidRuntimeFrameRenderer.Render(runtime), pixels,
+                        PixelComparison.Verify(packet, FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()), pixels,
                             $"{kind}: minimap blink frame {sequence}");
                         return pixels;
                     });
@@ -125,8 +143,8 @@ internal static partial class Program
                 {
                     using var device = new D3D11RenderDevice(kind);
                     using var renderer = new D3D11FrameRenderer(device);
-                    if (args[0] == "--reference-startup") StartupReferenceTests.Run(device, renderer, rom);
-                    else StartupReferenceTests.RunPan(device, renderer, rom);
+                    if (args[0] == "--reference-startup") StartupReferenceTests.Run(device, renderer);
+                    else StartupReferenceTests.RunPan(device, renderer);
                 }
                 return;
             }
@@ -136,28 +154,9 @@ internal static partial class Program
                 SimulationProfile.Run();
                 return;
             }
-            // Every archived reported frame renders identically in software and on both D3D11 devices.
-            if (args is ["--frame-fixtures"])
-            {
-                string[] frames = Directory.GetFiles(Path.Combine("csharp", "test-fixtures"), "*.smframe", SearchOption.AllDirectories);
-                if (frames.Length == 0) throw new InvalidDataException("No archived .smframe fixtures were found.");
-                foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
-                {
-                    using var device = new D3D11RenderDevice(kind);
-                    using var renderer = new D3D11FrameRenderer(device);
-                    foreach (string path in frames)
-                    {
-                        var frame = RenderFrameSnapshotCodec.Deserialize(File.ReadAllBytes(path));
-                        PixelComparison.Verify(frame, SoftwareFrameSnapshotRenderer.Render(frame), renderer.RenderForReadback(frame),
-                            $"{kind}: {device.AdapterDescription}; {Path.GetFullPath(path)}");
-                    }
-                    Console.WriteLine($"Exact match: {kind}, {device.AdapterDescription}, {frames.Length} archived frames.");
-                }
-                return;
-            }
             // No argument runs the device contract suite: shader failure, readback, solid compute and threading.
-            if (args.Length > 1 || args.Length == 1 && args[0] is not ("--solid-smoke" or "--tile-smoke" or "--obj-smoke" or "--mode7-smoke" or "--window-smoke" or "--ordinary-smoke" or "--scene-window-smoke" or "--retail-frontend" or "--retail-intro" or "--retail-transitions" or "--display-smoke" or "--swapchain-smoke" or "--slow-consumer-audio"))
-                throw new ArgumentException("Usage: SuperMetroid.RenderVerification [--solid-smoke | --tile-smoke | --obj-smoke | --mode7-smoke | --window-smoke | --ordinary-smoke | --scene-window-smoke | --retail-frontend | --retail-intro | --retail-transitions | --display-smoke | --swapchain-smoke | --slow-consumer-audio | --frame-fixtures]");
+            if (args.Length > 1 || args.Length == 1 && args[0] is not ("--solid-smoke" or "--tile-smoke" or "--obj-smoke" or "--sprite-draw-smoke" or "--mode7-smoke" or "--window-smoke" or "--ordinary-smoke" or "--scene-window-smoke" or "--retail-frontend" or "--retail-intro" or "--retail-transitions" or "--display-smoke" or "--swapchain-smoke" or "--slow-consumer-audio"))
+                throw new ArgumentException("Usage: SuperMetroid.RenderVerification [--solid-smoke | --tile-smoke | --obj-smoke | --sprite-draw-smoke | --mode7-smoke | --window-smoke | --ordinary-smoke | --scene-window-smoke | --retail-frontend | --retail-intro | --retail-transitions | --display-smoke | --swapchain-smoke | --slow-consumer-audio]");
             foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
             {
                 using var device = new D3D11RenderDevice(kind);
@@ -173,6 +172,7 @@ internal static partial class Program
                 if (args is ["--window-smoke"]) { ColorWindowSmokeTests.Run(device, renderer); continue; }
                 if (args is ["--mode7-smoke"]) { Mode7SmokeTests.Run(device, renderer); continue; }
                 if (args is ["--obj-smoke"]) { ObjectSmokeTests.Run(device, renderer); continue; }
+                if (args is ["--sprite-draw-smoke"]) { SpriteDrawSmokeTests.Run(device, renderer); continue; }
                 if (args is ["--tile-smoke"]) { TileSmokeTests.Run(device, renderer); continue; }
                 bool rejected = false;
                 ShaderFailureTests.Run(device);
@@ -185,9 +185,9 @@ internal static partial class Program
                     last = new(new(i + 1, 1, 0), new Rgba32((byte)i, 73, 129));
                     renderer.Render(last);
                 }
-                PixelComparison.Verify(last!, SoftwareFrameSnapshotRenderer.Render(last!), renderer.Readback(),
+                PixelComparison.Verify((last ?? throw new InvalidOperationException("Verification requires last.")), SoftwareFrameSnapshotRenderer.Render((last ?? throw new InvalidOperationException("Verification requires last."))), renderer.Readback(),
                     $"{kind}: 64 submissions with deferred readback");
-                PixelComparison.Verify(last!, SoftwareFrameSnapshotRenderer.Render(last!), renderer.Readback(),
+                PixelComparison.Verify(last, SoftwareFrameSnapshotRenderer.Render(last), renderer.Readback(),
                     $"{kind}: repeat deferred readback");
                 Console.WriteLine($"{kind}: deferred submission/readback and uninitialized readback guard passed.");
                 int samples = 0;

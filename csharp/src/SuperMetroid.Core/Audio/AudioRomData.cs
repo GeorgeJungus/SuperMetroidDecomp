@@ -6,8 +6,8 @@ public static class AudioRomData
     /// <summary>Initial SPC driver upload identity, separate from the subsequently selected music-data banks.</summary>
     public static class Assets
     {
-        /// <summary><c>SPC_Engine</c> at <c>$CF:8000</c>; the boot-time upload stream containing the SPC engine and its shared audio data.</summary>
-        public const int InitialAudioBank = 0xcf8000;
+        /// <summary><c>SPC_Engine</c>: the boot-time upload containing the SPC engine and its shared audio data.</summary>
+        public const AudioBank InitialAudioBank = AudioBank.SpcEngine;
     }
 
     /// <summary>Ring-buffer sizes and update-counted scheduling values used by the bank-$80 music and sound handlers.</summary>
@@ -48,8 +48,6 @@ public static class AudioRomData
         public const ushort TrackMask = 0x007f;
         /// <summary>Largest canonical track selector, $7F; zero instead denotes stopping music.</summary>
         public const byte MaximumTrack = 0x7f;
-        /// <summary>Music-timer sign bit tested after decrement at <c>$80:8F12</c>; a set bit takes the next-entry fetch path, rather than continuing an active positive countdown.</summary>
-        public const ushort ActiveTimerBit = 0x8000;
     }
 
     /// <summary>Physical shape and safety bounds of a native APU upload stream.</summary>
@@ -64,8 +62,6 @@ public static class AudioRomData
         public const int LoRomUpperWindowBit = 0x8000;
         /// <summary>Eight-bit mask for extracting or wrapping the bank byte when advancing an import stream.</summary>
         public const int AddressBankMask = 0xff;
-        /// <summary>Sixteen-bit mask isolating a SNES address's within-bank offset.</summary>
-        public const int AddressOffsetMask = 0xffff;
         /// <summary>Final mapped source offset in a LoROM bank; the following physical cartridge byte lies at the next bank's $8000.</summary>
         public const int LastBankOffset = 0xffff;
         /// <summary>First mapped source offset selected in the next bank when an upload stream crosses $FFFF.</summary>
@@ -75,21 +71,9 @@ public static class AudioRomData
     /// <summary>Zero-based APU I/O port selectors and SPC music-control command bytes, not host audio-channel indices.</summary>
     public static class Apu
     {
-        /// <summary>Port zero, SNES register <c>$2140</c>, used for music commands and upload handshakes.</summary>
-        public const byte MusicPort = 0;
-        /// <summary>First sound-library port, one (<c>$2141</c>); adding a zero-based library index selects ports one through three.</summary>
-        public const byte FirstSoundPort = 1;
-        /// <summary>APU I/O port of sound library one.</summary>
-        public const byte LibraryOnePort = FirstSoundPort;
-        /// <summary>Port two, SNES register <c>$2142</c>, used for sound-library-two commands and acknowledgements.</summary>
-        public const byte LibraryTwoPort = 2;
         /// <summary>Number of byte-wide bidirectional APU I/O ports, indexed zero through three and mapped to SNES registers <c>$2140-$2143</c>.</summary>
         public const int PortCount = 4;
 
-        /// <summary>SPC driver command that freezes music sequencing without discarding it.</summary>
-        public const byte PauseMusic = 0xf0;
 
-        /// <summary>SPC driver command that resumes a previously paused sequence.</summary>
-        public const byte ResumeMusic = 0xf1;
     }
 }

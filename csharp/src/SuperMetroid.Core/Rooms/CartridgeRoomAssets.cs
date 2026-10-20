@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Rooms.Scrolling;
+using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Rooms;
@@ -13,8 +15,10 @@ namespace SuperMetroid.Core.Rooms;
 /// <c>LoadLevelDataAndOtherThings</c>. It deliberately does not execute arbitrary room ASM;
 /// those bank-$8F setup/main functions remain separate behavior to translate per room.
 /// </remarks>
+[RoomLifetime]
 public sealed class CartridgeRoomAssets
 {
+    /// <summary>Retains the selected header, physical level allocation, scroll grid, and installed graphics.</summary>
     private CartridgeRoomAssets(
         CartridgeRoomHeader header,
         RoomLevelData levelData,
@@ -49,11 +53,11 @@ public sealed class CartridgeRoomAssets
     public TilesetDefinition Tileset { get; }
 
     /// <summary>Reads every compressed input named by the selected room and graphics set.</summary>
-    public static CartridgeRoomAssets Load(ISnesAddressSpace bus, CartridgeRoomHeader header, RoomAssetCatalogs catalogs)
+    public static CartridgeRoomAssets Load(RoomScrollStorage scrollStorage, CartridgeRoomHeader header, RoomAssetCatalogs catalogs)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(header);
-        ArgumentNullException.ThrowIfNull(catalogs);
+        Ensure.NotNull(scrollStorage);
+        Ensure.NotNull(header);
+        Ensure.NotNull(catalogs);
         RoomCharacterAtlasCatalog characterArt = catalogs.Characters;
         RoomStaticPaletteCatalog paletteArt = catalogs.Palettes;
         RoomMetatileCatalog metatileArt = catalogs.Metatiles;
@@ -84,13 +88,13 @@ public sealed class CartridgeRoomAssets
         }
 
         // Installed visual layouts imply a retail room source. Its collision/BTS and
-        // native overread allocation are immutable application data; only the low
-        // visual tile bits come from the separately replaceable layout catalog.
-        byte[] levelStream = RoomLevelStreamDefinitions.Get(
+        // native overread allocation come from the stock-only installed level streams;
+        // only the low visual tile bits come from the separately replaceable layout catalog.
+        byte[] levelStream = catalogs.LevelStreams.Get(
             header.State.CompressedLevelDataAddress).ToArray();
         RoomLevelData levelData = ParseLevelData(header, levelStream, blockDefinitions,
             visualLayouts.Get(header.State.CompressedLevelDataAddress));
-        RoomScrollGrid scrolls = LoadScrolls(bus, header);
+        RoomScrollGrid scrolls = LoadScrolls(scrollStorage, header);
         return new CartridgeRoomAssets(
             header,
             levelData,
@@ -101,38 +105,63 @@ public sealed class CartridgeRoomAssets
             tileset);
     }
 
-    /// <summary>Installs the room's two character regions and its first 128 CGRAM colors.</summary>
-    public void LoadGraphics(SnesVram vram, SnesCgram cgram)
+    /// <summary>
+    /// The Mode 7 map a Ceres room shows (#1349): Mode 7 reads its 128 by 128 tile numbers from the low byte of each of
+    /// the first $4000 VRAM words, which the room's two character uploads fill, the area tileset over the CRE.
+    /// </summary>
+    [PpuLayoutBoundary("codec: the Mode 7 map shares VRAM words with the room tileset's character upload")]
+    public Mode7Map CreateMode7Map()
     {
-        ArgumentNullException.ThrowIfNull(vram);
-        ArgumentNullException.ThrowIfNull(cgram);
+        var words = new byte[Mode7Map.Cells * 2];
+        CopyAt(CreCharacters, RoomGraphicsLayout.CommonRoomElementCharacters.Offset * 2);
+        CopyAt(RoomCharacters, RoomGraphicsLayout.AreaCharacters.Offset * 2);
+        var cells = new byte[Mode7Map.Cells];
+        for (int cell = 0; cell < cells.Length; cell++)
+            cells[cell] = words[cell * 2];
+        return new Mode7Map(cells, Tileset);
+
+        void CopyAt(byte[] source, int byteOffset)
+        {
+            int length = Math.Min(source.Length, words.Length - byteOffset);
+            source.AsSpan(0, length).CopyTo(words.AsSpan(byteOffset));
+        }
+    }
+
+    /// <summary>Binds the room's two character regions (#1350) and installs its first 128 CGRAM colors.</summary>
+    [PpuLayoutBoundary("codec: the room's character uploads' native VRAM destinations")]
+    public void LoadGraphics(BgArtworkBindings backgrounds, IPaletteColors cgram)
+    {
+        Ensure.NotNull(backgrounds);
+        Ensure.NotNull(cgram);
 
         // Preserve $82:E783's transfer order, not merely its two destinations. Ordinary
         // area art ends at byte $5000, but Ceres tileset $11 expands to the full $8000-byte
         // BG character allocation. The second transfer from VRAM byte $0000 must therefore
         // overwrite the CRE upload at $5000..$7FFF; reversing these calls produces the
         // characteristic vertical-stripe corruption seen when CRE replaces Ceres tiles.
-        vram.LoadBytes(RoomAssetRomData.GraphicsLayout.CreCharactersVramByteOffset, CreCharacters);
-        vram.LoadBytes(RoomAssetRomData.GraphicsLayout.AreaCharactersVramByteOffset, RoomCharacters);
+        backgrounds.Bind(new BgArtworkIdentity("common room element characters"),
+            RoomGraphicsLayout.CommonRoomElementCharacters.Offset, CreCharacters);
+        backgrounds.Bind(new BgArtworkIdentity($"tileset characters ${Tileset.CharacterAddress:X6}"),
+            RoomGraphicsLayout.AreaCharacters.Offset, RoomCharacters);
         if (PaletteBytes.Length < RoomAssetRomData.GraphicsLayout.BackgroundPaletteByteCount)
         {
             throw new InvalidDataException(
                 $"Tileset palette expanded to ${PaletteBytes.Length:X} bytes; expected at least $100.");
         }
-        cgram.LoadBytes(
-            PaletteBytes.AsSpan(0, RoomAssetRomData.GraphicsLayout.BackgroundPaletteByteCount),
-            destinationIndex: 0);
+        RoomGraphicsVram.TilesetPalette(cgram).LoadPortBytes(
+            PaletteBytes.AsSpan(0, RoomAssetRomData.GraphicsLayout.BackgroundPaletteByteCount));
     }
 
+    /// <summary>Parses BG1, BTS, and BG2 while retaining native allocation tails beyond visible room screens.</summary>
     private static RoomLevelData ParseLevelData(
         CartridgeRoomHeader header,
         byte[] levelStream,
         byte[] blockDefinitions,
         RoomVisualLayout? visualLayout)
     {
-        int widthInBlocks = checked(header.WidthInScreens * 16);
-        int visibleHeightInBlocks = checked(header.HeightInScreens * 16);
-        int visibleBlockCount = checked(widthInBlocks * visibleHeightInBlocks);
+        Extent16<RoomBlocks> visibleSize = header.Size.ToRoomBlocks();
+        int widthInBlocks = visibleSize.X;
+        int visibleBlockCount = visibleSize.Area;
         if (levelStream.Length < 2)
             throw new InvalidDataException("Compressed room level stream has no size word.");
 
@@ -140,7 +169,7 @@ public sealed class CartridgeRoomAssets
         if ((declaredLayerBytes & 1) != 0)
         {
             throw new InvalidDataException(
-                $"Room $8F:{header.Pointer:X4} declares an odd ${declaredLayerBytes:X} BG1 byte count.");
+                $"Room {header.Definition.Name} declares an odd ${declaredLayerBytes:X} BG1 byte count.");
         }
 
         // The room header constrains camera screens; the stream's leading word constrains
@@ -152,9 +181,9 @@ public sealed class CartridgeRoomAssets
         if (blockCount < visibleBlockCount || blockCount % widthInBlocks != 0)
         {
             throw new InvalidDataException(
-                $"Room $8F:{header.Pointer:X4} declares ${declaredLayerBytes:X} BG1 bytes " +
-                $"({blockCount} blocks), which cannot contain its {header.WidthInScreens}x" +
-                $"{header.HeightInScreens} visible screens in complete {widthInBlocks}-block rows.");
+                $"Room {header.Definition.Name} declares ${declaredLayerBytes:X} BG1 bytes " +
+                $"({blockCount} blocks), which cannot contain its {header.Size.X}x" +
+                $"{header.Size.Y} visible screens in complete {widthInBlocks}-block rows.");
         }
         int allocationHeightInBlocks = blockCount / widthInBlocks;
         int layerByteCount = declaredLayerBytes;
@@ -165,7 +194,7 @@ public sealed class CartridgeRoomAssets
         if (levelStream.Length < backgroundOffset)
         {
             throw new InvalidDataException(
-                $"Room $8F:{header.Pointer:X4} level stream is missing its complete BG1/BTS allocation.");
+                $"Room {header.Definition.Name} level stream is missing its complete BG1/BTS allocation.");
         }
 
         // `$82:E7D3` clears the complete $6400-byte level_data allocation before the
@@ -192,7 +221,7 @@ public sealed class CartridgeRoomAssets
         if ((availableBackgroundBytes & 1) != 0)
         {
             throw new InvalidDataException(
-                $"Room $8F:{header.Pointer:X4} ends midway through a BG2 level word.");
+                $"Room {header.Definition.Name} ends midway through a BG2 level word.");
         }
         ushort[] authoredBackground = ReadWords(
             levelStream.AsSpan(backgroundOffset, availableBackgroundBytes));
@@ -206,26 +235,17 @@ public sealed class CartridgeRoomAssets
         ushort[] streamingBackground = new ushort[RoomLevelMemoryLayout.PrefilledStreamingWordCount];
         Array.Fill(streamingBackground, RoomLevelMemoryLayout.PrefilledLevelWord);
         background.CopyTo(streamingBackground, 0);
-        return new RoomLevelData(
-            widthInBlocks,
-            allocationHeightInBlocks,
-            foreground,
-            behavior,
-            background,
-            blockDefinitions,
-            streamingAllocation,
-            header.DoorListPointer,
-            streamingBackground,
-            visualLayout);
+        return new RoomLevelData(new Extent16<RoomBlocks>(unchecked((ushort)widthInBlocks), unchecked((ushort)allocationHeightInBlocks)), new RoomLevelPlanes(foreground, behavior, background), blockDefinitions, new RoomLevelStreaming(streamingAllocation, streamingBackground), doors: header.Doors, visualLayout: visualLayout);
     }
 
-    private static RoomScrollGrid LoadScrolls(ISnesAddressSpace bus, CartridgeRoomHeader header)
-        => RoomScrollDefinitions.CreateGrid(
-            bus,
-            header.State.ScrollPointer,
-            header.WidthInScreens,
-            header.HeightInScreens);
+    /// <summary>Creates the room's screen-indexed scroll grid from its selected state.</summary>
+    private static RoomScrollGrid LoadScrolls(RoomScrollStorage scrollStorage, CartridgeRoomHeader header)
+        => RoomScrollGrid.FromDefinition(
+            scrollStorage,
+            header.State.Scroll,
+            header.Size);
 
+    /// <summary>Decodes little-endian level words from a byte-aligned room stream span.</summary>
     private static ushort[] ReadWords(ReadOnlySpan<byte> bytes)
     {
         var words = new ushort[bytes.Length / 2];
@@ -251,18 +271,9 @@ public sealed class CartridgeRoomAssets
         for (int index = 0; index < bytes.Length; index += 2)
         {
             bytes[index] = unchecked((byte)RoomLevelMemoryLayout.PrefilledLevelWord);
-            bytes[index + 1] = unchecked((byte)(RoomLevelMemoryLayout.PrefilledLevelWord >> 8));
+            bytes[index + 1] = SnesLittleEndian.HighByte(RoomLevelMemoryLayout.PrefilledLevelWord);
         }
         payload.CopyTo(bytes);
         return ReadWords(bytes);
     }
 }
-
-/// <summary>One nine-byte bank-$8F tileset definition selected by graphics-set index.</summary>
-/// <param name="BlockDefinitionsAddress">Full 24-bit native source identity for the graphics set's four-word metatile definitions; used as an installed-artwork key.</param>
-/// <param name="CharacterAddress">Full 24-bit native source identity for area-specific planar BG characters, uploaded after the shared CRE character region.</param>
-/// <param name="PaletteAddress">Full 24-bit native source identity for the graphics set's BG palette; its first 128 colors are loaded by room graphics setup.</param>
-public readonly record struct TilesetDefinition(
-    int BlockDefinitionsAddress,
-    int CharacterAddress,
-    int PaletteAddress);

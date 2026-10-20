@@ -1,0 +1,60 @@
+using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.Rendering.Direct3D11.Device;
+using SuperMetroid.Rendering.Direct3D11.Frames;
+namespace SuperMetroid.RenderVerification.PpuFeatures;
+using SuperMetroid.TestSupport.FrameCapture;
+
+/// <summary>Compares D3D11 and software windowed-scene rendering across native PPU geometry and brightness cases.</summary>
+internal static class WindowSceneSmokeTests
+{
+    /// <summary>Checks parent/child window pixels and exact upload counts, including clipped empty windows and a child reused twice.</summary>
+    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native PPU geometry, native VRAM words")]
+    internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
+    {
+        var random = new Random(32116);
+        PpuMemorySnapshot Memory(byte obsel)
+        {
+            var vram = new byte[SnesPpuLayout.VramByteCount]; random.NextBytes(vram);
+            var oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount]; random.NextBytes(oam);
+            Bgr555[] palette = Enumerable.Range(0, 256).Select(_ => Bgr555.FromWord((ushort)random.Next(32768))).ToArray();
+            return PpuMemorySnapshot.FromOam(vram, palette, oam, 128, obsel);
+        }
+        var parentMemory = Memory(3); var childMemory = Memory(7);
+        int count = 0;
+        // Each scene render uploads its memory, sprite-draw and BG-layer buffers once. The two draw buffers upload their
+        // grown capacity, so a frame's bytes are fixed per window shape rather than computable from the scene alone.
+        var bytesByChildren = new Dictionary<int, long>();
+        foreach (var edges in new[] { (0,0,256,224), (0,0,0,224), (1,1,255,223),
+            (17,32,219,200), (255,223,256,224), (0,0,1,1), (0,224,256,224) })
+        for (byte brightness = 0; brightness <= 15; brightness++)
+        {
+            var child = new LayeredRenderSnapshot(childMemory, new RenderLayer[] {
+                new Mode7RenderLayer(new(255, 71, -71, 255, new(128, 112), new(13, -11), true)),
+                new ObjRenderLayer() }, 7, brightness);
+            var window = new WindowedSceneRenderLayer(child, edges.Item1, edges.Item2, edges.Item3, edges.Item4);
+            var frame = new RenderFrameSnapshot(new(++count, 1, 0), new LayeredRenderSnapshot(parentMemory,
+                new RenderLayer[] { new ObjPriorityRenderLayer(0), window,
+                    new Bg4BppRenderLayer(0x4000, 0x6000, new Position16<BgPlanePixels>(3, 11), new Extent16<TilemapCells>(32, 32), true),
+                    new ObjPriorityRenderLayer(3), window, new FixedColorAddRenderLayer(1,2,3) }, 3, 13), new byte[] { 11 });
+            var before = renderer.UploadStatistics;
+            PixelComparison.Verify(frame, SoftwareFrameSnapshotRenderer.Render(frame), renderer.RenderForReadback(frame),
+                $"{device.Kind}: scene window {count}, edges {edges}, brightness {brightness}");
+            var after = renderer.UploadStatistics;
+            int children = edges.Item1 == edges.Item3 || edges.Item2 == edges.Item4 ? 0 : 2;
+            long memoryAndConstantBytes = (1 + children) * D3D11ShaderLayout.PpuMemoryWords * sizeof(uint)
+                + (8 + children * 5) * D3D11ShaderLayout.SolidConstantWords * sizeof(uint);
+            long expectedCalls = (1 + children) * 3 + 8 + children * 5;
+            long bytes = after.Bytes - before.Bytes;
+            long firstBytes = bytesByChildren.TryGetValue(children, out long seen) ? seen : bytesByChildren[children] = bytes;
+            if (after.Calls - before.Calls != expectedCalls || bytes <= memoryAndConstantBytes || bytes != firstBytes)
+                throw new InvalidOperationException(
+                    $"Upload counters omitted or duplicated parent/child transfers: {bytes} bytes in "
+                    + $"{after.Calls - before.Calls} calls, expected {expectedCalls} calls and the {firstBytes} bytes of this "
+                    + $"window shape's first frame, above {memoryAndConstantBytes} (scene window {count}, edges {edges}).");
+            if (after.CpuMilliseconds < before.CpuMilliseconds)
+                throw new InvalidOperationException("Cumulative upload CPU time regressed.");
+        }
+        Console.WriteLine($"{device.Kind}: {device.AdapterDescription}; {count} exact windowed-scene comparisons passed.");
+    }
+}

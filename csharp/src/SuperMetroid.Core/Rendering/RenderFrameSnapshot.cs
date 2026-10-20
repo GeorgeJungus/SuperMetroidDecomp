@@ -1,16 +1,6 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Rendering;
-
-/// <summary>
-/// Host identity, independent of the cartridge counter's wrap and debugger-state rewind.
-/// Sequence increases for every published host frame; generation increases on load/reset.
-/// </summary>
-/// <param name="Sequence">Positive host publication sequence, kept monotonic across simulation counter wraps and load/reset generations.</param>
-/// <param name="Generation">Positive host load/reset generation used to reject stale queued display packets.</param>
-/// <param name="SimulationFrame">Captured native-width simulation frame counter, which may wrap or rewind and is not a publication-order key.</param>
-public readonly record struct RenderFrameIdentity(long Sequence, long Generation, ushort SimulationFrame);
 
 /// <summary>Closed, immutable display packet. It contains neither game objects nor backend handles.</summary>
 public sealed class RenderFrameSnapshot
@@ -23,10 +13,9 @@ public sealed class RenderFrameSnapshot
     public Mode7ObjRenderSnapshot? Mode7 { get; }
     /// <summary>RGBA color filling every output pixel when this is a solid-color packet; otherwise <see langword="null"/>. Outer brightness passes are still applied.</summary>
     public Rgba32? SolidColor { get; }
-    /// <summary>Native visible output width of 256 pixels, before any host presentation scaling.</summary>
-    public int Width { get; } = SnesPpuLayout.ScreenWidthPixels;
-    /// <summary>Native visible output height of 224 physical scanlines, including the HUD where present.</summary>
-    public int Height { get; } = SnesPpuLayout.ScreenHeightPixels;
+    /// <summary>Native visible output size of 256 pixels by 224 physical scanlines, including the HUD where present, before any host presentation scaling.</summary>
+    public Extent16<ScreenPixels> Size { get; } = SnesPpuLayout.ScreenSize;
+    /// <summary>Owned copy of the ordered outer fade levels, insulated from the caller's input span.</summary>
     private readonly byte[] brightnessPasses;
 
     /// <summary>
@@ -43,7 +32,7 @@ public sealed class RenderFrameSnapshot
         ReadOnlySpan<byte> brightnessPasses = default)
         : this(identity, brightnessPasses)
     {
-        ArgumentNullException.ThrowIfNull(layers);
+        Ensure.NotNull(layers);
         Layers = layers;
     }
 
@@ -55,7 +44,7 @@ public sealed class RenderFrameSnapshot
         ReadOnlySpan<byte> brightnessPasses = default)
         : this(identity, brightnessPasses)
     {
-        ArgumentNullException.ThrowIfNull(mode7);
+        Ensure.NotNull(mode7);
         Mode7 = mode7;
     }
 
@@ -67,6 +56,7 @@ public sealed class RenderFrameSnapshot
         ReadOnlySpan<byte> brightnessPasses = default)
         : this(identity, brightnessPasses) => SolidColor = solidColor;
 
+    /// <summary>Validates host identity and SNES fade bounds before copying the packet's outer brightness passes.</summary>
     private RenderFrameSnapshot(RenderFrameIdentity identity, ReadOnlySpan<byte> brightnessPasses)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(identity.Sequence);

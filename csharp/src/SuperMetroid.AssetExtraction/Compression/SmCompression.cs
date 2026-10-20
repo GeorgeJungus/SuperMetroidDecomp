@@ -1,4 +1,5 @@
-namespace SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Hardware;
+namespace SuperMetroid.AssetExtraction.Compression;
 
 /// <summary>
 /// Import-only decoder for Super Metroid's command-stream compression format.
@@ -19,7 +20,7 @@ public static class SmCompression
     /// </summary>
     public static byte[] Decompress(
         ReadOnlySpan<byte> source,
-        int maximumOutputBytes = SmCompressionFormat.DefaultMaximumOutputBytes)
+        int maximumOutputBytes = SmCompressionCodes.DefaultMaximumOutputBytes)
     {
         if (!TryDecompress(source, out byte[] output, out int consumed, maximumOutputBytes) || consumed != source.Length)
             throw new InvalidDataException("Input is not one complete Super Metroid compressed stream.");
@@ -40,7 +41,7 @@ public static class SmCompression
         ReadOnlySpan<byte> source,
         out byte[] output,
         out int consumed,
-        int maximumOutputBytes = SmCompressionFormat.DefaultMaximumOutputBytes)
+        int maximumOutputBytes = SmCompressionCodes.DefaultMaximumOutputBytes)
     {
         // ReadOnlySpan cannot be captured by a local function. Owning this small copy keeps
         // Next() readable and also prevents a caller from mutating input during decoding.
@@ -73,7 +74,7 @@ public static class SmCompression
 
         while (Next(out byte header))
         {
-            if (header == SmCompressionFormat.Terminator)
+            if (header == SmCompressionCodes.Terminator)
             {
                 output = destination.ToArray();
                 consumed = input;
@@ -81,45 +82,13 @@ public static class SmCompression
             }
 
             byte? longLength = null;
-            if (SmCompressionFormat.IsLongHeader(header))
+            if (SmCompressionCodes.IsLongHeader(header))
             {
                 if (!Next(out byte lowLength))
                     break;
                 longLength = lowLength;
             }
             SmCompressionHeader decoded = SmCompressionHeader.Decode(header, longLength);
-
-            // Commands 4-7 copy bytes already emitted to the destination. Overlapping
-            // copies are intentional and work like LZSS/RLE expansion, one byte at a time.
-            if (decoded.IsCopy)
-            {
-                int copyFrom;
-                if (decoded.IsRelativeCopy)
-                {
-                    // Relative commands encode a one-byte backwards distance.
-                    if (!Next(out byte distance) || distance == 0)
-                        break;
-                    copyFrom = destination.Count - distance;
-                }
-                else
-                {
-                    // Absolute commands encode an offset from the start of this output.
-                    if (!Next(out byte low) || !Next(out byte high))
-                        break;
-                    copyFrom = low | (high << 8);
-                }
-
-                // Commands 5 and 7 XOR every copied byte with $FF.
-                for (int i = 0; i < decoded.Length; i++, copyFrom++)
-                {
-                    if ((uint)copyFrom >= (uint)destination.Count)
-                        goto Invalid;
-                    byte value = destination[copyFrom];
-                    if (!Append(decoded.InvertsCopiedBytes ? (byte)~value : value))
-                        goto Invalid;
-                }
-                continue;
-            }
 
             switch (decoded.Command)
             {
@@ -152,8 +121,42 @@ public static class SmCompression
                         if (!Append((byte)(initial + i))) goto Invalid;
                     break;
 
+                // Commands 4-7 copy bytes already emitted to the destination. Overlapping
+                // copies are intentional and work like LZSS/RLE expansion, one byte at a time.
+                case SmCompressionCommand.AbsoluteCopy:
+                case SmCompressionCommand.AbsoluteCopyInverted:
+                case SmCompressionCommand.RelativeCopy:
+                case SmCompressionCommand.RelativeCopyInverted:
+                    int copyFrom;
+                    if (decoded.IsRelativeCopy)
+                    {
+                        // Relative commands encode a one-byte backwards distance.
+                        if (!Next(out byte distance) || distance == 0)
+                            goto Invalid;
+                        copyFrom = destination.Count - distance;
+                    }
+                    else
+                    {
+                        // Absolute commands encode an offset from the start of this output.
+                        if (!Next(out byte low) || !Next(out byte high))
+                            goto Invalid;
+                        copyFrom = SnesLittleEndian.Word(low, high);
+                    }
+
+                    // Commands 5 and 7 XOR every copied byte with $FF.
+                    for (int i = 0; i < decoded.Length; i++, copyFrom++)
+                    {
+                        if ((uint)copyFrom >= (uint)destination.Count)
+                            goto Invalid;
+                        byte value = destination[copyFrom];
+                        if (!Append(decoded.InvertsCopiedBytes ? (byte)~value : value))
+                            goto Invalid;
+                    }
+                    break;
+
                 default:
-                    goto Invalid;
+                    throw new InvalidOperationException(
+                        $"Undefined compression command ${(byte)decoded.Command:X2}.");
             }
         }
 

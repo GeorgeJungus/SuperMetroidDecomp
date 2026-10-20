@@ -10,13 +10,20 @@ namespace SuperMetroid.Core.Rendering;
 /// </summary>
 internal sealed class RenderScratch : IDisposable
 {
+    /// <summary>Per-thread color-plane pools keyed by exact pixel count.</summary>
     [ThreadStatic] private static Dictionary<int, Stack<Rgba32[]>>? freeColors;
+    /// <summary>Per-thread byte-plane pools keyed by exact element count.</summary>
     [ThreadStatic] private static Dictionary<int, Stack<byte[]>>? freeBytes;
+    /// <summary>Per-thread PPU reader models available for reloading from a new snapshot.</summary>
     [ThreadStatic] private static Stack<SoftwarePpuSnapshotMemory>? freeMemory;
 
+    /// <summary>Color planes checked out for this render scope.</summary>
     private readonly List<Rgba32[]> colors = [];
+    /// <summary>Byte planes checked out for this render scope.</summary>
     private readonly List<byte[]> bytes = [];
+    /// <summary>PPU snapshot readers checked out for this render scope.</summary>
     private readonly List<SoftwarePpuSnapshotMemory> memories = [];
+    /// <summary>Prevents a completed scope from returning its planes twice.</summary>
     private bool disposed;
 
     /// <summary>A cleared color plane (every pixel transparent).</summary>
@@ -54,37 +61,39 @@ internal sealed class RenderScratch : IDisposable
         return memory;
     }
 
-    /// <summary>OAM resolved into scratch color and priority planes.</summary>
-    public ResolvedObjFrame ResolveObjects(SoftwarePpuSnapshotMemory memory, byte objectSelection) =>
-        ResolveObjects(memory.Oam, memory.Vram, memory.Cgram, objectSelection);
+    /// <summary>The frame's sprite draws resolved into scratch color and priority planes.</summary>
+    public ResolvedObjFrame ResolveObjects(SoftwarePpuSnapshotMemory memory) =>
+        ResolveObjects(memory.Sprites, memory.Cgram);
 
-    /// <summary>OAM resolved into scratch color and priority planes.</summary>
-    public ResolvedObjFrame ResolveObjects(Hardware.OamBuffer oam, Hardware.SnesVram vram, Hardware.SnesCgram cgram,
-        byte objectSelection, int width = Hardware.SnesPpuLayout.ScreenWidthPixels,
-        int height = Hardware.SnesPpuLayout.ScreenHeightPixels)
+    /// <summary>The frame's sprite draws resolved into scratch color and priority planes.</summary>
+    public ResolvedObjFrame ResolveObjects(SpriteFrameBuffer sprites, Hardware.IPaletteColors cgram)
     {
-        int count = checked(width * height);
+        Extent16<ScreenPixels> screen = Hardware.SnesPpuLayout.ScreenSize;
+        int count = screen.X * screen.Y;
         Rgba32[] pixels = Colors(count);
         byte[] priorities = Bytes(count);
-        SnesObjRenderer.RenderResolved(oam, vram, cgram, objectSelection, pixels, priorities, width, height);
+        SnesObjRenderer.RenderResolved(sprites.Draws, cgram, new ObjRasterTargets(pixels, priorities), screen);
         return new ResolvedObjFrame(pixels, priorities);
     }
 
+    /// <summary>Returns every checked-out intermediate plane and memory model to its thread-local pool.</summary>
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
-        foreach (Rgba32[] plane in colors) Give(freeColors!, plane);
-        foreach (byte[] plane in bytes) Give(freeBytes!, plane);
-        foreach (SoftwarePpuSnapshotMemory memory in memories) freeMemory!.Push(memory);
+        foreach (Rgba32[] plane in colors) Give(freeColors ??= [], plane);
+        foreach (byte[] plane in bytes) Give(freeBytes ??= [], plane);
+        foreach (SoftwarePpuSnapshotMemory memory in memories) (freeMemory ??= new()).Push(memory);
         colors.Clear();
         bytes.Clear();
         memories.Clear();
     }
 
+    /// <summary>Reuses an exact-size plane or allocates one on the thread's first demand.</summary>
     private static T[] Take<T>(Dictionary<int, Stack<T[]>> free, int length) =>
         free.TryGetValue(length, out Stack<T[]>? stack) && stack.TryPop(out T[]? plane) ? plane : new T[length];
 
+    /// <summary>Places a returned plane into the pool for its exact element count.</summary>
     private static void Give<T>(Dictionary<int, Stack<T[]>> free, T[] plane)
     {
         if (!free.TryGetValue(plane.Length, out Stack<T[]>? stack))

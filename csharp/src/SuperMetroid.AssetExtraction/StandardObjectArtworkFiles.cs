@@ -1,12 +1,16 @@
+using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
+using SuperMetroid.Core.Spatial;
+using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction;
 
 /// <summary>Installs the complete, indexed 4-bpp standard OBJ sheet as editable artwork.</summary>
+[CpuBusBoundary("codec: ROM standard 4-bpp OBJ sheet → standard object artwork")]
 public static class StandardObjectArtworkFiles
 {
     /// <summary>Exports the selected $2E00-byte standard OBJ span as an indexed PNG, verifies its exact planar-byte round-trip, writes its hashed manifest, and validates stock.</summary>
@@ -16,16 +20,16 @@ public static class StandardObjectArtworkFiles
     /// <exception cref="InvalidDataException">The PNG changes native character bytes or the resulting stock installation fails provenance, digest, or atlas validation.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
-        ArgumentNullException.ThrowIfNull(bus);
+        Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
         Directory.CreateDirectory(directory);
         byte[] native = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), StandardObjectArtworkAddresses.Source,
             StandardObjectArtworkFormat.TransferByteCount);
         byte[] pixels = SnesGraphics.DecodePlanarTiles(native, 4,
-            RoomCharacterAtlasFormat.TileColumns, out int width, out int height);
+            RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
         using var png = new MemoryStream();
-        IndexedPng.Write(png, width, height, pixels, SnesGraphics.DiagnosticPalette(16));
+        IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
         byte[] selected = png.ToArray();
         RoomCharacterAtlas loaded = RoomCharacterAtlas.Load(
             new MemoryStream(selected, writable: false), StandardObjectArtworkFormat.TransferByteCount);
@@ -87,5 +91,6 @@ public static class StandardObjectArtworkFiles
     /// <param name="stockDirectory">Installed stock standard OBJ artwork directory.</param>
     public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
 
+    /// <summary>Binds the stock OBJ PNG digest to its source cartridge and asset format version.</summary>
     private sealed record Manifest(int Version, string SourceCartridgeSha256, string PngSha256);
 }

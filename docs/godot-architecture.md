@@ -1,19 +1,18 @@
 # Godot migration architecture
 
-**Scope: planning for the future, currently unstarted Godot migration only.**
-Apply this guidance only when explicitly working on that migration. It does not
-apply to ongoing development, bug fixes, lookup-table work, or other tickets in
-the existing C# implementation. It creates no new acceptance gates, service or
-interface requirements, or refactoring obligations for that work. The source
-examples below explain future migration constraints; they are not a cleanup queue
-or instructions to change those files now. Writing or reading this plan does not
-start the migration or authorize switching away from the active ticket.
+**Scope.** This document describes the shape the simulation is converging on and
+guides the eventual Godot project with editable scenes, while retaining the
+original game logic expressed by the C# port. The shape is the design reference for
+every change in the C# product, under [the manifesto](manifesto.md): work in the
+existing implementation moves code toward this shape, never away from it. What is
+not started is the Godot host, scene authoring and engine integration; reading this
+plan does not start that work or authorize switching away from the active ticket.
+The source examples below are evidence of constraints at the time of inspection,
+not a cleanup queue; recheck them when working on a slice.
 
-This document guides implementation of a full Godot project with editable scenes
-while retaining the original game logic expressed by the C# port. Its audience is
-the developer or implementing AI making decisions as dependencies are uncovered.
-It describes which approaches to prefer under particular constraints, the reasons
-for those preferences, and the behavior that each choice must preserve.
+Its audience is the developer or implementing AI making decisions as dependencies
+are uncovered. It describes which approaches to prefer under particular constraints,
+the reasons for those preferences, and the behavior that each choice must preserve.
 
 The architectural direction is phase dispatch through entities into domain
 services. The dispatcher preserves execution semantics; entities and services
@@ -22,8 +21,7 @@ between objects with appropriate lifetimes. Editable Godot scenes are the intend
 authoring environment; a host that only displays the existing framebuffer is a
 possible intermediate milestone.
 
-This is future migration design guidance, not a completed phase inventory or an
-implementation.
+This is design guidance, not a completed phase inventory or an implementation.
 Architecture alone does not prove frame parity. Preserving the selected C# baseline
 and correcting a discrepancy from the cartridge are separate changes. Follow
 [AGENTS.md](../AGENTS.md) for ticket ownership, confirmation scope, original-source
@@ -99,7 +97,7 @@ For Samus, the current runtime prepares terrain interaction, performs alpha work
 runs enemies, then proceeds into beta. Moving platforms can contribute displacement
 between preparation and movement. An entity can encapsulate its part of each
 operation while the dispatcher preserves that interleaving. See
-[`PrepareEnemyFrame` and `RunEnemyMainPhase`](../csharp/src/SuperMetroid.Core/Runtime/SuperMetroidRuntime.EnemyPhase.cs).
+[`PrepareEnemyFrame` and `RunEnemyMainPhase`](../csharp/src/SuperMetroid.Core/Enemies/EnemyFramePhase.cs).
 
 When ordering is nested, prefer nested dispatchers or explicit nested schedules.
 The following is only a partial ordinary-gameplay example; conditional branches
@@ -120,8 +118,8 @@ Samus beta
 Preserve collision-before-AI within each enemy's turn. A global pass over all
 collisions followed by a global pass over all AI has a different mutation order.
 Likewise, phase numbers sorted ahead of slot numbers cannot represent every nested
-schedule. See [`RoomEnemySystem.StepFrame`](../csharp/src/SuperMetroid.Core/Game/RoomEnemySystem.cs)
-and [`ResolveOrdinaryProjectileHits`](../csharp/src/SuperMetroid.Core/Game/RoomEnemySystem.OrdinaryCombat.cs).
+schedule. See [`RoomEnemySystem.StepFrame`](../csharp/src/SuperMetroid.Core/Enemies/RoomEnemySystem.cs)
+and [`ResolveOrdinaryProjectileHits`](../csharp/src/SuperMetroid.Core/Enemies/EnemyCollision.cs).
 
 ### Immediate effects and retained observations
 
@@ -216,7 +214,7 @@ The current population loader initializes each record before advancing to the
 next. The gunship bottom accesses preceding physical slots during initialization.
 Keep the 32-slot layout, empty slots, adjacency, and native index meanings where
 consumers rely on them. See `LoadPopulation` and `InitializeGunshipBottom` in
-[`RoomEnemySystem`](../csharp/src/SuperMetroid.Core/Game/RoomEnemySystem.cs).
+[`RoomEnemySystem`](../csharp/src/SuperMetroid.Core/Enemies/RoomEnemySystem.cs).
 
 When entities spawn or disappear during a pass, specify separately:
 
@@ -227,7 +225,7 @@ When entities spawn or disappear during a pass, specify separately:
 
 Prefer the domain's original rules over a universal end-of-frame mutation queue.
 Preserve capacity and exhaustion behavior: the current
-[`Mother Brain falling-tube spawn`](../csharp/src/SuperMetroid.Core/Game/RoomEnemySystem.MotherBrainFakeDeath.cs)
+[`Mother Brain falling-tube spawn`](../csharp/src/SuperMetroid.Core/Bosses/MotherBrain/MotherBrainBehavior.cs)
 returns without spawning when the enemy pool is full. Other paths have their own
 failure contracts.
 
@@ -264,7 +262,7 @@ separate instances. Do not infer storage identity from matching names or values.
 Some values that look derivable are independently authored state. For example,
 the bomb counter can be assigned to suppress allocation without creating bombs.
 Preserve it rather than deriving it from the number of registered entities. See
-[`SamusBombProjectileSystem`](../csharp/src/SuperMetroid.Core/Game/SamusBombProjectileSystem.cs).
+[`SamusBombProjectileSystem`](../csharp/src/SuperMetroid.Core/Samus/Projectiles/SamusBombProjectileSystem.cs).
 
 ### Lifetimes and service composition
 
@@ -302,7 +300,7 @@ Menu frames participate in RNG progression, and runtime release preserves the
 value. Some HDMA effect work mutates it before the gameplay prologue advances it.
 Only the established reset path should reseed it. Presentation previews and added
 cosmetic effects must not consume the gameplay stream. See
-[`SuperMetroidGame.Random`](../csharp/src/SuperMetroid.Core/Frontend/SuperMetroidGame.Random.cs)
+[`SuperMetroidGame.AdvanceMenuRandom`](../csharp/src/SuperMetroid.Core/Frontend/SuperMetroidGame.cs)
 and `StepFrameGuarded` in the runtime.
 
 ## Godot timing and presentation boundaries
@@ -361,9 +359,10 @@ gameplay acknowledgement timing. Specify output mute and device-failure behavior
 without accidentally changing simulated audio progression.
 
 When output storage is reused, give the consumer a copy or an explicit ownership
-handoff. `CartridgeAudioRenderer.RenderFrame` returns an array borrowed until the
-next call. Enqueuing that same array repeatedly can overwrite queued samples.
-See [`CartridgeAudioRenderer`](../csharp/src/SuperMetroid.Core/Audio/CartridgeAudioRenderer.cs)
+handoff. The session reuses its PCM buffer, so `CartridgeAudioSession.CopyFrame`
+copies each update's samples into host-owned storage. Enqueuing one reused array
+repeatedly can overwrite queued samples.
+See [`CartridgeAudioSession`](../csharp/src/SuperMetroid.Core/Audio/CartridgeAudioSession.cs)
 and the current host frame loops.
 
 ### Simulation position and visible position
@@ -379,22 +378,22 @@ simulation phases before replacing their graphics output. Samus's draw epilogue
 updates input history, and drawing also participates in palette and other state
 progression. That work must run under its original eligibility rules even when
 the host does not display a picture. See
-[`SamusState.InputSnapshot`](../csharp/src/SuperMetroid.Core/Game/SamusState.InputSnapshot.cs)
-and [`SuperMetroidRuntime.ActorDrawing`](../csharp/src/SuperMetroid.Core/Runtime/SuperMetroidRuntime.ActorDrawing.cs).
+[`SamusInputSnapshot`](../csharp/src/SuperMetroid.Core/Samus/SamusInputSnapshot.cs)
+and [`GameplayActorDrawing`](../csharp/src/SuperMetroid.Core/Gameplay/GameplayActorDrawing.cs).
 
 When display state is latched before subsequent gameplay changes, publish the
 latched state. `RunNmi` copies finalized OAM and display registers and drains
 transfers in a defined order. Publishing the latest live actor transform can
 change visual timing even with identical simulation positions. Prefer an explicit
 display snapshot boundary such as the existing
-[`StepCaptured`](../csharp/src/SuperMetroid.Core/Frontend/SuperMetroidGame.RenderCapture.cs).
+[`StepCaptured`](../csharp/src/SuperMetroid.Core/Frontend/SuperMetroidGame.cs) and [`FrontendDisplay`](../csharp/src/SuperMetroid.Core/Frontend/FrontendDisplay.cs).
 Repainting or attaching a view must not advance simulation or rerun draw side effects.
 
 When stock rendering semantics depend on sprite priority, palette arithmetic,
 windows, scanline effects, or Mode 7, prefer a presentation backend that implements
 those semantics explicitly. Ordinary Godot sprite composition is suitable only
-where it preserves the required result. Existing software output and
-[render packets](../csharp/RENDER_PACKET_FORMAT.md) are useful staged boundaries.
+where it preserves the required result. Existing software output and the published
+frame description (whole-frame sprite entries bound to their artwork) are useful staged boundaries.
 
 ## Sprite and animation migration
 
@@ -410,10 +409,10 @@ and animation mechanics. These inspected sources provide starting boundaries:
 
 | Existing source | Migration-relevant information |
 | --- | --- |
-| [SamusBodyArtworkFiles](../csharp/src/SuperMetroid.AssetExtraction/SamusBodyArtworkFiles.cs) and [SamusSpritemapArtworkCatalog](../csharp/src/SuperMetroid.Core/Assets/SamusSpritemapArtworkCatalog.cs) | Indexed upper/lower tile atlases, pose/frame graphics selectors, and ordered sprite parts. The atlas chunks are transfer definitions, not finished animation frames. |
+| [SamusBodyArtworkFiles](../csharp/src/SuperMetroid.AssetExtraction/Samus/SamusBodyArtworkFiles.cs) and [SamusSpritemapArtworkCatalog](../csharp/src/SuperMetroid.Core/Samus/Artwork/SamusSpritemapArtworkCatalog.cs) | Indexed upper/lower tile atlases, pose/frame graphics selectors, and ordered sprite parts. The atlas chunks are transfer definitions, not finished animation frames. |
 | [SpriteComposition](../csharp/src/SuperMetroid.Core/Assets/SpriteComposition.cs) | Ordered visual regions with offsets, size, flips, priority, and explicit or inherited palette selection. |
-| [EnemySpritemapCatalog](../csharp/src/SuperMetroid.Core/Assets/EnemySpritemapCatalog.cs) | Native frame identities and editable display bindings; changing artwork does not replace the AI's frame pointer. |
-| [EnemyExtendedFrameFiles](../csharp/src/SuperMetroid.AssetExtraction/EnemyExtendedFrameFiles.cs) and [EnemyBg2FrameFiles](../csharp/src/SuperMetroid.AssetExtraction/EnemyBg2FrameFiles.cs) | Multipart visual roots, including bodies mixing ordinary sprites with background tilemap drawing. Gameplay hitboxes and callbacks are separate. |
+| [EnemySpritemapCatalog](../csharp/src/SuperMetroid.Core/Enemies/Artwork/EnemySpritemapCatalog.cs) | Native frame identities and editable display bindings; changing artwork does not replace the AI's frame pointer. |
+| [EnemyExtendedFrameFiles](../csharp/src/SuperMetroid.AssetExtraction/Enemies/EnemyExtendedFrameFiles.cs) and [EnemyBg2FrameFiles](../csharp/src/SuperMetroid.AssetExtraction/Enemies/EnemyBg2FrameFiles.cs) | Multipart visual roots, including bodies mixing ordinary sprites with background tilemap drawing. Gameplay hitboxes and callbacks are separate. |
 
 When defining a conversion slice, inventory its artwork selectors, composition
 rules, graphics transfers, palettes, and animation consumers statically. Follow
@@ -441,7 +440,7 @@ textures may share storage without merging distinct frame identities or timings.
 
 When composition depends on retained graphics state, make that state part of the
 resolution contract. For example,
-[SamusTileTransferState](../csharp/src/SuperMetroid.Core/Game/SamusTileTransferState.cs)
+[SamusTileTransferState](../csharp/src/SuperMetroid.Core/Samus/Drawing/SamusTileTransferState.cs)
 selects upper and lower transfers, retains the previous lower selection when a
 record specifies no new lower transfer, and applies enabled transfers at NMI.
 A converter keyed only by the current pose/frame can therefore omit a dependency.
@@ -487,7 +486,7 @@ all actors into one flat strip.
 
 When animation advancement affects behavior, keep its timer, instruction cursor,
 branching, and side effects in the original simulation phases. The existing
-[Samus animation path](../csharp/src/SuperMetroid.Core/Game/SamusState.Rendering.cs)
+[Samus animation path](../csharp/src/SuperMetroid.Core/Samus/Drawing/SamusPresentation.cs)
 depends on liquid state, rising versus falling, running momentum, and special
 handlers that write frame/timer state. Enemy instruction processing likewise
 belongs to the domain dispatcher. These are not all fixed-FPS loops.
@@ -575,15 +574,16 @@ door links, camera rules, callbacks, and multipart actor constraints in the data
 conversion. Reject ambiguous mappings with useful diagnostics.
 
 The existing
-[`RoomVisualLayoutFiles`](../csharp/src/SuperMetroid.AssetExtraction/RoomVisualLayoutFiles.cs)
+[`RoomVisualLayoutFiles`](../csharp/src/SuperMetroid.AssetExtraction/Rooms/RoomVisualLayoutFiles.cs)
 overrides intentionally affect visuals while collision types and BTS behavior
 metadata retain their original ownership. Editable gameplay layout therefore needs
 a new definition boundary; relabeling those overrides as full scene editing is
 insufficient. An unedited imported scene should preserve its original definition
 semantics. A deliberate edit may change outcomes while using the same mechanics.
 
-When native identities are used as gameplay data, retain their mapping for stock
-content. Establish an explicit identity and compatibility policy before allowing
+Stock content is identified by semantic names; the mapping from a native identity
+to that name belongs to the import pipeline and never to the simulation or the
+scene data. Establish an explicit identity and compatibility policy before allowing
 new rooms or actors that exceed current catalogs or slot constraints. Do not assume
 arbitrary content already works because existing scenes can be edited.
 
@@ -593,21 +593,21 @@ the original boundaries. The existing loader carries elevator and X-ray state
 into destination setup. Godot scene replacement alone does not define those
 semantics. Asynchronous asset preparation must not insert unintended simulation
 steps while a transition waits. See
-[`SuperMetroidRuntime.RoomLoading`](../csharp/src/SuperMetroid.Core/Runtime/SuperMetroidRuntime.RoomLoading.cs).
+[`RoomLoader`](../csharp/src/SuperMetroid.Core/Rooms/RoomLoader.cs).
 
 When a smaller integer width, unusual index, alias, or bounded overread affects
 behavior, preserve the operation's exact interpretation. Wider arithmetic followed
 by one final cast may differ from wrapping at intermediate steps. The current
-[`RoomLevelData`](../csharp/src/SuperMetroid.Core/Rooms/RoomLevelData.cs)
+[`RoomLevelData`](../csharp/src/SuperMetroid.Core/Rooms/LevelData/RoomLevelData.cs)
 models allocation tails for off-room PLM writes and streaming reads. Generic scene
 bounds, clamping, compacting arrays, or standard physics replacement must not
 silently remove those behaviors. Unbounded corruption remains outside AGENTS.md's
 implementation scope.
 
 Keep extraction and startup imports separate from gameplay capabilities. Reuse
-the ROM-free runtime boundary; scene conversion must not restore runtime ROM reads.
-Retain domain-named catalogs and source identity documentation as required by
-AGENTS.md. Do not undo independently justified algorithms by exporting mechanics
+the ROM-free runtime boundary; scene conversion must not restore runtime ROM reads
+or reintroduce addresses as identities. Definition data stays in domain-named
+catalogs. Do not undo independently justified algorithms by exporting mechanics
 back into arbitrary lookup data as part of scene authoring.
 
 ## State restoration and host bindings
@@ -619,7 +619,7 @@ and rebuild registrations without replaying gameplay initialization or retaining
 callbacks to the replaced session.
 
 The current
-[`DebuggerObjectGraphSerializer`](../csharp/src/SuperMetroid.Diagnostics/DebuggerObjectGraphSerializer.cs)
+[`DebuggerObjectGraphSerializer`](../csharp/src/SuperMetroid.Diagnostics/SaveStates/DebuggerObjectGraphSerializer.cs)
 preserves private fields, reference identity, cycles, and delegates. Moving fields
 or callback owners can change compatibility. Establish a deliberate schema and
 migration policy for debugger states and recordings; ordinary SRAM/save data and

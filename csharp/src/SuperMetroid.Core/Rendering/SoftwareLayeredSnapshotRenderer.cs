@@ -15,7 +15,7 @@ public static class SoftwareLayeredSnapshotRenderer
     /// <exception cref="InvalidDataException">A captured layer is not supported by this software consumer.</exception>
     public static Rgba32[] Render(LayeredRenderSnapshot snapshot, Rgba32[]? gameplayOutputBuffer = null)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
+        Ensure.NotNull(snapshot);
         using var scratch = new RenderScratch();
         SoftwarePpuSnapshotMemory memory = scratch.Memory(snapshot.Memory);
         // The fused ordinary/X-ray gameplay base owns and fills its output. Creating a
@@ -26,19 +26,20 @@ public static class SoftwareLayeredSnapshotRenderer
             SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels, gameplayOutputBuffer);
         // Resolve OAM precedence once. Drawing independently filtered OBJ lists would
         // wrongly allow a higher-numbered record to shine through the winning record.
+        byte obsel = checked((byte)snapshot.ObjectSelection);
         bool usesObjInsertion = false;
         foreach (RenderLayer layer in snapshot.Layers)
             usesObjInsertion |= layer is ObjRenderLayer or ObjPriorityRenderLayer or Mode7RenderLayer { SubtractObjSubscreen: true } or Mode7RenderLayer { AddBg1Subscreen: true }
                 or BgSubscreenAddRenderLayer { IncludeObjects: true } or BgSubscreenAddRenderLayer { MainObjects: true };
         ResolvedObjFrame objects = usesObjInsertion
-            ? scratch.ResolveObjects(memory, snapshot.ObjectSelection)
+            ? scratch.ResolveObjects(memory)
             : default;
         foreach (RenderLayer layer in snapshot.Layers)
         {
             switch (layer)
             {
                 case GameplayColorMathRenderLayer gameplayXray:
-                    output = SoftwareGameplayColorMathRenderer.Render(memory, gameplayXray, snapshot.ObjectSelection, gameplayOutputBuffer);
+                    output = SoftwareGameplayColorMathRenderer.Render(memory, gameplayXray, gameplayOutputBuffer);
                     break;
                 case WindowedSceneRenderLayer window:
                     Rgba32[] scene = Render(window.Scene, scratch.Colors(SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels));
@@ -61,42 +62,36 @@ public static class SoftwareLayeredSnapshotRenderer
                     if (sub.MainCoverage is { } coverage)
                     {
                         Rgba32[] mask = scratch.Colors(SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels);
-                        SnesBgTilemapRenderer.Composite4BppViewport(mask, memory.Vram, memory.Cgram,
-                            coverage.TilemapWord, coverage.CharacterWord, coverage.HorizontalScroll, coverage.VerticalScroll,
-                            SnesPpuLayout.ScreenWidthPixels, SnesPpuLayout.ScreenHeightPixels,
-                            coverage.MapWidthTiles, coverage.MapHeightTiles, priority: coverage.Priority);
+                        SnesBgTilemapRenderer.Composite4BppViewport(mask, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = coverage.TilemapWord, CharacterBaseWord = coverage.CharacterWord }, new BgViewport { Scroll = coverage.Scroll, Size = SnesPpuLayout.ScreenSize, TilemapSize = coverage.MapSize }, priority: coverage.Priority);
                         byte[]? palettes = null;
                         Rgba32[]? highMain = null;
                         if (sub.MainObjects)
                         {
                             palettes = scratch.Bytes(subscreen.Length);
-                            SnesObjRenderer.CompositeUnfiltered(memory.Oam, memory.Vram, memory.Cgram,
-                                snapshot.ObjectSelection, scratch.Colors(subscreen.Length), palettes);
+                            SnesObjRenderer.CompositeUnfiltered(memory.Sprites.Draws, memory.Cgram, scratch.Colors(subscreen.Length), palettes);
                             highMain = scratch.Colors(256 * 224);
-                            SnesBgTilemapRenderer.Composite4BppViewport(highMain, memory.Vram, memory.Cgram,
-                                coverage.TilemapWord, coverage.CharacterWord, coverage.HorizontalScroll, coverage.VerticalScroll,
-                                256, 224, coverage.MapWidthTiles, coverage.MapHeightTiles, priority: true);
+                            SnesBgTilemapRenderer.Composite4BppViewport(highMain, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = coverage.TilemapWord, CharacterBaseWord = coverage.CharacterWord }, new BgViewport { Scroll = coverage.Scroll, Size = SnesPpuLayout.ScreenSize, TilemapSize = coverage.MapSize }, priority: true);
                         }
                         for (int i = 0; i < subscreen.Length; i++)
                         {
                             bool eligible = mask[i].A != 0;
-                            if (sub.MainObjects && objects.Pixels[i].A != 0 &&
-                                (!eligible || objects.Priorities[i] >= (highMain![i].A != 0 ? 3 : 2)))
-                                eligible = palettes![i] >= 4;
+                            if (palettes is not null && highMain is not null && objects.Pixels[i].A != 0 &&
+                                (!eligible || objects.Priorities[i] >= (highMain[i].A != 0 ? 3 : 2)))
+                                eligible = palettes[i] >= 4;
                             if (!eligible) subscreen[i] = default;
                         }
                     }
                     SnesLayerCompositor.AddSubscreen(output, subscreen);
                     break;
                 case Mode7GameplayRenderLayer gameplay7:
-                    output = SoftwareMode7GameplayRenderer.Render(memory, scratch, gameplay7, snapshot.ObjectSelection,
+                    output = SoftwareMode7GameplayRenderer.Render(memory, scratch, gameplay7,
                         gameplayOutputBuffer);
                     break;
                 case Bg2BppColorMathRenderLayer bgMath:
                     SoftwareBgColorMathRenderer.Composite(output, memory.Vram, memory.Cgram, bgMath);
                     break;
                 case MessageBoxRenderLayer message:
-                    GameplayMessageBoxRenderer.Composite(output, message, memory.Vram, memory.Cgram);
+                    GameplayMessageBoxRenderer.Composite(output, message, memory.Cgram);
                     break;
                 case ScanlineColorAddRenderLayer colorWindows:
                     SoftwareScanlineColorRenderer.Composite(output, colorWindows);
@@ -104,24 +99,15 @@ public static class SoftwareLayeredSnapshotRenderer
                 case OrdinaryGameplayRenderLayer gameplay:
                     OrdinaryGameplayRegisters r = gameplay.Registers;
                     output = SnesGameplayFrameRenderer.RenderHudOrdinaryBackgroundsAndObjs(
-                        memory.Vram, memory.Cgram, memory.Oam, r.Bg1X, r.Bg1Y, r.Bg2X, r.Bg2Y,
-                        gameplay.HorizontalScrolls.IsEmpty ? null : gameplay.HorizontalScrolls.ToArray(),
-                        gameplay.VerticalScrolls.IsEmpty ? null : gameplay.VerticalScrolls.ToArray(),
-                        r.Bg2WidthTiles, r.Bg2HeightTiles, r.Bg2TilemapWord,
-                        r.Bg1CharacterWord, r.Bg2CharacterWord, r.HudCharacterWord,
-                        snapshot.ObjectSelection, r.MainScreenLayers, gameplayOutputBuffer,
-                        r.Bg2FirstScanline, r.Bg2EndScanline, r.Windows, r.MainScreenWindowMask, r.Bg2Mosaic,
-                        gameplay.MainScreenLayersByLine);
+                        memory.Vram, memory.Cgram, memory.Sprites, gameplay, obsel, gameplayOutputBuffer);
                     break;
                 case Bg2BppViewportRenderLayer bg:
                     Rgba32[] plane = scratch.Colors(256 * 32 * 8);
-                    SnesBgTilemapRenderer.Render2Bpp(plane, memory.Vram, memory.Cgram,
-                        bg.TilemapWord, bg.CharacterWord, rowCount: 32,
-                        transparentColorZero: bg.TransparentColorZero, priority: bg.Priority);
+                    SnesBgTilemapRenderer.Render2Bpp(plane, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = bg.TilemapWord, CharacterBaseWord = bg.CharacterWord }, rowCount: 32, transparentColorZero: bg.TransparentColorZero, priority: bg.Priority);
                     for (int y = 0; y < SnesPpuLayout.ScreenHeightPixels; y++)
                         SnesLayerCompositor.Composite(output.AsSpan(y * SnesPpuLayout.ScreenWidthPixels,
                             SnesPpuLayout.ScreenWidthPixels), plane.AsSpan(
-                            ((y + bg.VerticalScroll) & 255) * SnesPpuLayout.ScreenWidthPixels,
+                            unchecked((byte)(y + bg.VerticalScroll)) * SnesPpuLayout.ScreenWidthPixels,
                             SnesPpuLayout.ScreenWidthPixels));
                     break;
                 case FixedColorAddRenderLayer color:
@@ -135,15 +121,11 @@ public static class SoftwareLayeredSnapshotRenderer
                 case Mode7RenderLayer mode7:
                     Mode7RenderRegisters m = mode7.Registers;
                     Rgba32[] mode7Pixels = scratch.Colors(SnesPpuLayout.ScreenWidthPixels * SnesPpuLayout.ScreenHeightPixels);
-                    SnesMode7Renderer.CompositeViewport(mode7Pixels,
-                        memory.Vram, memory.Cgram, m.MatrixA, m.MatrixB, m.MatrixC, m.MatrixD,
-                        m.CenterX, m.CenterY, m.HorizontalOffset, m.VerticalOffset,
-                        fillOutsideWithCharacterZero: m.FillOutsideWithCharacterZero, wrapOutsideMap: m.WrapOutsideMap);
+                    SnesMode7Renderer.CompositeViewport(mode7Pixels, memory.Vram, memory.Cgram, m);
                     if (mode7.AddBg1Subscreen)
                     {
                         var palettes = scratch.Bytes(output.Length);
-                        SnesObjRenderer.CompositeUnfiltered(memory.Oam, memory.Vram, memory.Cgram,
-                            snapshot.ObjectSelection, scratch.Colors(output.Length), palettes);
+                        SnesObjRenderer.CompositeUnfiltered(memory.Sprites.Draws, memory.Cgram, scratch.Colors(output.Length), palettes);
                         for (int i = 0; i < output.Length; i++)
                         {
                             Rgba32 sub = mode7Pixels[i];
@@ -170,8 +152,7 @@ public static class SoftwareLayeredSnapshotRenderer
                     {
                         var palettes = scratch.Bytes(output.Length);
                         var coloredObjects = scratch.Colors(output.Length);
-                        SnesObjRenderer.CompositeUnfiltered(memory.Oam, memory.Vram, memory.Cgram,
-                            snapshot.ObjectSelection, coloredObjects, palettes);
+                        SnesObjRenderer.CompositeUnfiltered(memory.Sprites.Draws, memory.Cgram, coloredObjects, palettes);
                         for (int i = 0; i < output.Length; i++)
                         {
                             Rgba32 pixel = coloredObjects[i];
@@ -188,29 +169,23 @@ public static class SoftwareLayeredSnapshotRenderer
                     if (obj.FixedColor is not null)
                     {
                         priorityPalettes = scratch.Bytes(output.Length);
-                        SnesObjRenderer.CompositeUnfiltered(memory.Oam, memory.Vram, memory.Cgram,
-                            snapshot.ObjectSelection, scratch.Colors(output.Length), priorityPalettes);
+                        SnesObjRenderer.CompositeUnfiltered(memory.Sprites.Draws, memory.Cgram, scratch.Colors(output.Length), priorityPalettes);
                     }
                     for (int pixel = 0; pixel < output.Length; pixel++)
                         if (objects.Priorities[pixel] == obj.Priority)
                         {
                             Rgba32 value = objects.Pixels[pixel];
-                            output[pixel] = obj.FixedColor is { } priorityWhite && priorityPalettes![pixel] >= 4
+                            output[pixel] = obj.FixedColor is { } priorityWhite && priorityPalettes is not null && priorityPalettes[pixel] >= 4
                                 ? new Rgba32(AddFixed(value.R, priorityWhite.Red), AddFixed(value.G, priorityWhite.Green),
                                     AddFixed(value.B, priorityWhite.Blue)) : value;
                         }
                     break;
                 case Bg4BppRenderLayer bg:
-                    SnesBgTilemapRenderer.Composite4BppViewport(output, memory.Vram, memory.Cgram,
-                        bg.TilemapWord, bg.CharacterWord, bg.HorizontalScroll, bg.VerticalScroll,
-                        SnesPpuLayout.ScreenWidthPixels, SnesPpuLayout.ScreenHeightPixels,
-                        bg.MapWidthTiles, bg.MapHeightTiles, priority: bg.Priority);
+                    SnesBgTilemapRenderer.Composite4BppViewport(output, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = bg.TilemapWord, CharacterBaseWord = bg.CharacterWord }, new BgViewport { Scroll = bg.Scroll, Size = SnesPpuLayout.ScreenSize, TilemapSize = bg.MapSize }, priority: bg.Priority);
                     break;
                 case Bg2BppRenderLayer bg:
                     Rgba32[] rows = scratch.Colors(256 * bg.RowCount * 8);
-                    SnesBgTilemapRenderer.Render2Bpp(rows,
-                        memory.Vram, memory.Cgram, bg.TilemapWord, bg.CharacterWord,
-                        rowCount: bg.RowCount, transparentColorZero: true, priority: bg.Priority);
+                    SnesBgTilemapRenderer.Render2Bpp(rows, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = bg.TilemapWord, CharacterBaseWord = bg.CharacterWord }, rowCount: bg.RowCount, transparentColorZero: true, priority: bg.Priority);
                     SnesLayerCompositor.Composite(output, rows);
                     break;
                 default:
@@ -221,34 +196,33 @@ public static class SoftwareLayeredSnapshotRenderer
         return output;
     }
 
+    /// <summary>Samples a 2bpp or 4bpp subscreen, applying captured per-scanline scrolls when present.</summary>
     private static Rgba32[] SampleSubscreen(SoftwarePpuSnapshotMemory memory, RenderScratch scratch,
         BgSubscreenAddRenderLayer layer, bool? priority)
     {
         bool perLine = !layer.Scrolls.IsEmpty;
         Rgba32[] source = scratch.Colors(256 * (perLine ? 256 : 224));
         if (layer.FourBpp)
-            SnesBgTilemapRenderer.Composite4BppViewport(source, memory.Vram, memory.Cgram,
-                layer.TilemapWord, layer.CharacterWord, 0, perLine ? (ushort)0 : layer.VerticalScroll,
-                256, perLine ? 256 : 224, 32, 32, priority: priority);
+            SnesBgTilemapRenderer.Composite4BppViewport(source, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = layer.TilemapWord, CharacterBaseWord = layer.CharacterWord }, new BgViewport { Scroll = new Position16<BgPlanePixels>(0, perLine ? (ushort)0 : checked((ushort)layer.VerticalScroll)), Size = new Extent16<ScreenPixels>(256, checked((ushort)(perLine ? 256 : 224))), TilemapSize = new Extent16<TilemapCells>(32, 32) }, priority: priority);
         else
-            SnesBgTilemapRenderer.Render2Bpp(source, memory.Vram, memory.Cgram,
-                layer.TilemapWord, layer.CharacterWord, rowCount: perLine ? 32 : 28,
-                transparentColorZero: true, priority: priority);
+            SnesBgTilemapRenderer.Render2Bpp(source, memory.Vram, memory.Cgram, new BgVramAddresses { TilemapBaseWord = layer.TilemapWord, CharacterBaseWord = layer.CharacterWord }, rowCount: perLine ? 32 : 28, transparentColorZero: true, priority: priority);
         if (!perLine) return source;
         var result = scratch.Colors(256 * 224);
         for (int y = 0; y < 224; y++)
         for (int x = 0; x < 256; x++)
-            result[y * 256 + x] = source[((y + layer.Scrolls[y].Y) & 255) * 256 +
-                ((x + layer.Scrolls[y].X) & 255)];
+            result[y * 256 + x] = source[unchecked((byte)(y + layer.Scrolls[y].Y)) * 256 +
+                unchecked((byte)(x + layer.Scrolls[y].X))];
         return result;
     }
-    private static byte AddFixed(byte component, byte addend)
+    /// <summary>Adds a five-bit fixed-color component to an RGBA channel with SNES-style saturation.</summary>
+    private static byte AddFixed(byte component, int addend)
     {
         int reduced = (component * 31 + 127) / 255;
         int sum = Math.Min(31, reduced + addend);
         return (byte)((sum << 3) | (sum >> 2));
     }
 
+    /// <summary>Subtracts five-bit subscreen color from main color and clamps at black.</summary>
     private static byte Subtract(byte main, byte sub)
     {
         int difference = Math.Max(0, (main >> 3) - (sub >> 3));

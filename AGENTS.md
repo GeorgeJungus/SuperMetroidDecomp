@@ -1,21 +1,27 @@
 # Project Working Instructions
 
-## Future Godot migration only
+## Read the manifesto first
 
-- Only when explicitly working on the future, currently unstarted Godot
-  migration, read
-  [the architectural plan](docs/godot-architecture.md). It records conditional
-  design guidance for phase dispatch, entities, services, shared state, scene
-  authoring, and behavior preservation.
-- This plan does not apply to existing C# development or current tickets. It adds
-  no requirements, acceptance gates, or refactoring obligations to that work;
-  examples of existing code are migration evidence, not a cleanup queue.
-- For migration work, establish the applicable source constraints before choosing
-  a preferred pattern; illustrative phase and interface names are not a completed
-  design. Record the execution, state-ownership, and lifetime contracts for the
-  affected slice.
-- This guidance does not change active-ticket ownership or authorize migration
-  implementation merely because the plan exists.
+- [docs/manifesto.md](docs/manifesto.md) is the reference for every design decision in
+  this repository: what the project is, where it is going, why the analyzers exist, why
+  their findings are never excused, and what a correct change looks like. Read it before
+  changing code, and include its section 8 rules in every subagent prompt. Where a shorter
+  rule here or in another document conflicts with it, the manifesto wins.
+
+## The Godot destination
+
+- [The architectural plan](docs/godot-architecture.md) describes the shape the
+  simulation is converging on: phase dispatch through entities into domain services,
+  shared state as explicit relationships with real lifetimes, one owner of simulation
+  advancement, a display snapshot boundary, semantic audio and input contracts. That
+  shape is the design reference for every change in the C# product, not only for the
+  migration itself: a change that moves code toward it is progress, a change that
+  moves away from it is not, whatever ticket it serves.
+- What is not started is the Godot host, scene authoring and engine integration. The
+  plan does not authorize beginning that work, switching away from the active ticket,
+  or treating its illustrative names as a completed design. For migration work,
+  establish the applicable source constraints before choosing a pattern and record the
+  execution, state-ownership and lifetime contracts for the affected slice.
 
 ## Discord version updates
 
@@ -95,6 +101,27 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   failures must catch them inside the test harness rather than leaking them from the
   process.
 
+## Analyzer findings are addressed, never grandfathered
+
+- Analyzers exist to find bad code so it gets resolved. Every build error and every
+  analyzer finding must be ADDRESSED: fix the code, or put a justification on that one
+  site stating why it cannot be fixed or why it is a false positive that does not violate
+  the spirit of the rule (for example `SuppressMessage` with a real `Justification`, a
+  same-line `#pragma warning disable` reason, or the rule's own boundary attribute with
+  its reason).
+- NEVER grandfather existing code. Do not create or extend any mechanism that excuses
+  findings in bulk: per-file allowed counts, baseline files, "may only shrink" lists,
+  accepted-fingerprint files, allow-lists kept as hooks, tools that regenerate allowances,
+  assembly- or namespace-wide suppressions, placeholder justifications such as
+  `<Pending>`, or severity downgrades (`NoWarn`, `WarningsNotAsErrors`, lowering a rule
+  below error) to keep a build green.
+- A new or tightened rule ships at full severity. If it fires on existing code, those
+  sites are fixed or individually justified as part of the same work; the rule does not
+  ship with exemptions for them.
+- The size of the work is never a reason to stop, ask, or excuse findings. A fix that
+  touches a whole subsystem, every family or hundreds of sites is done, in committed
+  batches, like any other fix.
+
 ## Recorded-movie acceptance scope
 
 - For requested SMV/movie parity, replay the entire supplied recording through
@@ -172,6 +199,20 @@ pinned local sources; reference annotations do not replace reproducing a reporte
 - If the version is unknown, record `Unknown (awaiting player version)` and ask
   for it. Update the issue when supplied, preserving earlier reported versions.
 
+## Milestones
+
+- Every open ticket belongs to a GitHub milestone named for the release that ships it
+  (`v0.6.0`, `v1.0.0`, ...). Place every new ticket in the appropriate milestone when
+  creating it, including child tickets and source-inspection findings. A ticket left
+  without a milestone is an error to correct.
+- Minor versions (`0.x.0`) are planned release bands; read each milestone's description
+  for its scope. Patch versions (`0.x.y`) are reserved for bugfix releases.
+- `v1.0.0` is the full Godot port (umbrella #1393). `v1.1.0` collects low-hanging
+  enhancements on top of the port, widescreen support (#1394) among them; more complex
+  enhancements go to later `1.x` versions.
+- Work is ordered by milestone: take tickets from the earliest open milestone, subject
+  to "Single ticket development".
+
 ## Issue-fix workflow
 
 - On the first attempt to fix an issue, exact reproduction is optional when the report is clear and the defect is small or mechanically obvious. Reproduce first whenever diagnosis is uncertain, the change is risky, or the reported property cannot otherwise be verified confidently.
@@ -183,6 +224,12 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   `awaiting-player-validation` label to its GitHub issue. Remove that label if
   player validation fails, and close the issue when the player confirms the fix.
   An open issue without this label must not be assumed to be awaiting validation.
+- A ticket with an unanswered question for the owner is blocked on the owner, not
+  awaiting validation. Never label it `awaiting-player-validation`; label it
+  `question` so the owner can see it needs input, and implement neither option
+  until the owner answers. Remove `question` when the answer is applied; only then
+  can the ticket move to `awaiting-player-validation`. Before labeling any ticket,
+  check its comments for unanswered owner questions.
 
 ## Single ticket development
 
@@ -245,18 +292,120 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   every covered ticket in the commit message or body.
 - Never rewrite or discard the user's history to accomplish this. A committed regression
   can be reverted, while uncommitted lost work cannot be recovered.
+- Proportionate verification for a commit is one clean build plus the focused checks that
+  cover the code that changed. Nothing else gates a commit. See "Agent turnaround time".
 
-## Cartridge constants and definition data
+## Agent turnaround time
 
-- Put ROM addresses, native dispatcher identifiers, instruction-list pointers, phase IDs,
-  table offsets, and similar definition sets in dedicated, domain-named catalog types. Do
-  not park them as constants at the top of a functional runtime, renderer, or state class.
-- Call sites should read as named domain operations, for example
-  `DoorCodes.DoorCode_Scroll6_Green`, rather than raw hexadecimal values with explanatory
-  comments beside the behavior.
-- Put the address, native symbol, and identity explanation on the catalog member's XML
-  summary. Keep comments in functional code for behavior, ordering, and non-obvious side
-  effects instead of repeating what a numeric value denotes.
+Waiting on builds, checks and scripts has been the largest cost on this project: whole days
+spent watching the agent wait on tools it chose to run. Ticket turnaround is a primary
+constraint, not a side concern.
+
+### The commit path stays cheap
+
+- A commit needs one clean build and the focused checks for what changed. Do not add any
+  other step to the commit path unless the user asks for it.
+- `tools/verify-all.ps1` is not a commit gate, a batch gate or a per-ticket gate. Run it
+  only when the user asks. The script refuses a second start within 120 minutes of the
+  previous one; a refused start is the rule working, not an obstacle to route around.
+- Do not invent pre-commit or per-batch checks of your own (for example a private "slice"
+  or audit script run before every commit). Writing a new script is fine. Making it a
+  recurring step is the user's decision.
+
+### Slow commands must not become routine
+
+- Any command that takes minutes to finish is slow. A slow command may run once when there
+  is a specific reason. Running it again within the same ticket needs the user's approval.
+  This applies to scripts the agent writes as much as to existing tools.
+- Never chain slow steps into a fixed sequence that runs for every commit or batch. Each
+  slow step multiplied by every commit is how ticket turnaround grew by hours.
+- At handoff, report what was run and how long it took, so growing turnaround is visible
+  before it costs hours.
+- The `post-commit` hook runs `tools/agent-time-report.py --head`, which measures how much of
+  the agent's time since the previous commit was spent waiting on tools. Above 20% it warns;
+  above 50% it demands the waste be found and fixed. Treat either warning as an instruction:
+  before continuing, name the commands that caused the waiting and stop the pattern. Run
+  `python tools/agent-time-report.py --hours N` for the per-commit history.
+
+### Build once, fix everything once
+
+- Make all the edits for a body of work, then build once and fix every reported error in
+  a single pass. Never build after each unit or rebuild after each individual fix.
+- Build only the projects the change needs. The full solution builds in CI.
+
+### Run only the checks that cover the change
+
+- A focused check is a command that covers only the changed code. A command that runs
+  every family's assertions (for example the whole enemy-artwork suite) is not focused for
+  a change to one family, and neither is an unrelated suite.
+- Put each family's assertions in that family's own verification class and command. Never
+  add a family's assertions to a shared suite. If the only command covering a change is a
+  suite-wide one, split the suite first and run only the split piece.
+- Run several focused commands in one process where the runner allows it, rather than one
+  process per command.
+- Never re-run a command to read its output. Test runners must print the full failure
+  message the first time; fix a runner that truncates output instead of re-running.
+- Never guess command names. Look up the command that covers a test once, rather than
+  launching guesses that only print usage.
+
+### Never idle while something runs
+
+- Background work is for working in parallel, not for waiting. While a command runs,
+  continue with the next unit of work. Do not end a turn, schedule a wake-up or poll just
+  to wait for a command to finish.
+- If nothing can proceed without the result, say what is blocked instead of waiting
+  silently.
+
+### Edit tooling must not fail halfway
+
+- Scripted multi-file edits validate every edit before writing any of them, and write
+  nothing if any edit does not apply. A script that stops partway leaves the tree
+  half-edited and costs a reconstruction plus another build.
+- Do not embed scripts in shell heredocs with nested quoting. Write the script to a file
+  and run it.
+- Do not chain dependent edit steps with `&&` or pipes whose exit status can hide a
+  failure (`| tail`, `grep -v`). A step that silently skips or silently continues leaves
+  partial state.
+- Make content checks in edit scripts specific. A check that matches legitimate text
+  (a class's own name, a longer identifier containing the searched one) aborts the run.
+- When a shared helper's assumption fails for one case, fix the helper once instead of
+  working around it per case.
+- Never regenerate generated files over hand edits. Put the fix in the generator or its
+  configuration so regeneration reproduces it.
+
+### Tests must not guess runtime behavior
+
+- Do not hand-write assertions about engine behavior that has not been checked (cursor
+  positions after a helper runs, the update a cue fires on, which program holds a pose).
+  Each wrong guess costs a build, a run and a diagnosis.
+- Prefer generated or shared standard checks whose behavior is already established, and
+  hand-write only checks for logic unique to the change.
+- Replace an obsolete test file wholesale rather than rewriting it line by line through
+  replacement scripts.
+
+### Reports
+
+- Per-batch progress reports are brief. The full self-contained summary required by
+  "Batch handoff summaries" is for handoff.
+
+## Identities, definition data and cartridge addresses
+
+- Identities are semantic names: enum members, types, behaviour-object instances. Their
+  backing values are arbitrary and nothing reads them. An enum or constant whose value is a
+  ROM address, a code pointer or an instruction-list pointer, and whose value is read,
+  compared, indexed or switched on, is cartridge coupling and is removed, not extended.
+- Definition data (durations, speeds, shapes, damage, frame lists, names) lives in
+  domain-named catalog types with the meaning on each member's XML summary. Catalog files
+  hold data only: no `if`, `switch`, loops or decisions. Call sites read as named domain
+  operations.
+- The ROM is known only to the import and extraction pipeline. The mapping from an address
+  to a semantic identity is that pipeline's private knowledge, decoded once. An address
+  catalog inside the simulation is scaffolding on the way out: it is never the destination,
+  and no new address is added to the simulation because a catalog exists for it.
 - Use an enum only when values are a proven mutually exclusive domain. Use `[Flags]` only
   when the cartridge demonstrably treats the values as composable bits; do not infer flag
-  semantics from suggestive values alone.
+  semantics from suggestive values alone. The flags stay typed; one codec at the import or
+  export boundary converts them to a word.
+- Comments in functional code explain behaviour, ordering and non-obvious side effects,
+  never what a numeric value denotes. If a comment is needed to say what a number means,
+  the number should be a name.

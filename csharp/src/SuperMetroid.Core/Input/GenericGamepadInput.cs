@@ -1,45 +1,10 @@
 namespace SuperMetroid.Core.Input;
 
-/// <summary>
-/// Platform-neutral snapshot of the controls exposed by a conventional USB gamepad.
-/// </summary>
-/// <remarks>
-/// Windows reports joystick axes in device-specific unsigned ranges and POV hats in
-/// hundredths of a degree. The desktop adapter normalizes those axes to signed 16-bit
-/// values before constructing this record. Keeping the mapping itself in Core makes the
-/// exact host-to-SNES bit conversion deterministic and independently testable without a
-/// physical controller or a dependency on Windows native APIs.
-/// </remarks>
-public readonly record struct GenericGamepadSnapshot(
-    short HorizontalAxis,
-    short VerticalAxis,
-    uint PointOfView,
-    uint Buttons);
-
-/// <summary>
-/// Identifies how a host driver numbers the four physical face buttons before they are
-/// converted to the SNES controller word.
-/// </summary>
-/// <remarks>
-/// This is deliberately a host-input concern, not an in-game control binding. Super
-/// Metroid still receives literal SNES X/A/B/Y bits and applies its configurable action
-/// bindings afterward. Some generic SNES USB adapters enumerate buttons by their printed
-/// labels instead of by the conventional DirectInput diamond positions.
-/// </remarks>
-public enum GenericGamepadFaceButtonLayout
-{
-    /// <summary>WinMM buttons 1-4 are south, east, west, north: SNES B, A, Y, X.</summary>
-    Positional,
-
-    /// <summary>WinMM buttons 1-4 are printed X, A, B, Y on VID 0079 / PID 0011 pads.</summary>
-    SnesUsbAdapter0079_0011,
-}
-
 /// <summary>Converts a conventional physical gamepad layout into one SNES controller word.</summary>
 public static class GenericGamepadInput
 {
     /// <summary>POV value returned by Windows while a directional hat is centered.</summary>
-    public const uint CenteredPointOfView = WindowsGamepadIdentifiers.CenteredPointOfView;
+    public const uint CenteredPointOfView = WindowsGamepadCodes.CenteredPointOfView;
 
     /// <summary>
     /// Signed-axis magnitude required before an analogue direction is considered held.
@@ -91,13 +56,13 @@ public static class GenericGamepadInput
         // drifting analogue stick from cancelling the deliberate opposite D-pad direction.
         if (!left && !right)
         {
-            left = snapshot.HorizontalAxis < -axisDeadZone;
-            right = snapshot.HorizontalAxis > axisDeadZone;
+            left = snapshot.Stick.X < -axisDeadZone;
+            right = snapshot.Stick.X > axisDeadZone;
         }
         if (!up && !down)
         {
-            up = snapshot.VerticalAxis < -axisDeadZone;
-            down = snapshot.VerticalAxis > axisDeadZone;
+            up = snapshot.Stick.Y < -axisDeadZone;
+            down = snapshot.Stick.Y > axisDeadZone;
         }
 
         SnesButton result = SnesButton.None;
@@ -137,6 +102,7 @@ public static class GenericGamepadInput
         return result;
     }
 
+    /// <summary>Tests a host button number against the snapshot's zero-based bit mask.</summary>
     private static bool IsPressed(uint buttons, int zeroBasedButtonIndex) =>
         (buttons & (1u << zeroBasedButtonIndex)) != 0;
 }

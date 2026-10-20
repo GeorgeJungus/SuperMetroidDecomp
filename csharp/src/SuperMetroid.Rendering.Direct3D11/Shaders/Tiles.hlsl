@@ -13,7 +13,7 @@ cbuffer TileParameters : register(b0)
     uint Operation, TilemapWord, CharacterWord, HorizontalScroll;
     uint VerticalScroll, MapWidth, MapHeight, PriorityFilter;
     uint TransparentZero, Level, AddR, AddG;
-    uint AddB, ObjectCount, ObjectSelection, Reserved3;
+    uint AddB, MessageDarkIndex, RoomSource, Reserved3;
     int MatrixA, MatrixB, MatrixC, MatrixD;
     int CenterX, CenterY, OffsetX, OffsetY;
     uint FillCharacterZero, FirstScanline, EndScanline;
@@ -22,6 +22,17 @@ cbuffer TileParameters : register(b0)
     uint4 ScanlineParameters[224];
 };
 StructuredBuffer<uint> Memory : register(t0);
+// Published background layers (D3D11BgLayerBuffer): count, 6-word records, cells, then artwork characters.
+StructuredBuffer<uint> BgLayers : register(t2);
+// Room level planes (D3D11RoomLevelBuffer): BG1, BG2 and door-source plane records, the door window, the BG1 overlay.
+StructuredBuffer<uint> RoomLevels : register(t3);
+// RoomSource: 0 samples the VRAM tilemap; otherwise the room's BG1 or BG2 as level data shows it, the sky's rows,
+// the BG3 plane, or a boss body's BG2 tilemap. RoomSourceBg2Overlay added to it lays words written over BG2 on top.
+static const uint RoomSourceBg1 = 1, RoomSourceBg2 = 2, RoomSourceSky = 3, RoomSourceBg3 = 4, RoomSourceMode7Map = 5;
+static const uint RoomSourceBossBg2 = 6;
+static const uint RoomSourceBg2Overlay = 256;
+static const uint RoomRecordWords = 6, RoomDoorSlot = 2, RoomDoorWindowWord = 18, RoomOverlayWord = 19, RoomSkyWord = 20;
+static const uint RoomBg3Word = 21, RoomBg2OverlayWord = 22, RoomMode7MapWord = 23, RoomBossBg2Word = 24;
 RWTexture2D<uint> Output : register(u0);
 RWTexture2D<uint2> Objects : register(u1);
 
@@ -41,6 +52,107 @@ uint ReadWord(uint address)
 {
     address = (address & 32767) * 2;
     return ReadByte(address) | (ReadByte(address + 1) << 8);
+}
+uint BgLayerByte(uint wordOffset, uint byteIndex)
+{
+    uint word = BgLayers[wordOffset + (byteIndex >> 2)];
+    if ((byteIndex & 2) != 0) word >>= 16;
+    if ((byteIndex & 1) != 0) word >>= 8;
+    return word & 255;
+}
+// The palette index (0 transparent) background layer `layer` shows at a screen pixel.
+uint BgLayerColor(uint layer, uint2 screen)
+{
+    uint record = 1 + layer * 6;
+    uint origin = BgLayers[record], size = BgLayers[record + 1], band = BgLayers[record + 2];
+    uint bpp = BgLayers[record + 3], cells = BgLayers[record + 4], artwork = BgLayers[record + 5];
+    if (screen.y < (band & 65535) || screen.y >= (band >> 16)) return 0;
+    int lx = (int)screen.x - ((int)(origin << 16) >> 16), ly = (int)screen.y - ((int)origin >> 16);
+    uint width = size & 65535, height = size >> 16;
+    if (lx < 0 || ly < 0 || lx >= (int)(width * 8) || ly >= (int)(height * 8)) return 0;
+    uint cell = BgLayers[cells + (uint)(ly >> 3) * width + (uint)(lx >> 3)];
+    uint px = (cell & (1u << 20)) != 0 ? 7 - (uint)(lx & 7) : (uint)(lx & 7);
+    uint py = (cell & (1u << 21)) != 0 ? 7 - (uint)(ly & 7) : (uint)(ly & 7);
+    uint row = (cell & 65535) * bpp * 8 + py * 2;
+    uint color = ((BgLayerByte(artwork, row) >> (7 - px)) & 1) | (((BgLayerByte(artwork, row + 1) >> (7 - px)) & 1) << 1);
+    if (bpp == 4)
+        color |= (((BgLayerByte(artwork, row + 16) >> (7 - px)) & 1) << 2) | (((BgLayerByte(artwork, row + 17) >> (7 - px)) & 1) << 3);
+    return color == 0 ? 0 : ((cell >> 16) & 7) * (1u << bpp) + color;
+}
+// The tile a room plane shows at a scrolled position, and the pixel within it; false outside the room. A mirrored
+// block shows its definition's opposite quadrant with that tile's own flip toggled (LevelBlockTilemapExpander).
+bool RoomPlaneTile(uint slot, uint2 scrolled, out uint entry, out uint2 within)
+{
+    uint record = slot * RoomRecordWords;
+    uint width = RoomLevels[record + 1], height = RoomLevels[record + 2];
+    uint2 level = (scrolled - uint2(RoomLevels[record + 4], RoomLevels[record + 5])) & 65535;
+    entry = 0;
+    within = level & 7;
+    bool inside = level.x < width * 16 && level.y < height * 16;
+    if (inside)
+    {
+        uint word = RoomLevels[RoomLevels[record] + (level.y >> 4) * width + (level.x >> 4)];
+        uint h = (word >> 10) & 1, v = (word >> 11) & 1;
+        uint quadrant = ((((level.y >> 3) & 1) ^ v) << 1) | (((level.x >> 3) & 1) ^ h);
+        entry = RoomLevels[RoomLevels[record + 3] + (word & 1023) * 4 + quadrant] ^ (h << 14) ^ (v << 15);
+    }
+    return inside;
+}
+// The tile a sky row shows (SkyTilemap): 32-tile rows repeating every 2048 pixels down; a row selecting no page
+// shows nothing.
+bool SkyTile(uint2 scrolled, out uint entry, out uint2 within)
+{
+    uint word = RoomLevels[RoomLevels[RoomSkyWord] + ((scrolled.y & 2047) >> 3) * 32 + ((scrolled.x >> 3) & 31)];
+    bool shown = word != 4294967295u;
+    entry = shown ? word : 0;
+    within = scrolled & 7;
+    return shown;
+}
+// The BG3 plane (Layer3Plane): 32 by 64 words. A window of `rows` rows from `firstRow` repeats every 256 pixels across.
+uint Bg3Word(uint firstRow, uint rows, uint2 scrolled, out uint2 within)
+{
+    within = scrolled & 7;
+    return RoomLevels[RoomLevels[RoomBg3Word] + (firstRow + (scrolled.y >> 3) % rows) * 32 + ((scrolled.x >> 3) & 31)];
+}
+// A word written over BG2 at the tilemap word a `size` layout places the scrolled position (RoomTilemapOverlay).
+bool Bg2OverlayWord(uint2 scrolled, uint2 size, out uint entry)
+{
+    uint2 tile = (scrolled & (size * 8 - 1)) >> 3;
+    uint index = ((tile.y >> 5) * (size.x >> 5) + (tile.x >> 5)) * 1024 + (tile.y & 31) * 32 + (tile.x & 31);
+    entry = index < 2048 ? RoomLevels[RoomLevels[RoomBg2OverlayWord] + index] : 4294967295u;
+    return entry != 4294967295u;
+}
+// BG2 from the room's layer-2 plane or the sky's rows, or BG1 as RoomBackgrounds resolves it: a door's source
+// screen, then words written over BG1, then the level plane.
+bool RoomTile(uint source, uint2 scrolled, out uint entry, out uint2 within)
+{
+    entry = 0;
+    within = uint2(0, 0);
+    scrolled &= 65535;
+    uint slot = source == RoomSourceBg2 ? 1 : 0;
+    bool overlaid = false;
+    if (source != RoomSourceBg2 && source != RoomSourceSky)
+    {
+        uint door = RoomLevels[RoomDoorWindowWord];
+        uint2 doorWithin = (scrolled - uint2(door & 65535, door >> 16)) & 65535;
+        uint overlay = RoomLevels[RoomOverlayWord];
+        if (RoomLevels[RoomDoorSlot * RoomRecordWords + 1] != 0 && doorWithin.x < 256 && doorWithin.y < 192)
+            slot = RoomDoorSlot;
+        else if (overlay != 0)
+        {
+            uint2 cell = uint2((scrolled.x >> 3) & 63, (scrolled.y >> 3) & 31);
+            uint written = RoomLevels[overlay + (cell.x >> 5) * 1024 + cell.y * 32 + (cell.x & 31)];
+            overlaid = written != 4294967295u;
+            entry = written;
+            within = scrolled & 7;
+        }
+    }
+    bool shown = overlaid;
+    if (source == RoomSourceSky)
+        shown = SkyTile(scrolled, entry, within);
+    else if (!overlaid)
+        shown = RoomPlaneTile(slot, scrolled, entry, within);
+    return shown;
 }
 uint Pack(uint3 c, uint alpha) { return c.r | (c.g << 8) | (c.b << 16) | (alpha << 24); }
 uint3 Unpack(uint c) { return uint3(c & 255, (c >> 8) & 255, (c >> 16) & 255); }
@@ -105,16 +217,9 @@ void Main(uint3 id : SV_DispatchThreadID)
     if (Operation == OpXrayGameplay) { Output[id.xy] = XrayGameplay(id.xy); return; }
     if (Operation == OpMessage)
     {
-        if (id.y < TilemapWord || id.y >= TilemapWord + HorizontalScroll * 8) return;
-        uint y = id.y - TilemapWord;
-        uint entry = ScanlineParameters[(y >> 3) * 32 + (id.x >> 3)].x;
-        uint px = (entry & 16384) != 0 ? 7 - (id.x & 7) : id.x & 7;
-        uint py = (entry & 32768) != 0 ? 7 - (y & 7) : y & 7;
-        uint row = ((CharacterWord + (entry & 1023) * 8) & 32767) * 2 + py * 2;
-        uint color = ((ReadByte(row) >> (7 - px)) & 1) | (((ReadByte(row + 1) >> (7 - px)) & 1) << 1);
-        if (color == 0) return;
-        uint index = ((entry >> 10) & 7) * 4 + color;
-        if (index == AddB || index == ObjectCount)
+        uint index = BgLayerColor(TilemapWord, id.xy);
+        if (index == 0) return;
+        if (index == AddB || index == MessageDarkIndex)
         {
             uint word = index == AddB ? AddR : AddG;
             uint3 c = uint3(word & 31, (word >> 5) & 31, (word >> 10) & 31);
@@ -150,7 +255,12 @@ void Main(uint3 id : SV_DispatchThreadID)
         if (transparentOutside && Reserved27 != 2) return;
         uint wrappedX = (uint)x & 1023, wrappedY = (uint)y & 1023;
         // Policy 0: transparent overflow; 1: character zero; 2: ten-bit map wrap.
-        uint character = outside && FillCharacterZero == 1 ? 0 : ReadByte(((wrappedY >> 3) * 128 + (wrappedX >> 3)) * 2);
+        uint cell = (wrappedY >> 3) * 128 + (wrappedX >> 3);
+        // A Ceres room's map lives in the room buffer, four tile numbers per word (Mode7Map); others in VRAM low bytes.
+        uint mapped = RoomSource == RoomSourceMode7Map
+            ? (RoomLevels[RoomLevels[RoomMode7MapWord] + (cell >> 2)] >> ((cell & 3) * 8)) & 255
+            : ReadByte(cell * 2);
+        uint character = outside && FillCharacterZero == 1 ? 0 : mapped;
         uint color = ReadByte((character * 64 + (wrappedY & 7) * 8 + (wrappedX & 7)) * 2 + 1);
         if (transparentOutside) color = 0;
         if (Reserved27 == 2)
@@ -226,14 +336,44 @@ void Main(uint3 id : SV_DispatchThreadID)
     // BG2-only grouping happens before the current scanline's HDMA scroll.
     uint2 sampleScreen = id.xy;
     if (Operation == OpBg4 && Reserved27 > 1) sampleScreen -= sampleScreen % Reserved27;
-    uint x = (sampleScreen.x + scroll.x) & (MapWidth * 8 - 1);
-    uint y = (sampleScreen.y + scroll.y) & (MapHeight * 8 - 1);
-    uint tileX = x >> 3, tileY = y >> 3;
-    uint page = ((tileY >> 5) * (MapWidth >> 5) + (tileX >> 5)) * 1024;
-    uint entry = ReadWord(TilemapWord + page + (tileY & 31) * 32 + (tileX & 31));
+    uint entry = 0;
+    uint2 within = uint2(0, 0);
+    uint2 scrolled = (sampleScreen + scroll) & 65535;
+    uint source = RoomSource & 255;
+    uint written = 0;
+    if ((RoomSource & RoomSourceBg2Overlay) != 0 && Bg2OverlayWord(scrolled, uint2(MapWidth, MapHeight), written))
+    {
+        entry = written;
+        within = scrolled & 7;
+    }
+    else if (source == RoomSourceBg3)
+        entry = Bg3Word(TilemapWord, MapHeight, scrolled, within);
+    else if (source == RoomSourceBossBg2)
+    {
+        // A boss body's tilemap (BossBg2Tilemap) in the hardware's screen order, at the pass's map size.
+        uint x = scrolled.x & (MapWidth * 8 - 1);
+        uint y = scrolled.y & (MapHeight * 8 - 1);
+        uint tileX = x >> 3, tileY = y >> 3;
+        uint page = ((tileY >> 5) * (MapWidth >> 5) + (tileX >> 5)) * 1024;
+        entry = RoomLevels[RoomLevels[RoomBossBg2Word] + page + (tileY & 31) * 32 + (tileX & 31)];
+        within = uint2(x & 7, y & 7);
+    }
+    else if (source != 0)
+    {
+        if (!RoomTile(source, scrolled, entry, within)) return;
+    }
+    else
+    {
+        uint x = (sampleScreen.x + scroll.x) & (MapWidth * 8 - 1);
+        uint y = (sampleScreen.y + scroll.y) & (MapHeight * 8 - 1);
+        uint tileX = x >> 3, tileY = y >> 3;
+        uint page = ((tileY >> 5) * (MapWidth >> 5) + (tileX >> 5)) * 1024;
+        entry = ReadWord(TilemapWord + page + (tileY & 31) * 32 + (tileX & 31));
+        within = uint2(x & 7, y & 7);
+    }
     if (PriorityFilter != 0 && ((entry >> 13) & 1) != PriorityFilter - 1) return;
-    uint sourceX = (entry & 16384) != 0 ? 7 - (x & 7) : x & 7;
-    uint sourceY = (entry & 32768) != 0 ? 7 - (y & 7) : y & 7;
+    uint sourceX = (entry & 16384) != 0 ? 7 - within.x : within.x;
+    uint sourceY = (entry & 32768) != 0 ? 7 - within.y : within.y;
     bool fourBpp = Operation == OpBg4 || (Operation == OpSubscreenAdd && Reserved27 != 0);
     uint stride = fourBpp ? 16 : 8;
     uint row = ((CharacterWord + (entry & 1023) * stride) & 32767) * 2 + sourceY * 2;

@@ -1,0 +1,52 @@
+using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Rendering;
+using System.Collections.Immutable;
+
+namespace SuperMetroid.Core.Assets;
+
+/// <summary>
+/// One part a published frame description shows: the artwork it reads and its placed screen geometry. Comparing these
+/// compares what the description shows without depending on artwork instances, which each capture may rebuild.
+/// </summary>
+/// <param name="Artwork">The artwork the part's character indexes.</param>
+/// <param name="Part">The part placed on screen.</param>
+internal readonly record struct PlacedSpritePart(SpriteArtworkId Artwork, SpriteScreenPart Part)
+{
+    /// <summary>Every part of <paramref name="draws"/>, frontmost first.</summary>
+    internal static PlacedSpritePart[] Of(ImmutableArray<SpriteDraw> draws)
+    {
+        var parts = new List<PlacedSpritePart>();
+        foreach (SpriteDraw draw in draws)
+        {
+            for (int index = 0; index < draw.Frame.Parts.Length; index++)
+                parts.Add(new(draw.Artwork.Id, draw.Place(index)));
+        }
+        return [.. parts];
+    }
+
+    /// <summary>
+    /// The parts a screen's finalized OAM shows as sprite entries publish them (#1358): one part per record, sized by the
+    /// screen's OBJ size selection, over <paramref name="artwork"/>.
+    /// </summary>
+    internal static PlacedSpritePart[] OfOamObjects(OamBuffer oam, int objectSelection, SpriteArtworkId artwork)
+    {
+        ScreenObjectSizes sizes = ObjectSelectionCodec.Sizes(objectSelection);
+        var parts = new PlacedSpritePart[oam.LastFinalizedSpriteCount];
+        for (int index = 0; index < parts.Length; index++)
+        {
+            OamEntry entry = oam.GetEntry(index);
+            int x = entry.Position.X >= 256 ? entry.Position.X - 512 : entry.Position.X;
+            int y = entry.Position.Y >= SnesPpuLayout.ScreenHeightPixels ? entry.Position.Y - 256 : entry.Position.Y;
+            parts[index] = new(artwork, new SpriteScreenPart(new Offset16<ScreenPixels>((short)x, (short)y),
+                entry.IsLarge ? sizes.Large : sizes.Small, entry.TileNumber, entry.FlipX, entry.FlipY, entry.Palette, entry.Priority));
+        }
+        return parts;
+    }
+
+    /// <summary>
+    /// The parts a frontend screen's finalized OAM shows once captured, converted as <see cref="ObjCharacterImage"/>
+    /// converts it. Parts name characters, so the conversion reads no character pixels.
+    /// </summary>
+    internal static PlacedSpritePart[] OfOam(OamBuffer oam, int objectSelection) =>
+        Of(ObjCharacterImageConstants.Draws(oam, new SnesVram(), objectSelection));
+}

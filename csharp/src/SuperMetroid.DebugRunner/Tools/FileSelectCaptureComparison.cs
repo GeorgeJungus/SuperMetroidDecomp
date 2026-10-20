@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
-using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.AssetExtraction;
+using SuperMetroid.Core.Saves;
+using SuperMetroid.Core.Frontend.Recording;
+namespace SuperMetroid.DebugRunner.Tools;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 
 /// <summary>
 /// Local-only diagnostic for a reset-origin journal and Android output WAV. Compares
@@ -13,37 +15,38 @@ using SuperMetroid.AssetExtraction;
 /// </summary>
 internal static class FileSelectCaptureComparison
 {
+    /// <summary>Compares a reset-origin file-selection replay's synthesized swoosh with captured Android PCM.</summary>
     public static int Run(string journalPath, string wavePath)
     {
         VerifyMatcher();
         using var input = File.OpenRead(journalPath);
         var recording = ControllerInputRecording.Read(input);
-        var bus = SuperMetroid.AssetExtraction.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        if (!SHA256.HashData(bus.Rom).AsSpan().SequenceEqual(recording.RomSha256))
+        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        if (!SHA256.HashData(bus.Rom).SequenceEqual(recording.RomSha256))
             throw new InvalidDataException("Journal and local ROM differ.");
         // Caller must select a reset-origin journal, not a debugger-state continuation.
-        recording.InitialSaveRam.CopyTo(bus.SaveRam);
-        var game = new SuperMetroidGame(bus, recording.GameOptions);
-        var assets = ExtractedAudioAssetCatalog.Load(Path.GetFullPath("standalone-assets/audio"));
-        var actual = new CartridgeAudioRenderer(assets);
-        var muted = new CartridgeAudioRenderer(assets);
+        var game = new SuperMetroidGame(
+            SaveRamCodec.Decode(recording.InitialSaveRam, RepositoryInstallation.Installation.LoadMaps()), recording.GameOptions);
+        ClipAudioCatalog clips = RepositoryInstallation.Installation.LoadAudioClips();
+        game.BindAudio(clips);
+        var pcm = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        var muted = new ClipAudioBackend(clips);
+        var suppressed = new short[CartridgeAudioSession.PcmSamplesPerFrame];
         var expected = new List<double>();
         var control = new List<double>();
         int requests = 0, firstDifference = -1;
         for (int tick = 0; tick < recording.ControllerInputs.Length; tick++)
         {
-            game.SetAudioAcknowledgements(actual.ReadAcknowledgements());
-            var frame = game.StepCaptured(recording.ControllerInputs[tick], tick + 1, 1).Frame;
-            bool IsSwoosh(CartridgeAudioCommand command) =>
-                command.Kind == CartridgeAudioCommandKind.WritePort && command.Port == 1 &&
-                command.Value == SoundEffectLibrary1Sounds.FileSelectSwoosh.Value;
-            if (frame.AudioCommands.Any(IsSwoosh))
+            var frame = game.StepCaptured(recording.InputAt(tick), tick + 1, 1).Frame;
+            static bool IsSwoosh(AudioEvent audioEvent) => audioEvent.Kind == AudioEventKind.StartSoundEffect &&
+                audioEvent.SoundEffect == SoundEffectLibrary1Sounds.FileSelectSwoosh;
+            if (game.Session.lastAudioEvents.Any(IsSwoosh))
             {
                 requests++;
-                Console.WriteLine($"Swoosh command: tick={tick}, phase={frame.Phase}");
+                Console.WriteLine($"Swoosh start: tick={tick}, phase={frame.Phase}");
             }
-            short[] pcm = actual.RenderFrame(frame.AudioCommands);
-            short[] suppressed = muted.RenderFrame(frame.AudioCommands.Where(c => !IsSwoosh(c)).ToArray());
+            game.CopyAudioFrame(pcm);
+            muted.Render(new AudioFrameEvents([.. game.Session.lastAudioEvents.Where(audioEvent => !IsSwoosh(audioEvent))]), suppressed);
             for (int i = 0; i < pcm.Length; i += 2)
             {
                 double sample = (pcm[i] + pcm[i + 1]) * 0.5;
@@ -68,6 +71,7 @@ internal static class FileSelectCaptureComparison
         return 0;
     }
 
+    /// <summary>Checks the correlation search against a known shifted and gain-scaled signal.</summary>
     private static void VerifyMatcher()
     {
         // A known shifted, volume-scaled signal checks the measurement itself before
@@ -84,6 +88,7 @@ internal static class FileSelectCaptureComparison
             throw new InvalidDataException("Silent capture incorrectly matches a nonzero signal.");
     }
 
+    /// <summary>Finds the captured window with strongest normalized correlation using coarse then exact offsets.</summary>
     private static (int Offset, double Score) Find(double[] capture, double[] target)
     {
         if (capture.Length < target.Length) throw new InvalidDataException("Capture is shorter than comparison window.");
@@ -105,6 +110,7 @@ internal static class FileSelectCaptureComparison
         return (best, score);
     }
 
+    /// <summary>Measures gain-independent similarity of one captured window and a target waveform.</summary>
     private static double Correlation(double[] capture, double[] target, int offset, int stride)
     {
         double dot = 0, a = 0, b = 0;
@@ -118,6 +124,7 @@ internal static class FileSelectCaptureComparison
         return a == 0 || b == 0 ? 0 : dot / Math.Sqrt(a * b);
     }
 
+    /// <summary>Reads a 48 kHz stereo PCM16 WAV and averages each pair into a mono comparison sample.</summary>
     private static double[] ReadWave(string path)
     {
         using var reader = new BinaryReader(File.OpenRead(path));

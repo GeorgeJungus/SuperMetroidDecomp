@@ -1,10 +1,14 @@
-using SuperMetroid.Game;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Desktop;
-using System.Runtime.InteropServices;
+using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.Desktop.Diagnostics;
+using SuperMetroid.Desktop.Window;
 
+namespace SuperMetroid.Game;
+
+/// <summary>Starts the desktop game, optional deterministic replay, and no-dialog error reporting.</summary>
 internal static class Program
 {
+    /// <summary>Installs the Windows error policy, loads the game or replay, and reports fatal startup failures.</summary>
     [STAThread]
     private static int Main(string[] args)
     {
@@ -12,9 +16,9 @@ internal static class Program
         // stderr. This is especially important under a debugger, where a modal native dialog can
         // otherwise steal focus from both Visual Studio and the game window.
         NativeGameProcess.SetErrorMode(
-            NativeGameProcess.SemFailCriticalErrors |
-            NativeGameProcess.SemNoGpFaultErrorBox |
-            NativeGameProcess.SemNoOpenFileErrorBox);
+            ProcessErrorModes.FailCriticalErrors |
+            ProcessErrorModes.NoGpFaultErrorBox |
+            ProcessErrorModes.NoOpenFileErrorBox);
 
         DesktopSessionLog? sessionLog = null;
         GitHubErrorReporter? githubErrorReporter = null;
@@ -134,15 +138,4 @@ internal static class Program
         return Environment.ExitCode;
 
     }
-}
-
-/// <summary>Named Win32 process-error policy for the playable executable.</summary>
-static partial class NativeGameProcess
-{
-    internal const uint SemFailCriticalErrors = 0x0001;
-    internal const uint SemNoGpFaultErrorBox = 0x0002;
-    internal const uint SemNoOpenFileErrorBox = 0x8000;
-
-    [LibraryImport("kernel32.dll")]
-    internal static partial uint SetErrorMode(uint errorMode);
 }

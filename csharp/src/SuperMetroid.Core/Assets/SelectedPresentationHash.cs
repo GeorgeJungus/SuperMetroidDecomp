@@ -10,10 +10,13 @@ namespace SuperMetroid.Core.Assets;
 /// </summary>
 internal sealed class SelectedPresentationHash
 {
+    /// <summary>The running SHA-256 digest of length-framed selected content.</summary>
     private readonly IncrementalHash hash;
 
+    /// <summary>Wraps a fresh incremental digest for one selected-content identity.</summary>
     private SelectedPresentationHash(IncrementalHash hash) => this.hash = hash;
 
+    /// <summary>Hashes a domain label followed by the caller's canonical selected-data fields.</summary>
     public static string Create(string domain, Action<SelectedPresentationHash> append)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -23,6 +26,7 @@ internal sealed class SelectedPresentationHash
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    /// <summary>Hashes shared bytes and source-keyed transfer payloads in numeric source order.</summary>
     public static string FromTransfers<T>(string domain, IReadOnlyDictionary<int, T> sources,
         Func<T, ReadOnlyMemory<byte>> transfer, ReadOnlyMemory<byte> shared = default) =>
         Create(domain, content =>
@@ -46,6 +50,7 @@ internal sealed class SelectedPresentationHash
             }
         });
 
+    /// <summary>Adds a UTF-8 field label and byte payload with explicit lengths to prevent boundary ambiguity.</summary>
     public void Append(string label, ReadOnlySpan<byte> bytes)
     {
         byte[] name = Encoding.UTF8.GetBytes(label);
@@ -55,6 +60,7 @@ internal sealed class SelectedPresentationHash
         hash.AppendData(bytes);
     }
 
+    /// <summary>Adds a signed integer field in four-byte little-endian form.</summary>
     public void Append(string label, int value)
     {
         Span<byte> bytes = stackalloc byte[sizeof(int)];
@@ -62,6 +68,7 @@ internal sealed class SelectedPresentationHash
         Append(label, bytes);
     }
 
+    /// <summary>Adds a sequence of 16-bit values in little-endian order.</summary>
     public void AppendWords(string label, ReadOnlySpan<ushort> words)
     {
         var bytes = new byte[checked(words.Length * sizeof(ushort))];
@@ -70,12 +77,21 @@ internal sealed class SelectedPresentationHash
         Append(label, bytes);
     }
 
-    /// <summary>Ordered animation rows retain their boundaries, including empty rows.</summary>
-    public void AppendWordFrames(string label, IReadOnlyList<ushort[]> frames)
+    /// <summary>Colors hash as their 15-bit CGRAM words, identical to <see cref="AppendWords"/> of the encoded words.</summary>
+    public void AppendColors(string label, ReadOnlySpan<SuperMetroid.Core.Hardware.Bgr555> colors)
+    {
+        var bytes = new byte[checked(colors.Length * sizeof(ushort))];
+        for (int index = 0; index < colors.Length; index++)
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(index * sizeof(ushort)), colors[index].ToWord());
+        Append(label, bytes);
+    }
+
+    /// <summary>Ordered color rows retain their boundaries, including empty rows; each row hashes its encoded words.</summary>
+    public void AppendColorFrames(string label, IReadOnlyList<SuperMetroid.Core.Hardware.Bgr555[]> frames)
     {
         Append(label, frames.Count);
-        foreach (ushort[] frame in frames)
-            AppendWords("row", frame);
+        foreach (SuperMetroid.Core.Hardware.Bgr555[] frame in frames)
+            AppendColors("row", frame);
     }
 
     /// <summary>Null fixture domains differ from installed content without storing a derived hash.</summary>
@@ -89,7 +105,7 @@ internal sealed class SelectedPresentationHash
         foreach (var part in parts)
         {
             Append("x-and-size", part.X.Raw);
-            Append("y", part.Y);
+            Append("y", part.Y.Raw);
             Append("attributes", part.Attributes.Raw);
         }
     }
@@ -102,10 +118,11 @@ internal sealed class SelectedPresentationHash
         {
             var part = parts[index];
             Append("x-and-size", part.X.Raw);
-            Append("y", part.Y);
+            Append("y", part.Y.Raw);
             Append("attributes", part.Attributes.Raw);
         }
     }
+    /// <summary>Frames a field or payload length as a little-endian 32-bit count.</summary>
     private void AppendLength(int value)
     {
         Span<byte> bytes = stackalloc byte[sizeof(int)];

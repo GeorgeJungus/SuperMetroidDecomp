@@ -1,14 +1,20 @@
 using System.Text.Json;
-using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Programs;
 
-internal static partial class AssetTools
+namespace SuperMetroid.DebugRunner.Tools;
+
+/// <summary>Exports a stable mechanics-and-presentation snapshot of compiled instruction catalogs.</summary>
+internal static class InstructionLayoutDump
 {
+    /// <summary>JSON options: Unindented output.</summary>
+    private static readonly JsonSerializerOptions CompactJson = new() { WriteIndented = false };
+
     /// <summary>
     /// Conversion probe (<c>--dump-instruction-layouts &lt;file&gt;</c>): records every compiled
     /// instruction program's mechanics words and presentation slot addresses, so a semantic rewrite
     /// can be shown identical to the definition it replaces by comparing dumps taken before and after.
     /// </summary>
-    private static void DumpInstructionLayouts(string outputPath)
+    internal static void DumpInstructionLayouts(string outputPath)
     {
         var result = new SortedDictionary<string, object>(StringComparer.Ordinal);
         foreach (var catalog in InstructionProgramCatalog.All())
@@ -22,7 +28,7 @@ internal static partial class AssetTools
             int[] slots = [.. (catalog.PresentationOperands ?? []).Select(address => (int)address)];
             result[catalog.Type.Name] = new { mechanics = words, presentation = slots };
         }
-        File.WriteAllText(outputPath, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = false }));
+        File.WriteAllText(outputPath, JsonSerializer.Serialize(result, CompactJson));
         Console.WriteLine($"Instruction layouts: {result.Count} program types written to {outputPath}.");
     }
 }

@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Desktop;
+using SuperMetroid.Core.Saves;
+using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Diagnostics.SaveStates;
 
-namespace SuperMetroid.Android;
+namespace SuperMetroid.Diagnostics.Android;
 
 /// <summary>Validated local file imports; replacement always preserves a unique recovery copy.</summary>
 internal static class AndroidFileImport
@@ -13,24 +13,14 @@ internal static class AndroidFileImport
     {
         if (slot == DebuggerStateFormat.AutomaticSlot)
             return "The auto slot is reserved for door transitions. Choose a numbered slot (0-9) to import a state.";
-        var installation = new SuperMetroid.AssetExtraction.GameInstallation(root);
-        var contentIdentity = SuperMetroid.AssetExtraction.GameContentIdentity.Create(
-            installation.LoadAudio(),
-            installation.LoadMaps(),
-            installation.LoadProjectiles(),
-            SuperMetroid.AssetExtraction.RoomPresentationIdentity.Create(
-                installation.LoadRoomCharacters(), installation.LoadRoomPalettes(),
-                installation.LoadRoomMetatiles(), installation.LoadRoomBackgroundTilemaps(),
-                installation.LoadRoomSkyTilemaps(), installation.LoadRoomVisualLayouts())
-                .Append(KeyValuePair.Create(SuperMetroid.AssetExtraction.GameInstallationLayout.SamusBodyDirectoryName,
-                    installation.LoadSamusBodyArt().ContentIdentity))
-                .Concat(SuperMetroid.AssetExtraction.RoomPlmPresentationIdentity.Load(installation))
-                .Concat(SuperMetroid.AssetExtraction.GameplayPresentationIdentity.Load(installation))
-                .Concat(SuperMetroid.AssetExtraction.EndingPresentationIdentity.Load(installation))
-                .Append(KeyValuePair.Create(SuperMetroid.AssetExtraction.GameInstallationLayout.IntroCinematicDirectoryName,
-                    installation.LoadIntroCinematicArt().ContentIdentity))
-                .Append(KeyValuePair.Create(SuperMetroid.AssetExtraction.GameInstallationLayout.EnemyTileDirectoryName,
-                    installation.LoadEnemyTiles().ContentIdentity)));
+        var installation = new SuperMetroid.AssetExtraction.Installation.GameInstallation(root);
+        var maps = installation.LoadMaps();
+        var projectiles = installation.LoadProjectiles();
+        var contentIdentity = SuperMetroid.AssetExtraction.Installation.GameContentIdentity.Create(
+            installation.LoadAudioClips(),
+            maps,
+            projectiles,
+            SuperMetroid.AssetExtraction.Installation.InstalledArtworkIdentity.Create(installation.LoadGameArtwork(maps, projectiles)));
         return ImportStateCore(
             root,
             source,
@@ -42,6 +32,7 @@ internal static class AndroidFileImport
                 directory));
     }
 
+    /// <summary>Validates a debugger state in a temporary store before replacing its destination slot.</summary>
     private static string ImportStateCore(
         string root,
         string source,
@@ -56,7 +47,6 @@ internal static class AndroidFileImport
             var stagingStore = createStore(staging);
             File.Copy(source, stagingStore.GetSlotPath(slot));
             var decoded = stagingStore.Load(slot);
-            if (decoded.AudioPlayer is null) throw new InvalidDataException("State has no managed audio graph.");
             bool replacingSlot = File.Exists(destination);
             ReplaceWithBackup(root, stagingStore.GetSlotPath(slot), destination);
             return $"Imported state into slot {slot}. Use Load state to resume it." +
@@ -68,36 +58,44 @@ internal static class AndroidFileImport
 
     /// <summary>Stages and fully validates an installed-game save without a cartridge payload.</summary>
     public static string StageRegularSave(string root, string source) =>
-        StageRegularSaveCore(root, source, SuperMetroidAddressSpace.CreateWithoutCartridge(),
-            new SuperMetroid.AssetExtraction.GameInstallation(root).LoadMaps());
+        StageRegularSaveCore(root, source, new SuperMetroid.AssetExtraction.Installation.GameInstallation(root).LoadMaps());
 
+    /// <summary>Builds the saves an imported file describes before publishing a pending file.</summary>
     private static string StageRegularSaveCore(
         string root,
         string source,
-        SuperMetroidAddressSpace bus, AreaMapPresentationCatalog maps)
+        AreaMapPresentationCatalog maps)
     {
-        // Validate the full schema and its SRAM application before publishing a pending
+        // Validate the full schema and its translation to saves before publishing a pending
         // import. A separate file prevents ongoing gameplay persistence overwriting it.
-        GameSaveJsonCodec.Apply(GameSaveJsonCodec.Deserialize(File.ReadAllText(source), source), bus, maps);
+        _ = GameSaveJsonCodec.ToStore(GameSaveJsonCodec.Deserialize(File.ReadAllText(source), source), maps);
         ReplaceWithBackup(root, source, PendingPath(root));
         return "Regular save validated and staged for next app launch. Current gameplay is unchanged. Previous save will be backed up before activation.";
     }
 
-    public static void ActivatePendingSave(string root, SuperMetroidAddressSpace bus, string savePath, AreaMapPresentationCatalog maps)
+    /// <summary>
+    /// Validates and atomically activates a staged save, retaining a backup of the previous save.
+    /// </summary>
+    /// <returns>The activated saves, or null when no save is staged.</returns>
+    public static SaveSlotStore? ActivatePendingSave(string root, string savePath, AreaMapPresentationCatalog maps)
     {
         string pending = PendingPath(root);
-        if (!File.Exists(pending)) return;
-        GameSaveJsonCodec.Apply(GameSaveJsonCodec.Deserialize(File.ReadAllText(pending), pending), bus, maps);
+        if (!File.Exists(pending)) return null;
+        SaveSlotStore saves = GameSaveJsonCodec.ToStore(GameSaveJsonCodec.Deserialize(File.ReadAllText(pending), pending), maps);
         if (File.Exists(savePath)) Backup(root, savePath);
-        GameSaveFileStore.WriteAtomic(bus, savePath, maps);
+        GameSaveFileStore.WriteAtomic(saves, savePath);
         File.Delete(pending);
+        return saves;
     }
 
+    /// <summary>Locates the save staged for activation on the next Android launch.</summary>
     private static string PendingPath(string root) => Path.Combine(root, "SuperMetroid.import.save.json");
 
+    /// <summary>Copies through a unique temporary path and backs up an existing destination before replacement.</summary>
     private static void ReplaceWithBackup(string root, string source, string destination)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination) ??
+            throw new ArgumentException($"{destination} has no containing directory.", nameof(destination)));
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -108,6 +106,7 @@ internal static class AndroidFileImport
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
+    /// <summary>Copies a replaced user file to a uniquely named recovery path.</summary>
     private static void Backup(string root, string source)
     {
         string directory = Path.Combine(root, "import-backups");

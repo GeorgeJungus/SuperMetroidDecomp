@@ -1,8 +1,15 @@
 using System.Buffers.Binary;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Samus.Poses;
+namespace SuperMetroid.DebugRunner.Tools;
+using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.ScenarioFixtures;
+using SuperMetroid.Core.Enemies.Artwork;
 
-internal static partial class AssetTools
+/// <summary>Development commands for exporting and tracing the reproduced
+/// shutter bomb arc against native WRAM and trajectory evidence.</summary>
+internal static class ShutterNativeArc
 {
     /// <summary>
     /// Regenerates issue #347's native comparison inputs from the reproduced case: the frame-117
@@ -10,8 +17,8 @@ internal static partial class AssetTools
     /// </summary>
     internal static int ExportShutterBombArc()
     {
-        var bus = LoadRepositoryRom();
-        var scenario = ShutterBombArcScenario.Reproduced(RepositoryInstallation.CreateRuntime(bus, playerInvincibilityEnabled: true), bus);
+        var bus = RepositoryRom.Load();
+        var scenario = ShutterBombArcScenario.Reproduced(RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true));
         var arc = new List<string>();
         string directory = ShutterBombArcScenario.FixtureDirectory;
         using var bombInputs = new BinaryWriter(File.Create(Path.Combine(directory, "bomb-arc.projectiles")));
@@ -19,15 +26,15 @@ internal static partial class AssetTools
         {
             if (frame == ShutterBombArcScenario.FirstArcFrame)
                 ExportShutterBombArcSeed(scenario.Runtime, Path.Combine(directory, "bomb-arc.wram"));
-            scenario.Runtime.StepFrame(scenario.Input(frame));
+            scenario.Runtime.StepFrame(scenario.Input(frame), new RuntimeFrameRequest());
             if (frame < ShutterBombArcScenario.FirstArcFrame)
                 continue;
-            foreach (var bomb in scenario.Runtime.BombProjectiles.Slots)
+            foreach (var bomb in scenario.Runtime.Room.LoadedScope.BombProjectiles.Slots)
             {
-                bombInputs.Write(bomb.XPosition); bombInputs.Write(bomb.YPosition);
-                bombInputs.Write(bomb.XRadius); bombInputs.Write(bomb.YRadius);
+                bombInputs.Write(bomb.Position.X.Whole); bombInputs.Write(bomb.Position.Y.Whole);
+                bombInputs.Write(bomb.Radius.X); bombInputs.Write(bomb.Radius.Y);
                 bombInputs.Write(bomb.Direction); bombInputs.Write(bomb.Type);
-                bombInputs.Write(bomb.Damage); bombInputs.Write(bomb.BombTimer);
+                bombInputs.Write(bomb.Damage); bombInputs.Write(bomb.BombTimer.RawValue);
             }
             arc.Add(scenario.ArcRow(frame));
         }
@@ -39,15 +46,15 @@ internal static partial class AssetTools
     /// <summary>Prints the reproduced case's per-frame Samus and shutter state for native comparison.</summary>
     internal static int TraceShutterBombArc()
     {
-        var bus = LoadRepositoryRom();
-        var scenario = ShutterBombArcScenario.Reproduced(RepositoryInstallation.CreateRuntime(bus, playerInvincibilityEnabled: true), bus);
-        var shutter = scenario.Runtime.Enemies.VerticalShutterStates[0]!;
+        var bus = RepositoryRom.Load();
+        var scenario = ShutterBombArcScenario.Reproduced(RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true));
+        var shutter = scenario.Runtime.Room.LoadedScope.Enemies.VerticalShutterStates[0];
         for (int frame = 0; frame < ShutterBombArcScenario.FrameCount; frame++)
         {
-            scenario.Runtime.StepFrame(scenario.Input(frame));
+            scenario.Runtime.StepFrame(scenario.Input(frame), new RuntimeFrameRequest());
             if (frame >= ShutterBombArcScenario.FirstArcFrame)
-                Console.WriteLine($"frame {frame}: {scenario.ArcRow(frame)} pose={scenario.Samus.Pose:X2} " +
-                    $"shutter={(ushort)shutter.Function:X4} up={shutter.MovedUpRestTime:X4} down={shutter.MovedDownRestTime:X4} " +
+                Console.WriteLine($"frame {frame}: {scenario.ArcRow(frame)} pose={(int)scenario.Samus.Pose:X2} " +
+                    $"shutter={(ushort)((shutter ?? throw new InvalidOperationException("Verification requires shutter.")).Function ?? throw new InvalidOperationException("The live shutter has no function.")):X4} up={shutter.MovedUpRestTime:X4} down={shutter.MovedDownRestTime:X4} " +
                     $"rev={shutter.ReactionDirection:X4} act={(shutter.ShotActivated ? 1 : 0):X4}");
         }
         return 0;
@@ -59,7 +66,7 @@ internal static partial class AssetTools
     /// </summary>
     internal static int SweepShutterMorphApproaches()
     {
-        var bus = LoadRepositoryRom();
+        var bus = RepositoryRom.Load();
         int cases = 0, worstGap = 0;
         foreach (int slotIndex in new[] { 0, 1 })
         foreach (bool approach in new[] { false, true })
@@ -67,20 +74,20 @@ internal static partial class AssetTools
         foreach (int rollAt in new[] { 30, 45, 60, 75, 90, 105, 120, 150 })
         foreach (int duration in new[] { 4, 8, 16 })
         {
-            var scenario = ShutterBombArcScenario.Create(RepositoryInstallation.CreateRuntime(bus, playerInvincibilityEnabled: true), bus, slotIndex, approach, interval, rollAt, duration);
+            var scenario = ShutterBombArcScenario.Create(RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true), slotIndex, approach, interval, rollAt, duration);
             var samus = scenario.Samus;
             var platform = scenario.Platform;
             for (int frame = 0; frame < ShutterBombArcScenario.FrameCount; frame++)
             {
-                scenario.Runtime.StepFrame(scenario.Input(frame));
-                int gap = platform.YPosition - platform.YRadius - samus.YPosition - samus.Kinematics.YRadius;
-                if (Math.Abs(samus.XPosition - platform.XPosition) < platform.XRadius + samus.Kinematics.XRadius &&
-                    samus.YPosition < platform.YPosition && gap < worstGap)
+                scenario.Runtime.StepFrame(scenario.Input(frame), new RuntimeFrameRequest());
+                int gap = platform.Position.Y.Whole - platform.Radius.Y - samus.Position.Y.Whole - samus.Kinematics.Radius.Y;
+                if (Math.Abs(samus.Position.X.Whole - platform.Position.X.Whole) < platform.Radius.X + samus.Kinematics.Radius.X &&
+                    samus.Position.Y.Whole < platform.Position.Y.Whole && gap < worstGap)
                 {
                     worstGap = gap;
-                    Console.WriteLine($"Morph approach: slot={slotIndex} approach={approach} interval={interval} roll={rollAt}/{duration} frame={frame} gap={gap} Samus={samus.XPosition},{samus.YPosition}/{samus.Pose:X2} platformY={platform.YPosition}");
+                    Console.WriteLine($"Morph approach: slot={slotIndex} approach={approach} interval={interval} roll={rollAt}/{duration} frame={frame} gap={gap} Samus={samus.Position.X.Whole},{samus.Position.Y.Whole}/{(int)samus.Pose:X2} platformY={platform.Position.Y.Whole}");
                 }
-                if (samus.Kinematics.YRadius != 7)
+                if (samus.Kinematics.Radius.Y != 7)
                     throw new InvalidOperationException(
                         $"slot={slotIndex} approach={approach} interval={interval} roll={rollAt}/{duration} frame={frame}: morph-only approach entered a standing/unmorph posture");
             }
@@ -94,54 +101,53 @@ internal static partial class AssetTools
     private static void ExportShutterBombArcSeed(SuperMetroidRuntime runtime, string path)
     {
         var ram = new byte[0x20000];
-        var samus = runtime.Samus!;
+        var samus = runtime.Player.IntroducedSamus;
         var k = samus.Kinematics;
         var speed = samus.HorizontalSpeed;
-        var level = runtime.LevelData!;
-        Word(0x7A5, level.WidthInBlocks);
-        Word(0x7A7, level.HeightInBlocks);
-        for (int i = 0; i < level.WidthInBlocks * level.HeightInBlocks; i++)
+        var level = runtime.Room.LoadedLevelData;
+        Word(0x7A5, level.Size.X);
+        Word(0x7A7, level.Size.Y);
+        for (int i = 0; i < level.Size.X * level.Size.Y; i++)
         {
             var block = level.GetCollisionBlockByIndex(i);
-            Word(0x10002 + i * 2, block.LevelWord);
-            ram[0x16402 + i] = block.Behavior;
+            Word(0x10002 + i * 2, block.PackedWord.Raw);
+            ram[0x16402 + i] = checked((byte)block.Bts.Value);
         }
-        Word(0xAF6, k.XPosition); Word(0xAF8, k.XSubposition);
-        Word(0xAFA, k.YPosition); Word(0xAFC, k.YSubposition);
-        Word(0xAFE, k.XRadius); Word(0xB00, k.YRadius);
-        Word(0xA1C, samus.Pose);
+        Word(0xAF6, k.Position.X.Whole); Word(0xAF8, k.Position.X.Fraction);
+        Word(0xAFA, k.Position.Y.Whole); Word(0xAFC, k.Position.Y.Fraction);
+        Word(0xAFE, k.Radius.X); Word(0xB00, k.Radius.Y);
+        Word(0xA1C, (int)samus.Pose);
         // Native pose record carries direction/movement type in its first two bytes.
-        int pose = 0x91B629 + samus.Pose * 8;
-        ram[0xA1E] = runtime.AddressSpace.ReadByte(pose);
-        ram[0xA1F] = runtime.AddressSpace.ReadByte(pose + 1);
+        ram[0xA1E] = SamusPoseDispatchDefinitions.ReadFacing(samus.Pose);
+        ram[0xA1F] = SamusPoseDispatchDefinitions.ReadMovement(samus.Pose);
         Word(0xA56, samus.BombJumpDirection); Word(0xA58, 0xE032); Word(0xA60, 0xE90E);
-        Word(0xB2C, k.YSubspeed); Word(0xB2E, k.YSpeed);
-        Word(0xB32, k.YSubacceleration); Word(0xB34, k.YAcceleration); Word(0xB36, k.YDirection);
-        Word(0xB42, speed.ExtraRunSpeed); Word(0xB44, speed.ExtraRunSubspeed);
-        Word(0xB46, speed.BaseSpeed); Word(0xB48, speed.BaseSubspeed); Word(0xB4A, speed.AccelerationMode);
+        Word(0xB2C, k.YSpeed.Fraction); Word(0xB2E, k.YSpeed.Whole);
+        Word(0xB32, k.YAcceleration.Fraction); Word(0xB34, k.YAcceleration.Whole); Word(0xB36, (ushort)k.YDirection);
+        Word(0xB42, speed.ExtraRunSpeed.Whole); Word(0xB44, speed.ExtraRunSpeed.Fraction);
+        Word(0xB46, speed.BaseSpeed.Whole); Word(0xB48, speed.BaseSpeed.Fraction); Word(0xB4A, speed.AccelerationMode);
         Word(0x195E, 0xFFFF); Word(0x1962, 0xFFFF);
-        Word(0x5B6, runtime.NmiFrameCounter);
+        Word(0x5B6, runtime.Clock.Counter);
         // Retain both solid platforms, even though only slot zero is moving here.
         Word(0x17A6, 4); Word(0x17EC, 0); Word(0x17EE, 64); Word(0x17F0, 0xFFFF);
         for (int i = 0; i < 2; i++)
         {
             int offset = i * 64;
-            var slot = runtime.Enemies.Slots[i];
-            Word(0xF78 + offset, slot.EnemyDefinitionPointer);
-            Word(0xF8E + offset, slot.SpritemapPointer);
+            var slot = runtime.Room.LoadedScope.Enemies.SlotTable.Slots[i];
+            Word(0xF78 + offset, (ushort)slot.EnemyDefinitionPointer);
+            Word(0xF8E + offset, EnemyFrames.Spritemap(slot.Frame));
             ram[0xFA6 + offset] = slot.Definition.Bank;
-            Word(0xF7A + offset, slot.XPosition); Word(0xF7E + offset, slot.YPosition);
-            Word(0xF80 + offset, slot.YSubposition); Word(0xF82 + offset, slot.XRadius);
-            Word(0xF84 + offset, slot.YRadius); Word(0xF86 + offset, 0x8000);
+            Word(0xF7A + offset, slot.Position.X.Whole); Word(0xF7E + offset, slot.Position.Y.Whole);
+            Word(0xF80 + offset, slot.Position.Y.Fraction); Word(0xF82 + offset, slot.Radius.X);
+            Word(0xF84 + offset, slot.Radius.Y); Word(0xF86 + offset, 0x8000);
         }
-        var shutter = runtime.Enemies.VerticalShutterStates[0]!;
-        Word(0xFA8, (ushort)shutter.Function);
-        Word(0xFB0, shutter.UpSubvelocity); Word(0xFB2, unchecked((ushort)shutter.UpVelocity));
-        Word(0xFAC, shutter.DownSubvelocity); Word(0xFAE, unchecked((ushort)shutter.DownVelocity));
+        var shutter = runtime.Room.LoadedScope.Enemies.VerticalShutterStates[0];
+        Word(0xFA8, (ushort)((shutter ?? throw new InvalidOperationException("Verification requires shutter.")).Function ?? throw new InvalidOperationException("The live shutter has no function.")));
+        Word(0xFB0, shutter.UpVelocity.Fraction); Word(0xFB2, shutter.UpVelocity.WholeWord);
+        Word(0xFAC, shutter.DownVelocity.Fraction); Word(0xFAE, shutter.DownVelocity.WholeWord);
         Word(0x780E, shutter.InitialFunctionTableOffset); Word(0x7818, shutter.ShotActivated ? 1 : 0);
-        Word(0x7812, shutter.MovedDownRestTime); Word(0x7820, shutter.MaximumYPosition);
+        Word(0x7812, shutter.MovedDownRestTime); Word(0x7820, shutter.LowerEndpoint.Y);
         Word(0x8000, shutter.ReactionDirection);
-        Word(0x781E, shutter.MinimumYPosition); Word(0x7810, shutter.MovedUpRestTime);
+        Word(0x781E, shutter.UpperEndpoint.Y); Word(0x7810, shutter.MovedUpRestTime);
         File.WriteAllBytes(path, ram);
 
         void Word(int address, int value) => BinaryPrimitives.WriteUInt16LittleEndian(ram.AsSpan(address, 2), unchecked((ushort)value));

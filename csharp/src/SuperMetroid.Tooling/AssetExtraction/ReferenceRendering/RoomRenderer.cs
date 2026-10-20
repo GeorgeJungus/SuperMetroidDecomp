@@ -1,26 +1,12 @@
 ﻿using System.Buffers.Binary;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Spatial;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.AssetExtraction.Compression;
+using SuperMetroid.Core.Rooms;
 
-namespace SuperMetroid.Core.Rooms;
-
-/// <summary>
-/// Names the ROM-derived pieces required to render one static room state. Keeping filenames
-/// here, rather than hiding them in the renderer, makes the eventual room-state table explicit.
-/// </summary>
-public sealed record RoomRenderDefinition(
-    string Name,
-    int WidthInScreens,
-    int HeightInScreens,
-    string LevelData,
-    string AreaTiles,
-    string AreaTileTable,
-    string Palette,
-    string CommonTiles = "CRE_Tiles_Compressed.bin",
-    string CommonTileTable = "CRE_TileTable_Compressed.bin");
-
-/// <summary>A fully composed, top-left-origin room image in row-major RGBA order.</summary>
-public sealed record RenderedRoom(int Width, int Height, Rgba32[] Pixels);
+namespace SuperMetroid.AssetExtraction.ReferenceRendering;
 
 /// <summary>
 /// Import/reference-only renderer for named raw assets extracted from bank $82.
@@ -32,11 +18,24 @@ public static class RoomRenderer
     // graphics set 0 and LevelData_LandingSite; music, enemies, effects, and PLMs vary.
     /// <summary>Static 9-by-5-screen Landing Site definition from RoomHeader_LandingSite ($8F:91F8), using graphics set 0 and the shared level data without state-specific actors or effects.</summary>
     public static readonly RoomRenderDefinition LandingSite = new(
-        "Landing Site", 9, 5,
+        "Landing Site", new(9, 5),
         "LevelData_LandingSite.bin",
         "Tiles_0_1_UpperCrateria.bin",
         "TileTables_0_1_UpperCrateria.bin",
         "Palettes_0_UpperCrateria.bin");
+
+    /// <summary>
+    /// The BG character portion of VRAM as <c>$82:E783</c> leaves it: the CRE characters, then the
+    /// area tileset over them from VMADD $0000, at their gameplay character numbers.
+    /// </summary>
+    [PpuLayoutBoundary("backend: reference room renderer's BG character VRAM image")]
+    private static byte[] BackgroundCharacterImage(byte[] areaTiles, byte[] commonTiles)
+    {
+        var vram = new byte[RoomAssetRomDataGraphicsLayoutTooling.BackgroundCharacterVramByteCount];
+        areaTiles.CopyTo(vram, RoomGraphicsLayout.AreaCharacters.Offset * sizeof(ushort));
+        commonTiles.CopyTo(vram, RoomGraphicsLayout.CommonRoomElementCharacters.Offset * sizeof(ushort));
+        return vram;
+    }
 
     /// <summary>
     /// Loads and composes both static block layers for a room. This mirrors the data setup in
@@ -45,9 +44,8 @@ public static class RoomRenderer
     public static RenderedRoom Render(string rawAssetDirectory, RoomRenderDefinition room)
     {
         // One SNES room screen is 16x16 blocks, and one block is 16x16 pixels.
-        int widthInBlocks = room.WidthInScreens * 16;
-        int heightInBlocks = room.HeightInScreens * 16;
-        int expectedLayerBytes = checked(widthInBlocks * heightInBlocks * 2);
+        Extent16<RoomBlocks> blocks = RoomGridConversions.ToRoomBlocks(room.Size);
+        int expectedLayerBytes = checked(blocks.Area * 2);
 
         // Decompressed level streams have this exact layout:
         //   u16 layerByteCount
@@ -70,9 +68,7 @@ public static class RoomRenderer
         // tile-number layout lets unmodified tile-table entries address this byte array.
         byte[] areaTiles = LoadCompressed(rawAssetDirectory, room.AreaTiles);
         byte[] commonTiles = LoadCompressed(rawAssetDirectory, room.CommonTiles);
-        var vram = new byte[RoomAssetRomDataGraphicsLayoutTooling.BackgroundCharacterVramByteCount];
-        areaTiles.CopyTo(vram, RoomAssetRomData.GraphicsLayout.AreaCharactersVramByteOffset);
-        commonTiles.CopyTo(vram, RoomAssetRomData.GraphicsLayout.CreCharactersVramByteOffset);
+        byte[] vram = BackgroundCharacterImage(areaTiles, commonTiles);
 
         // $82:E7D3 places CRE block definitions at WRAM $7E:A000 and the current area's
         // definitions immediately after them at $7E:A800. A level block index can therefore
@@ -95,37 +91,36 @@ public static class RoomRenderer
         if (palette.Count < 128)
             throw new InvalidDataException("Room palette must contain eight 16-color background palettes.");
 
-        int width = widthInBlocks * 16;
-        int height = heightInBlocks * 16;
+        var size = new Extent16<ImagePixels>(
+            checked((ushort)(blocks.X * 16)), checked((ushort)(blocks.Y * 16)));
         // CGRAM color 0 is the backdrop visible wherever every BG layer is transparent.
-        var pixels = Enumerable.Repeat(palette[0], checked(width * height)).ToArray();
+        var pixels = Enumerable.Repeat(palette[0], size.Area).ToArray();
 
         // The SNES draws BG2 behind BG1 for this room configuration. Drawing in that order
         // and skipping palette index zero reproduces the static transparency relationship.
-        DrawLayer(levelStream.AsSpan(backgroundOffset, layerBytes), widthInBlocks, heightInBlocks,
-            blockDefinitions, vram, palette, pixels, width);
-        DrawLayer(levelStream.AsSpan(foregroundOffset, layerBytes), widthInBlocks, heightInBlocks,
-            blockDefinitions, vram, palette, pixels, width);
+        DrawLayer(levelStream.AsSpan(backgroundOffset, layerBytes), blocks,
+            blockDefinitions, vram, palette, pixels, size.X);
+        DrawLayer(levelStream.AsSpan(foregroundOffset, layerBytes), blocks,
+            blockDefinitions, vram, palette, pixels, size.X);
 
-        return new RenderedRoom(width, height, pixels);
+        return new RenderedRoom(size, pixels);
     }
 
     /// <summary>Expands a row-major layer of 16x16 level blocks into pixels.</summary>
     private static void DrawLayer(
         ReadOnlySpan<byte> blocks,
-        int widthInBlocks,
-        int heightInBlocks,
+        Extent16<RoomBlocks> size,
         ReadOnlySpan<byte> blockDefinitions,
         ReadOnlySpan<byte> vram,
         IReadOnlyList<Rgba32> palette,
         Span<Rgba32> destination,
         int destinationWidth)
     {
-        for (int blockY = 0; blockY < heightInBlocks; blockY++)
+        for (int blockY = 0; blockY < size.Y; blockY++)
         {
-            for (int blockX = 0; blockX < widthInBlocks; blockX++)
+            for (int blockX = 0; blockX < size.X; blockX++)
             {
-                int levelOffset = (blockY * widthInBlocks + blockX) * 2;
+                int levelOffset = size.RowMajorIndex(new(checked((ushort)blockX), checked((ushort)blockY))) * 2;
                 // Level entry layout:
                 //   bits  0-9  index into the combined 16x16 block-definition table
                 //   bit     10 horizontal block flip
@@ -148,8 +143,7 @@ public static class RoomRenderer
                             _ => expanded.BottomRight,
                         };
                         DrawTile(tileEntry, vram, palette, destination, destinationWidth,
-                            blockX * 16 + outputTileX * 8,
-                            blockY * 16 + outputTileY * 8);
+                            new(checked((ushort)(blockX * 16 + outputTileX * 8)), checked((ushort)(blockY * 16 + outputTileY * 8))));
                     }
                 }
             }
@@ -163,8 +157,7 @@ public static class RoomRenderer
         IReadOnlyList<Rgba32> palette,
         Span<Rgba32> destination,
         int destinationWidth,
-        int destinationX,
-        int destinationY)
+        Position16<ImagePixels> origin)
     {
         // Standard SNES BG tilemap entry layout:
         //   bits  0-9  VRAM tile number
@@ -185,24 +178,25 @@ public static class RoomRenderer
             for (int x = 0; x < 8; x++)
             {
                 int sourceX = packedEntry.FlipHorizontally ? 7 - x : x;
-                int colorIndex = Read4BppPixel(vram[tileOffset..], sourceX, sourceY);
+                int colorIndex = Read4BppPixel(vram[tileOffset..], new(checked((ushort)sourceX), checked((ushort)sourceY)));
                 // Index zero is transparent for BG tiles. It reveals the lower BG or the
                 // backdrop; it is not necessarily the RGB value stored at paletteBase + 0.
                 if (colorIndex == 0)
                     continue;
-                destination[(destinationY + y) * destinationWidth + destinationX + x] = palette[paletteBase + colorIndex];
+                destination[(origin.Y + y) * destinationWidth + origin.X + x] = palette[paletteBase + colorIndex];
             }
         }
     }
 
     /// <summary>Reassembles one four-bit palette index from the tile's four bitplanes.</summary>
-    private static int Read4BppPixel(ReadOnlySpan<byte> tile, int x, int y)
+    private static int Read4BppPixel(ReadOnlySpan<byte> tile, Position16<CharacterPixels> pixel)
     {
-        int mask = 1 << (7 - x);
-        return ((tile[y * 2] & mask) != 0 ? 1 : 0)
-             | ((tile[y * 2 + 1] & mask) != 0 ? 2 : 0)
-             | ((tile[16 + y * 2] & mask) != 0 ? 4 : 0)
-             | ((tile[16 + y * 2 + 1] & mask) != 0 ? 8 : 0);
+        int mask = 1 << (7 - pixel.X);
+        int row = pixel.Y * 2;
+        return ((tile[row] & mask) != 0 ? 1 : 0)
+             | ((tile[row + 1] & mask) != 0 ? 2 : 0)
+             | ((tile[16 + row] & mask) != 0 ? 4 : 0)
+             | ((tile[16 + row + 1] & mask) != 0 ? 8 : 0);
     }
 
     /// <summary>Reads one named ROM slice and requires it to be exactly one compressed stream.</summary>

@@ -1,17 +1,27 @@
-using System.Runtime.InteropServices;
 using System.Text.Json;
+using SuperMetroid.ResourceAudit.ClosedContracts.Bosses;
+using SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
+using SuperMetroid.ResourceAudit.ClosedContracts.Frontend;
+using SuperMetroid.ResourceAudit.ClosedContracts.Rooms;
+using SuperMetroid.ResourceAudit.EnemyVisualPrograms;
+using SuperMetroid.ResourceAudit.PlmPrograms;
+using SuperMetroid.ResourceAudit.Reports;
+using SuperMetroid.ResourceAudit.Resources;
+using SuperMetroid.ResourceAudit.VramDma;
 
 namespace SuperMetroid.ResourceAudit;
 
-internal static partial class Program
+/// <summary>Command-line entry for static resource, door, visual-program, and DMA audits with a no-dialog failure boundary.</summary>
+internal static class Program
 {
+    /// <summary>Dispatches the requested source audit and reports missing or unresolved resources with a failing exit code.</summary>
     private static int Main(string[] args)
     {
         // Install before parsing paths or loading definitions. An audit error must
         // never escape to the CLR/Windows reporter or open a modal error dialog.
         try
         {
-            if (OperatingSystem.IsWindows()) SetErrorMode(ConsoleErrorPolicy.FailCriticalErrors |
+            if (OperatingSystem.IsWindows()) NativeConsoleProcess.SetErrorMode(ConsoleErrorPolicy.FailCriticalErrors |
                 ConsoleErrorPolicy.NoFaultDialog | ConsoleErrorPolicy.NoOpenFileDialog);
             if (args is ["--pause-presentation-contract-check"])
             {
@@ -22,15 +32,6 @@ internal static partial class Program
             if (args is ["--self-check"])
             {
                 AuditContractChecks.Run();
-                return 0;
-            }
-            if (args is ["--door-catalog-audit", string doorRoot, string doorReport])
-                return DoorCatalogAudit.Run(doorRoot, doorReport);
-            if (args is ["--door-catalog-manifest", string disassembly, string rom, string manifest])
-                return DoorCatalogManifest.Generate(disassembly, rom, manifest);
-            if (args is ["--door-catalog-self-check", string checkRoot])
-            {
-                DoorCatalogAudit.SelfCheck(checkRoot);
                 return 0;
             }
             if (args is ["--enemy-visual-program-audit", string visualRoot, string visualReport])
@@ -45,11 +46,6 @@ internal static partial class Program
                 RoomLayoutPresentationContractChecks.Run();
                 XrayRoomOverlayPresentationContractChecks.Run();
                 Console.WriteLine("Derived room-layout and X-ray source admission contracts passed.");
-                return 0;
-            }
-            if (args is ["--plm-program-self-check"])
-            {
-                PlmProgramContractChecks.Run();
                 return 0;
             }
             if (args is ["--enemy-artwork-contract-check"])
@@ -123,7 +119,6 @@ internal static partial class Program
             }
             string root = Directory.GetCurrentDirectory();
             string? jsonPath = null;
-            bool plmPrograms = false;
             bool vramDma = false;
             for (int index = 0; index < args.Length; index++)
             {
@@ -131,24 +126,19 @@ internal static partial class Program
                 {
                     case "--root" when index + 1 < args.Length: root = args[++index]; break;
                     case "--json" when index + 1 < args.Length: jsonPath = args[++index]; break;
-                    case "--plm-program-audit": plmPrograms = true; break;
                     case "--vram-dma-audit": vramDma = true; break;
                     default: throw new ArgumentException("Usage: --root REPOSITORY [--json REPORT] | " +
-                        "--door-catalog-audit REPOSITORY REPORT_JSON | --door-catalog-self-check REPOSITORY | " +
-                        "--door-catalog-manifest DISASSEMBLY ROM OUTPUT_JSON | " +
                         "--self-check | --enemy-visual-program-audit REPOSITORY REPORT_JSON | --enemy-visual-audit-self-check | " +
                         "--bg2-catalog-contract-check | --extended-display-contract-check | " +
                         "--work-robot-resource-check | --mama-turtle-resource-check | --zero-resource-check | " +
                         "--friendly-animal-resource-check FAMILY | --ordinary-enemy-resource-check FAMILY | " +
                         "--crocomire-skeleton-resource-check | --kraid-part-resource-check Foot|Lint | " +
-                        "--nuclear-waffle-resource-check | --plm-program-self-check | " +
-                        "--plm-program-audit [--root REPOSITORY] [--json REPORT] | " +
+                        "--nuclear-waffle-resource-check | " +
                         "--vram-dma-audit [--root REPOSITORY] [--json REPORT] | --vram-dma-self-check | --vram-dma-artwork-check MAP_DIRECTORY");
                 }
             }
             root = Path.GetFullPath(root);
             if (vramDma) return VramDmaAudit.Run(root, jsonPath);
-            if (plmPrograms) return PlmProgramAudit.Run(root, jsonPath);
             var report = new AuditReport();
             ResourceIndex exports = DefinitionAudit.Collect(root, report);
             ConsumerAudit.Run(root, exports, report);
@@ -170,7 +160,7 @@ internal static partial class Program
             if (jsonPath is not null)
             {
                 string absolute = Path.GetFullPath(jsonPath);
-                Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
+                Directory.CreateDirectory((Path.GetDirectoryName(absolute) ?? throw new InvalidOperationException("Verification requires Path.GetDirectoryName(absolute).")));
                 File.WriteAllText(absolute, JsonSerializer.Serialize(report, AuditReport.JsonOptions) + Environment.NewLine);
                 Console.WriteLine("Report: " + absolute);
             }
@@ -184,7 +174,4 @@ internal static partial class Program
             return 2;
         }
     }
-
-    [LibraryImport("kernel32.dll")]
-    private static partial uint SetErrorMode(uint mode);
 }

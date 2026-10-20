@@ -34,12 +34,6 @@ public static class RoomAssetRomData
     public static class GraphicsLayout
     {
 
-        /// <summary>VRAM byte destination used for area-specific BG characters.</summary>
-        public const int AreaCharactersVramByteOffset = 0x0000;
-
-        /// <summary>VRAM byte destination used for common-room-element BG characters.</summary>
-        public const int CreCharactersVramByteOffset = 0x5000;
-
         /// <summary>Bytes in one 16x16 block definition (four packed tilemap words).</summary>
         public const int BytesPerBlockDefinition = 8;
 
@@ -63,15 +57,6 @@ public static class RoomAssetRomData
         /// <summary>Lowest full 24-bit SNES ROM address for command-source classification.</summary>
         public const int RomSourceAddressFloor = 0x800000;
 
-        /// <summary>Bank containing the shared decompression and tilemap staging buffers.</summary>
-        public const int WorkRamBank = 0x7e0000;
-
-        /// <summary>Exclusive byte offset at the end of one SNES address bank.</summary>
-        public const int BankByteCount = 0x10000;
-
-        /// <summary>Maximum commands accepted before a malformed unterminated list fails.</summary>
-        public const int MaximumCommandsPerList = 128;
-
         /// <summary>Unused native clear-FX command's fill and transfer definition.</summary>
         public static readonly TilemapTransfer ClearFx =
             new(0x7e4000, 0x4000, 0x0f00, 0x184e, 0x5880);
@@ -89,4 +74,6 @@ public static class RoomAssetRomData
         /// </summary>
         public const ushort KraidHudCharacterBaseWord = 0x2000;
     }
+    /// <summary>$8A:B180: first of the seven contiguous 32x32 scrolling-sky tilemap pages.</summary>
+    public const int ScrollingSkyTilemapPages = 0x8ab180;
 }

@@ -6,6 +6,7 @@ namespace SuperMetroid.Core.Hardware;
 /// Dimensions belonging to one animation, temporary buffer, or algorithm remain beside
 /// that code even when their numeric value happens to match one of these constants.
 /// </remarks>
+[PpuLayoutBoundary("catalog: PPU memory geometry and gameplay VRAM bases")]
 public static class SnesPpuLayout
 {
     /// <summary>INIDISP ($2100) brightness nibble: fifteen is full intensity.</summary>
@@ -16,6 +17,9 @@ public static class SnesPpuLayout
 
     /// <summary>NTSC visible height emitted by Super Metroid.</summary>
     public const int ScreenHeightPixels = 224;
+
+    /// <summary>The visible low-resolution raster: <see cref="ScreenWidthPixels"/> by <see cref="ScreenHeightPixels"/>.</summary>
+    public static Extent16<ScreenPixels> ScreenSize => new(ScreenWidthPixels, ScreenHeightPixels);
 
     /// <summary>
     /// The first stored NTSC output row is physical PPU scanline one. Background
@@ -38,44 +42,32 @@ public static class SnesPpuLayout
         TilemapPageWidthInTiles * TilemapPageWidthInTiles;
 
     /// <summary>Physical 15-bit VMADD capacity.</summary>
+    [PpuLayoutAccess]
     public const int VramWordCount = 0x8000;
 
     /// <summary>Physical 64-KiB VRAM capacity.</summary>
+    [PpuLayoutAccess]
     public const int VramByteCount = VramWordCount * 2;
 
+    /// <summary>The last VRAM word a render layer may name as a tilemap or character base.</summary>
+    public const int MaximumVramWord = VramWordCount - 1;
+
+    /// <summary>Returns <paramref name="word"/> when it names a VRAM word, or throws.</summary>
+    /// <param name="word">A VRAM word address, 0 through <see cref="MaximumVramWord"/>.</param>
+    public static int RequireVramWord(int word) => Ensure.BetweenInclusive(0, MaximumVramWord, word);
+
     /// <summary>Number of native BGR555 entries in CGRAM.</summary>
+    [PpuLayoutAccess]
     public const int CgramColorCount = 256;
 
     /// <summary>Size of the complete CGRAM image uploaded by NMI.</summary>
+    [PpuLayoutAccess]
     public const int CgramByteCount = CgramColorCount * 2;
 
     /// <summary>Number of hardware OBJ records.</summary>
+    [PpuLayoutAccess]
     public const int OamSpriteCount = 128;
 
-    /// <summary>Size of OAM's four-byte-per-OBJ low table.</summary>
-    public const int OamLowTableByteCount = OamSpriteCount * 4;
-
-    /// <summary>Size of OAM's two-bits-per-OBJ high table.</summary>
-    public const int OamHighTableByteCount = OamSpriteCount / 4;
-
-    /// <summary>Complete low-plus-high OAM DMA payload.</summary>
-    public const int OamUploadByteCount = OamLowTableByteCount + OamHighTableByteCount;
-
-    /// <summary>Ordinary gameplay BG1's first VMADD tilemap word.</summary>
-    public const ushort GameplayBg1TilemapWord = 0x5000;
-
-    /// <summary>Ordinary gameplay BG2's first VMADD tilemap word.</summary>
-    public const ushort GameplayBg2TilemapWord = 0x4800;
-
-    /// <summary>IRQ-visible gameplay HUD BG3's first VMADD tilemap word.</summary>
-    public const ushort GameplayHudTilemapWord = 0x5800;
-
-    /// <summary>Ordinary gameplay BG3 character base selected by BG34NBA=$04.</summary>
-    public const ushort GameplayHudCharacterBaseWord = 0x4000;
-
-    /// <summary>Shared menu BG1 tilemap location.</summary>
-    public const ushort MenuBg1TilemapWord = 0x5000;
-
-    /// <summary>Shared menu BG2 tilemap location.</summary>
-    public const ushort MenuBg2TilemapWord = 0x5800;
+    /// <summary>The PPU's $2100-$21FF register window.</summary>
+    public const int PpuRegisterCount = 256;
 }

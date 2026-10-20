@@ -1,35 +1,25 @@
-using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Rendering;
-
-/// <summary>Mutually exclusive X-ray blending routines selected by $91:D27F and bank $88.</summary>
-public enum XrayRoomBlendMode
-{
-    /// <summary>$88:817B substitutes the hidden-block BG2 map inside the beam.</summary>
-    RevealBlocks,
-    /// <summary>$88:81A4 preserves room backgrounds and does not substitute hidden blocks.</summary>
-    PreserveBackgrounds,
-    /// <summary>$88:81DB preserves the Fireflea darkness subtraction outside the beam.</summary>
-    Fireflea,
-}
 
 /// <summary>Room and enemy definition values used by CanXrayShowBlocks ($91:D143).</summary>
 public static class XrayRoomDisplayRules
 {
-    /// <summary>$8F:A66A, one of the two explicitly excluded room headers in $91:D143.</summary>
-    public const ushort ExcludedRoomA66A = 0xA66A;
-    /// <summary>$8F:CEFB, excluded from revelation; $88:81A4 additionally removes BG2 from TM.</summary>
-    public const ushort ExcludedRoomWithHiddenBg2 = 0xCEFB;
+    /// <summary>True for the two rooms $91:D143 excludes; every other room is unaffected.</summary>
+    public static bool IsExcludedRoom(RoomHeaderDefinition room) =>
+        room == RoomHeaderDefinitions.Statues || room == RoomHeaderDefinitions.GlassTunnel;
+
+    /// <summary>True only for the excluded room whose preserved display also drops BG2 ($88:81A4).</summary>
+    public static bool RemovesBg2(RoomHeaderDefinition room) => room == RoomHeaderDefinitions.GlassTunnel;
     /// <summary>
     /// Native CheckIfXrayShouldShowAnyBlocks ($91:D158-D172): five equality
     /// branches on the active enemy-header boss identity preserve the room background.
     /// These are control-flow cases, not an indexed sequence or numerical progression.
     /// </summary>
-    private static bool PreservesBossBackground(ushort bossId) => bossId is 3 or 6 or 7 or 8 or 10;
+    private static bool PreservesBossBackground(int bossId) => bossId is 3 or 6 or 7 or 8 or 10;
     /// <summary>$91:D2BC installs RGB5(3,3,3) as CGRAM entry zero after setup.</summary>
-    public const ushort ActiveBackdrop = 0x0C63;
-    /// <summary>$91:D223 installs $91:D27F before setup call one; its first execution is call two, leaving next-stage counter three.</summary>
-    public const byte FirstBlendedSetupStage = 3;
+    public static Bgr555 ActiveBackdrop => new(3, 3, 3);
 
     /// <summary>CGADSUB assignments from $88:817B, $88:81A4 and $88:81DB, preserving the room's subtraction bit.</summary>
     public static SnesColorMathControl ColorMath(XrayRoomBlendMode mode, bool subtract)
@@ -43,10 +33,10 @@ public static class XrayRoomDisplayRules
     }
 
     /// <summary>Preserves the native Fireflea precedence over the ordinary room/boss exclusions.</summary>
-    public static XrayRoomBlendMode Select(ushort roomPointer, RoomFxType fx, ushort bossId)
+    public static XrayRoomBlendMode Select(RoomHeaderDefinition room, RoomFxType fx, int bossId)
     {
         if (fx == RoomFxType.Fireflea) return XrayRoomBlendMode.Fireflea;
-        if (roomPointer is ExcludedRoomA66A or ExcludedRoomWithHiddenBg2 || PreservesBossBackground(bossId))
+        if (IsExcludedRoom(room) || PreservesBossBackground(bossId))
             return XrayRoomBlendMode.PreserveBackgrounds;
         return XrayRoomBlendMode.RevealBlocks;
     }

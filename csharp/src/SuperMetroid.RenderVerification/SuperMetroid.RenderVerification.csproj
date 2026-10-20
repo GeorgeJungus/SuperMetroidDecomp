@@ -8,7 +8,6 @@
     <ProjectReference Include="../SuperMetroid.Tooling/SuperMetroid.Tooling.csproj" />
     <ProjectReference Include="../SuperMetroid.Desktop/SuperMetroid.Desktop.csproj" />
     <ProjectReference Include="../SuperMetroid.AssetExtraction/SuperMetroid.AssetExtraction.csproj" />
-    <Content Include="../../test-fixtures/issue-321-tile-byte-selection/frame.smframe" Link="fixtures/tile-byte-selection.smframe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Debugger graphs are shared with Android; consume their owning assembly
          instead of linking files from the former Windows-only location. -->
     <ProjectReference Include="../SuperMetroid.Diagnostics/SuperMetroid.Diagnostics.csproj" />
@@ -17,17 +16,16 @@
   <Import Project="../../test-support/RenderFixtures.projitems" />
   <Import Project="../../test-support/WindowsConsole.projitems" />
   <Import Project="../../test-support/WindowsConsole.Verification.projitems" />
-  <ItemGroup>
-    <Compile Include="../../test-support/SaveMapPresentationFixture.cs" Link="SaveMapPresentationFixture.cs" />
-  </ItemGroup>
   <Import Project="../../test-support/RepositoryInstallation.projitems" />
   <Import Project="../../test-support/RepositoryInstallation.Verification.projitems" />
   <Import Project="../../test-support/RoomHeaderImport.projitems" />
-  <ItemGroup>
-    <Compile Include="../../test-support/PixelComparison.cs" Link="TestSupport/PixelComparison.cs" />
-    <Compile Include="../../test-support/D3D11FrameReadback.cs" Link="TestSupport/D3D11FrameReadback.cs" />
-  </ItemGroup>
   <Import Project="../../test-support/VerificationAccess.Core.projitems" />
+  <Import Project="../../test-support/VerificationAccess.Tooling.projitems" />
   <Import Project="../../test-support/VerificationAccess.Desktop.projitems" />
-  <Import Project="../../test-support/VerificationAccess.Rendering.projitems" />
+  <Import Project="../../test-support/VerificationAccess.Rendering.Direct3D11.projitems" />
+  <Import Project="../../test-support/SaveMapFixtures.projitems" />
+  <Import Project="../../test-support/FrameCapture.projitems" />
+  <ItemGroup>
+    <Using Include="SuperMetroid.Core.Spatial" />
+  </ItemGroup>
 </Project>

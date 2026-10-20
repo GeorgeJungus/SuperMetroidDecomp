@@ -7,12 +7,14 @@ dynamic index may still fail the provider's domain guard; that is not an omitted
 resource. Static invalid constants remain audit failures.
 
 Each rule requires the exact qualified provider type, an explicitly reviewed operation,
-and SHA-256 fingerprints of its complete loader/selector source and definition set.
-Fingerprints normalize CRLF to LF only. Changes, including comments, revoke the proof
-until source review is repeated. Never refresh a fingerprint just to silence a finding.
-New types and operations receive no automatic exemption. Every classified consumer is
-retained in JSON `consumers` and `classifications` with its reason and guarded source
-fingerprints. JSON schema 2 introduces that explicit evidence list.
+and the list of source files that declare and implement the provider and its definition
+set. Every declaration of the provider must be one of those files, and uses outside them
+of escape factories or mutable definition arrays still revoke the proof. Source text is
+not pinned by hash (#1277): whether the code still works is established by the verifier
+suites and replays, and git already records what changed. New types and operations receive
+no automatic exemption. Every classified consumer is retained in JSON `consumers` and
+`classifications` with its reason and source files. JSON schema 2 introduces that explicit
+evidence list.
 
 ## Gameplay HUD v2 — 24 original consumer boundaries
 
@@ -201,8 +203,8 @@ providers cannot be published through those constructors.
 
 Shot/station providers retain per-run arrays. Hand/glass/tube providers flatten
 their payloads but check against the compiled run lengths before translating a
-run/word tuple into a flat offset. Full provider and draw-definition fingerprints
-guard each proof, including the shared run record definition.
+run/word tuple into a flat offset. Each proof lists the provider and
+draw-definition sources, including the shared run record definition.
 
 `PlmVisualDomainDefinitions` supplies those exact shapes to the constant selector
 check. A known pointer narrows the shape before run/word checking; a one-word
@@ -309,7 +311,7 @@ Ten separately reviewed private-constructor loaders require their full supported
 arrays: Botwoon health; cutscene Baby initial/fades; Norfair Ridley initial/reveal;
 four auxiliary enemy palettes; Kraid's five sources; Zebetite pulse; Shitroid
 normal/targets; Ceres Ridley Mode-7 shades; Dachora phases; and Mother Brain health
-pairs. Provider and dimension-definition source fingerprints guard every proof.
+pairs. Every proof lists the provider and dimension-definition sources.
 
 Selected dimensions remain distinct. Auxiliary palette constants narrow frame
 and color ranges; Kraid's sixteen-word backdrop cannot borrow its 144-word health
@@ -330,13 +332,12 @@ and player-visible correctness are not certified.
 Seven reviewed providers already require complete resource sets before private
 construction: the two escape programs, six narration pages, both ending text
 sequences and fixed panels, 520 credits rows, 26 map sprite compositions, four
-map arrow directions, and thirteen map-screen pages. Source fingerprints guard
+map arrow directions, and thirteen map-screen pages. Each proof lists
 the providers and their identity/layout definitions. Sparse sprite IDs, non-None
 escape IDs, sequence/page enums and separate row/direction bounds are checked.
 
-Credits has an alternate internal verification constructor with variable row
-count. Any Core reference to that factory outside its provider revokes the
-fixed production row proof. The production loader itself enforces 520 rows;
+Credits' variable-row verification constructor lives in test-support, which
+Core cannot reference. The production loader itself enforces 520 rows;
 this rule does not infer retail dimensions solely from the provider's type.
 Escape programs expose mutable line arrays: their rule proves complete program
 membership, not line/glyph integrity after publication.
@@ -350,8 +351,7 @@ certify arbitrary caller input or VRAM placement.
 
 Twenty-eight constructed source calls first reproduce absent adapters. Fifteen
 then classify, twelve invalid or unknown selections remain unresolved, and one
-absent named page remains missing. Additional source-only checks confirm that
-alternate credits construction and a changed map factory revoke their proofs.
+absent named page remains missing.
 Compilation and prior checks pass. No assets, ROM, saves, menus, cinematics,
 map navigation or gameplay were opened/executed; visual fidelity and timing are
 not asserted.
@@ -385,7 +385,7 @@ gradients, 31 title sprite identities derived from compiled selectors, four eye
 rectangles, visible caret (including its legacy alias), three Mother Brain and
 twelve explosion compositions, Ceres door art/colors/Mode-7 maps, decimal timer
 art/anchors, and five Ceres warning overlay pages. Provider and identity sources
-are fingerprint-guarded; sparse pointers and array indices retain exact bounds.
+are listed; sparse pointers and array indices retain exact bounds.
 Title blank timed entries are deliberately not installed compositions.
 
 The timer proves only Label/decimal digit/anchor coverage after BCD validation;
@@ -435,16 +435,18 @@ before public construction. Native zero pointers and unsupported Try queries
 validly return false. Membership is not a claim about exposed part arrays after
 publication, mutable-memory fallbacks, timing or pixel placement.
 
-Cannon coverage is limited to the production Load path. External Core references
-to its internal unvalidated FromPlacement factory or mutable TileSourcePointers
-revoke that proof. Every provider's source declaration must also be among its
+Cannon coverage is limited to the validated loaders: production and the reviewed
+Tooling Load both admit placement through LoadPlacement and an exact-size tile
+atlas. Any other Core or Tooling reference to the internal unvalidated
+FromPlacement factory revokes that proof. TileSourcePointers is a computed,
+immutable sequence, so no mutation guard applies. Every provider's source declaration must also be among its
 reviewed files: adding a partial implementation that can access private state
 invalidates coverage even when the original files have not changed.
 
 Twenty-three constructed source calls expose absent adapters first. Thirteen
-classify; nine invalid indices and one body Frame call stay unresolved. Three
-separate source fixtures confirm alternate factory, mutable IDs and partial
-declaration revocation. Build and earlier checks pass. Body Frame/DefinitionAt
+classify; nine invalid indices and one body Frame call stay unresolved. Two
+separate source fixtures confirm alternate factory and partial declaration
+revocation. Build and earlier checks pass. Body Frame/DefinitionAt
 closure is not inferred from offset-array lengths. No ROM, saves, artwork,
 rendering, movement or gameplay runs; production is unchanged.
 
@@ -455,7 +457,7 @@ Crocomire and Mother Brain body frame through the exact-set shared loader. Order
 writes are independently compiled and bounds-checked. Unowned pointers, including
 Mother Brain's OAM-only dummy, validly return false. This membership proof does not
 certify the native operand selection, OAM/terrain layering, body position or timing.
-The shared admission source and each family's definition sources are guarded.
+The shared admission source and each family's definition sources are listed.
 
 Room FX requires all six 32x33 pages and eight sparse three-color blends. Apply(0)
 is a compiled clear rather than an asset; Resolve(0) is invalid. Ending fragments
@@ -566,17 +568,25 @@ Production construction now requires a matching nonnull layout for every source
 in the immutable compiled room-state domain, then independently copies the keys.
 The former constructor admitted any subset; a constructed missing-source fixture
 reproduced that gap before the production change. The importer already required
-complete installation. Small content-identity fixtures now use an explicitly
-internal partial factory, whose use outside the reviewed provider in Core revokes
-the rule through semantic symbol ownership rather than a text-only name check.
+complete installation. Small content-identity fixtures use a partial factory in
+test-support, which Core cannot reference.
 
 Missing/null/mismatched source entries and dictionary independence are confirmed.
 Three constructed source calls expose absent adapters first; two qualify and the
-known unowned key stays unresolved. A constructed production partial-factory call
-revokes all three classifications. Both affected projects build and all auditor
+known unowned key stays unresolved. Both affected projects build and all auditor
 checks pass. No ROM, saves, installed layouts, rooms, rendering or gameplay was
 opened. Membership does not certify caller source selection, geometry, collision
 data, binding, destination placement or pixels.
+
+## Room-level stream installation - one additional original boundary
+
+`RoomLevelStreamCatalog` replaces the level-stream corpus formerly embedded in Core
+(#1332). Its only constructor is internal to the installed-content loader and requires
+exactly the immutable compiled room-state source domain: an unknown source, a missing
+source or a stream without its layer-size word is rejected, and the streams are copied.
+`Get` takes only a source ID and fails for any other key; it never reads the cartridge.
+The rule certifies required-key presence only, not stream contents, collision data,
+binding or caller source selection.
 
 ## Mother Brain special sheets - one additional original boundary
 
@@ -599,12 +609,12 @@ The importer already required room-overlay identities, but public catalog
 construction admitted an empty room dictionary. A constructed eight-item catalog
 with no overlays reproduced that admission gap before the fix. Public construction
 now requires every nonzero key selected by immutable compiled room states and
-independently copies all tiles. Partial synthetic overlays use a separate internal
-factory; a semantic symbol guard revokes production closure if Core uses it.
+independently copies all tiles. Partial synthetic overlays use a separate
+test-support factory, which Core cannot reference.
 
 Three constructed source calls expose absent adapters first; two qualify and zero
 stays unresolved as a resource key. Caller-array independence and missing-overlay
-rejection pass, and a constructed Core partial-factory caller revokes the proof.
+rejection pass.
 The shared-source item/reveal contracts were re-reviewed and their prior invalid
 item/kind checks still pass. Audit/Verification builds and all auditor checks pass.
 No ROM, saves, installed reveals, room, renderer or gameplay ran. Only required
@@ -636,7 +646,7 @@ DMA aliases are derived from compiled headers, or validated if supplied; the two
 complete Ceres tile and overlay providers are mandatory. Dictionaries are copied.
 The former public constructor admitted empty/partial dictionaries; a focused
 fixture reproduced that gap before the production change. Partial fixtures now
-use an internal factory whose Core use revokes the completeness rule.
+use a test-support factory, which Core cannot reference.
 
 LoadTo/LoadPaletteTo cover valid required definition identities. TryResolve covers
 complete ordinary native sheets, bounded positive Ceres tile slices and exact
@@ -648,8 +658,7 @@ Other optional boss attachments are outside this rule's proof.
 Constructed zero-art sheets confirm admission, dictionary independence and exact
 VRAM/CGRAM transfers with unchanged neighbors. Fifteen source calls expose absent
 adapters first; nine qualify and six invalid selectors/lengths remain findings.
-Removing size admission, using the partial fixture factory in Core, or adding
-metadata declarations revokes the rule. Audit self-checks and Audit, Verification
+Removing size admission or adding metadata declarations revokes the rule. Audit self-checks and Audit, Verification
 and Windows Desktop Release builds pass. No ROM, save, installed artwork, rendering
 or gameplay ran. Caller selection, destinations, clocks and pixels are not certified.
 

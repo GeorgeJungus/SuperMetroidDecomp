@@ -1,52 +1,33 @@
 namespace SuperMetroid.Core.Audio;
 
-/// <summary>The two operations the 65816 can publish to Super Metroid's audio CPU.</summary>
-public enum CartridgeAudioCommandKind : byte
-{
-    /// <summary>Upload one cartridge music/SFX data stream into SPC RAM.</summary>
-    Upload,
-
-    /// <summary>Write one byte to SNES APU input port $2140-$2143.</summary>
-    WritePort,
-}
-
 /// <summary>
-/// One debugger-visible operation produced by the translated bank-$80 audio dispatcher.
+/// One operation produced by the translated bank-$80 audio dispatcher: a CPU-to-APU port
+/// write or a bank upload. These stay inside Core; <see cref="CartridgeAudioSession"/> applies
+/// them to its <see cref="SpcCommandPorts"/> and publishes <see cref="AudioEvent"/>s instead (#1304).
 /// </summary>
 /// <remarks>
-/// Upload commands retain the 24-bit cartridge source address instead of copying opaque
-/// blobs into every frontend frame. Port zero selects music; ports one through three are
-/// the retail sound-effect libraries. Unused fields are zero for a given command kind.
+/// Port zero selects music; ports one through three are the retail sound-effect libraries.
+/// Fields that do not belong to a command's kind hold their defaults.
 /// </remarks>
-public readonly record struct CartridgeAudioCommand(
+/// <param name="Kind">Whether the command uploads a bank or writes a port.</param>
+/// <param name="Bank">The bank an upload installs.</param>
+/// <param name="InputPort">The CPU-to-APU input port a port write targets.</param>
+/// <param name="Value">
+/// What a port write carries: a track for the music port, a library-relative request for a
+/// sound-effect port, zero to clear either; 0 through 255.
+/// </param>
+internal readonly record struct CartridgeAudioCommand(
     CartridgeAudioCommandKind Kind,
-    int UploadAddress,
-    byte Port,
-    byte Value)
+    AudioBank Bank,
+    ApuPort InputPort,
+    int Value)
 {
-    /// <summary>Creates an upload command retaining the 24-bit cartridge stream identity.</summary>
-    public static CartridgeAudioCommand Upload(int cartridgeAddress) =>
-        new(CartridgeAudioCommandKind.Upload, cartridgeAddress, 0, 0);
+    /// <summary>Creates an upload command installing one audio bank.</summary>
+    public static CartridgeAudioCommand Upload(AudioBank bank) =>
+        new(CartridgeAudioCommandKind.Upload, bank, default, 0);
 
     /// <summary>Creates a CPU-to-APU write for one of ports zero through three.</summary>
-    public static CartridgeAudioCommand WritePort(byte port, byte value) =>
-        new(CartridgeAudioCommandKind.WritePort, 0, port, value);
-}
-
-/// <summary>Bytes returned by the SPC to the 65816 through APU ports $2140-$2143.</summary>
-public readonly record struct CartridgeAudioAcknowledgements(
-    byte Port0,
-    byte Port1,
-    byte Port2,
-    byte Port3)
-{
-    /// <summary>Gets the acknowledgement byte for APU output port zero through three.</summary>
-    public byte this[int port] => port switch
-    {
-        AudioRomData.Apu.MusicPort => Port0,
-        AudioRomData.Apu.FirstSoundPort => Port1,
-        AudioRomData.Apu.LibraryTwoPort => Port2,
-        AudioRomData.Apu.PortCount - 1 => Port3,
-        _ => throw new ArgumentOutOfRangeException(nameof(port), port, "APU port must be 0..3."),
-    };
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is outside 0 through 255.</exception>
+    public static CartridgeAudioCommand WritePort(ApuPort port, int value) =>
+        new(CartridgeAudioCommandKind.WritePort, default, port, Ensure.BetweenInclusive(0, byte.MaxValue, value));
 }

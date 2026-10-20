@@ -1,11 +1,14 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Game;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rom;
+using SuperMetroid.Core.Areas.Tourian;
+using SuperMetroid.Core.Areas.Tourian.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction;
 
 /// <summary>Extracts only the authored palette images, not statue unlock conditions or animation programs.</summary>
+[CpuBusBoundary("codec: ROM Tourian statue palette images → Tourian statue colors")]
 public static class TourianStatueColorExtractor
 {
     /// <summary>Exports Tourian entrance base/statue palettes, the four boss-specific eye-glow rows, and the grey-transition target band.</summary>
@@ -17,7 +20,7 @@ public static class TourianStatueColorExtractor
     /// <exception cref="InvalidDataException">A source color sets bit 15.</exception>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
-        ArgumentNullException.ThrowIfNull(bus);
+        Ensure.NotNull(bus);
         var eye = new PaletteRgb5[TourianStatuePaletteRomData.EyeRowCount][];
         for (int row = 0; row < eye.Length; row++)
             eye[row] = Read(bus,
@@ -37,6 +40,7 @@ public static class TourianStatueColorExtractor
         });
     }
 
+    /// <summary>Reads fixed-bank BGR555 words into RGB5 channels and rejects invalid high bits.</summary>
     private static PaletteRgb5[] Read(ISnesAddressSpace bus, int source, int count)
     {
         var result = new PaletteRgb5[count];
@@ -44,7 +48,7 @@ public static class TourianStatueColorExtractor
         {
             int address = source + color * sizeof(ushort);
             ushort word = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-            if ((word & 0x8000) != 0)
+            if (!Bgr555.IsColorWord(word))
                 throw new InvalidDataException($"Tourian statue palette word ${address:X6} has bit 15 set.");
             result[color] = new PaletteRgb5
             {

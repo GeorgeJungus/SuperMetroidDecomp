@@ -1,0 +1,6 @@
+<Project>
+  <!-- Shared exact CPU-bus test doubles (#629). CartridgeReadGuard routes reads by region through CpuBusRegionRead. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)CpuBusTestDoubles/**/*.cs" LinkBase="TestSupport/CpuBusTestDoubles" />
+  </ItemGroup>
+</Project>

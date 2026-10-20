@@ -1,8 +1,9 @@
 ﻿using System.Security.Cryptography;
-using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Frontend;
+using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.Diagnostics.SaveStates;
 
-namespace SuperMetroid.Desktop;
+namespace SuperMetroid.Diagnostics;
 
 /// <summary>Development-tool construction of <see cref="DebuggerSaveStateStore"/>; never linked by player hosts.</summary>
 internal static class DebuggerSaveStateStoreTooling
@@ -14,9 +15,9 @@ internal static class DebuggerSaveStateStoreTooling
     internal static DebuggerSaveStateStore ForCartridge(
         string romPath,
         ReadOnlySpan<byte> cartridgeRom,
+        GameContentIdentity contentIdentity,
         string? directoryOverride = null,
-        SuperMetroidGameOptions? hostOptions = null,
-        GameContentIdentity? contentIdentity = null)
+        SuperMetroidGameOptions? hostOptions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(romPath);
         return new DebuggerSaveStateStore(

@@ -1,4 +1,6 @@
-using SuperMetroid.Core.Game;
+using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Samus.Abilities;
 
 namespace SuperMetroid.Core.Rendering;
 
@@ -8,6 +10,7 @@ public static class PowerBombShapeDefinitions
     // Rasterize the quarter ellipse on a 1,024-step circle before radius scaling.
     // Select the last angular sample below the next row boundary. Binary search
     // preserves that convention without retaining a generated sample cache.
+    /// <summary>Finds the quarter-ellipse width at a source row before scaling by the selected blast radius.</summary>
     private static byte PreScaledBasis(int row)
     {
         if (row == 191) return 0;
@@ -24,6 +27,7 @@ public static class PowerBombShapeDefinitions
     // Domain 0..256 is established by the raster search. Exact endpoints avoid
     // integer-boundary drift. Twelve alternating terms on [0, pi/2] leave less
     // than 5.2e-21 remainder; 1e-19 also covers decimal and pi rounding.
+    /// <summary>Evaluates a quarter-wave sine in decimal arithmetic with exact endpoints for stable shape bytes.</summary>
     private static decimal QuarterSine(int angle)
     {
         if (angle == 0) return 0;
@@ -46,34 +50,13 @@ public static class PowerBombShapeDefinitions
     /// White/yellow radii integrate their native acceleration/deceleration; select
     /// the lower row at exact inverse-scaling boundaries before multiplying by radius.
     /// All 4,032 bytes independently match the NTSC ROM and pinned bank_88.asm.
-    /// Only aligned native profile pointers and rows 0..191 are accepted.</remarks>
-    public static byte ReadPreScaledHalfWidth(ushort shapePointer, int row)
+    /// Only shapes inside their stream and rows 0..191 are accepted.</remarks>
+    public static byte ReadPreScaledHalfWidth(PowerBombShapeCursor shape, int row)
     {
         if ((uint)row >= SamusSpecialSequenceRomData.PowerBomb.ShapeStride)
             throw new ArgumentOutOfRangeException(nameof(row));
 
-        int frame;
-        if (shapePointer >= SamusSpecialSequenceRomData.PowerBomb.FirstWhiteShape &&
-            shapePointer < SamusSpecialSequenceRomData.PowerBomb.WhiteShapeEnd &&
-            (shapePointer - SamusSpecialSequenceRomData.PowerBomb.FirstWhiteShape) %
-                SamusSpecialSequenceRomData.PowerBomb.ShapeStride == 0)
-        {
-            frame = (shapePointer - SamusSpecialSequenceRomData.PowerBomb.FirstWhiteShape) /
-                SamusSpecialSequenceRomData.PowerBomb.ShapeStride;
-        }
-        else if (shapePointer >= SamusSpecialSequenceRomData.PowerBomb.FirstYellowShape &&
-            shapePointer < SamusSpecialSequenceRomData.PowerBomb.YellowShapeEnd &&
-            (shapePointer - SamusSpecialSequenceRomData.PowerBomb.FirstYellowShape) %
-                SamusSpecialSequenceRomData.PowerBomb.ShapeStride == 0)
-        {
-            frame = 17 + (shapePointer - SamusSpecialSequenceRomData.PowerBomb.FirstYellowShape) /
-                SamusSpecialSequenceRomData.PowerBomb.ShapeStride;
-        }
-        else
-        {
-            throw new InvalidDataException(
-                $"Power Bomb shape pointer $88:{shapePointer:X4} is outside the compiled profiles.");
-        }
+        int frame = shape.ProfileIndex;
 
         int n = frame < 17 ? frame + 37 : frame - 14;
         int radius = frame < 17

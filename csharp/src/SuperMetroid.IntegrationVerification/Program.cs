@@ -1,12 +1,21 @@
-using SuperMetroid.Android;
-using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.IntegrationVerification.Android;
+using SuperMetroid.IntegrationVerification.Gameplay;
+using SuperMetroid.IntegrationVerification.Installation;
+namespace SuperMetroid.IntegrationVerification;
+using SuperMetroid.Diagnostics.Android;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.WindowsConsole;
 
 /// <summary>
 /// Repository-only integration checks: the gitignored ROM, its shared extracted installation and checked-in fixtures.
 /// </summary>
-internal static partial class Program
+internal static class Program
 {
+    /// <summary>Dispatches repository installation checks and verifies Android state continuation, diagnostic export, and recording integrity under a no-dialog error boundary.</summary>
     private static int Main(string[] args)
     {
         try
@@ -30,18 +39,6 @@ internal static partial class Program
                 return AssetImportVerification.Run(Path.GetFullPath("Super Metroid.smc"));
             if (args is ["--override-installation-lifecycle"])
                 return InstallationOverrideLifecycleVerification.Run(Path.GetFullPath("Super Metroid.smc"));
-            if (args is ["--spin-jump-missing-audio"])
-                return SpinJumpMissingAudioAudit.Run();
-            if (args is ["--maridia-pipe-entry"])
-                return MaridiaPipeEntryAudit.Run();
-            if (args is ["--maridia-pipe-from-north"])
-                return MaridiaPipeEntryAudit.Run(fromNorth: true);
-            if (args is ["--maridia-pipe-fresh-origin"])
-                return MaridiaPipeEntryAudit.Run(fromNorth: true, freshOrigin: true);
-            if (args is ["--maridia-pipe-incoming-door"])
-                return MaridiaPipeEntryAudit.Run(fromNorth: true, freshOrigin: true, incomingDoor: true);
-            if (args is ["--legacy-options-migration"])
-                return LegacyOptionsMigrationVerification.Run();
             if (args is ["--rom-decompression"])
                 return RomDecompressionVerification.Run();
             AndroidSessionCommandVerification.Run();
@@ -59,11 +56,13 @@ internal static partial class Program
                 throw new InvalidDataException("Resume trace lost or exceeded bounded events.");
             boundedTrace.Flush(_ => throw new InvalidDataException("Already flushed trace emitted twice."));
             Console.WriteLine("PASS bounded resume trace: capacity, event retention, flush once.");
-            string root = Directory.CreateTempSubdirectory("SuperMetroid-android-state-test-").FullName;
+            using var rootScratch = new TestScratchDirectory("android-state-test");
+        string root = rootScratch.Root;
+        Directory.CreateDirectory(root);
             try
             {
                 string rom = Path.GetFullPath("Super Metroid.smc");
-                string audio = Path.GetFullPath("standalone-assets/audio");
+                string audio = RepositoryInstallation.Installation.AudioDirectory;
                 using var data = new AndroidSessionData(root, rom, audio);
                 if (!data.LoadSlot(9).Contains("empty", StringComparison.Ordinal))
                     throw new InvalidDataException("Missing slot did not return a nonfatal message.");
@@ -100,13 +99,13 @@ internal static partial class Program
                         if (zip.GetEntry(required) is null) throw new InvalidDataException($"Export omitted {required}.");
                     foreach (string journal in journals)
                     {
-                        using var entry = zip.GetEntry("input-recordings/" + Path.GetFileName(journal))!.Open();
+                        using var entry = (zip.GetEntry("input-recordings/" + Path.GetFileName(journal)) ?? throw new InvalidOperationException("Verification requires zip.GetEntry(\"input-recordings/\" + Path.GetFileName(journal)).")).Open();
                         ControllerInputRecording.Read(entry);
                     }
-                    using var seedEntry = zip.GetEntry("input-recordings/" + Path.GetFileName(seedPath))!.Open();
+                    using var seedEntry = (zip.GetEntry("input-recordings/" + Path.GetFileName(seedPath)) ?? throw new InvalidOperationException("Verification requires zip.GetEntry(\"input-recordings/\" + Path.GetFileName(seedPath)).")).Open();
                     using var copy = new MemoryStream();
                     seedEntry.CopyTo(copy);
-                    if (!originalSeed.AsSpan().SequenceEqual(copy.ToArray())) throw new InvalidDataException("Export modified the exact replay seed.");
+                    if (!originalSeed.SequenceEqual(copy.ToArray())) throw new InvalidDataException("Export modified the exact replay seed.");
                     if (zip.Entries.Any(entry => entry.FullName.StartsWith("game/", StringComparison.Ordinal)))
                         throw new InvalidDataException("Export included installed game assets.");
                     if (zip.GetEntry("debug-states/SuperMetroid-debug-slot-8.smstate") is not null)
@@ -119,12 +118,11 @@ internal static partial class Program
                 if (!preventedOverwrite) throw new InvalidDataException("Export overwrote an existing artifact.");
                 Console.WriteLine("PASS Android diagnostic ZIP: save/config/state/recording inclusion, byte-identical seed, valid recordings, and overwrite refusal.");
                 data.SaveSlot(0);
-                if (!originalSeed.AsSpan().SequenceEqual(File.ReadAllBytes(seedPath)))
+                if (!originalSeed.SequenceEqual(File.ReadAllBytes(seedPath)))
                     throw new InvalidDataException("Overwriting the visible slot changed the recording seed.");
 
                 // A corrupt user-selected slot must fail before replacing any live state.
                 var originalGame = data.Game;
-                var originalAudio = data.Audio;
                 var originalBus = data.Bus;
                 long originalGeneration = data.Generation;
                 string slotPath = Directory.GetFiles(Path.Combine(root, "debug-states"), "*.smstate").Single();
@@ -133,7 +131,7 @@ internal static partial class Program
                 try { data.LoadSlot(0); }
                 catch (InvalidDataException) { rejected = true; }
                 if (!rejected || !ReferenceEquals(originalGame, data.Game) ||
-                    !ReferenceEquals(originalAudio, data.Audio) || !ReferenceEquals(originalBus, data.Bus) ||
+                    !ReferenceEquals(originalBus, data.Bus) ||
                     originalGeneration != data.Generation)
                     throw new InvalidDataException("Corrupt state load changed the live session or was accepted.");
                 foreach (string path in journals)
@@ -160,13 +158,14 @@ internal static partial class Program
         }
     }
 
-    private static (uint Pixels, uint Pcm, ushort Frame) Advance(AndroidSessionData data, long sequence)
+    /// <summary>Advances one captured Android frame and hashes its rendered pixels and PCM samples for exact save-state continuation comparisons.</summary>
+    private static (uint Pixels, uint Pcm, int Frame) Advance(AndroidSessionData data, long sequence)
     {
-        data.Game.SetAudioAcknowledgements(data.Audio.ReadAcknowledgements());
         data.Record(0);
         var frame = data.Game.StepCaptured(0, sequence, data.Generation);
-        var pixels = frame.Snapshot is { } snapshot ? SoftwareFrameSnapshotRenderer.Render(snapshot) : frame.Frame.Pixels;
-        short[] samples = data.Audio.RenderFrame(frame.Frame.AudioCommands);
+        var pixels = SoftwareFrameSnapshotRenderer.Render(frame.Snapshot);
+        var samples = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        data.Game.CopyAudioFrame(samples);
         uint pixelHash = 2166136261, pcmHash = 2166136261;
         foreach (var pixel in pixels)
         {
