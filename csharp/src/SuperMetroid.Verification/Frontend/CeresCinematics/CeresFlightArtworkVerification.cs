@@ -15,8 +15,6 @@ using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.Verification.Frontend.Intro;
 namespace SuperMetroid.Verification.Frontend.CeresCinematics;
 
 /// <summary>Checks installed Ceres flight Mode 7, sprite, actor, and palette art against retail sources.</summary>
@@ -209,11 +207,11 @@ internal static class CeresFlightArtworkVerification
             var source = CeresFlightActorDefinitions.RearViewPlacementSource(index);
             AssertEqual(source.Id, document.Actors[index].Id,
                 $"Ceres flight actor {index} retains its native role");
-            AssertEqual((int)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
                     CeresFlightActorDefinitions.NativeBank | source.XAddress),
                 document.Actors[index].X,
                 $"Ceres flight actor {index} X matches the cartridge operand");
-            AssertEqual((int)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
                     CeresFlightActorDefinitions.NativeBank | source.YAddress),
                 document.Actors[index].Y,
                 $"Ceres flight actor {index} Y matches the cartridge operand");

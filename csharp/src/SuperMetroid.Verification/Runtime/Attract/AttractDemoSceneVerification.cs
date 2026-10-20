@@ -9,7 +9,6 @@ using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerifica
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Runtime.Attract;
 namespace SuperMetroid.Verification.Runtime.Attract;
@@ -126,7 +125,7 @@ internal static class AttractDemoSceneVerification
                 AttractDemoScene scene = (StockAttractDemoScenes.Get(set, sceneIndex) ?? throw new InvalidOperationException("Verification requires StockAttractDemoScenes.Get(set, sceneIndex)."));
                 // The production input owner has no address-space capability. Room and
                 // presentation initialization are separate from this dispatch contract.
-                var input = new AttractDemoInput((scene ?? throw new InvalidOperationException("Verification requires scene.")));
+                var input = new AttractDemoInput((scene));
                 for (int frame = 0; frame < scene.Duration; frame++)
                     input.StepStock(SuperMetroidGameState.PlayingDemo,
                         frame < 200 ? SamusMovementType.DraygonHeld : SamusMovementType.Standing);
@@ -140,7 +139,7 @@ internal static class AttractDemoSceneVerification
         // Run well beyond each displayed scene: this also checks script tails that ordinary
         // frontend timing does not reach. Separate schedules exercise both native $1A
         // pre-instruction branches and cancellation before/during/after timed records.
-        foreach (int leaveFrame in new[] { -1, 0, 19, (int)scene.Duration })
+        foreach (int leaveFrame in new[] { -1, 0, 19, scene.Duration })
         {
             var reference = new ReferenceAttractInput(bus, scene);
             var compiled = new AttractDemoInput(scene);

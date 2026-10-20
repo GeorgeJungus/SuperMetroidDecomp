@@ -2,7 +2,6 @@ using SuperMetroid.Core.Enemies.Alcoon.Artwork;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Enemies.Alcoon;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Artwork;
@@ -131,6 +130,9 @@ public sealed class EnemyProjectileSpritemapCatalog
                     EnemyProjectilePresentationFrameSets.PrePolypRock.ToArray(),
                 EnemyProjectileSpritemapVersion.Current =>
                     EnemyProjectilePresentationFrameSets.All.ToArray(),
+                EnemyProjectileSpritemapVersion.CeresOnly or
+                    EnemyProjectileSpritemapVersion.PreProgramFrames => throw new InvalidOperationException(
+                    $"Enemy-projectile schema {version} has no program frames."),
                 _ => throw new InvalidOperationException(
                     $"Enemy-projectile schema {version} has no program frames."),
             };

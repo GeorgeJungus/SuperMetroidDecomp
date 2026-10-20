@@ -4,7 +4,6 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Artwork;
@@ -19,10 +18,7 @@ using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.VerificationImporters;
-using SuperMetroid.TestSupport.VerificationOracles;
 namespace SuperMetroid.Verification.Samus.Artwork;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Checks installed Samus body, death, and arm-cannon artwork against retail selectors and rendering transfers.</summary>
 internal static class SamusBodyArtworkVerification
 {
@@ -139,7 +135,7 @@ internal static class SamusBodyArtworkVerification
             new Position16<ScreenPixels>(127, 131), SpriteFrameTestArtwork.Spritemaps(sprites), new SpriteSource(SpriteSourceKind.Samus)));
         AssertEqual(0, zeroOam.LastFinalizedSpriteCount, "zero Samus pointer draws nothing");
         for (int i = 0; i < stock.LandingYOffsets.Length; i++)
-            AssertEqual((ushort)bus.ReadCartridgeByte(SamusRenderingRomData.Body.LandingVerticalOffsets + i),
+            AssertEqual(bus.ReadCartridgeByte(SamusRenderingRomData.Body.LandingVerticalOffsets + i),
                 stock.LandingYOffsets[i], $"Samus landing visual byte {i}");
         for (int i = 0; i < stock.PostureYOffsets.Length; i++)
             AssertEqual(unchecked((sbyte)bus.ReadCartridgeByte(
@@ -480,7 +476,7 @@ internal static class SamusBodyArtworkVerification
         AssertEqual(originalArmOam.GetEntry(0).Position.X + editedSignedX - originalSignedX,
             editedArmOam.GetEntry(0).Position.X,
             "edited arm-cannon pose offset moves the production OAM entry on screen");
-        AssertEqual(SamusArmCannonArtworkFormat.TileSourcePointers.IndexOf(unchecked((ushort)selectedArmTileSource)),
+        AssertEqual(SamusArmCannonArtworkFormat.TileSourcePointers.IndexOf(unchecked(selectedArmTileSource)),
             editedArmFrame.Draws[0].Artwork.Id.Variant,
             "edited cannon PNG belongs to the displayed cover frame");
         AssertEqual(originalArmFrame.Draws[0].Artwork.Id, editedArmFrame.Draws[0].Artwork.Id,

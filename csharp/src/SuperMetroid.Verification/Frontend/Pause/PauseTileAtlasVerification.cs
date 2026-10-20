@@ -12,7 +12,6 @@ using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Map.Artwork;
 using SuperMetroid.Diagnostics.SaveStates;
 
@@ -52,7 +51,7 @@ internal static class PauseTileAtlasVerification
             int toMap = 2 + PausePageTransitionNativeLength + 1;
             for (int tick = 0; tick < toMap + PausePageTransitionNativeLength + 2; tick++)
             {
-                SnesButton pressed = tick == 2 ? SnesButton.R : tick == toMap ? SnesButton.L : (ushort)0;
+                SnesButton pressed = tick == 2 ? SnesButton.R : tick == toMap ? SnesButton.L : 0;
                 AssertEqual(native.Step(pressed, pressed), pause.Step(pressed, pressed), "pause PNG migration preserves unpause result");
                 AssertEqual(native.ScreenMode, pause.ScreenMode, "pause PNG migration preserves page timing");
                 AssertTrue(native.Render().SequenceEqual(pause.Render()), "pause map/equipment transitions match native pixels with artwork reads blocked");
@@ -92,9 +91,4 @@ internal static class PauseTileAtlasVerification
         Console.WriteLine("Pause UI atlas: exact bytes, three-area map/equipment transitions, immediate edited pixels, capture/restore, equipment isolation and strict resource failures pass.");
     }
 
-    /// <summary>Rejects runtime cartridge reads of the installed pause UI atlas region.</summary>
-    private static CartridgeReadGuard NewPauseArtworkReadGuard(ISnesAddressSpace source) =>
-        new CartridgeReadGuard(source).Forbid(
-            address => (uint)(address - PauseTileAtlasFormat.SourceAddress) < PauseTileAtlasFormat.ByteCount,
-            address => $"Installed pause read UI artwork at {address:X6}.");
 }

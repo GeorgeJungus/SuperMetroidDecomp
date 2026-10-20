@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Programs;
 using P = SuperMetroid.Core.Enemies.Polyp.PolypRockProgram;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.Polyp;
 
@@ -15,7 +14,6 @@ internal static class PolypRockAnimations
     internal static AnimationProgramSet<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue> Programs { get; } = new(
         new Dictionary<PolypRockProgram, AnimationProgramStep<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue>[]>
     {
-        // $86:BBD5
         [P.Initial] =
         [
             Show(0, 1),

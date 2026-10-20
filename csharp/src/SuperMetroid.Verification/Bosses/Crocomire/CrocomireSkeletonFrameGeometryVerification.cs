@@ -28,7 +28,7 @@ internal static class CrocomireSkeletonFrameGeometryVerification
             AssertEqual(index < 13 ? 5 : index < 21 ? collapseCounts[index - 13] : 1,
                 count, "native skeleton component count");
             if (index + 1 < expected.Length)
-                AssertEqual((int)expected[index + 1].Pointer, expected[index].Pointer + 2 + 8 * count,
+                AssertEqual(expected[index + 1].Pointer, expected[index].Pointer + 2 + 8 * count,
                     "native skeleton record stride");
         }
         int ordinal = 0;
@@ -42,7 +42,7 @@ internal static class CrocomireSkeletonFrameGeometryVerification
                 "exact skeleton membership including gaps and component interiors");
             AssertTrue(!CrocomireSkeletonVisualDefinitions.IsFrame(0xa5, (ushort)pointer), "other bank excluded");
         }
-        AssertThrows<IndexOutOfRangeException>(() => CrocomireSkeletonVisualDefinitions.Frame(-1), "negative skeleton index");
-        AssertThrows<IndexOutOfRangeException>(() => CrocomireSkeletonVisualDefinitions.Frame(33), "skeleton index past end");
+        AssertThrows<ArgumentOutOfRangeException>(() => CrocomireSkeletonVisualDefinitions.Frame(-1), "negative skeleton index");
+        AssertThrows<ArgumentOutOfRangeException>(() => CrocomireSkeletonVisualDefinitions.Frame(33), "skeleton index past end");
     }
 }

@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.LevelData.SharedSlopeHeightsVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
@@ -14,13 +13,11 @@ internal static class PoseCollisionDefinitionsVerification
     [CpuBusBoundary("exact bus test: retail ROM oracle for pose collision definitions")]
     internal static void VerifyPoseCollisionDefinitions(SuperMetroidAddressSpace rom)
     {
-        var forbidden = NewSlopeHeightNoReadBus();
         var samus = new SamusState();
         for (int pose = 0; pose <= byte.MaxValue; pose++)
         {
             ushort expected = rom.ReadCartridgeByte(SamusMovementRomData.Poses.Definitions +
                 pose * SamusMovementRomData.Poses.DefinitionByteCount + 6);
-            ISnesAddressSpace source = forbidden;
             AssertEqual(expected, SamusPoseMetadata.ReadPoseYRadius((SamusPoseId)pose),
                 "Prospective collision radius matches native pose, without authored ROM reads");
             samus.Pose = (SamusPoseId)pose;

@@ -2,7 +2,6 @@ using SuperMetroid.Core.Programs;
 using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
 using P = SuperMetroid.Core.Rooms.Plms.SaveStationElectricityProgram;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Rooms.Plms;
 
@@ -16,13 +15,11 @@ internal static class SaveStationElectricityAnimations
     internal static AnimationProgramSet<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue> Programs { get; } = new(
         new Dictionary<SaveStationElectricityProgram, AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>[]>
     {
-        // $86:E683
         [P.Start] =
         [
             AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.SetCounter(20),
             AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.FallInto(P.Cycle),
         ],
-        // $86:E687
         [P.Cycle] =
         [
             Show(0, 1),

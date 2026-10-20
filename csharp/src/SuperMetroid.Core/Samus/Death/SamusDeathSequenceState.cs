@@ -137,7 +137,6 @@ public sealed class SamusDeathSequenceState
         if (!IsActive)
             throw new InvalidOperationException("Samus death sequence has not begun.");
 
-        SamusDeathSequencePhase phaseAtStart = Phase;
         bool paletteChanged = false;
         bool whiteoutChanged = false;
         bool drawPose = false;
@@ -213,6 +212,7 @@ public sealed class SamusDeathSequenceState
                 // owner has not been translated into this gameplay host, so remain locked.
                 break;
 
+            case SamusDeathSequencePhase.Inactive:
             default:
                 throw new InvalidOperationException($"Unknown death phase {Phase}.");
         }

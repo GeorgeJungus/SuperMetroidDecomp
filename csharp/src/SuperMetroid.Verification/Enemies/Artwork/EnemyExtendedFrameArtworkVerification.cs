@@ -1,6 +1,5 @@
 using SuperMetroid.Tooling;
 using SuperMetroid.Core;
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Areas.Ceres.CeresSteamCollisionDefinitionsVerification;
@@ -23,6 +22,7 @@ using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Artwork;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.TestSupport.VerificationOracles;
 
 /// <summary>Checks installed extended enemy OAM compositions, editable frame migration, and guarded visual reads against native data.</summary>
 internal static class EnemyExtendedFrameArtworkVerification
@@ -1375,7 +1375,7 @@ internal static class EnemyExtendedFrameArtworkVerification
         ushort sampleY = unchecked((ushort)(slot.Position.Y.Whole + component.Offset.Y +
             (hitbox.Top + hitbox.Bottom) / 2));
         object?[] arguments =
-            [slot, new Position16<RoomPixels>(sampleX, sampleY), new Extent16<RoomPixels>((ushort)0, (ushort)0), false, (ushort)0];
+            [slot, new Position16<RoomPixels>(sampleX, sampleY), new Extent16<RoomPixels>(0, 0), false, (ushort)0];
         AssertTrue(ExtendedHitboxWalker.Find(enemies, arguments),
             "Space Pirate stock hitbox contains its sampled point");
         return (ushort)(arguments[4] ?? throw new InvalidOperationException("Verification requires arguments[4]."));

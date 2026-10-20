@@ -1,15 +1,11 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Animals;
 using SuperMetroid.Verification.Harness;
@@ -58,7 +54,7 @@ internal static class EscapeEtecoonDefinitionsVerification
         for (ushort parameter = 0; parameter < 6; parameter++)
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-            enemies.VerificationServices().HasEvent = (Func<EventNumber, bool>)(_ => false);
+            enemies.VerificationServices().HasEvent = _ => false;
             RoomEnemySlot slot = enemies.SlotTable.Slots[0];
             slot.SetSpawnParameter1(parameter);
             slot.Position = slot.Position.WithWhole(new(0xaaaa, 0xbbbb));
@@ -149,7 +145,7 @@ internal static class EscapeEtecoonDefinitionsVerification
 )
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        enemies.VerificationServices().HasEvent = (Func<EventNumber, bool>)(_ => false);
+        enemies.VerificationServices().HasEvent = _ => false;
         RoomEnemySlot etecoon = enemies.SlotTable.Slots[0];
         etecoon.Bind(EnemyDefinitionId.EtecoonEscape, etecoon.Definition);
         etecoon.Bind(etecoon.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xb3 });

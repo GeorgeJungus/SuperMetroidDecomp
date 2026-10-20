@@ -2,7 +2,6 @@ using SuperMetroid.Core;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
@@ -246,8 +245,8 @@ internal static class MotherBrainRoomColorsVerification
     /// <summary>Constructs the native source, two destinations, and slice width for one recovery-light frame.</summary>
     private static MotherBrainBackgroundPaletteTransferRequest RecoveryRequest(ushort frame) =>
         new(frame, (uint)MotherBrainRoomColorRomData.RecoveryLightsSource(frame),
-            (ushort)(MotherBrainRoomColorRomData.RecoveryLightsFirstColor * sizeof(ushort)),
-            (ushort)(MotherBrainRoomColorRomData.RecoveryLightsSecondColor * sizeof(ushort)),
+            MotherBrainRoomColorRomData.RecoveryLightsFirstColor * sizeof(ushort),
+            MotherBrainRoomColorRomData.RecoveryLightsSecondColor * sizeof(ushort),
             MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination);
 
     /// <summary>Checks room-entry glass and tube edits change exactly their two selected CGRAM words.</summary>

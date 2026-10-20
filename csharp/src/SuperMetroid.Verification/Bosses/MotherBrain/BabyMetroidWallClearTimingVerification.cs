@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -24,7 +23,6 @@ internal static class BabyMetroidWallClearTimingVerification
     /// </summary>
     internal static void VerifyBabyMetroidWallClearTiming()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -37,8 +35,8 @@ internal static class BabyMetroidWallClearTimingVerification
             level.SetForegroundEntry(row * level.Size.X + WallColumn,
                 RoomLevelWord.Create(0x00ff, 0, RoomCollisionType.SolidBlock).Raw);
 
-        var shitroid = (ShitroidEnemyState)(runtime.Enemies.ShitroidBehavior.Shitroid ?? throw new InvalidOperationException("Verification requires runtime.Enemies.ShitroidBehavior._shitroid."));
-        (shitroid ?? throw new InvalidOperationException("Verification requires shitroid.")).Function = ShitroidAiFunction.RiseAfterFeeding;
+        var shitroid = runtime.Enemies.ShitroidBehavior.Shitroid ?? throw new InvalidOperationException("Verification requires runtime.Enemies.ShitroidBehavior._shitroid.");
+        shitroid.Function = ShitroidAiFunction.RiseAfterFeeding;
         shitroid.StateTimer = NativeCountdown.Start(0);
 
         // A dash like the movie's: the wall's left edge is three pixels ahead and she moves 2.F000.

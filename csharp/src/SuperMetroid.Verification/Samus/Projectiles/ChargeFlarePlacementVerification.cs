@@ -1,7 +1,6 @@
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Tooling;
-using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
@@ -40,7 +39,7 @@ internal static class ChargeFlarePlacementVerification
         var stock = ChargeFlarePlacementCatalog.Load(new MemoryStream(json));
         var document = RequiredJson.Parse(json);
         foreach (var entry in document.Required("offsets").AsObject())
-            (entry.Value ?? throw new InvalidOperationException("Verification requires entry.Value."))["x"] = (entry.Value ?? throw new InvalidOperationException("Verification requires entry.Value.")).Required("x").GetValue<int>() + 7;
+            (entry.Value ?? throw new InvalidOperationException("Verification requires entry.Value."))["x"] = entry.Value.Required("x").GetValue<int>() + 7;
         var edited = Load(document);
         Suite(nameof(VerifyRuntimeFlarePlacement), () => VerifyRuntimeFlarePlacement(stock, edited));
         var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
@@ -103,7 +102,7 @@ internal static class ChargeFlarePlacementVerification
             var originalSystem = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None); var editedSystem = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
             foreach (var target in new[] { originalSystem, editedSystem })
             {
-                target.Charge.FlareCounter = (ushort)30;
+                target.Charge.FlareCounter = 30;
                 var frames = target.Charge.FlareFrames;
                 Array.Fill(frames, (ushort)2);
             }
@@ -170,7 +169,7 @@ internal static class ChargeFlarePlacementVerification
         runtime.Player.IntroducedSamus.Pose = SamusPoseId.FacingRightNormalPose;
         runtime.Player.IntroducedSamus.Position = runtime.Player.IntroducedSamus.Position.WithWhole(new((ushort)(runtime.Room.LoadedCamera.PixelPosition.X + 100), (ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 100)));
         runtime.Player.IntroducedSamus.Presentation.InitializeAnimation(); runtime.Player.IntroducedSamus.Presentation.PrimeGraphics();
-        runtime.Projectiles.Charge.FlareCounter = (ushort)30;
+        runtime.Projectiles.Charge.FlareCounter = 30;
         Array.Fill(runtime.Projectiles.Charge.FlareTimers, NativeCountdown.Start(100));
         var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), random: random);
         game.AdoptRuntime(runtime);

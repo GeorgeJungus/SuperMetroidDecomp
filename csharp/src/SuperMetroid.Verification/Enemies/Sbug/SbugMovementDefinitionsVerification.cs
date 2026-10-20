@@ -1,6 +1,4 @@
-using SuperMetroid.Core.Fx;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -9,8 +7,6 @@ using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Sbug;
 using SuperMetroid.Verification.Harness;
 
@@ -55,7 +51,7 @@ internal static class SbugMovementDefinitionsVerification
 
             ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(instructionTable + selector * 2);
             SbugEnemyState state = (enemies.SbugStates[0] ?? throw new InvalidOperationException("Verification requires enemies.SbugStates[0]."));
-            AssertEqual(selector, (state ?? throw new InvalidOperationException("Verification requires state.")).ForwardFacing,
+            AssertEqual(selector, state.ForwardFacing,
                 $"Sbug production facing {selector}");
             AssertEqual(AnimationProgramCursor<SbugProgram>.Start(SbugMovementDefinitions.FacingProgram(selector)), state.Program,
                 $"Sbug production facing animation {selector}");
@@ -75,7 +71,7 @@ internal static class SbugMovementDefinitionsVerification
         for (byte behavior = 0; behavior <= (byte)SbugActivationBehavior.MoveAwayFromSamus; behavior++)
         {
             SbugEnemyState state = (enemies.SbugStates[0] ?? throw new InvalidOperationException("Verification requires enemies.SbugStates[0]."));
-            (state ?? throw new InvalidOperationException("Verification requires state.")).Function = SbugEnemyFunction.WaitForSamus;
+            state.Function = SbugEnemyFunction.WaitForSamus;
             slot.SetSpawnParameter2((ushort)(behavior << 8 | 1));
             runMain(slot, samus, null);
 
@@ -107,7 +103,7 @@ internal static class SbugMovementDefinitionsVerification
     internal static void VerifySbugCustomHeadingCarriesAndFolds()
     {
         var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
-        enemies.VerificationServices().NextRandom = (Func<ushort>)(() => 96);
+        enemies.VerificationServices().NextRandom = () => 96;
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.Sbug, slot.Definition);
         slot.SetSpawnParameter1(1);

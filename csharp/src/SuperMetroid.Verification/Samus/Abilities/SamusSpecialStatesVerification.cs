@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -14,7 +13,6 @@ using SuperMetroid.Core.Samus.Palettes;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Death;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
@@ -750,7 +748,7 @@ static void SeedSamusDeathSequenceCartridge(TestAddressSpace bus, ushort[] shade
 static SamusDeathPaletteArtworkCatalog DecodeSamusDeathFixtureArtwork(TestAddressSpace bus, ushort[] shades)
 {
     ushort[] FixturePalette(int pointer) => Enumerable.Range(0, 16)
-        .Select(color => (ushort)(SnesLittleEndian.Word(bus.ReadByte(pointer + color * 2), bus.ReadByte(pointer + color * 2 + 1)))).ToArray();
+        .Select(color => SnesLittleEndian.Word(bus.ReadByte(pointer + color * 2), bus.ReadByte(pointer + color * 2 + 1))).ToArray();
     ushort[][] suitColors = Enumerable.Range(0, 10).Select(palette => FixturePalette(0x9bc000 + palette * 0x20)).ToArray();
     ushort[][] suitlessColors = Enumerable.Range(0, 10).Select(palette => FixturePalette(0x9bd400 + palette * 0x20)).ToArray();
     ushort[] paletteIndices = Enumerable.Range(0, SamusDeathExplosionTimingDefinitions.RecordCount)
@@ -806,7 +804,6 @@ internal static void VerifySamusDeathSequence()
     AssertEqual(2, samus.AnimationFrameTimer.RawValue, "death pose retains two-tick delay");
 
     var cgram = new SnesCgram();
-    var writes = new VramWriteQueue();
     SamusDeathSequenceStepResult step = default;
     for (int call = 1; call <= 16; call++)
         step = samus.DeathSequence.Step(samus, cgram, artwork);
@@ -893,9 +890,6 @@ internal static void VerifySamusDeathSequence()
         "  Samus death: D7/D8 selection, unmorph art, five VRAM segments, flash palettes, " +
         "whiteout, and nine explosion frames agree without timer-ROM reads.");
 }
-
-// Exercises all five `$91:E4AD` drained-controller entries, command `$F7`, the shared
-// old-speed vertical recurrence, collision handoff, and both asymmetric `$FD` releases.
 
     /// <summary>Runs the seeded death pose, explosion, palette, and whiteout verification.</summary>
     [VerificationCommand("--death-sequence-fixture")]

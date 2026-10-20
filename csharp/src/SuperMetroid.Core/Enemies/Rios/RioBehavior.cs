@@ -1,9 +1,6 @@
-using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Rios.Artwork;
-using SuperMetroid.Core.Fx;
 using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -37,9 +34,6 @@ internal sealed class RioBehavior : IEnemySpecies, IEnemyEntityFactory
     private const ushort RioTriggerDistance = 160;
     /// <summary>8.8 vertical velocity decrement applied during dive and rebound.</summary>
     private const ushort RioGravityStep = 24;
-
-    // These are live ROM words, not friendly host tuning constants. The retail routine
-    // reads them at $A2:BBBB/$A2:BBBF immediately before a dive begins.
 
     /// <summary>Most recent library-two sound request produced by Rio during this frame.</summary>
     public SoundEffectId? LastRioSoundEffect { get; private set; }

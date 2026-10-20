@@ -57,9 +57,9 @@ internal static class LookupCannonLayoutsVerification
                 AssertEqual(pointer, byId.Pointer, "Cannon layout reverse ID");
                 foreach (int invalid in new[] {int.MinValue,-1,shape.RunCount,int.MaxValue})
                 {
-                    AssertThrows<IndexOutOfRangeException>(() => shape.WordCount(invalid), "Cannon layout run bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.NextY(invalid), "Cannon layout offset bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.WordAt(invalid, 0), "Cannon layout word run bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordCount(invalid), "Cannon layout run bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.NextY(invalid), "Cannon layout offset bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(invalid, 0), "Cannon layout word run bounds");
                 }
             }
             int cursor = 0x840000 | pointer;
@@ -73,17 +73,17 @@ internal static class LookupCannonLayoutsVerification
                 {
                     AssertEqual((ushort)count, header, "Cannon layout native direction");
                     AssertEqual(count, shape.WordCount(run), "Cannon layout native calculated count");
-                    AssertEqual((ushort)(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run))), offset, "Cannon layout native calculated continuation");
+                    AssertEqual(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run)), offset, "Cannon layout native calculated continuation");
                     foreach (var frame in new[] {dto,exported[index],byId})
                     {
                         var part = frame.Runs.Span[run];
                         AssertEqual(header, part.DirectionAndCount, "Cannon layout native DTO geometry");
                         AssertEqual(count, part.LevelWords.Length, "Cannon layout native DTO count");
-                        AssertEqual(offset, (ushort)(SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y)), "Cannon layout native DTO offset");
+                        AssertEqual(offset, SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y), "Cannon layout native DTO offset");
                     }
                     int selectedRun = run;
                     foreach (int invalid in new[] {int.MinValue,-1,count,int.MaxValue})
-                        AssertThrows<IndexOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "Cannon layout cell bounds");
+                        AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "Cannon layout cell bounds");
                 }
                 else for (int cell = 0; cell < count; cell++)
                 {

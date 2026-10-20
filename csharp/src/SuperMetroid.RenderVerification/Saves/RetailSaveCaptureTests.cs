@@ -12,9 +12,9 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
 namespace SuperMetroid.RenderVerification.Saves;
+
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.FrameCapture;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 
 /// <summary>Checks every captured frame of a retail save station cycle, including electricity and control release.</summary>
@@ -47,7 +47,7 @@ internal static class RetailSaveCaptureTests
             // Rising edges acknowledge only the actual message input phase. All PLM,
             // projectile animation, OAM and NMI publication work remains production code.
             bool press = runtime.MessageBox.Phase == GameplayMessageBoxPhase.AwaitingInput && !pressedLastFrame;
-            runtime.StepFrame(press ? SnesButton.A : (ushort)0);
+            runtime.StepFrame(press ? SnesButton.A : 0);
             pressedLastFrame = press;
             confirmation |= runtime.MessageBox.IsActive && runtime.MessageBox.MessageId == GameplayMessageIds.SaveConfirmation;
             completion |= runtime.MessageBox.IsActive && runtime.MessageBox.MessageId == GameplayMessageIds.SaveCompleted;

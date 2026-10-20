@@ -35,7 +35,6 @@ internal static class WrapShotsVerification
         for (int left = 0; left < 2; left++)
         for (int beam = 0; beam < 3; beam++)
         {
-            var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var words = new ushort[64 * 128];
             for (int row = 0; row < 128; row++)
             {
@@ -55,7 +54,7 @@ internal static class WrapShotsVerification
             int firstRemoteHit = -1;
             for (int frame = 0; frame < 40; frame++)
             {
-                SnesButton input = frame == 0 ? SnesButton.X : (ushort)0;
+                SnesButton input = frame == 0 ? SnesButton.X : 0;
                 shared.StepFrame(new SamusTerrain { Level = level }, samus, input, input);
                 projectiles.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, new((ushort)(left != 0 ? 0 : 768), 0), shared);
                 var shot = projectiles.Slots[0];

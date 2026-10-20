@@ -1,13 +1,8 @@
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Fireflea;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Fireflea;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Checks compiled Fireflea movement radii and production initialization without ROM table reads.</summary>
 internal static class FirefleaMovementDefinitionsVerification
 {
@@ -24,7 +19,7 @@ internal static class FirefleaMovementDefinitionsVerification
         for (byte radiusIndex = 0; radiusIndex < 8; radiusIndex++)
         {
             ushort address = checked((ushort)(radiusTable + radiusIndex * 2));
-            ushort native = (ushort)(SnesLittleEndian.Word(FirefleaMovementDefinitionsRomByte(rom, 0xa30000 | address), FirefleaMovementDefinitionsRomByte(rom, 0xa30000 | (address + 1))));
+            ushort native = SnesLittleEndian.Word(FirefleaMovementDefinitionsRomByte(rom, 0xa30000 | address), FirefleaMovementDefinitionsRomByte(rom, 0xa30000 | (address + 1)));
             AssertEqual(native, FirefleaMovementDefinitions.Radius(radiusIndex),
                 $"compiled Fireflea radius {radiusIndex}");
 

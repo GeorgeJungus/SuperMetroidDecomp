@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Assets;
-
 namespace SuperMetroid.Core.Hardware;
 
 /// <summary>
@@ -33,7 +31,7 @@ public sealed class SnesCgram : IPaletteColors
 
         for (int color = 0; color < colorCount; color++)
         {
-            ushort word = (ushort)(SnesLittleEndian.Word(bytes[color * 2], bytes[color * 2 + 1]));
+            ushort word = SnesLittleEndian.Word(bytes[color * 2], bytes[color * 2 + 1]);
             _colors[destinationIndex + color] = Bgr555.FromCgramPortWord(word);
         }
     }

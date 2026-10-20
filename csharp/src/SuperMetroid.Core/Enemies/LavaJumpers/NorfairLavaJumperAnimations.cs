@@ -2,7 +2,6 @@ using SuperMetroid.Core.Programs;
 using K = SuperMetroid.Core.Enemies.LavaJumpers.NorfairLavaJumperCueKind;
 using P = SuperMetroid.Core.Enemies.LavaJumpers.NorfairLavaJumperProgram;
 using SuperMetroid.Core.Enemies.LavaJumpers.Artwork;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.LavaJumpers;
 
@@ -16,13 +15,11 @@ internal static class NorfairLavaJumperAnimations
     internal static AnimationProgramSet<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> Programs { get; } = new(
         new Dictionary<NorfairLavaJumperProgram, AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>[]>
     {
-        // $A2:BE3C
         [P.Hidden] =
         [
             Show(1, 1),
             Hold,
         ],
-        // $A2:BE42
         [P.Jump] =
         [
             Show(1, 1),
@@ -35,7 +32,6 @@ internal static class NorfairLavaJumperAnimations
             Cue(new(K.FinishAnimation)),
             Hold,
         ],
-        // $A2:BE62
         [P.Follower] =
         [
             Show(8, 1),
@@ -43,7 +39,6 @@ internal static class NorfairLavaJumperAnimations
             SetCounter(1),
             FallInto(P.FollowerLoop),
         ],
-        // $A2:BE6E
         [P.FollowerLoop] =
         [
             Show(10, 1),

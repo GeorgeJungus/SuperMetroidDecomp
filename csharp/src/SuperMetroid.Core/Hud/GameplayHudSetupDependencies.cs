@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Rooms;
@@ -22,9 +21,6 @@ internal sealed record GameplayHudSetupDependencies
 
     /// <summary>Player.</summary>
     public required SamusFrameState Player { get; init; }
-
-    /// <summary>Vram.</summary>
-    public required SnesVram Vram { get; init; }
 
     /// <summary>Vram writes.</summary>
     public required VramWriteQueue VramWrites { get; init; }

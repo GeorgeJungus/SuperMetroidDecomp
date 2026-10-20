@@ -1,15 +1,11 @@
 using SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Core.Hardware;
-using System.Reflection;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
@@ -21,7 +17,6 @@ internal static class MotherBrainPlasmaImpactVerification
     /// <summary>Confirms one accepted hit, recoil, immunity, first-form restriction, and later Hyper Beam behavior.</summary>
     internal static int VerifyMotherBrainPlasmaImpact()
     {
-        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
         var head = enemies.SlotTable.Slots[1];
         head.Bind(EnemyDefinitionId.MotherBrainHead, head.Definition);
@@ -35,13 +30,12 @@ internal static class MotherBrainPlasmaImpactVerification
         enemies.MotherBrainEncounter.MotherBrain = state;
         ((List<int>)enemies.ProcessingWindow.InteractiveEnemyIndexes).Add(head.NativeIndex);
         var samus = new SamusState();
-        var installation = RepositoryInstallation.Installation;
         var shots = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None) { Animation = { FrameBindings = InstalledFixtures.Projectiles.FrameBindings } };
         var bombs = new SamusBombProjectileSystem();
         var shot = shots.Slots[0];
         SeedChargedPlasma();
         AssertEqual(1, Hit(), "Charged Plasma produces one accepted head impact");
-        AssertEqual((ushort)17550, head.Health, "Native charged vulnerability applies exactly one 450-damage hit");
+        AssertEqual(17550, head.Health, "Native charged vulnerability applies exactly one 450-damage hit");
         // The bank-$A0 walker only marks the shot; the next projectile pass removes it (#1269).
         AssertTrue(shot.PackedDirection.HasLowByteLifecycleState,
             "Mother Brain plasma-blocking property marks the shot for removal");
@@ -54,7 +48,7 @@ internal static class MotherBrainPlasmaImpactVerification
         {
             shots.StepFrame(new SamusTerrain { Level = level }, samus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0 }, Position16<RoomPixels>.Zero, bombs, projectileProducerEnabled: false);
             AssertEqual(0, Hit(), "The same shot cannot damage the head on a subsequent frame");
-            AssertEqual((ushort)17550, head.Health, "Later overlap preserves health after the one impact");
+            AssertEqual(17550, head.Health, "Later overlap preserves health after the one impact");
             AssertEqual(MotherBrainWalkCredit.Of(4096 - MotherBrainWalkCredit.StepCredit), state.WalkCounter,
                 "Later overlap does not spend walk credit again");
         }
@@ -63,7 +57,7 @@ internal static class MotherBrainPlasmaImpactVerification
         state.Form = MotherBrainForm.Glass;
         SeedChargedPlasma();
         Hit();
-        AssertEqual((ushort)17550, head.Health, "First form retains its missile-only damage restriction");
+        AssertEqual(17550, head.Health, "First form retains its missile-only damage restriction");
         head.InvincibilityTimer = NativeCountdown.Start(0);
         state.Form = MotherBrainForm.ThirdPhase;
         state.RainbowBeamSequence = new MotherBrainRainbowBeamAttackSequence();
@@ -76,7 +70,7 @@ internal static class MotherBrainPlasmaImpactVerification
         // timer expires, so this case starts once that immunity has run out.
         head.InvincibilityTimer = NativeCountdown.Start(0);
         AssertEqual(1, Hit(), "Hyper Beam still accepts its later-form damage callback");
-        AssertEqual((ushort)16550, head.Health, "Hyper Beam retains its native charged damage selection");
+        AssertEqual(16550, head.Health, "Hyper Beam retains its native charged damage selection");
         AssertEqual(MotherBrainPhase3NeckPhase.SetupHyperBeamRecoil, state.RainbowBeamSequence.Phase3NeckPhase,
             "Hyper Beam retains its phase-three recoil transition");
         AssertTrue(shot.PackedDirection.HasLowByteLifecycleState, "Hyper Beam also obeys the head collision property");

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Areas.Ceres.Artwork.CeresEscapeTileArtworkVerification;
@@ -9,8 +8,6 @@ using SuperMetroid.Core.Areas.Ceres.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.VerificationImporters;
 using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.Rooms.Backgrounds;
@@ -150,18 +147,4 @@ internal static class CeresEscapeOverlayTilemapsVerification
         }
     }
 
-    /// <summary>Supplies installed Ceres tilemap bytes to a guarded VRAM transfer fixture.</summary>
-    internal sealed class CeresEscapeOverlayProvider(EnemyTileArtworkCatalog art)
-        : IVramAssetProvider, IInstalledArtworkTransferSource
-    {
-        /// <summary>Rejects unrelated asset requests from the overlay-only transfer fixture.</summary>
-        public ReadOnlyMemory<byte> Resolve(VramAssetId asset) =>
-            throw new InvalidOperationException(
-                $"Ceres overlay fixture did not expect asset {asset}.");
-
-        /// <summary>Resolves a native Ceres overlay source range from installed tilemap artwork.</summary>
-        public bool TryResolve(int sourceAddress, int byteCount,
-            out ReadOnlyMemory<byte> data) =>
-            art.TryResolve(sourceAddress, byteCount, out data);
-    }
 }

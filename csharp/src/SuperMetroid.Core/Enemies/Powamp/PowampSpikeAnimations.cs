@@ -2,7 +2,6 @@ using SuperMetroid.Core.Programs;
 using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
 using P = SuperMetroid.Core.Enemies.Powamp.PowampSpikeProgram;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.Powamp;
 
@@ -16,7 +15,6 @@ internal static class PowampSpikeAnimations
     internal static AnimationProgramSet<PowampSpikeProgram, PowampSpikeFrame, EnemyProjectileCommonCue> Programs { get; } = new(
         new Dictionary<PowampSpikeProgram, AnimationProgramStep<PowampSpikeProgram, PowampSpikeFrame, EnemyProjectileCommonCue>[]>
     {
-        // $86:D208
         [P.Initial] =
         [
             Show(0, 6),
@@ -24,7 +22,6 @@ internal static class PowampSpikeAnimations
             Show(2, 6),
             GoTo(P.Initial),
         ],
-        // $86:D218
         [P.Delete] =
         [
             Cue(new(CK.Delete)),

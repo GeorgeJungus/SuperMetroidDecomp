@@ -2,7 +2,6 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamPaletteArtworkVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.ProjectileCompositionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileTrailArtworkVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileTrailDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -12,10 +11,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Samus;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.TestSupport.VerificationOracles;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
 
@@ -107,18 +103,8 @@ internal static class BeamTileArtworkVerification
         int colors = SamusProjectileRomData.Banks.Movement |
             CartridgeImportSource.Require(bus).ReadCartridgeWord((SamusProjectileRomData.Beams.PalettePointers + selection * 2));
         for (int i = 0; i < BeamPaletteDefinitions.ColorCount; i++)
-            cgram.SetColor(SamusProjectileRomData.Palettes.BeamDestinationIndex + i, Bgr555.FromWord(checked((ushort)(CartridgeImportSource.Require(bus).ReadCartridgeWord((colors + i * 2))))));
+            cgram.SetColor(SamusProjectileRomData.Palettes.BeamDestinationIndex + i, Bgr555.FromWord(checked(CartridgeImportSource.Require(bus).ReadCartridgeWord((colors + i * 2)))));
     }
-    /// <summary>Rejects beam graphics and selection-pointer cartridge reads and any artwork-queue bus writes.</summary>
-    private static MutableCartridgeReadGuard NewBeamArtworkReadGuard(ISnesAddressSpace source)
-    {
-        var guard = new MutableCartridgeReadGuard(source);
-        guard.Forbid(address => (SnesAddressMath.BankNumber(address)) == 0x9a || address is >= 0x90c3b1 and < 0x90c3c9,
-                _ => new InvalidDataException("Authored beam queue still reads ROM graphics or selection pointers."))
-            .RejectWrites(_ => "Artwork queue wrote the bus.");
-        return guard;
-    }
-
     /// <summary>Checks accepted NMI publication of edited PNG bytes and host artwork rebinding after a runtime restore.</summary>
     [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     private static void VerifyRuntimeBeamArtwork(Dictionary<string, byte[]> files, BeamTileCatalog stock)

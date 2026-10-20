@@ -2,7 +2,6 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
@@ -334,6 +333,8 @@ public static class SamusBlockCollision
                             brokenBombBlock ??= block;
                         break;
 
+                    case RoomCollisionType.HorizontalExtension:
+                    case RoomCollisionType.VerticalExtension:
                     default:
                         throw new InvalidDataException(
                             $"Block {block.Index} type ${(int)block.CollisionType:X1} escaped the " +
@@ -714,6 +715,8 @@ public static class SamusBlockCollision
                         terrain.Plms.BlockReactions.TrySpawnCollisionBombBlock(terrain.Level, block.Index, block.Bts);
                     break;
 
+                case RoomCollisionType.HorizontalExtension:
+                case RoomCollisionType.VerticalExtension:
                 default:
                     throw new InvalidDataException(
                         $"Block {block.Index} type ${(int)block.CollisionType:X1} escaped the " +
@@ -889,7 +892,6 @@ public static class SamusBlockCollision
             {
                 if (selectedSolid)
                 {
-                    collide = true;
                     goto Clip;
                 }
             }
@@ -953,7 +955,6 @@ public static class SamusBlockCollision
             {
                 if (selectedSolid)
                 {
-                    collide = true;
                     goto Clip;
                 }
             }

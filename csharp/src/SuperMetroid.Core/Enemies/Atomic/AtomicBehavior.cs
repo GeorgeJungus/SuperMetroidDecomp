@@ -1,7 +1,6 @@
 ﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Enemies.Atomic.Artwork;
 using SuperMetroid.Core.Samus;
 
@@ -75,7 +74,7 @@ internal sealed class AtomicBehavior : IEnemySpecies, IEnemyEntityFactory
 
             default:
                 throw new InvalidDataException(
-                    $"Atomic vertical movement {state.VerticalMovement?.ToString() ?? "none"} is not translated.");
+                    $"Atomic vertical movement {state.VerticalMovement.ToString() ?? "none"} is not translated.");
         }
 
         switch (state.HorizontalMovement)
@@ -90,7 +89,7 @@ internal sealed class AtomicBehavior : IEnemySpecies, IEnemyEntityFactory
 
             default:
                 throw new InvalidDataException(
-                    $"Atomic horizontal movement {state.HorizontalMovement?.ToString() ?? "none"} is not translated.");
+                    $"Atomic horizontal movement {state.HorizontalMovement.ToString() ?? "none"} is not translated.");
         }
     }
 

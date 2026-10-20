@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
-using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Rooms;
@@ -20,7 +19,7 @@ internal static class MapIndicatorAnimationVerification
             AssertEqual(ReadVerificationWord(rom, 0x82ba2d + frame * 2),
                 (ushort)PauseMapIndicatorAnimation.SpritemapId(frame), "original marker sprite phase");
         foreach (int invalid in new[] { int.MinValue, -1, 4, 256, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => PauseMapIndicatorAnimation.SpritemapId(invalid),
+            AssertThrows<ArgumentOutOfRangeException>(() => PauseMapIndicatorAnimation.SpritemapId(invalid),
                 "unsupported marker sprite phase");
     }
 
@@ -29,13 +28,13 @@ internal static class MapIndicatorAnimationVerification
     internal static void VerifyMapIndicatorDelays(ISnesAddressSpace rom)
     {
         AssertEqual((byte)0xe0, rom.ReadCartridgeByte(0x82ba06), "native marker frame CPX");
-        AssertEqual((int)ReadVerificationWord(rom, 0x82ba07), PauseMapIndicatorAnimation.FrameCount * 2,
+        AssertEqual(ReadVerificationWord(rom, 0x82ba07), PauseMapIndicatorAnimation.FrameCount * 2,
             "native marker word-offset wrap boundary");
         for (int frame = 0; frame < 4; frame++)
-            AssertEqual((int)ReadVerificationWord(rom, 0x82ba25 + frame * 2),
+            AssertEqual(ReadVerificationWord(rom, 0x82ba25 + frame * 2),
                 PauseMapIndicatorAnimation.FrameDelay(frame), "original marker phase delay");
         foreach (int invalid in new[] { int.MinValue, -1, 4, 256, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => PauseMapIndicatorAnimation.FrameDelay(invalid),
+            AssertThrows<ArgumentOutOfRangeException>(() => PauseMapIndicatorAnimation.FrameDelay(invalid),
                 "unsupported marker delay phase");
 
         using var json = new MemoryStream(MapSaveMarkerExtractor.Extract(rom), writable: false);

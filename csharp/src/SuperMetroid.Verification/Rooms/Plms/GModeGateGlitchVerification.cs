@@ -13,7 +13,6 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
@@ -116,7 +115,7 @@ internal static class GModeGateGlitchVerification
                     $"frame {frame} X-Ray activation restores native subsystem words");
             }
 
-            SnesButton input = frame == 0 ? SnesButton.X : (ushort)0;
+            SnesButton input = frame == 0 ? SnesButton.X : 0;
             bombs.StepFrame(new SamusTerrain { Level = level }, samus, input, input);
             shots.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, layer1: new(0, 224), sharedProjectiles: bombs);
 
@@ -171,7 +170,6 @@ internal static class GModeGateGlitchVerification
     /// <summary>Checks that suspended quicksand setup fills forty PLM slots and stops adding sink displacement at capacity.</summary>
     private static void VerifyGModeSandOverload()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var samus = new SamusState
         {
             Pose = SamusPoseId.FacingRightNormalPose,
@@ -218,7 +216,7 @@ internal static class GModeGateGlitchVerification
             "forty-first G-Mode sand contact cannot exceed the cartridge PLM pool");
         AssertEqual(0, samus.Kinematics.ExtraDisplacement.Y.RawValue,
             "overloaded G-Mode sand runs no setup and contributes no sinking displacement");
-        AssertEqual((ushort)4, samus.HorizontalSpeed.BaseSpeed.Whole,
+        AssertEqual(4, samus.HorizontalSpeed.BaseSpeed.Whole,
             "overloaded G-Mode sand no longer cancels horizontal momentum");
         AssertTrue(samus.HorizontalSpeed.HasRunningMomentum,
             "overloaded G-Mode sand preserves the running-momentum flag");
@@ -235,7 +233,6 @@ internal static class GModeGateGlitchVerification
     /// <summary>Checks that an exhausted PLM pool prevents a blue-door opening actor and its block mutation.</summary>
     private static void VerifyGModeBlueDoorAllocation()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         const int width = 4;
         const int height = 4;
         const int doorIndex = 5;

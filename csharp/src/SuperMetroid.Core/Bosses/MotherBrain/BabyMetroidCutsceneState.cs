@@ -5,7 +5,6 @@ using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -33,16 +32,13 @@ public sealed class BabyMetroidCutsceneState
     /// <summary>Places the latched Baby 20 pixels above Samus's center.</summary>
     private static readonly Offset16<RoomPixels> SamusLatchOffset = new(0, -20);
 
-    // Enemy header `$A0:ECBF` declares width/height `$24`. Despite the header macro's
-    // friendly names, `$A0:8AFF/$8B05` copy those words directly into the enemy slot's
-    // X/Y *radius* fields; there is no diameter-to-radius division anywhere in between.
     /// <summary>Horizontal collision half-extent, 36 room pixels from the Baby's center, copied without halving from <c>EnemyHeaders_BabyMetroidCutscene</c> at $A0:ECBF.</summary>
+    /// <remarks>Enemy header `$A0:ECBF` declares width/height `$24`. Despite the header macro's friendly names,
+    /// `$A0:8AFF/$8B05` copy those words directly into the enemy slot's X/Y *radius* fields; there is no
+    /// diameter-to-radius division anywhere in between.</remarks>
     public const ushort XHitboxRadius = 36;
     /// <summary>Vertical collision half-extent, 36 room pixels from the Baby's center, copied without halving from <c>EnemyHeaders_BabyMetroidCutscene</c> at $A0:ECBF.</summary>
     public const ushort YHitboxRadius = 36;
-
-    // Shared bank-$86 component math indexes this 16-bit sign-extended table with an
-    // eight-bit angle. Angle zero points down; positive rotation is anti-clockwise.
 
     /// <summary>Current native function-pointer equivalent.</summary>
     public BabyMetroidCutscenePhase Phase { get; internal set; } =
@@ -227,8 +223,7 @@ public sealed class BabyMetroidCutsceneState
             throw new InvalidOperationException("The cutscene Baby Metroid has not been initialized.");
 
         BabyMetroidCutscenePhase phaseBefore = Phase;
-        BabyMetroidCutscenePoint before = Capture();
-        bool brainCollision = false;
+        bool brainCollision;
         bool bodyStumbleRequested = false;
         bool latchSoundQueued = false;
         // `$A9:C98C-C9C2` emits three independent `$86:E509` allocations when the Baby
@@ -405,7 +400,6 @@ public sealed class BabyMetroidCutsceneState
                     wrongWayOffScreenXSpeed: 1024,
                     layer1);
                 bool ceilingCollision = CollidesWithRectangle(target, TargetRadius);
-                brainCollision = ceilingCollision;
                 if (ceilingCollision)
                 {
                     samus.Drained.PutCrouchingOrFalling(samus);
@@ -745,6 +739,7 @@ public sealed class BabyMetroidCutsceneState
                 break;
             }
 
+            case BabyMetroidCutscenePhase.Inactive:
             default:
                 throw new InvalidOperationException($"Unsupported Baby Metroid phase {Phase}.");
         }
@@ -779,11 +774,6 @@ public sealed class BabyMetroidCutsceneState
             attackTileTransfer,
             backgroundPaletteTransfer);
     }
-
-    // $86:C381-$C3A8's Baby half of an onion-ring collision is implemented in the
-    // other partial declaration: the projectile system owns explosion/deletion and
-    // the Mother Brain cry flag; the enemy slot owns the flash timer and saturating
-    // health subtraction.
 
     /// <summary>Applies the Baby's health/flash mutation from the blue-ring collision handler at $86:C381–C3A8: a living Baby gets a $0010 flash timer and health subtraction saturated at zero.</summary>
     /// <param name="damage">Unsigned health units to subtract, defaulting to the native $0050 (80); even zero damage refreshes the flash timer when health is nonzero.</param>
@@ -1092,9 +1082,6 @@ public sealed class BabyMetroidCutsceneState
         Velocity = Velocity.WithX(default);
         return true;
     }
-
-    /// <summary>Creates the empty compatibility point included in the cutscene step result.</summary>
-    private static BabyMetroidCutscenePoint Capture() => new();
 
     /// <summary>The 4x4 half-extent rectangle every route and staging target is tested with.</summary>
     private static Extent16<RoomPixels> TargetRadius => new(4, 4);

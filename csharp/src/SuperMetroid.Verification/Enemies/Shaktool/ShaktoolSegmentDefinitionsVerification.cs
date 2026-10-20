@@ -1,13 +1,9 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Shaktool;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Shaktool;
 
@@ -41,18 +37,18 @@ internal static class ShaktoolSegmentDefinitionsVerification
             RoomEnemySlot slot = enemies.SlotTable.Slots[index];
             slot.Bind(EnemyDefinitionId.Shaktool, slot.Definition);
             slot.SetSpawnParameter2(unchecked((ushort)(index * 2)));
-            slot.Properties = EnemyPropertyWord.FromNativeWord((ushort)(0x0010));
+            slot.Properties = EnemyPropertyWord.FromNativeWord(0x0010);
             slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
             initialize(slot);
 
             ShaktoolSegmentState state = (enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[index]."));
             AssertEqual((ushort)(0x0010 | (ushort)definition.PropertyMask),
                 slot.Properties.ToNativeWord(), $"Shaktool production properties {index}");
-            AssertEqual(0, (state ?? throw new InvalidOperationException("Verification requires state.")).OwnerSlotIndex,
+            AssertEqual(0, state.OwnerSlotIndex,
                 $"Shaktool production owner {index}");
             AssertEqual(definition.PreInstruction, state.PreInstruction,
                 $"Shaktool production callback {index}");
-            AssertEqual((int)definition.AngularVelocity, state.AngularVelocity,
+            AssertEqual(definition.AngularVelocity, state.AngularVelocity,
                 $"Shaktool production angular velocity {index}");
             AssertEqual(definition.InitialOrbitAngle, state.OrbitAngle,
                 $"Shaktool production orbit angle {index}");
@@ -66,7 +62,7 @@ internal static class ShaktoolSegmentDefinitionsVerification
 
         foreach (ShaktoolSegmentState? state in enemies.ShaktoolSegments.Take(7))
             (state ?? throw new InvalidOperationException("Verification requires state.")).PreInstruction = ShaktoolPreInstruction.IdleAfterAttack;
-        AssertEqual((ShaktoolProgram?)null, enemies.ShaktoolBehavior.ApplyShaktoolCue(
+        AssertEqual(null, enemies.ShaktoolBehavior.ApplyShaktoolCue(
                 enemies.SlotTable.Slots[0], enemies.ShaktoolSegments[0] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[0]."),
                 new ShaktoolCue(ShaktoolCueKind.ResetFunctions)),
             "Shaktool production reset cue runs on");

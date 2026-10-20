@@ -2,8 +2,6 @@ using SuperMetroid.Core.Programs;
 using F = SuperMetroid.Core.Bosses.Ridley.RidleyCollisionDefinitions.BodyFrame;
 using K = SuperMetroid.Core.Bosses.Ridley.RidleyBodyCueKind;
 using P = SuperMetroid.Core.Bosses.Ridley.RidleyBodyProgram;
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
@@ -61,7 +59,6 @@ internal static class RidleyAnimations
             UnlessFacingLeft(P.TransitionToFlyingFacingRight),
             .. TransitionToFlying(Side.Left, new(1, -12), new(-4, -8), K.CeresStartLiftoff),
         ],
-        // The right-facing take-off calls the Lower Norfair lift-off, as the native list does.
         [P.TransitionToFlyingFacingRight] = TransitionToFlying(Side.Right, new(-1, -12), new(4, -8), K.StartLiftoff),
     });
 

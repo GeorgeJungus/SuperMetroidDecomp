@@ -11,7 +11,6 @@ using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CatalogInventories;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Fx;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Doors;
@@ -40,7 +39,6 @@ internal static class RoomFxRecordDefinitionsVerification
     {
         LoadStationEntry station = LoadStationDefinitions.Get(AreaId.Ceres, 0);
         CartridgeRoomHeader room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, (station.Room ?? throw new InvalidDataException("Ceres station has no room.")).Pointer);
-        var guarded = NewRoomFxRecordReadGuard(bus);
         var nativeVram = new SnesVram();
         var compiledVram = new SnesVram();
         var nativeCgram = new SnesCgram();
@@ -50,9 +48,9 @@ internal static class RoomFxRecordDefinitionsVerification
         RoomFxLayer3TilemapCatalog tilemaps = RoomFxLayer3TilemapCatalog.Load(
             new MemoryStream(RoomFxLayer3TilemapExtractor.Extract(bus)));
         var nativeFxSession = new RoomFxSession{ PaletteBlendColors = colors, Layer3Tilemaps = tilemaps };
-        var nativeFx = new RoomLayer3FxState(nativeFxSession);
+        RoomLayer3FxState nativeFx;
         var compiledFxSession = new RoomFxSession{ PaletteBlendColors = colors, Layer3Tilemaps = tilemaps };
-        var compiledFx = new RoomLayer3FxState(compiledFxSession);
+        RoomLayer3FxState compiledFx;
         nativeFx = RoomLayer3FxState.ForRoom(nativeFxSession, nativeCgram, room.State.Fx,
             station.Door, randomNumber: 0, room.Definition);
         compiledFx = RoomLayer3FxState.ForRoom(compiledFxSession, compiledCgram, room.State.Fx,
@@ -71,9 +69,9 @@ internal static class RoomFxRecordDefinitionsVerification
             "Ceres compiled FX retains CGRAM output");
 
         var nativePaletteSession = new PaletteFxSessionState();
-        var nativePalette = new RoomPaletteFxSystem(nativePaletteSession);
+        RoomPaletteFxSystem nativePalette;
         var compiledPaletteSession = new PaletteFxSessionState();
-        var compiledPalette = new RoomPaletteFxSystem(compiledPaletteSession);
+        RoomPaletteFxSystem compiledPalette;
         nativePalette = RoomPaletteFxSystem.ForRoom(nativePaletteSession, room.State.Fx, station.Door,
             room.AreaIndex, equippedItems: 0, areaMiniBossDefeated: false);
         compiledPalette = RoomPaletteFxSystem.ForRoom(compiledPaletteSession, room.State.Fx, station.Door,
@@ -92,28 +90,6 @@ internal static class RoomFxRecordDefinitionsVerification
             room.AreaIndex);
         AssertEqual(nativeTreadmills.Count, compiledTreadmills.Count,
             "Ceres compiled treadmill animation count");
-    }
-
-    /// <summary>The native record bytes compiled room FX consumers must no longer request.</summary>
-    private static readonly HashSet<int> ForbiddenRoomFxRecordBytes = BuildForbiddenRoomFxRecordBytes();
-
-    /// <summary>Wraps the source bus so any room FX record reread fails with the offending address.</summary>
-    private static CartridgeReadGuard NewRoomFxRecordReadGuard(ISnesAddressSpace source) =>
-        new CartridgeReadGuard(source).Forbid(ForbiddenRoomFxRecordBytes.Contains,
-            address => $"Compiled room-FX consumer reread source record byte ${address:X6}.");
-
-    /// <summary>Collects each exported FX record's native byte range, including short terminator records.</summary>
-    private static HashSet<int> BuildForbiddenRoomFxRecordBytes()
-    {
-        var result = new HashSet<int>();
-        foreach (ushort pointer in RoomFxDefinitions.RecordPointers)
-        {
-            int length = RoomFxDefinitions.RecordAt(pointer).Terminates
-                ? sizeof(ushort) : RoomFxToolingRomData.Record.ByteCount;
-            for (int offset = 0; offset < length; offset++)
-                result.Add(RoomFxRomDataBanksTooling.RoomDefinitions | (pointer + offset));
-        }
-        return result;
     }
 
     /// <summary>Runs the room FX catalog comparison through the verification command dispatcher.</summary>

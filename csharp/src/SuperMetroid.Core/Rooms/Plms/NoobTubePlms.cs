@@ -1,6 +1,5 @@
 ﻿using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -66,6 +65,7 @@ internal sealed class NoobTubePlms
                 }
                 return;
 
+            case NoobTubePlmPreInstruction.Inactive:
             default:
                 throw new InvalidOperationException($"Undefined n00b-tube pre-instruction {preInstruction}.");
         }
@@ -101,8 +101,7 @@ internal sealed class NoobTubePlms
     {
         (_bindings.Earthquake ?? throw new InvalidOperationException(
             "N00b tube has no earthquake-type writer.")).SetType(NoobTubePlmRomData.EarthquakeType);
-        (_bindings.Earthquake ?? throw new InvalidOperationException(
-            "N00b tube has no earthquake-timer writer.")).SetTimer(NoobTubePlmRomData.EarthquakeTimer);
+        _bindings.Earthquake.SetTimer(NoobTubePlmRomData.EarthquakeTimer);
     }
 
     /// <summary>Sets the tube's broken event.</summary>

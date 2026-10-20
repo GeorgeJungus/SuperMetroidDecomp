@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -8,7 +7,6 @@ using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
@@ -85,7 +83,7 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
                 AssertEqual(colors.HealthColor(band, color),
                     cgram.Colors[BotwoonHealthPaletteDefinitions.DestinationColor + color],
                     $"live Botwoon health band {band} color {color}");
-            AssertEqual((ushort)0x1234,
+            AssertEqual(0x1234,
                 cgram.Colors[BotwoonHealthPaletteDefinitions.DestinationColor - 1],
                 $"Botwoon health band {band} preserves adjacent palette");
         }

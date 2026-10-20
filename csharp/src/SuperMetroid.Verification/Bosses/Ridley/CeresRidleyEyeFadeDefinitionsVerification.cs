@@ -1,11 +1,9 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
@@ -81,7 +79,7 @@ internal static class CeresRidleyEyeFadeDefinitionsVerification
         state.FadePaletteOffset = CeresRidleyEyeFadeDefinitions.PaletteStepCount;
         state.FunctionTimer = NativeCountdown.Start(0);
         tick(state);
-        AssertEqual((ushort)0, state.FadePaletteOffset,
+        AssertEqual(0, state.FadePaletteOffset,
             "production Ceres eye-fade terminator resets its offset");
         AssertEqual(RidleyAiFunction.FadeInBody, state.Function,
             "production Ceres eye-fade terminator enters body fade");

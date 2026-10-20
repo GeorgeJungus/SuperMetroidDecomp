@@ -1,4 +1,3 @@
-using System.Reflection;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -11,8 +10,6 @@ using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Escape;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.TestSupport.VerificationOracles;
@@ -186,7 +183,7 @@ internal static class MotherBrainSpecialSpriteArtworkVerification
                 RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record + 5),
                 $"Mother Brain leg transfer {page} destination");
 
-            bool completed = (bool)enemies.MotherBrainBehavior.ProcessMotherBrainSpriteTileTransfer(state);
+            bool completed = enemies.MotherBrainBehavior.ProcessMotherBrainSpriteTileTransfer(state);
             AssertEqual(page + 1 == MotherBrainLegTileTransferDefinitions.PageCount,
                 completed, $"Mother Brain leg transfer {page} completion frame");
             AssertEqual(completed ? 0 : page + 1, state.NextLegTilePage,
@@ -207,8 +204,8 @@ internal static class MotherBrainSpecialSpriteArtworkVerification
             () => state.NextLegTilePage = MotherBrainLegTileTransferDefinitions.PageCount,
             "Mother Brain has no leg-artwork page past the twelfth");
         AssertThrows<InvalidDataException>(
-            () => NativeSnapshotImportMotherBrainVerification.DecodeLegTilePage(unchecked((ushort)(
-                MotherBrainLegTileTransferDefinitionsConstants.NativeListPointer + 1))),
+            () => NativeSnapshotImportMotherBrainVerification.DecodeLegTilePage(unchecked(
+                MotherBrainLegTileTransferDefinitionsConstants.NativeListPointer + 1)),
             "a misaligned snapshot leg-transfer pointer is rejected at the import");
     }
 
@@ -217,7 +214,6 @@ internal static class MotherBrainSpecialSpriteArtworkVerification
     private static void VerifyMotherBrainInstalledTransferBoundary(
         EnemyTileArtworkCatalog stock, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom)
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         EscapeTimerTileAtlas timer = EscapeTimerTileAtlas.Load(new MemoryStream(EscapeTimerTileAtlasExtractor.Extract(rom)));
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
         {

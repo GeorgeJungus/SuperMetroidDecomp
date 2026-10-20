@@ -11,7 +11,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
@@ -21,7 +20,7 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 internal sealed class PhantoonBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.PhantoonBody, EnemyDefinitionId.PhantoonEye, EnemyDefinitionId.PhantoonMouth, EnemyDefinitionId.PhantoonTentacles];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. PhantoonPartDefinitions.Parts.Keys];
 
     /// <inheritdoc/>
     public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new PhantoonEntity(this, slot, common);
@@ -121,6 +120,8 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemyEntityFactory
             case 3:
                 state.Mouth = part;
                 break;
+            default:
+                throw new InvalidOperationException($"Phantoon part slot {part.SlotIndex} has invalid part index ${part.Spawn.Population.Parameter2:X4}.");
         }
     }
 
@@ -427,12 +428,12 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemyEntityFactory
             var (dx, dy) = PhantoonPathDefinitions.Step(bodyWords.PathCursor);
             if (eyeWords.FigureEightReversed)
             {
-                body.Position -= new Offset16<RoomPixels>(unchecked((short)(dx)), unchecked((short)(dy)));
+                body.Position -= new Offset16<RoomPixels>(unchecked(dx), unchecked(dy));
                 bodyWords.PathCursor = bodyWords.PathCursor == 0 ? (ushort)(PhantoonPathDefinitions.Length - 1) : unchecked((ushort)(bodyWords.PathCursor - 1));
             }
             else
             {
-                body.Position += new Offset16<RoomPixels>(unchecked((short)(dx)), unchecked((short)(dy)));
+                body.Position += new Offset16<RoomPixels>(unchecked(dx), unchecked(dy));
                 bodyWords.PathCursor = bodyWords.PathCursor >= PhantoonPathDefinitions.Length - 1 ? (ushort)0 : unchecked((ushort)(bodyWords.PathCursor + 1));
             }
         }
@@ -449,7 +450,7 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemyEntityFactory
                 high: PhantoonMotionDefinitions.SlowWhole);
             if (unchecked((short)(body.SpeedWhole - PhantoonMotionDefinitions.ForwardSlowCap)) >= 0)
             {
-                body.SpeedWhole = unchecked((ushort)(PhantoonMotionDefinitions.ForwardSlowCap - 1));
+                body.SpeedWhole = unchecked(PhantoonMotionDefinitions.ForwardSlowCap - 1);
                 body.SpeedFraction = 0;
                 body.SpeedPhase = 1;
             }
@@ -683,10 +684,10 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemyEntityFactory
         samus ?? throw new InvalidOperationException(
             "Phantoon's eye and swoop programs require the active Samus actor.");
 
-    // The spiral fireballs are the first ordinary combat attack. Their exact bank-$86
-    // translation belongs to the next combat slice; retaining the explicit call boundary
-    // prevents the eye-opening instruction from being mistaken for completed behavior.
     /// <summary>Starts the spiral-flame pattern around the body.</summary>
+    /// <remarks>The spiral fireballs are the first ordinary combat attack. Their exact bank-$86 translation belongs to
+    /// the next combat slice; retaining the explicit call boundary prevents the eye-opening instruction from being
+    /// mistaken for completed behavior.</remarks>
     private void SpawnPhantoonSpiralFlames(RoomEnemySlot body)
     {
         for (int direction = 7; direction >= 0; direction--)
@@ -2300,10 +2301,9 @@ internal sealed class PhantoonBehavior : IEnemySpecies, IEnemyEntityFactory
             });
     }
 
-    // $A7:DD3F owns every Phantoon hurt frame. It alternates palette seven
-    // between white and the new health band; body movement/main AI resumes
-    // only after common flash timing clears handler bit two.
     /// <summary>Binds the native hurt callback used after a vulnerable-eye hit.</summary>
+    /// <remarks>$A7:DD3F owns every Phantoon hurt frame. It alternates palette seven between white and the new health
+    /// band; body movement/main AI resumes only after common flash timing clears handler bit two.</remarks>
     internal void RegisterPhantoonHurtAi(EnemySharedReactions table) =>
         table.AddHurt(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody,
             (slot, _) => ApplyPhantoonHurt(slot, RequireCompletePhantoonState(slot)));

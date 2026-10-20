@@ -16,7 +16,6 @@ using SuperMetroid.Core.Enemies.Zoa;
 using SuperMetroid.Core.Enemies.Ripper.Artwork;
 using SuperMetroid.Tooling;
 using SuperMetroid.Core;
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -29,7 +28,6 @@ using static SuperMetroid.Verification.Enemies.Crawlers.HZoomerArtworkVerificati
 using static SuperMetroid.Verification.Enemies.Hoppers.HopperAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using static SuperMetroid.Verification.Enemies.Metroids.MochtroidVisualsVerification;
-using static SuperMetroid.Verification.Enemies.NativeEnemyVisualSelectorsVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleySupplementalArtworkVerification;
 using static SuperMetroid.Verification.Enemies.Crawlers.SharedCrawlerArtworkVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -40,7 +38,6 @@ using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Alcoon;
-using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Beetom;
 using SuperMetroid.Core.Enemies.Bull;
@@ -48,7 +45,6 @@ using SuperMetroid.Core.Enemies.Choot;
 using SuperMetroid.Core.Enemies.Chozo;
 using SuperMetroid.Core.Enemies.Crawlers;
 using SuperMetroid.Core.Enemies.Dragon;
-using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Enemies.FaceBlocks;
 using SuperMetroid.Core.Enemies.Fireflea;
 using SuperMetroid.Core.Enemies.Flies;
@@ -79,6 +75,7 @@ using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
+using SuperMetroid.TestSupport.VerificationOracles;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
@@ -134,7 +131,7 @@ internal static class EnemySpritemapArtworkVerification
             "installed Bull normal animation loops back to its first frame on time");
         BullEnemyState state = enemies.BullStates[0] ?? throw new InvalidDataException(
             "Bull initializer did not publish typed state.");
-        BullBehavior.ResolveBullImmuneShot(bull, state, (ushort)2);
+        BullBehavior.ResolveBullImmuneShot(bull, state, 2);
         for (int frame = 0; frame < 61; frame++)
             EnemyInstructionRunner.Process(arguments);
         AssertEqual(BullAnimationsConstants.Spritemaps(BullProgram.Normal).First(), bull.SpritemapPointer,

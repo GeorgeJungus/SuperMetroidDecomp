@@ -1,5 +1,4 @@
 using SuperMetroid.Tooling;
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -13,7 +12,6 @@ using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
@@ -39,7 +37,7 @@ internal static class EnemyTileArtworkKraidColorsVerification
             byte[] native = RomDataReader.ReadFixedBank(rom,
                 KraidPaletteRomData.SourceAddress(source), count * sizeof(ushort));
             for (int index = 0; index < count; index++)
-                AssertEqual((ushort)(SnesLittleEndian.Word(native[index * 2], native[index * 2 + 1])),
+                AssertEqual(SnesLittleEndian.Word(native[index * 2], native[index * 2 + 1]),
                     catalog.Resolve(source, index),
                     $"Kraid {source} stock RGB5 color {index}");
             for (int index = 0; index < count; index++)

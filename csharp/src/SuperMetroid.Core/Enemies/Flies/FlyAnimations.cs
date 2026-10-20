@@ -1,6 +1,4 @@
 using P = SuperMetroid.Core.Enemies.Flies.FlyProgram;
-using SuperMetroid.Core.Enemies.Flies.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 
 namespace SuperMetroid.Core.Enemies.Flies;
@@ -15,7 +13,6 @@ internal static class FlyAnimations
     internal static AnimationProgramSet<FlyProgram, FlyFrame, NoAnimationCue> Programs { get; } = new(
         new Dictionary<FlyProgram, AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue>[]>
     {
-        // $A2:B013
         [P.Flight] =
         [
             Show(0, 2),

@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
@@ -7,8 +6,6 @@ using SuperMetroid.Core.Enemies.Metaree;
 using SuperMetroid.Core.Enemies.Skree;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Skree;
 
@@ -98,7 +95,7 @@ internal static class SkreeMetareeAnimationDefinitionsVerification
             Position = FixedPosition<RoomPixels>.FromWhole(new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole + 0x60)))),
         };
 
-        MetareeBehavior.RunMetareeIdle(slot, (state ?? throw new InvalidOperationException("Verification requires state.")), samus);
+        MetareeBehavior.RunMetareeIdle(slot, (state), samus);
         AssertSkreeMetareeHandoff(
                 slot,
                 state.InstalledInstructionListIndex,
@@ -136,7 +133,7 @@ internal static class SkreeMetareeAnimationDefinitionsVerification
         enemies.SkreeBehavior.RunSkreeMain(slot, samus, null);
         AssertSkreeMetareeHandoff(
                 slot,
-                (state ?? throw new InvalidOperationException("Verification requires state.")).InstalledInstructionIndex,
+                state.InstalledInstructionIndex,
                 SkreeMetareeAnimationPhase.PreparingAttack,
                 state.Program,
                 SkreeMetareeAnimationDefinitions.SkreeProgram(SkreeMetareeAnimationPhase.PreparingAttack),

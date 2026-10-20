@@ -1,5 +1,5 @@
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
-namespace SuperMetroid.Core.Audio;
+namespace SuperMetroid.TestSupport.VerificationOracles;
 
 /// <summary>
 /// Drives a bare <see cref="ManagedSpcPlayer"/> by raw APU port writes for driver-level

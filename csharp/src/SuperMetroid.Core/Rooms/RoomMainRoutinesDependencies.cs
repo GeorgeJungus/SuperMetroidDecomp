@@ -1,7 +1,3 @@
-using SuperMetroid.Core.Areas.Tourian;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.WreckedShip;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
@@ -14,24 +10,15 @@ internal sealed record RoomMainRoutinesDependencies
     /// <summary>Background scroll.</summary>
     public required BackgroundScrollState BackgroundScroll { get; init; }
 
-
     /// <summary>Player.</summary>
     public required SamusFrameState Player { get; init; }
 
     /// <summary>Room.</summary>
     public required ActiveRoomState Room { get; init; }
 
-
-
-
     /// <summary>System.</summary>
     public required Bank80SystemState System { get; init; }
 
-
-    /// <summary>Vram.</summary>
-    public required SnesVram Vram { get; init; }
-
     /// <summary>Vram writes.</summary>
     public required VramWriteQueue VramWrites { get; init; }
-
 }

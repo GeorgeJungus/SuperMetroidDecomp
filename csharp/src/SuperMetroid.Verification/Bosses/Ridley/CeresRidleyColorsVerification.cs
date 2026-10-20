@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -10,7 +9,6 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Bosses.Ridley;
@@ -271,7 +269,7 @@ internal static class CeresRidleyColorsVerification
                         $"edited Ceres alarm frame {frame} CGRAM {color}");
                 }
             }
-            AssertEqual((ushort)0, editedState.CeresEscapePaletteFrame,
+            AssertEqual(0, editedState.CeresEscapePaletteFrame,
                 "Ceres alarm frame sixteen wraps to zero");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "installed Ceres alarm never reads its source color rows");

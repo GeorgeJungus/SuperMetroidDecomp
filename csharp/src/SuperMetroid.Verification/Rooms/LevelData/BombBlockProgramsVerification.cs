@@ -4,7 +4,6 @@ using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidRouteDefini
 using static SuperMetroid.Verification.Rooms.LevelData.LinkedRestoreVisualsVerification;
 using static SuperMetroid.Verification.Rooms.Plms.ShotBlockPlmProgramsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Projectiles;
@@ -66,9 +65,9 @@ internal static class BombBlockProgramsVerification
             AssertEqual(run, draw.RunCount, "bomb restoration complete calculated runs");
             AssertEqual(run, list.Runs.Length, "bomb restoration complete exported runs");
             foreach (int invalid in new[] {int.MinValue, -1, run, int.MaxValue})
-                AssertThrows<IndexOutOfRangeException>(() => draw.WordAt(invalid, 0), "bomb restoration run bounds");
+                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(invalid, 0), "bomb restoration run bounds");
             foreach (int invalid in new[] {int.MinValue, -1, 2, int.MaxValue})
-                AssertThrows<IndexOutOfRangeException>(() => draw.WordAt(0, invalid), "bomb restoration block bounds");
+                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(0, invalid), "bomb restoration block bounds");
         }
     }
 

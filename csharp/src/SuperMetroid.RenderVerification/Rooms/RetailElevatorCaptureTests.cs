@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
@@ -15,7 +14,6 @@ internal static class RetailElevatorCaptureTests
     /// <summary>Compares captured and direct frames from Ceres fade through landing and 60 released-control frames.</summary>
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        byte[] rom = File.ReadAllBytes("Super Metroid.smc");
         var options = new SuperMetroidGameOptions { SkipOpeningCinematic = true };
         var legacy = InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
         var captured = InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
@@ -27,7 +25,7 @@ internal static class RetailElevatorCaptureTests
             // Navigate only startup menus. Once the room owns the frontend, no
             // controller actions participate in elevator motion or completion.
             SnesButton input = legacy.RuntimeForVerification is null && tick % 47 == 0
-                ? SnesButton.Start : (ushort)0;
+                ? SnesButton.Start : 0;
             var expected = legacy.Step(input);
             var actual = captured.StepCaptured(input, tick + 1, 1);
             if (expected.GameState != actual.Frame.GameState ||

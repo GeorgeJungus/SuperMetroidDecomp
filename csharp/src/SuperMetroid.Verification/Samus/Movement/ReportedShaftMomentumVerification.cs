@@ -14,7 +14,6 @@ internal static class ReportedShaftMomentumVerification
     /// <remarks>#1158: native $90:906C accepts carry from the speed calculation in a left spin pose and mode two, even with a neutral controller.</remarks>
     internal static void VerifyReportedShaftMomentum()
     {
-        var memory = new SuperMetroidAddressSpace();
         var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32), new RoomLevelPlanes(new ushort[32 * 32], new byte[32 * 32], new ushort[32 * 32]), new byte[0x400 * 8]);
         var samus = new SamusState
         {
@@ -35,8 +34,8 @@ internal static class ReportedShaftMomentumVerification
             int xAfter = SnesSixteenSixteen.FromWhole(samus.Position.X.Whole) | samus.Kinematics.Position.X.Fraction;
             AssertEqual(-0x00016000, xAfter - xBefore,
                 $"recorded neutral spin carry at frame {frame} matches cartridge carry-set branch");
-            AssertEqual((ushort)1, samus.HorizontalSpeed.BaseSpeed.Whole, "retained spin whole speed");
-            AssertEqual((ushort)0x6000, samus.HorizontalSpeed.BaseSpeed.Fraction, "retained spin fractional speed");
+            AssertEqual(1, samus.HorizontalSpeed.BaseSpeed.Whole, "retained spin whole speed");
+            AssertEqual(0x6000, samus.HorizontalSpeed.BaseSpeed.Fraction, "retained spin fractional speed");
         }
         AssertEqual((ushort)117, samus.Position.X.Whole, "eight recorded neutral frames carry eleven pixels left");
         Console.WriteLine("#1158: recorded no-Left drift matches native spin momentum; no movement alteration required.");

@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -10,7 +9,6 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 
 namespace SuperMetroid.Verification.Bosses.Draygon;
 using SuperMetroid.Verification.Harness;
@@ -27,7 +25,6 @@ internal static class DraygonGoopTouchOrderVerification
     /// </summary>
     internal static void VerifyDraygonGoopTouchOrder()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         foreach ((bool powerBombed, ushort goopX, ushort samusX) in new[] { (true, (ushort)170, (ushort)178), (false, (ushort)514, (ushort)504) })
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
@@ -57,7 +54,7 @@ internal static class DraygonGoopTouchOrderVerification
             enemies.StepEnemyProjectiles(runtime.Room.LoadedLevelData, samus);
 
             string context = powerBombed ? "power-bombed goop at Samus" : "goop at Samus beyond the room edge";
-            AssertEqual((ushort)1, samus.XSpeedDivisor, $"{context} attaches through its touch list");
+            AssertEqual(1, samus.XSpeedDivisor, $"{context} attaches through its touch list");
             AssertTrue(samus.InvincibilityTimer.IsZero && samus.KnockbackTimer.IsZero,
                 $"{context} clears Samus's invincibility and knockback");
             AssertEqual(!powerBombed, goop.IsActive, $"{context} {(powerBombed ? "stays released" : "stays attached")}");

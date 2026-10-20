@@ -8,12 +8,9 @@ using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Frontend.FileSelect;
 
@@ -24,7 +21,6 @@ internal static class FileMapSnapshotTestsVerification
     internal static void VerifyFileMapSnapshots()
     {
         VerifyWindowedSceneContract();
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         int samples = 0;
         foreach (bool cancel in new[] { false, true })
         {
@@ -42,7 +38,7 @@ internal static class FileMapSnapshotTestsVerification
                 SnesButton input = tick == 48 ? SnesButton.Start
                     : tick == 130 ? (cancel ? SnesButton.B : SnesButton.Start)
                     : cancel && tick == 240 ? SnesButton.B
-                    : tick is >= 110 and <= 119 ? SnesButton.Right : (ushort)0;
+                    : tick is >= 110 and <= 119 ? SnesButton.Right : 0;
                 legacy.Step(input); capture.Step(input);
                 if (previous is not null)
                     AssertTrue(previousPixels.SequenceEqual(RenderForComparison(previous)), "map packet survives window/palette/marker update");
@@ -58,8 +54,7 @@ internal static class FileMapSnapshotTestsVerification
                 "map fixture reaches expansion and room map");
             AssertTrue(cancel ? legacy.OptionsRequested : legacy.LoadRequested, "map fixture completes requested route");
         }
-        byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
-        var leftBus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom); var rightBus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
+         
         SuperMetroid.Core.Saves.SaveSlotStore Saves()
         {
             var save = new SuperMetroidSaveSnapshot { Area = 4, SaveStation = 0, Health = 99, MaxHealth = 99 };
@@ -81,7 +76,7 @@ internal static class FileMapSnapshotTestsVerification
         bool sawMap = false;
         for (int tick = 0; tick < 2000 && game.GameState != SuperMetroidGameState.MainGameplay; tick++)
         {
-            SnesButton input = tick % 47 == 0 ? SnesButton.Start : (ushort)0;
+            SnesButton input = tick % 47 == 0 ? SnesButton.Start : 0;
             var reference = game.Step(input); var actual = capturedGame.StepCaptured(input, tick + 1, 1);
             sawMap |= game.GameState == SuperMetroidGameState.FileSelectMap;
             AssertTrue(game.PublishedPixels().SequenceEqual(RenderForComparison(actual.Snapshot)), "saved-file frontend pixels");

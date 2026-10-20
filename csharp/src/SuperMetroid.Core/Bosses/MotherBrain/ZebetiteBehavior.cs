@@ -11,7 +11,6 @@ using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
@@ -371,6 +370,8 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
             case AnimationProgramAdvanceKind.Hold:
                 // The native sleep: the timer wraps from zero and the pose stays.
                 return;
+            case AnimationProgramAdvanceKind.Wait:
+            case AnimationProgramAdvanceKind.Stop:
             default:
                 throw new InvalidOperationException($"Zebetite programs have no {advance.Kind} step.");
         }

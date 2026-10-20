@@ -64,7 +64,7 @@ internal static void VerifySamusAerialTurnsAndWallJump()
         for (int tick = 0; tick < 6; tick++)
             endpoint.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom(), ProspectiveInputPose = selected });
         bool jumpWins = !locked && selected.HasValue && selected != SamusPoseId.MovingRightNormalPose;
-        AssertEqual(jumpWins ? (SamusPoseId?)null : SamusPoseId.FacingRightNormalPose,
+        AssertEqual(jumpWins ? null : SamusPoseId.FacingRightNormalPose,
             endpoint.PendingTransitionalPose, "F8 respects selected jump and disabled-input exception");
     }
 
@@ -339,7 +339,7 @@ level, heldOnly, (SnesButton.Left | SnesButton.A), 0, 0);
             Position: new(69, 48),
             Radius: new(5, 5),
             Frozen: false,
-            Properties: EnemyPropertyWord.FromNativeWord((ushort)(0x8000))),
+            Properties: EnemyPropertyWord.FromNativeWord(0x8000)),
     ];
     AerialMovementResult enemyTrigger = SamusAerialMovement.StepSpinJump(
 
@@ -664,7 +664,7 @@ floorLevel, downKnockback, nmiFrameCounter: 0);
         "direct damage-boost initializer does not invent vertical velocity");
 
     uint boostYBefore = samus.Kinematics.Position.Y.RawValue;
-    AerialMovementResult boostFrame = SamusAerialMovement.StepDamageBoost(
+    SamusAerialMovement.StepDamageBoost(
 
         empty,
         samus,
@@ -968,9 +968,6 @@ static void SeedKnockbackDryVerticalRows(TestAddressSpace bus)
     WriteTestWord(bus, 0x909ea1, 0x1c00);
     WriteTestWord(bus, 0x909ea7, 0x0000);
 }
-
-// Exercises the bank-$9B/$94 connected-pendulum order with deliberately tiny ROM tables.
-// Hard-coded positions and velocities make this independent of production helper formulas.
 
     /// <summary>Runs the focused aerial-turn and wall-jump pose fixture.</summary>
     [VerificationCommand("--samus-aerial-turns-walljump")]

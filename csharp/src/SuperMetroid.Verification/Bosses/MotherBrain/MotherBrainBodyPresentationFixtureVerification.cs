@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Input;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.EnemyAnimationIsolationFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
@@ -8,16 +7,12 @@ using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Provides a mutable-RAM Mother Brain body fixture for instruction and drawing verification.</summary>
 internal static class MotherBrainBodyPresentationFixtureVerification
 {
     /// <summary>Runs the actual body instruction processor and public drawing path with mutable RAM only.</summary>
     internal sealed class MotherBrainPresentationFixture
     {
-        /// <summary>Reflection flags for the production instruction processor.</summary>
-        private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         /// <summary>Owns the enemy system, Samus, room, and installed artwork for this fixture.</summary>
         internal EnemyAnimationFixture Inner { get; }
         /// <summary>Body slot whose instruction pointer and OAM frame are exercised.</summary>
@@ -50,8 +45,8 @@ internal static class MotherBrainBodyPresentationFixtureVerification
         internal void SetFrame(ushort frame, bool fresh)
         {
             Body.SpritemapPointer = frame;
-            Body.ExtraProperties = EnemyExtraPropertyWord.FromNativeWord((ushort)((ushort)(EnemyExtraProperties.UsesExtendedSpritemap |
-                (fresh ? EnemyExtraProperties.NewInstructionFrame : 0))));
+            Body.ExtraProperties = EnemyExtraPropertyWord.FromNativeWord((ushort)(EnemyExtraProperties.UsesExtendedSpritemap |
+                (fresh ? EnemyExtraProperties.NewInstructionFrame : 0)));
         }
 
         /// <summary>Starts a body program at its next one-tick dispatch.</summary>

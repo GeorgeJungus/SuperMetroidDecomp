@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.Rooms.Backgrounds;
@@ -26,9 +25,9 @@ public sealed class BackgroundScrollState
     /// </summary>
     public Layer2ScrollModes Layer2Scroll { get; set; } = Layer2ScrollModes.CopiesLayer1;
 
-    // These offsets are separate native variables despite the confusing adjacency of the
-    // BG1 X offset and Layer2ScrollY in WRAM ($091F is addressed as Layer2ScrollY+1).
     /// <summary>Wrapped delta added to <see cref="Layer1Position"/> to form BG1HOFS/BG1VOFS.</summary>
+    /// <remarks>These offsets are separate native variables despite the confusing adjacency of the BG1 X offset and
+    /// Layer2ScrollY in WRAM ($091F is addressed as Layer2ScrollY+1).</remarks>
     public Offset16<RoomPixels> Bg1Offset { get; set; }
 
     /// <summary>Wrapped delta added to <see cref="Layer2Position"/> to form BG2HOFS/BG2VOFS.</summary>
@@ -158,7 +157,7 @@ public sealed class BackgroundScrollState
         // its high product byte, and factor*high contributes its low product word. Together
         // they equal floor(position * factor / 256), modulo 16 bits.
         uint factor = (uint)scroll.Factor;
-        result = unchecked((ushort)SnesEightEight.WholeOf((uint)layer1Position * factor));
+        result = unchecked((ushort)SnesEightEight.WholeOf(layer1Position * factor));
         return true;
     }
 

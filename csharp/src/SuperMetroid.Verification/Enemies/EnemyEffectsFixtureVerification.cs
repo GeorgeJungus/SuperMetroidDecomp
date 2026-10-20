@@ -10,7 +10,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
-using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 
@@ -51,7 +50,7 @@ internal static class EnemyEffectsFixtureVerification
             Enemies.Presentation.BindVram(BgArtworkFixtures.For(Vram));
             Enemies.CrocomireBehavior.Crocomire = Actor;
             Enemies.CrocomireBehavior.CrocomireDeath = Effect;
-            Enemies.VerificationServices().ReadRandom = (Func<ushort>)(() => 0x1234);
+            Enemies.VerificationServices().ReadRandom = () => 0x1234;
         }
 
         /// <summary>

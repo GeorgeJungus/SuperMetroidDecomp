@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -12,7 +11,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Runtime;
@@ -25,7 +23,6 @@ internal static class GameplayGrapplePaletteVerification
     internal static void VerifyGameplayGrapplePalette()
     {
         var installation=RepositoryInstallation.Installation;
-        var bus=installation.OpenRuntimeAddressSpace();
         var game=new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore());
         var projectiles=installation.LoadProjectiles();
         InstalledFixtures.BindGame(game);
@@ -84,7 +81,7 @@ internal static class GameplayGrapplePaletteVerification
         {
             AssertTrue(runtime.Cgram.Colors.Slice(224, 16).SequenceEqual(expected.Colors.Slice(224, 16)),
                 phase + " loads native palette two");
-            AssertEqual((ushort)0x7f91, runtime.Cgram.Colors[223], phase + " sets native flare color");
+            AssertEqual(0x7f91, runtime.Cgram.Colors[223], phase + " sets native flare color");
         }
     }
 

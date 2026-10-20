@@ -2,9 +2,8 @@ using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Fx.PaletteFx;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 namespace SuperMetroid.Verification.Fx;
+
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>
 /// Checks the room-FX and palette-FX inputs that hold a copy of a cartridge word as a number: each accepts the whole
@@ -42,8 +41,8 @@ internal static class RoomFxWidenedInputsVerification
         AssertThrows<ArgumentOutOfRangeException>(() => _ = Conditions(0) with { NmiFrameCounter = -1 }, "negative palette-FX frame counter");
 
         var request = new RoomFxEarthquakeRequest(RoomFxRomData.Earthquake.RisingLiquidType, RoomFxRomData.Earthquake.RisingLiquidTimerBits);
-        AssertEqual((int)RoomFxRomData.Earthquake.RisingLiquidType, request.Type, "earthquake request keeps its type");
-        AssertEqual((int)RoomFxRomData.Earthquake.RisingLiquidTimerBits, request.TimerBits, "earthquake request keeps its timer bits");
+        AssertEqual(RoomFxRomData.Earthquake.RisingLiquidType, request.Type, "earthquake request keeps its type");
+        AssertEqual(RoomFxRomData.Earthquake.RisingLiquidTimerBits, request.TimerBits, "earthquake request keeps its timer bits");
         AssertThrows<ArgumentOutOfRangeException>(() => new RoomFxEarthquakeRequest(ushort.MaxValue + 1, 0), "earthquake request type above the word");
         AssertThrows<ArgumentOutOfRangeException>(() => new RoomFxEarthquakeRequest(0, -1), "negative earthquake request timer bits");
 

@@ -1,7 +1,6 @@
 ﻿using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -351,7 +350,6 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
     private void KillFakeKraid(RoomEnemySlot slot)
     {
         Position16<RoomPixels> origin = slot.Position.Whole;
-        ushort chancePointer = slot.Definition.ItemDropChancesPointer;
         _deathsAndDrops.StartGenericEnemyDeath(slot, deathAnimation: 3);
         SpawnFakeKraidDeathDrops(origin);
     }

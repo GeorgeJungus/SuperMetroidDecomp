@@ -1,10 +1,8 @@
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidFixtureHeadVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 
@@ -14,14 +12,13 @@ internal static class BabyMetroidThemeVerification
     /// <summary>Confirms the frame-72 data-upload and track pair follows the initial stop, each with the native eight-frame queue delay and no duplicate requests.</summary>
     internal static int VerifyBabyMetroidTheme()
     {
-        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var enemies = new RoomEnemySystem(new EnemySession());
         var state = new MotherBrainEnemyState(enemies.SlotTable.Slots[0]);
         enemies.MotherBrainEncounter.MotherBrain = state;
         enemies.Presentation.BindCgram(new SnesCgram());
         var baby = new BabyMetroidCutsceneState();
         baby.Phase = BabyMetroidCutscenePhase.FinalCharge;
-        baby.Health = (ushort)0;
+        baby.Health = 0;
         var sequence = new MotherBrainRainbowBeamAttackSequence();
         var samus = new SamusState();
         Action<MotherBrainEnemyState, BabyMetroidCutsceneStepResult> apply = enemies.BabyMetroidCutsceneBehavior.ApplyBabyMetroidFrameEffects;
@@ -40,7 +37,7 @@ internal static class BabyMetroidThemeVerification
             for (int index = 0; index < expected.Length; index++)
             {
                 AssertEqual(expected[index], enemies.Audio.MusicRequests[index].Command.RawValue, "Stop, data upload and track retain native ordering");
-                AssertEqual((ushort)8, enemies.Audio.MusicRequests[index].Delay.Frames, "Each native command retains its eight-frame queue delay");
+                AssertEqual(8, enemies.Audio.MusicRequests[index].Delay.Frames, "Each native command retains its eight-frame queue delay");
             }
             if (frame == 72)
             {

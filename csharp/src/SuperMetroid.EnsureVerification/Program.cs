@@ -29,7 +29,7 @@ internal static class Program
         try
         {
             if (OperatingSystem.IsWindows())
-                NativeConsoleProcess.SetErrorMode(0x0001 | 0x0002 | 0x8000);
+                _ = NativeConsoleProcess.SetErrorMode(0x0001 | 0x0002 | 0x8000);
             if (args is ["--palette-fx-contract"])
             {
                 VerifyPaletteFxDependencyContract();
@@ -57,6 +57,8 @@ internal static class Program
                 (nameof(VerifyPpuLayoutAccessAnalyzer), VerifyPpuLayoutAccessAnalyzer),
                 (nameof(VerifyFrontendPpuMemoryAnalyzer), VerifyFrontendPpuMemoryAnalyzer),
                 (nameof(VerifyPlmSlotAllocationAnalyzer), VerifyPlmSlotAllocationAnalyzer),
+                (nameof(VerifyLooseCommentAnalyzer), VerifyLooseCommentAnalyzer),
+                (nameof(VerifyPragmaWarningDisableAnalyzer), VerifyPragmaWarningDisableAnalyzer),
                 (nameof(VerifyDspRegisterAccessAnalyzer), VerifyDspRegisterAccessAnalyzer),
                 (nameof(VerifySpcMemoryAccessAnalyzer), VerifySpcMemoryAccessAnalyzer),
                 (nameof(VerifyParameterListAnalyzer), VerifyParameterListAnalyzer),
@@ -66,6 +68,7 @@ internal static class Program
                 (nameof(VerifyOneTypePerFileAnalyzer), VerifyOneTypePerFileAnalyzer),
                 (nameof(ModuleMapAnalyzerTests.VerifyModuleMapAnalyzers), ModuleMapAnalyzerTests.VerifyModuleMapAnalyzers),
                 (nameof(SpeciesReachAnalyzerTests.VerifySpeciesReachAnalyzer), SpeciesReachAnalyzerTests.VerifySpeciesReachAnalyzer),
+                (nameof(SpeciesIdentityAnalyzerTests.VerifySpeciesIdentityAnalyzer), SpeciesIdentityAnalyzerTests.VerifySpeciesIdentityAnalyzer),
                 (nameof(EnemySlotWordAnalyzerTests.VerifyEnemySlotWordAnalyzer), EnemySlotWordAnalyzerTests.VerifyEnemySlotWordAnalyzer),
                 (nameof(FixedPointVocabularyAnalyzerTests.VerifyFixedPointVocabularyAnalyzer), FixedPointVocabularyAnalyzerTests.VerifyFixedPointVocabularyAnalyzer),
                 (nameof(UnderscoreMemberAnalyzerTests.VerifyUnderscoreMemberAnalyzer), UnderscoreMemberAnalyzerTests.VerifyUnderscoreMemberAnalyzer),

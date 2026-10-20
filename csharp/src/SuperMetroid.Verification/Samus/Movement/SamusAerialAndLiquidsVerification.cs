@@ -966,7 +966,7 @@ internal static void VerifySamusLiquidPhysics()
     };
     fallingRelease.Grapple.ReleasedMovementActive = true;
     SamusAerialMovement.ConfigureEnvironmentGravity(fallingRelease);
-    var fallingResult = SamusAerialMovement.StepReleasedFromGrapple(
+    SamusAerialMovement.StepReleasedFromGrapple(
 CreateEmptyRoom(new(16, 16)), fallingRelease, controllerInput: 0, nmiFrameCounter: 0);
     AssertEqual(SamusVerticalCollisionResult.Falling, fallingRelease.SolidVerticalCollisionResult,
         "downward release publishes the falling result");
@@ -1333,10 +1333,6 @@ internal static void VerifySamusAtmosphericEffects()
     Console.WriteLine(
         "  Samus atmosphere: liquid FX, footsteps, landing impact, packed timers, sound, and OAM agree.");
 }
-
-// Verifies the cartridge's complete ten-way jump/fall turn selectors and the block-only
-// wall-jump route. Every expectation below is a literal bank-$90/$91 table value; the test
-// intentionally does not calculate a mirrored target from facing.
 
 /// <summary>Synthetic cartridge with the aerial route's pose records, animation streams and dry-air jump words.</summary>
 [CpuBusBoundary("exact bus test: synthetic cartridge fixture for Samus aerial movement poses and jump words")]

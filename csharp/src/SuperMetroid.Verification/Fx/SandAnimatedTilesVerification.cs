@@ -5,7 +5,6 @@ using static SuperMetroid.Verification.Fx.RoomFxAnimatedTileArtworkVerification;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.TestSupport.VerificationOracles;
 namespace SuperMetroid.Verification.Fx;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Doors;
@@ -60,7 +59,7 @@ internal static class SandAnimatedTilesVerification
                             (AnimatedTileObject)definitions[slot], out RoomFxAnimatedTileObjectDefinition? definition),
                         $"sand object {slot} remains catalogued at transfer");
                     int expectedSource = RoomFxAnimatedTileArtworkDefinitions.SourceAddress(
-                        (definition ?? throw new InvalidOperationException("Verification requires definition.")), (definition ?? throw new InvalidOperationException("Verification requires definition.")).Frames[tick / 10 % 4].InstructionPointer);
+                        (definition ?? throw new InvalidOperationException("Verification requires definition.")), definition.Frames[tick / 10 % 4].InstructionPointer);
                     AssertEqual(expectedSource, queue.Entries[slot].SourceAddress,
                         "sand NMI transfer uses the compiled artwork source identity");
                 }

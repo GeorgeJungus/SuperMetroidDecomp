@@ -1,9 +1,6 @@
-using SuperMetroid.Core.Audio;
-﻿using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Alcoon.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -489,8 +486,8 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
         if (velocity < 0)
         {
             velocity = unchecked((short)(velocity + AlcoonFireballHorizontalDeceleration));
-            if (velocity >= unchecked((short)-AlcoonFireballTerminalHorizontalSpeed))
-                velocity = unchecked((short)-AlcoonFireballTerminalHorizontalSpeed);
+            if (velocity >= unchecked(-AlcoonFireballTerminalHorizontalSpeed))
+                velocity = unchecked(-AlcoonFireballTerminalHorizontalSpeed);
         }
         else
         {

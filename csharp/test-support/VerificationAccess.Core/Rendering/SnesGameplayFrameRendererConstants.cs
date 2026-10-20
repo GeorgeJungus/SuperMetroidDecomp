@@ -1,13 +1,8 @@
 using SuperMetroid.Core.Hardware;
-﻿using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Assets;
 using System.Buffers;
-using System.Runtime.CompilerServices;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies.MorphBallEye;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Fx.Artwork;
 
@@ -251,6 +246,15 @@ internal static class SnesGameplayFrameRendererConstants
             RoomFxType.Water or RoomFxType.TourianEntranceStatue => fx.LayerBlendConfiguration,
             RoomFxType.Rain => LayerBlendingConfiguration.Rain,
             RoomFxType.Fog => LayerBlendingConfiguration.FogAdditive,
+            RoomFxType.None or
+                RoomFxType.Spores or
+                RoomFxType.ScrollingSky or
+                RoomFxType.UnusedScrollingSky or
+                RoomFxType.Fireflea or
+                RoomFxType.CeresRidley or
+                RoomFxType.CeresElevator or
+                RoomFxType.CeresHaze => throw new NotSupportedException(
+                $"Room FX type {(ushort)fx.Type:X2} has no BG3 compositor."),
             _ => throw new NotSupportedException(
                 $"Room FX type {(ushort)fx.Type:X2} has no BG3 compositor."),
         };

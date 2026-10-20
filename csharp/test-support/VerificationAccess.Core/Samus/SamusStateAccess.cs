@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
@@ -14,7 +13,7 @@ internal static class SamusStateAccess
         /// <summary>Typed view of <see cref="SamusState.Pose"/>; casting preserves undefined cartridge bytes.</summary>
         internal SamusPoseId PoseId
         {
-            get => (SamusPoseId)self.Pose;
+            get => self.Pose;
             set => self.Pose = value;
         }
 

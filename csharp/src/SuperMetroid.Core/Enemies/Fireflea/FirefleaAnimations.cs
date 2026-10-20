@@ -1,6 +1,4 @@
 using P = SuperMetroid.Core.Enemies.Fireflea.FirefleaProgram;
-using SuperMetroid.Core.Enemies.Fireflea.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 
 namespace SuperMetroid.Core.Enemies.Fireflea;
@@ -15,7 +13,6 @@ internal static class FirefleaAnimations
     internal static AnimationProgramSet<FirefleaProgram, FirefleaFrame, NoAnimationCue> Programs { get; } = new(
         new Dictionary<FirefleaProgram, AnimationProgramStep<FirefleaProgram, FirefleaFrame, NoAnimationCue>[]>
     {
-        // $A3:8C2F
         [P.Loop] =
         [
             Show(0, 2),

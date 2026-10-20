@@ -14,7 +14,7 @@ using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Runtime;
-using SuperMetroid.Verification.Samus.Projectiles;
+
 using SuperMetroid.Core.Rooms;
 
 /// <summary>Compares captured render packets with legacy frames during Ceres startup and a room pause cycle.</summary>
@@ -24,8 +24,6 @@ internal static class GameplayCaptureIntegrationTestsVerification
     [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
     internal static void VerifyGameplayCaptureIntegration()
     {
-        byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
-        var bus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
         var runtime = CreateRetailRuntimeFixture();
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
         runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
@@ -43,7 +41,7 @@ internal static class GameplayCaptureIntegrationTestsVerification
         OrdinaryGameplayRegisters acceptedRegisters =
             ((OrdinaryGameplayRenderLayer)GameplayDisplayCapture.CaptureOrdinaryBase(runtime.PublishDisplayFrame())
                 .Layers[0]).Registers;
-        AssertEqual((byte)0x12, acceptedRegisters.Windows.ObjectColorLogic,
+        AssertEqual(0x12, acceptedRegisters.Windows.ObjectColorLogic,
             "accepted NMI publishes Chainsaw WOBJLOG store");
         AssertEqual(SnesMainScreenLayers.Bg3, acceptedRegisters.MainScreenLayers,
             "accepted NMI publishes slot-four Chainsaw TM overwrite");
@@ -85,7 +83,7 @@ internal static class GameplayCaptureIntegrationTestsVerification
         bool sawMode7Packet = false;
         for (int tick = 0; tick < 2000 && legacy.GameState != SuperMetroidGameState.MainGameplay; tick++)
         {
-            SnesButton input = tick % 47 == 0 ? SnesButton.Start : (ushort)0;
+            SnesButton input = tick % 47 == 0 ? SnesButton.Start : 0;
             FrontendFrame reference = legacy.Step(input);
             CapturedFrontendFrame actual = packets.StepCaptured(input, ++sequence, 1);
             Compare(reference, actual);
@@ -116,7 +114,7 @@ internal static class GameplayCaptureIntegrationTestsVerification
         for (int tick = 0; tick < 180; tick++)
         {
             if (fadeFrames.ContainsKey(legacy.GameState)) fadeFrames[legacy.GameState]++;
-            SnesButton input = tick is 10 or >= 100 and <= 105 ? SnesButton.Start : (ushort)0;
+            SnesButton input = tick is 10 or >= 100 and <= 105 ? SnesButton.Start : 0;
             FrontendFrame reference = legacy.Step(input);
             CapturedFrontendFrame actual = packets.StepCaptured(input, ++sequence, 1);
             Compare(reference, actual);

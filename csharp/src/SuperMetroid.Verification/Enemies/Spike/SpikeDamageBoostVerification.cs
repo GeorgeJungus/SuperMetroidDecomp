@@ -7,7 +7,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Verification.Enemies.Spike;
 
 /// <summary>Checks Samus's spike knockback release, residual speed, and landing transitions.</summary>
@@ -16,7 +15,6 @@ internal static class SpikeDamageBoostVerification
     /// <summary>Replays focused spike and hurt-expiry trajectories through the runtime movement path.</summary>
     internal static void VerifyMorphedSpikeRelease()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
@@ -148,8 +146,8 @@ internal static class SpikeDamageBoostVerification
             samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0);
             samus.Kinematics.YDirection = SamusVerticalDirection.Down;
             samus.PoseHistory.PreviousPose = retainedPose;
-            samus.PoseHistory.PreviousDirectionAndMovement = (ushort)(
-                SnesLittleEndian.Word((byte)(samus.PoseMetadata.IsFacingLeft() ? 4 : 8), (byte)samus.PoseMetadata.ReadMovementType()));
+            samus.PoseHistory.PreviousDirectionAndMovement =
+                SnesLittleEndian.Word((byte)(samus.PoseMetadata.IsFacingLeft() ? 4 : 8), (byte)samus.PoseMetadata.ReadMovementType());
             samus.PoseHistory.LastDifferentPose = SamusPoseId.NormalLandingRightPose;
             // Standing must have floor support; spin stays above that floor. Held Jump
             // without a new edge selects definition fallback rather than a fresh jump.

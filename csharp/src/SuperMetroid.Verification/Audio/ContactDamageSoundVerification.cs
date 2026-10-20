@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
@@ -37,7 +36,7 @@ internal static class ContactDamageSoundVerification
         AssertTrue(sciser.Health < healthBefore, "the speed booster damages the Sciser");
         EnemySoundRequest request = runtime.Enemies.Audio.SoundRequests.Single();
         AssertEqual(SoundEffectLibrary2Sounds.EnemyContactDamaged, request.SoundEffect, "the hit queues library-two $0B");
-        AssertEqual((byte)1, request.MaximumQueued, "through QueueSound_Lib2_Max1");
+        AssertEqual(1, request.MaximumQueued, "through QueueSound_Lib2_Max1");
         Console.WriteLine("  Contact-damage sound: Samus's damaging touch queues library-two $0B.");
     }
 

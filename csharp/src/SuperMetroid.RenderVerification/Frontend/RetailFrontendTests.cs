@@ -8,8 +8,8 @@ using SuperMetroid.RenderVerification.Harness;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
 namespace SuperMetroid.RenderVerification.Frontend;
+
 using SuperMetroid.TestSupport.FrameCapture;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 /// <summary>Compares captured title and frontend frames with their retail software renderings and state transitions.</summary>
 internal static class RetailFrontendTests
@@ -19,7 +19,6 @@ internal static class RetailFrontendTests
     {
         // Required fixture, not an optional skip. SRAM is private to these address
         // spaces; no player save files are loaded or modified.
-        byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
         StartupReferenceTests.Run(device, renderer);
         var title = RenderRetailFixture.CreateTitle();
         var phases = new HashSet<TitleSequencePhase>();
@@ -38,7 +37,7 @@ internal static class RetailFrontendTests
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                     $"{device.Kind}: retail title {title.Phase}, tick {tick}");
                 titleCount++;
-                title.Step(title.Phase == TitleSequencePhase.TitleScreen ? SnesButton.Start : (ushort)0);
+                title.Step(title.Phase == TitleSequencePhase.TitleScreen ? SnesButton.Start : 0);
             }
             else title.Step(0);
         }

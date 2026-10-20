@@ -6,7 +6,6 @@ using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Drawing;
 
 namespace SuperMetroid.Core.Samus.Grapple;
 
@@ -30,27 +29,6 @@ namespace SuperMetroid.Core.Samus.Grapple;
 /// </remarks>
 public static class SamusGrappleMovement
 {
-    // These five values are the literal words at $9B:C118-$9B:C120. Names describe how
-    // $9B:BB64-$9B:BD44 use them; the original storage itself is anonymous.
-    // The C decompilation materializes a convenient 320-word array beside $94:A957, but
-    // the 65816 instructions at $94:A95F/$94:A9A3 actually issue long reads into bank $A0.
-    // Index zero here is the negative-cosine quadrant at $A0:B3C3; index 64 is the label
-    // SineCosineTables_8bitSine_SignExtended at $A0:B443. The 64-word prefix is what makes
-    // every caller's `angle + 64` cosine lookup legal without wrapping the pointer.
-    // `$9B:C036` deliberately reuses the main charge-flare delay program and bank-$93
-    // spritemap index tables. Grapple owns independent copies of the three live WRAM words,
-    // however, because `$90:EB86` bypasses the ordinary projectile charge-flare handler.
-    // Eight ten-byte records at $9B:C43E drive close-collision snapping. Keeping the
-    // function words named lets us validate the ROM table instead of reducing its final
-    // field to a guessed host boolean.
-    // Firing velocity, angle and physical hand offsets are compiled mechanics. Flare
-    // offsets remain presentation data; changing them must not move the physical anchor.
-    // HandleConnectingGrapple at $9B:B97C selects one of these three ten-record tables.
-    // Every four-byte record is {next grapple-function word, connection-handler word}.
-    // Compiled pairs preserve the deliberately surprising crouching entries
-    // for horizontal fire, and validating the pair prevents a bad mapping from silently
-    // turning a locked body into a pendulum (or vice versa).
-
     /// <summary>
     /// Ports <c>GrappleBeamFunc_FireGoToCancel</c> at <c>$9B:C51E</c>, stopping immediately
     /// before its function-pointer return. The current pose supplies all direction/origin
@@ -1423,7 +1401,7 @@ public static class SamusGrappleMovement
     private static void DrawBeamEndpoint(SamusGrappleState grapple, SpriteFrameBuffer sprites, SpriteArtwork tiles,
         Position16<RoomPixels> layer1, SamusPoseId samusPose, ushort attributes)
     {
-        bool swinging = (SamusPoseId)samusPose is SamusPoseId.GrappleSwingRightPose or SamusPoseId.GrappleSwingLeftPose;
+        bool swinging = samusPose is SamusPoseId.GrappleSwingRightPose or SamusPoseId.GrappleSwingLeftPose;
         ushort relativeY = unchecked((ushort)(grapple.Anchor.Y - layer1.Y));
         // The ordinary endpoint tests its center before subtracting the sprite
         // half-width. Swinging deliberately bypasses this vertical rejection.
@@ -1530,8 +1508,7 @@ public static class SamusGrappleMovement
                 QueueGrappleSound(samus, SamusGrappleRomData.Sounds.RestartStop);
                 grapple.Phase = GrapplePhase.Inactive;
                 BeginFiring(samus, controllerInput);
-                return new GrappleMovementResult(grapple.Phase, Fired: grapple.Phase == GrapplePhase.Firing,
-                    OwnsMovement: false);
+                return new GrappleMovementResult(GrapplePhase.Firing, Fired: true, OwnsMovement: false);
             }
         }
         // Unlike a cancellation requested inside the extension function, this
@@ -1832,7 +1809,7 @@ public static class SamusGrappleMovement
         int angle = grapple.Angle.RawValue;
         if ((angle & 3 << 14) == 3 << 14)
         {
-            grapple.VelocityCorrection = (short)-(
+            grapple.VelocityCorrection = -(
                 SamusGrappleRomData.Physics.VelocityCorrectionMagnitude >> 2);
             grapple.GravityAcceleration = grapple.Submerged
                 ? (short)-(SamusGrappleRomData.Physics.GravityMagnitude >> 3)
@@ -1867,8 +1844,8 @@ public static class SamusGrappleMovement
         }
         else
         {
-            grapple.VelocityCorrection = (short)(
-                SamusGrappleRomData.Physics.VelocityCorrectionMagnitude >> 2);
+            grapple.VelocityCorrection =
+                SamusGrappleRomData.Physics.VelocityCorrectionMagnitude >> 2;
             grapple.GravityAcceleration = grapple.Submerged
                 ? (short)(SamusGrappleRomData.Physics.GravityMagnitude >> 3)
                 : (short)(SamusGrappleRomData.Physics.GravityMagnitude >> 2);
@@ -1959,7 +1936,7 @@ public static class SamusGrappleMovement
                 // fractional half-byte `$80`. The body therefore stops just before the
                 // colliding sample rather than snapping back to the frame's original angle.
                 grapple.Angle = SnesAngle.FromRaw(
-                    SnesAngle.FromTableIndex(unchecked((byte)lastSafeAngleByte)).AddRaw(128).RawValue);
+                    SnesAngle.FromTableIndex(unchecked(lastSafeAngleByte)).AddRaw(128).RawValue);
                 grapple.MirroredAngle = grapple.Angle;
 
                 bool closeCollision = grapple.RopeLength == 8 &&

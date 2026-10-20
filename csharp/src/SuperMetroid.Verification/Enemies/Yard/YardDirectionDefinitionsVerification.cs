@@ -1,13 +1,10 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Yard;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Yard;
@@ -73,7 +70,7 @@ internal static class YardDirectionDefinitionsVerification
             RoomEnemySlot slot = enemies.SlotTable.Slots[0];
             slot.CurrentInstruction = direction;
             slot.SetSpawnParameter1(0);
-            slot.Properties = EnemyPropertyWord.FromNativeWord((ushort)(0x4000));
+            slot.Properties = EnemyPropertyWord.FromNativeWord(0x4000);
             slot.Bind(EnemyDefinitionId.Yard, slot.Definition);
             YardEnemyBehavior.InitializeYard(slot);
 
@@ -112,7 +109,7 @@ internal static class YardDirectionDefinitionsVerification
             slot.Bind(EnemyDefinitionId.Yard, slot.Definition);
             YardEnemyBehavior.InitializeYard(slot);
             YardEnemyState state = (enemies.YardStates[0] ?? throw new InvalidOperationException("Verification requires enemies.YardStates[0]."));
-            int facing = (state ?? throw new InvalidOperationException("Verification requires state.")).AirborneFacingDirection;
+            int facing = state.AirborneFacingDirection;
             YardAirborneInstructionDefinition expected =
                 YardDirectionDefinitions.ForAirborneFacing(facing);
 

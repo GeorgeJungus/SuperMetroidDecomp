@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Verification.Enemies;
@@ -51,7 +50,7 @@ internal static class CeresBabyAnimationsVerification
             if ((word & NativeEnemyListDefinitions.InstructionBit) == 0)
             {
                 AssertEqual(AnimationProgramStepKind.Show, step.Kind, $"{at}: pose");
-                AssertEqual((int)word, step.Duration, $"{at}: duration");
+                AssertEqual(word, step.Duration, $"{at}: duration");
                 AssertEqual(operand, CeresBabyFrameDefinitionsConstants.Spritemap(step.Frame), $"{at}: spritemap");
                 continue;
             }

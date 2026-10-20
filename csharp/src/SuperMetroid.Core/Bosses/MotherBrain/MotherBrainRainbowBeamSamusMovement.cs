@@ -21,9 +21,6 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// </remarks>
 public sealed class MotherBrainRainbowBeamSamusMovement
 {
-    // `$A0:B443` is the signed 8-bit sine table consumed by the shared bank-$86 velocity
-    // component routine. Entries are 16-bit sign-extended values in the range -256..256.
-
     /// <summary>Mother Brain body extra words <c>$0FB2/$0FB4</c>: Samus's forced signed 8.8 velocity.</summary>
     public EightEightVector<RoomPixels> CustomVelocity { get; private set; }
 
@@ -44,15 +41,14 @@ public sealed class MotherBrainRainbowBeamSamusMovement
 
         FixedPosition<RoomPixels> before = Capture(samus);
         bool reachedWall = MoveHorizontallyTowardWall(samus, velocity: 4096);
-        ushort yVelocity = 0;
-        bool reachedVerticalBoundary = false;
+        ushort yVelocity;
 
         if (!reachedWall)
         {
             // `$86:C272` adds $40 before indexing the sine table. Its multiplication returns
             // product bits 8..23, i.e. a signed 8.8 component for the supplied 8.8 speed.
             yVelocity = CalculateYVelocity(speed: 4096, RainbowBeamAngle);
-            reachedVerticalBoundary = MoveVerticallyTowardCeilingOrFloor(samus, yVelocity);
+            MoveVerticallyTowardCeilingOrFloor(samus, yVelocity);
 
             // `$A9:BBCD` unconditionally clears carry after the vertical helper. The caller
             // can therefore observe only the wall result; keep the clamp witness separately
@@ -109,7 +105,7 @@ public sealed class MotherBrainRainbowBeamSamusMovement
         // the negative speed crosses into $0000..$7FFF it is clamped to exact zero.
         short acceleratedX = unchecked((short)(CustomVelocity.X.SignedRawValue + 2));
         CustomVelocity = CustomVelocity.WithX(SnesSignedEightEight.FromSignedRaw(acceleratedX < 0 ? acceleratedX : (short)0));
-        bool reachedWall = MoveHorizontallyTowardWall(samus, unchecked((ushort)CustomVelocity.X.SignedRawValue));
+        MoveHorizontallyTowardWall(samus, unchecked((ushort)CustomVelocity.X.SignedRawValue));
 
         CustomVelocity += new EightEightVector<RoomPixels>(0, 24);
         bool reachedVerticalBoundary =
@@ -150,8 +146,8 @@ public sealed class MotherBrainRainbowBeamSamusMovement
 
         // BMI/BPL are signed tests of the subtraction result, not unsigned C# comparisons.
         // This distinction is observable if a malformed/debug position wraps around zero.
-        ushort? boundary = unchecked((short)(candidate - 48)) < 0 ? (ushort)48
-            : unchecked((short)(candidate - 192)) >= 0 ? (ushort)192
+        ushort? boundary = unchecked((short)(candidate - 48)) < 0 ? 48
+            : unchecked((short)(candidate - 192)) >= 0 ? 192
             : null;
         if (boundary is ushort clamped)
         {

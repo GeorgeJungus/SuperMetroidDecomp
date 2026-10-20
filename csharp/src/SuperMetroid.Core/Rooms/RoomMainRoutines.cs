@@ -1,11 +1,7 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Enemies.WreckedShip;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
@@ -25,8 +21,6 @@ internal sealed class RoomMainRoutines
     private readonly ActiveRoomState _room;
     /// <summary>Boss bits and RNG word sampled by room-main callbacks.</summary>
     private readonly Bank80SystemState _system;
-    /// <summary>VRAM target for animated sand and spike tiles.</summary>
-    private readonly SnesVram _vram;
     /// <summary>Queued tile transfers consumed at the next accepted NMI.</summary>
     private readonly VramWriteQueue _vramWrites;
 
@@ -37,7 +31,6 @@ internal sealed class RoomMainRoutines
         _player = dependencies.Player;
         _room = dependencies.Room;
         _system = dependencies.System;
-        _vram = dependencies.Vram;
         _vramWrites = dependencies.VramWrites;
     }
     /// <summary>The hidden-wall branch of MainASM_CrocomiresRoomShaking at $8F:E8CD/$E942.</summary>

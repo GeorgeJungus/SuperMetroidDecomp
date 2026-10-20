@@ -4,11 +4,9 @@ using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Scrolling;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Core.Rooms.Plms;
 
@@ -16,8 +14,6 @@ namespace SuperMetroid.Core.Rooms.Plms;
 [RoomLifetime]
 internal sealed class PlmPopulationLoader
 {
-    /// <summary>Installs room services once so every resident pre-instruction sees the same owners.</summary>
-    private readonly PlmRoomBindings _bindings;
     /// <summary>Handles the Bomb Torizo hand's boss-state setup.</summary>
     private readonly BombTorizoHandPlms _bombTorizoHand;
     /// <summary>Sets up permanent item slots and their dynamic graphics.</summary>
@@ -36,7 +32,6 @@ internal sealed class PlmPopulationLoader
     /// <summary>Connects setup-family services and the shared slot table for one PLM system.</summary>
     internal PlmPopulationLoader(PlmPopulationLoaderDependencies dependencies)
     {
-        _bindings = dependencies.Bindings;
         _bombTorizoHand = dependencies.BombTorizoHand;
         _collectiblePlms = dependencies.CollectiblePlms;
         _eyeDoors = dependencies.EyeDoors;
@@ -136,7 +131,7 @@ internal sealed class PlmPopulationLoader
         PlmSlot slot,
         RoomPlmPlacement placement)
     {
-        (RoomLevelData level, BgArtworkBindings backgrounds, Bank80SystemState system, AreaId areaIndex) =
+        (RoomLevelData level, _, Bank80SystemState system, AreaId areaIndex) =
             (room.Level, room.Backgrounds, room.System, room.AreaIndex);
         PlmHeaderId header = record.HeaderPointer;
         if (DoorPlms.TryIdentifyColoredDoor(

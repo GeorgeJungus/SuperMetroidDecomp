@@ -4,7 +4,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Movement;
 using SuperMetroid.Verification.Harness;
 
@@ -14,7 +13,6 @@ internal static class SpringBallBounceVerification
     /// <summary>Confirms $90:A6F1 chooses morphed bounce at $90:91D1 while the bounce state is nonzero, preserving the one-pixel rise before gravity.</summary>
     internal static void VerifySpringBallBounce()
     {
-        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var room = CreateRoom(new(16, 32), new ushort[16 * 32], new byte[16 * 32]);
         foreach (SamusBallBounceState bounceState in new[] { SamusBallBounceState.SpringBallFirstRebound, SamusBallBounceState.None })
         {
@@ -37,8 +35,8 @@ internal static class SpringBallBounceVerification
                 AssertEqual((ushort)0x168, samus.Position.Y.Whole, $"{context} rises by the rebound speed");
                 AssertEqual((ushort)0xffff, samus.Kinematics.Position.Y.Fraction, $"{context} Y fraction");
                 AssertEqual(SamusVerticalDirection.Up, samus.Kinematics.YDirection, $"{context} keeps rising");
-                AssertEqual((ushort)0, samus.Kinematics.YSpeed.Whole, $"{context} Y speed");
-                AssertEqual((ushort)0xe400, samus.Kinematics.YSpeed.Fraction, $"{context} Y subspeed after gravity");
+                AssertEqual(0, samus.Kinematics.YSpeed.Whole, $"{context} Y speed");
+                AssertEqual(0xe400, samus.Kinematics.YSpeed.Fraction, $"{context} Y subspeed after gravity");
             }
             else
             {

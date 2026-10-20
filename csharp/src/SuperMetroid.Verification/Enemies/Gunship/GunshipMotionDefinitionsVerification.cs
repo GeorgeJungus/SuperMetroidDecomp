@@ -1,12 +1,10 @@
 using static SuperMetroid.Verification.Enemies.Gunship.GunshipLandingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Gunship;
 using SuperMetroid.Verification.Harness;
@@ -67,7 +65,7 @@ internal static class GunshipMotionDefinitionsVerification
 
             stepBob(top);
 
-            AssertEqual((int)expectedTimer, part.BobTimer,
+            AssertEqual(expectedTimer, part.BobTimer,
                 $"gunship production bob timer {phase}");
             AssertEqual((phase + 1) & 3, part.BobPhase,
                 $"gunship production bob phase {phase}");

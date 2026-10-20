@@ -1,6 +1,5 @@
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -12,6 +11,7 @@ using SuperMetroid.Core.Saves;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.SaveMapFixtures;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.TestSupport.AudioFixtures;
 
 namespace SuperMetroid.DesktopVerification.Audio;
 

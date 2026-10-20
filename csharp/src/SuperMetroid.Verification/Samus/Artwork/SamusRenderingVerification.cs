@@ -676,7 +676,7 @@ internal static void VerifySamusVisorPalette()
         AssertTrue(cgram.Colors[196] == colorBeforeCountdown &&
                 state.PaletteByteOffset == offsetBeforeCountdown,
             $"visor countdown timer {expectedTimer} writes no color and keeps its offset");
-        AssertEqual((int)expectedTimer, state.Timer,
+        AssertEqual(expectedTimer, state.Timer,
             $"visor countdown reaches {expectedTimer}");
         if (expectedTimer == 1)
             break;
@@ -1089,9 +1089,6 @@ static void SeedHurtFlashPalettes(TestAddressSpace bus)
         WriteTestWord(bus, SamusPaletteRomData.HurtFlash.IntroColors + color * 2, unchecked((ushort)(0x5000 + color)));
     }
 }
-
-// Checks required-new/required-held masks, extra-button acceptance, ROM priority order,
-// terminators, and same-pose suppression in the bank-$91 prospective-pose lookup.
 
     /// <summary>Runs the arm cannon sprite routing and animation fixture.</summary>
     [VerificationCommand("--arm-cannon-fixture")]

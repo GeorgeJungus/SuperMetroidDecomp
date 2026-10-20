@@ -1,6 +1,5 @@
 using P = SuperMetroid.Core.Enemies.Crawlers.MultiviolaProgram;
 using SuperMetroid.Core.Enemies.Crawlers.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 
 namespace SuperMetroid.Core.Enemies.Crawlers;
@@ -15,7 +14,6 @@ internal static class MultiviolaAnimations
     internal static AnimationProgramSet<MultiviolaProgram, MultiviolaFrame, NoAnimationCue> Programs { get; } = new(
         new Dictionary<MultiviolaProgram, AnimationProgramStep<MultiviolaProgram, MultiviolaFrame, NoAnimationCue>[]>
     {
-        // $A2:B2DC
         [P.Flying] =
         [
             Show(0, 10),

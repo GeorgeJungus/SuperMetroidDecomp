@@ -24,7 +24,7 @@ internal static class PauseReserveAnchorsVerification
         Suite(nameof(VerifyPauseReserveAnchorField), () => VerifyPauseReserveAnchorField(rom, document, stock, true));
         Suite(nameof(VerifyPauseReserveAnchorField), () => VerifyPauseReserveAnchorField(rom, document, stock, false));
         foreach (int invalid in new[] { int.MinValue, -1, 6, 256, int.MaxValue })
-            AssertThrows<IndexOutOfRangeException>(() => stock.Anchor(invalid), "reserve anchor array boundary preserved");
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.Anchor(invalid), "reserve anchor array boundary preserved");
     }
 
     /// <summary>Checks one anchor coordinate axis against native words and edited OAM placements.</summary>
@@ -48,7 +48,7 @@ internal static class PauseReserveAnchorsVerification
                 for (int other = 0; other < 6; other++) AssertEqual(anchors[other], edited.Anchor(other), "all other reserve fields preserved");
                 int pointer = 0x820000 | ReadVerificationWord(rom, 0x82c569 + 0x1b * 2);
                 var native = new OamBuffer(); var actual = ScreenSpritesFixtures.Blank(); native.BeginFrame(); actual.BeginFrame();
-                DrawImportedSpritemap(rom, native, pointer, new((ushort)anchors[index].X, (ushort)anchors[index].Y), 0x600);
+                DrawImportedSpritemap(rom, native, pointer, new(anchors[index].X, anchors[index].Y), 0x600);
                 edited.Draw(actual, PauseReserveTankVisual.Full, index);
                 native.FinalizeFrame(); actual.FinalizeFrame();
                 AssertTrue(native.ImageEquals(actual),

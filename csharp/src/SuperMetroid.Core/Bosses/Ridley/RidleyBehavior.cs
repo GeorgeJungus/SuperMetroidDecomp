@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Progression;
@@ -529,6 +528,29 @@ internal sealed class RidleyBehavior : IEnemySpecies
             case RidleyAiFunction.NorfairDeathComplete:
                 return;
 
+            case RidleyAiFunction.CeresLiftoffAccelerating:
+            case RidleyAiFunction.CeresLiftoffDecelerating:
+            case RidleyAiFunction.CeresHovering:
+            case RidleyAiFunction.CeresFireballMoveToPosition:
+            case RidleyAiFunction.CeresFireballShooting:
+            case RidleyAiFunction.CeresLungeSetup:
+            case RidleyAiFunction.CeresLungeMain:
+            case RidleyAiFunction.CeresSwoopSetup:
+            case RidleyAiFunction.CeresSwoopMoveToPosition:
+            case RidleyAiFunction.CeresSwoopDescendingAimingDown:
+            case RidleyAiFunction.CeresSwoopDescendingAimingLeft:
+            case RidleyAiFunction.CeresSwoopAscendingAimingUp:
+            case RidleyAiFunction.CeresSwoopAscendingAimingUpFaster:
+            case RidleyAiFunction.CeresRealRetreatRising:
+            case RidleyAiFunction.CeresRetreatDelay:
+            case RidleyAiFunction.CeresPublishEscapeHandoff:
+            case RidleyAiFunction.CeresInactive:
+            case RidleyAiFunction.CeresActivateSelfDestruct:
+            case RidleyAiFunction.CeresSelfDestructPaletteOnly:
+            case RidleyAiFunction.CeresFakeRetreatMoveToPosition:
+            case RidleyAiFunction.CeresFakeRetreatRising:
+            case RidleyAiFunction.CeresWaitBeforeRetrievingBaby:
+            case RidleyAiFunction.CeresRetrieveBaby:
             default:
                 throw new InvalidDataException(
                     $"Lower Norfair Ridley function $A6:{(ushort)state.Function:X4} is not translated.");
@@ -1622,10 +1644,9 @@ internal sealed class RidleyBehavior : IEnemySpecies
         });
     }
 
-    // $A6:B297 owns hurt frames instead of falling back to ordinary main
-    // AI. Movement/function work runs only on even actor frames, while tail
-    // projectile armor and hurt palettes remain live on every frame.
     /// <summary>Registers Ridley's hurt callback for the post-hit AI window.</summary>
+    /// <remarks>$A6:B297 owns hurt frames instead of falling back to ordinary main AI. Movement/function work runs only
+    /// on even actor frames, while tail projectile armor and hurt palettes remain live on every frame.</remarks>
     internal void RegisterRidleyHurtAi(EnemySharedReactions table) =>
         table.AddHurt(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Ridley, (slot, frame) => RunNorfairRidleyHurt(
             slot,

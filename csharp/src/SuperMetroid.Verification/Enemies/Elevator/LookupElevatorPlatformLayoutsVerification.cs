@@ -61,10 +61,10 @@ internal static class LookupElevatorPlatformLayoutsVerification
                 AssertEqual(pointer, byId.Pointer, "ElevatorPlatform layout reverse ID");
                 foreach (int invalid in new[] {int.MinValue,-1,shape.RunCount,int.MaxValue})
                 {
-                    AssertThrows<IndexOutOfRangeException>(() => shape.WordCount(invalid), "ElevatorPlatform layout run bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.NextX(invalid), "ElevatorPlatform layout X bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.NextY(invalid), "ElevatorPlatform layout offset bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.WordAt(invalid, 0), "ElevatorPlatform layout word run bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordCount(invalid), "ElevatorPlatform layout run bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.NextX(invalid), "ElevatorPlatform layout X bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.NextY(invalid), "ElevatorPlatform layout offset bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(invalid, 0), "ElevatorPlatform layout word run bounds");
                 }
             }
             var level = CreateRoom(new(32, 16), new ushort[512], new byte[512], blockDefinitions: new byte[0x400 * 8]);
@@ -88,13 +88,13 @@ internal static class LookupElevatorPlatformLayoutsVerification
                 {
                     AssertEqual((ushort)count, header, "ElevatorPlatform layout native direction");
                     AssertEqual(count, shape.WordCount(run), "ElevatorPlatform layout native calculated count");
-                    AssertEqual((ushort)(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run))), offset, "ElevatorPlatform layout native calculated continuation");
+                    AssertEqual(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run)), offset, "ElevatorPlatform layout native calculated continuation");
                     foreach (var frame in new[] {dto,exported[index],byId})
                     {
                         var part = frame.Runs.Span[run];
                         AssertEqual(header, part.DirectionAndCount, "ElevatorPlatform layout native DTO geometry");
                         AssertEqual(count, part.LevelWords.Length, "ElevatorPlatform layout native DTO count");
-                        AssertEqual(offset, (ushort)(SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y)), "ElevatorPlatform layout native DTO offset");
+                        AssertEqual(offset, SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y), "ElevatorPlatform layout native DTO offset");
                     }
                     for (int cell = 0; cell < count; cell++)
                         AssertEqual(ReadSamusEaterPlmWord(rom, cursor + 2 + cell * 2),
@@ -104,7 +104,7 @@ internal static class LookupElevatorPlatformLayoutsVerification
                     drawY = 4 + unchecked((sbyte)(SnesLittleEndian.HighByte(offset)));
                     int selectedRun = run;
                     foreach (int invalid in new[] {int.MinValue,-1,count,int.MaxValue})
-                        AssertThrows<IndexOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "ElevatorPlatform layout cell bounds");
+                        AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "ElevatorPlatform layout cell bounds");
                 }
                 else for (int cell = 0; cell < count; cell++)
                 {

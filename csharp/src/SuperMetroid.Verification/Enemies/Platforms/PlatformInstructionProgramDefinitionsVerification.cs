@@ -1,15 +1,11 @@
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Platforms;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Platforms;
 using SuperMetroid.Verification.Harness;
 
@@ -80,7 +76,7 @@ internal static class PlatformInstructionProgramDefinitionsVerification
                 $"real {(testCase.IsKamer ? "Kamer" : "Tripper")} initializer " +
                 $"selects {testCase.Direction} still program");
 
-            (testCase.IsMoving ? installMoving : installStill)(slot, (state ?? throw new InvalidOperationException("Verification requires state.")));
+            (testCase.IsMoving ? installMoving : installStill)(slot, (state));
             AssertEqual(AnimationProgramCursor<PlatformProgram>.Start(testCase.Program), state.Program,
                 $"production platform installer selects {testCase.Program}");
 
@@ -158,7 +154,7 @@ internal static class PlatformInstructionProgramDefinitionsVerification
             AssertEqual(expected[i].Name, actual[i].Name, "platform export stable asset identity");
             int nativeSize = 2 + 5 * CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0xa30000 | expected[i].Pointer);
             ushort next = i + 1 < expected.Length ? expected[i + 1].Pointer : (ushort)0xa051;
-            AssertEqual((int)next, actual[i].Pointer + nativeSize, "platform export consecutive native record boundary");
+            AssertEqual(next, actual[i].Pointer + nativeSize, "platform export consecutive native record boundary");
         }
     }
     /// <summary>Checks the native initial list for every full-word horizontal direction value.</summary>

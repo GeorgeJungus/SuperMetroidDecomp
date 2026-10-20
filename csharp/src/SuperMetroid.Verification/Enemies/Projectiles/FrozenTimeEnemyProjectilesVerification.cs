@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Enemies.Deaths;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
@@ -28,7 +27,7 @@ internal static class FrozenTimeEnemyProjectilesVerification
         runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MtEverest);
         runtime.Player.IntroducedSamus.Control.LockHandlers();
         RoomEnemySlot victim = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Sciser);
-        runtime.Enemies.DeathsAndDrops.StartGenericEnemyDeath(victim, (ushort)2);
+        runtime.Enemies.DeathsAndDrops.StartGenericEnemyDeath(victim, 2);
         RoomEnemyProjectileSlot explosion = runtime.Enemies.Projectiles.EnemyProjectiles
             .Single(p => p.Kind == RoomEnemyProjectileKind.EnemyDeathExplosion);
         runtime.StepFrame(0);

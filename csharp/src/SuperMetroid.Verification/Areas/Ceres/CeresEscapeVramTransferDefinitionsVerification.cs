@@ -11,12 +11,11 @@ using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Ceres;
 using SuperMetroid.AssetExtraction.Areas.Escape;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Areas.Ceres;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Backgrounds;
-using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.VerificationOracles;
 
 /// <summary>Checks Ceres escape VRAM descriptors and installed timer and Japanese overlay transfers.</summary>
 internal static class CeresEscapeVramTransferDefinitionsVerification
@@ -84,7 +83,7 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
             AssertTrue(list.Length is 7 or 8, "Ceres installed transfer list length");
             for (int index = 0; index < list.Length; index++)
             {
-                bool finished = (bool)system.CeresRidleyBehavior.QueueNextCeresEscapeTransfer(state, queue);
+                bool finished = system.CeresRidleyBehavior.QueueNextCeresEscapeTransfer(state, queue);
                 CeresEscapeVramTransferDefinition expected = list[index];
                 AssertEqual(index == list.Length - 1, finished,
                     $"Ceres transfer ${expected.Pointer:X4} list completion");

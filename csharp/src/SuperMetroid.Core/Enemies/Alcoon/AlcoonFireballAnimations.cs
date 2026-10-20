@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Programs;
 using P = SuperMetroid.Core.Enemies.Alcoon.AlcoonFireballProgram;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.Alcoon;
 
@@ -15,7 +14,6 @@ internal static class AlcoonFireballAnimations
     internal static AnimationProgramSet<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue> Programs { get; } = new(
         new Dictionary<AlcoonFireballProgram, AnimationProgramStep<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue>[]>
     {
-        // $86:9E9E
         [P.Initial] =
         [
             Show(0, 3),

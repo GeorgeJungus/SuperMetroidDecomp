@@ -6,7 +6,6 @@ using SuperMetroid.Core.Runtime;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 
 namespace SuperMetroid.Verification.Rooms;
@@ -57,7 +56,7 @@ internal static class RoomScopeVerification
             SetupCodePointer: DoorSetupCode.None);
         runtime.RoomLoader.LoadCartridgeRoom(door, parlor, camera, RoomViewportLoadMode.StreamThroughDoor);
 
-        RoomScope destination = runtime.Room.Scope ?? throw new InvalidOperationException("The door load adopted no scope.");
+        RoomScope destination = runtime.Room.Scope;
         VerificationAssert.AssertTrue(!ReferenceEquals(source, destination) && !ReferenceEquals(previous, destination.Camera),
             "the door load builds a new scope and camera");
         VerificationAssert.AssertTrue(ReferenceEquals(parlor, destination.Room) && ReferenceEquals(door, destination.Door),

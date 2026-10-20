@@ -2,7 +2,6 @@ using SuperMetroid.Tooling;
 using System.Text.Json;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
-using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Map;
@@ -38,7 +37,7 @@ internal static class MapArrowDurationsVerification
             AssertEqual(count, visual.PhaseCount, "original sentinel sets phase count");
             AssertEqual(0, visual.StoredDurationCount, "stock duration table eliminated");
             foreach (int invalid in new[] { int.MinValue, -1, count, 256, int.MaxValue })
-                AssertThrows<IndexOutOfRangeException>(() => visual.Duration(invalid), "duration array boundary preserved");
+                AssertThrows<ArgumentOutOfRangeException>(() => visual.Duration(invalid), "duration array boundary preserved");
             for (int phase = 0; phase < count; phase++)
             foreach (int delay in new[] { 1, 254 })
             {

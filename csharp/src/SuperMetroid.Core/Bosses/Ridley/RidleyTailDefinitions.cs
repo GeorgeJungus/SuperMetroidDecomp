@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Hardware;
-
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>Initial articulated-tail angular geometry from InitializeTailParts at $A6:D2D6.</summary>
@@ -69,7 +67,7 @@ internal static class RidleyTailDefinitions
         0 => BaseRestDistance,
         >= 1 and <= 5 => ShaftRestDistance,
         6 => TipRestDistance,
-        _ => throw new IndexOutOfRangeException(),
+        _ => throw new ArgumentOutOfRangeException(nameof(segmentIndex)),
     };
 
     /// <summary>$A6:D38A..D397 contains seven successive initial link angles, base through tip.</summary>

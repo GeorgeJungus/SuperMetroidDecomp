@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Input;
 using System.Buffers.Binary;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
@@ -80,12 +79,12 @@ public sealed class FileSelectMapMenuState
         roomGraphics = new FileSelectRoomMapGraphics(system, typedArea, mapPresentation: mapPresentation);
         this.mapPresentation = mapPresentation;
         scroll = CreateScrollForCurrentContent();
-        marker = new FileSelectStationMarker(typedArea, slot.SaveStation, mapPresentation?.SaveMarkers);
+        marker = new FileSelectStationMarker(typedArea, slot.SaveStation, mapPresentation.SaveMarkers);
         navigation = new FileSelectMapNavigation(area, initialHeldInput);
-        navigation.BindLabels(mapPresentation?.Labels);
-        animations = new FileSelectMapAnimations(mapPresentation?.Arrows);
-        animations.BindPalette(mapPresentation?.HighlightCycle);
-        entry = new FileSelectMapEntry(mapPresentation?.Palettes ?? throw new InvalidOperationException(
+        navigation.BindLabels(mapPresentation.Labels);
+        animations = new FileSelectMapAnimations(mapPresentation.Arrows);
+        animations.BindPalette(mapPresentation.HighlightCycle);
+        entry = new FileSelectMapEntry(mapPresentation.Palettes ?? throw new InvalidOperationException(
             "File-select map requires installed map palettes."));
     }
 

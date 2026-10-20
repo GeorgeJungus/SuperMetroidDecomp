@@ -29,7 +29,6 @@ internal static class GroundedSpreadTransitionVerification
     /// <summary>Runs one 120-frame input path through the retail runtime in an isolated flat clearing.</summary>
     private static void VerifyGroundedSpreadTransitionCase(bool left, int scenario, StreamReader? trace)
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -73,8 +72,8 @@ internal static class GroundedSpreadTransitionVerification
             AssertEqual(samus.ProjectileFlareCounter, runtime.Projectiles.Charge.FlareCounter, "runtime charge mirror stays synchronized");
             if (frame == 99)
             {
-                AssertEqual((ushort)77, samus.ProjectileFlareCounter, "beam charge earned before morph stays intact while holding Down");
-                AssertEqual((ushort)17, samus.BombSpreadChargeTimeoutCounter, "hold counter advances only after morph animation");
+                AssertEqual(77, samus.ProjectileFlareCounter, "beam charge earned before morph stays intact while holding Down");
+                AssertEqual(17, samus.BombSpreadChargeTimeoutCounter, "hold counter advances only after morph animation");
             }
             if (frame is >= 100 and <= 105 && scenario != 3)
                 AssertEqual(left ? SamusPoseId.UnmorphingTransitionLeftPose : SamusPoseId.UnmorphingTransitionRightPose,

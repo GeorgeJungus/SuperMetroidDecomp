@@ -58,10 +58,10 @@ internal static class LookupChozoLayoutsVerification
                 AssertEqual(pointer, byId.Pointer, "Chozo layout reverse ID");
                 foreach (int invalid in new[] {int.MinValue,-1,shape.RunCount,int.MaxValue})
                 {
-                    AssertThrows<IndexOutOfRangeException>(() => shape.WordCount(invalid), "Chozo layout run bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.NextX(invalid), "Chozo layout X bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.NextY(invalid), "Chozo layout offset bounds");
-                    AssertThrows<IndexOutOfRangeException>(() => shape.WordAt(invalid, 0), "Chozo layout word run bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordCount(invalid), "Chozo layout run bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.NextX(invalid), "Chozo layout X bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.NextY(invalid), "Chozo layout offset bounds");
+                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(invalid, 0), "Chozo layout word run bounds");
                 }
             }
             var level = CreateRoom(new(32, 16), new ushort[512], new byte[512], blockDefinitions: new byte[0x400 * 8]);
@@ -86,13 +86,13 @@ internal static class LookupChozoLayoutsVerification
                 {
                     AssertEqual((ushort)count, header, "Chozo layout native direction");
                     AssertEqual(count, shape.WordCount(run), "Chozo layout native calculated count");
-                    AssertEqual((ushort)(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run))), offset, "Chozo layout native calculated continuation");
+                    AssertEqual(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run)), offset, "Chozo layout native calculated continuation");
                     foreach (var frame in new[] {dto,exported[index],byId})
                     {
                         var part = frame.Runs.Span[run];
                         AssertEqual(header, part.DirectionAndCount, "Chozo layout native DTO geometry");
                         AssertEqual(count, part.LevelWords.Length, "Chozo layout native DTO count");
-                        AssertEqual(offset, (ushort)(SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y)), "Chozo layout native DTO offset");
+                        AssertEqual(offset, SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y), "Chozo layout native DTO offset");
                     }
                     for (int cell = 0; cell < count; cell++)
                         AssertEqual(ReadSamusEaterPlmWord(rom, cursor + 2 + cell * 2),
@@ -102,7 +102,7 @@ internal static class LookupChozoLayoutsVerification
                     drawY = 4 + unchecked((sbyte)(SnesLittleEndian.HighByte(offset)));
                     int selectedRun = run;
                     foreach (int invalid in new[] {int.MinValue,-1,count,int.MaxValue})
-                        AssertThrows<IndexOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "Chozo layout cell bounds");
+                        AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "Chozo layout cell bounds");
                 }
                 else for (int cell = 0; cell < count; cell++)
                 {

@@ -25,7 +25,6 @@ internal static class WrapShotWidthsVerification
         for (int beam = 0; beam < 3; beam++)
         for (int offset = -1; offset <= 1; offset++)
         {
-            var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             int width = widths[room], height = heights[room], target = targets[room];
             bool left = room == 2;
             var words = new ushort[width * height];
@@ -43,7 +42,7 @@ internal static class WrapShotWidthsVerification
             int hit = -1;
             for (int frame = 0; frame < 40; frame++)
             {
-                SnesButton input = frame == 0 ? SnesButton.X : (ushort)0;
+                SnesButton input = frame == 0 ? SnesButton.X : 0;
                 bombs.StepFrame(new SamusTerrain { Level = level }, samus, input, input);
                 shots.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, new((ushort)(left ? 0 : width * 16 - 256), (ushort)Math.Max(0, originsY[room] - 128)), bombs);
                 var shot = shots.Slots[0];

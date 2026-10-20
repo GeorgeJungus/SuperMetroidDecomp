@@ -1,6 +1,4 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Fx;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
@@ -8,9 +6,7 @@ using SuperMetroid.Core.Enemies.KiHunters;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.KiHunters;
 using SuperMetroid.Verification.Harness;
 
@@ -194,7 +190,7 @@ internal static class KiHunterInstructionProgramDefinitionsVerification
                 string side = swoopLeft ? "left" : "right";
                 AssertEqual(SnesSignedSixteenSixteen.FromParts(unchecked((short)velocityWhole), velocityFraction), state.AngularVelocity,
                     $"KiHunter {side} swoop update {update} angular velocity carries and caps only its whole part");
-                AssertEqual((int)angle, state.SwoopAngle, $"KiHunter {side} swoop update {update} steps the angle by the whole velocity");
+                AssertEqual(angle, state.SwoopAngle, $"KiHunter {side} swoop update {update} steps the angle by the whole velocity");
                 AssertEqual(ended ? KiHunterEnemyFunction.FlyingPatrol : KiHunterEnemyFunction.Swooping, state.Function,
                     $"KiHunter {side} swoop update {update} ends only when the native angle test ends it");
             }

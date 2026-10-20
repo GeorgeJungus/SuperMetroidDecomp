@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Input;
-using System.Reflection;
 using System.IO.Compression;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Runtime;
@@ -58,7 +57,7 @@ internal static class DoorTransitionAutosaveVerification
                 typeof(SuperMetroidGame).Module.ModuleVersionId);
             var store = DebuggerSaveStateStore.ForInstalledGame(directory, null, identity);
             string storeDirectory = (Path.GetDirectoryName(store.GetSlotPath(0)) ?? throw new InvalidOperationException("Verification requires Path.GetDirectoryName(store.GetSlotPath(0))."));
-            Directory.CreateDirectory((storeDirectory ?? throw new InvalidOperationException("Verification requires storeDirectory.")));
+            Directory.CreateDirectory((storeDirectory));
             for (int slot = 0; slot < DebuggerStateFormat.SlotCount; slot++)
                 File.WriteAllText(store.GetSlotPath(slot), "manual slot " + slot);
             string autoPath = store.GetSlotPath(DebuggerStateFormat.AutomaticSlot);
@@ -129,6 +128,16 @@ internal static class DoorTransitionAutosaveVerification
                     "failed atomic replacement is reported");
             AssertTrue(second.SequenceEqual(File.ReadAllBytes(autoPath)), "failed replacement preserves last valid auto");
             AssertEqual(0, Directory.GetFiles(storeDirectory, "*.tmp").Length, "failed replacement cleans temporary file");
+            // #1398: a door autosave returns once its state is captured; the compressed, flushed write that fails here
+            // runs in the background, where it is reported and leaves the previous recovery state in place.
+            using (var locked = new FileStream(autoPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                AssertTrue(DoorTransitionAutosave.TrySave(true, false, SuperMetroidGameState.LoadingNextRoomB, store, bus, game) is not null,
+                    "door autosave returns its capture without waiting for the disk write");
+                store.WaitForPendingWrites();
+            }
+            AssertTrue(second.SequenceEqual(File.ReadAllBytes(autoPath)), "failed background write preserves last valid auto");
+            AssertEqual(0, Directory.GetFiles(storeDirectory, "*.tmp").Length, "failed background write cleans temporary file");
             for (int slot = 0; slot < DebuggerStateFormat.SlotCount; slot++)
                 AssertEqual("manual slot " + slot, File.ReadAllText(store.GetSlotPath(slot)), "manual slots untouched");
             File.WriteAllText(autoPath, "invalid state");
@@ -145,6 +154,7 @@ internal static class DoorTransitionAutosaveVerification
                     var saved = DoorTransitionAutosave.TrySave(enabled, false, before, store, bus, game);
                     if (saved is not null)
                     {
+                        store.WaitForPendingWrites();
                         count++;
                         AssertEqual(SuperMetroidGameState.LoadingNextRoomB, before, "capture comes from door phase");
                         AssertEqual(DoorTransitionPhase.Complete, game.DoorTransitionPhaseForVerification, "capture waits for complete fade");

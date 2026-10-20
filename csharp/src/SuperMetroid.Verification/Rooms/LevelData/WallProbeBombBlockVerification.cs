@@ -16,14 +16,13 @@ internal static class WallProbeBombBlockVerification
         const int width = 8;
         const int height = 8;
         const ushort fraction = 0x2fff;
-        var bus = new TestAddressSpace();
 
         foreach (var (pose, breaks) in new (SamusPoseId, bool)[]
             { (SamusPoseId.ScrewAttackRightPose, true), (SamusPoseId.FacingRightNormalPose, false) })
         {
             var foreground = new ushort[width * height];
             for (int y = 1; y < 6; y++)
-                foreground[y * width + 4] = (ushort)((int)RoomCollisionType.BombableBlock << 12);
+                foreground[y * width + 4] = (int)RoomCollisionType.BombableBlock << 12;
             RoomLevelData level = CreateRoom(new(width, height), foreground, new byte[foreground.Length]);
             var samus = new SamusState { Pose = pose };
             SamusKinematicsState state = samus.Kinematics;

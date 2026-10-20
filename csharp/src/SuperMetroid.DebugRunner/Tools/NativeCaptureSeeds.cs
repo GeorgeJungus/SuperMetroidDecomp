@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.DebugRunner.Tools;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.ScenarioFixtures;
@@ -14,7 +13,6 @@ internal static class NativeCaptureSeeds
     /// </summary>
     internal static int WriteBombSpreadTrace(string outputPath, bool wallRoute)
     {
-        var bus = RepositoryRom.Load();
         using var output = new StreamWriter(new FileStream(outputPath, FileMode.CreateNew));
         output.WriteLine(BombSpreadTransitionScenario.TraceHeader);
         int frames = 0, bombRows = 0;
@@ -43,14 +41,13 @@ internal static class NativeCaptureSeeds
     /// <summary>Exports issue #1258's room, takeoff seed and production jump rows for the native capture.</summary>
     internal static int ExportShallowWaterJumpSeed()
     {
-        var bus = RepositoryRom.Load();
         var scenario = new ShallowWaterJumpScenario(RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true));
         var level = scenario.Runtime.Room.LoadedLevelData;
         string output = Path.GetFullPath("csharp/test-temp/issue-1258-water-jump");
         Directory.CreateDirectory(output);
         using (var writer = new BinaryWriter(File.Create(Path.Combine(output, "room.bin"))))
         {
-            writer.Write((ushort)level.Size.X); writer.Write((ushort)level.Size.Y);
+            writer.Write(level.Size.X); writer.Write(level.Size.Y);
             foreach (ushort tile in level.ForegroundEntries.Span) writer.Write(tile);
             writer.Write(level.BehaviorBytes);
         }

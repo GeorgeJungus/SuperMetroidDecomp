@@ -1,7 +1,6 @@
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core;
-using System.Reflection;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
@@ -32,7 +31,6 @@ internal static class ChargeFlareProductionVerification
         AreaMapPresentationCatalog maps)
     {
         var placement = ChargeFlarePlacementCatalog.Load(new MemoryStream(ChargeFlarePlacementExtractor.Extract(bus)));
-        var guarded = NewChargeFlareCompositionGuard(bus);
         int ticks = 0;
         foreach (SamusPoseId pose in new[]
         {
@@ -87,7 +85,7 @@ internal static class ChargeFlareProductionVerification
         runtime.Player.IntroducedSamus.Position = runtime.Player.IntroducedSamus.Position.WithWhole(new((ushort)(runtime.Room.LoadedCamera.PixelPosition.X + 100), (ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 100)));
         runtime.Player.IntroducedSamus.Presentation.InitializeAnimation(); runtime.Player.IntroducedSamus.Presentation.PrimeGraphics();
         InstalledFixtures.BindProjectileArtwork(runtime);
-        runtime.Projectiles.Charge.FlareCounter = (ushort)30;
+        runtime.Projectiles.Charge.FlareCounter = 30;
         Array.Fill(runtime.Projectiles.Charge.FlareTimers, NativeCountdown.Start(100));
         var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, renderGameplayFrames: true, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
         game.AdoptRuntime(runtime);
@@ -143,7 +141,7 @@ internal static class ChargeFlareProductionVerification
         static SamusProjectileSystem Create()
         {
             var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            system.Charge.FlareCounter = (ushort)30;
+            system.Charge.FlareCounter = 30;
             var frames = system.Charge.FlareFrames;
             Array.Fill(frames, (ushort)3);
             Array.Fill(system.Charge.FlareTimers, NativeCountdown.Start(3));

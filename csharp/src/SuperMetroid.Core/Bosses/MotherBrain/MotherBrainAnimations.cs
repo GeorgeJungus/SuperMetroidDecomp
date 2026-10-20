@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Programs;
 using B = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainBodyProgram;
 using H = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHeadProgram;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
@@ -68,7 +67,6 @@ internal static class MotherBrainAnimations
         [B.HandBeam] = HandBeam(),
         [B.InitialDummy] =
         [
-            // A zero duration is the cartridge's: the timer wraps and the dummy frame stays for good.
             BodyShow(MotherBrainBodyFrame.InitialDummy, 0),
             BodyHold,
         ],

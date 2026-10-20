@@ -1,7 +1,6 @@
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 
@@ -189,6 +188,8 @@ internal static class SpcCommandPortsVerification
             case 30:
                 // Queued during the track select's downtime; sent once it ends.
                 audio.QueueSound(SoundEffectLibrary3Sounds.HardLanding, maximumQueued: 6);
+                break;
+            default:
                 break;
         }
     }

@@ -121,7 +121,6 @@ internal static class ProjectileCompositionsVerification
     [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     private static void VerifyProjectileCompositionOwners(ProjectileSpriteCatalog content)
     {
-        var forbidden = NewProjectileCompositionForbiddenBus();
         int comparisons = 0;
         foreach (ushort id in ProjectileSpriteDefinitions.NativePointers)
         foreach (ushort coordinate in new ushort[] { 0, 100, 223, 255, 256, 303, 304, 0xffcf, 0xffd0 })
@@ -151,7 +150,7 @@ internal static class ProjectileCompositionsVerification
                 AssertTrue(native.FinalizeAsOam().ImageEquals(extracted.FinalizeAsOam()),
                     "Production projectile composition preserves admission, flicker and OAM");
                 AssertEqual(native.Draws.Length, extracted.Draws.Length, "Composition owner publishes the same draws");
-                AssertEqual((ushort)123, shot.Damage, "Composition does not mutate damage");
+                AssertEqual(123, shot.Damage, "Composition does not mutate damage");
                 AssertEqual((ushort)7, shot.Radius.X, "Composition does not mutate X radius");
                 AssertEqual((ushort)9, shot.Radius.Y, "Composition does not mutate Y radius");
                 comparisons++;

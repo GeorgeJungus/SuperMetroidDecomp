@@ -1,14 +1,10 @@
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.LevelData.SharedSlopeHeightsVerification;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
 
@@ -34,7 +30,7 @@ internal static class RidleyMissedLungeVerification
         run(slot, state, samus, 0, null);
         AssertEqual(RidleyAiFunction.NorfairHoverSetup, state.Function,
             "low missed lunge exits immediately when Ridley Y + 35 reaches Samus Y");
-        AssertEqual((ushort)1, state.TailWhipRequest, "missed lunge requests native tail whip");
+        AssertEqual(1, state.TailWhipRequest, "missed lunge requests native tail whip");
         ushort lowY = slot.Position.Y.Whole;
         for (int frame = 0; frame < 32; frame++)
         {
@@ -42,7 +38,7 @@ internal static class RidleyMissedLungeVerification
             move(slot, state, false);
         }
         AssertTrue(slot.Position.Y.Whole < lowY, "missed lunge retreats upward instead of chasing Samus at floor level");
-        AssertEqual((ushort)0, state.GrabState, "retreat never falsely grabs Samus");
+        AssertEqual(0, state.GrabState, "retreat never falsely grabs Samus");
         void ResetLunge(ushort x, ushort y, RidleyFacing facing = RidleyFacing.Left)
         {
             slot.Position = FixedPosition<RoomPixels>.FromWhole(new(x, y));

@@ -1,12 +1,8 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Crawlers;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Crawlers;
 
@@ -62,7 +58,7 @@ internal static class CrawlerAnimationDefinitionsVerification
             {
                 // InitAI_Viola ($A3:B678) selects with the property bits, not the parameter.
                 slot.CurrentInstruction = (ushort)(orientation ^ 1);
-                slot.Properties = EnemyPropertyWord.FromNativeWord((ushort)(orientation));
+                slot.Properties = EnemyPropertyWord.FromNativeWord(orientation);
             }
             slot.SetSpawnParameter1(0);
             if (family == CrawlerAnimationFamily.HZoomer)

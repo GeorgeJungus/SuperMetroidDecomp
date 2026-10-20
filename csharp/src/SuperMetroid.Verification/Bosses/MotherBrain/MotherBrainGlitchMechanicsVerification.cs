@@ -5,7 +5,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -20,7 +19,6 @@ internal static class MotherBrainGlitchMechanicsVerification
     /// </summary>
     internal static void VerifyMotherBrainGlitchMechanics()
     {
-        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
 
         // $91:E571 writes only $0A1C: the spin jump's $0A1E/$0A1F stay in force.
         var spinning = new SamusState { Pose = SamusPoseId.SpinJumpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x80, 0x80)) };
@@ -33,7 +31,7 @@ internal static class MotherBrainGlitchMechanicsVerification
 
         // $90:9DB2 tests only the Screw Attack poses; any other pose rewinds to frame $0A.
         spinning.PoseTransitions.ApplyWallContactAnimationRewind();
-        AssertEqual((ushort)0x0a, spinning.AnimationFrame, "wall-contact rewind runs for the drained pose");
+        AssertEqual(0x0a, spinning.AnimationFrame, "wall-contact rewind runs for the drained pose");
         // $91:EABE is gated by the spin mover, i.e. the cached type, not the live pose.
         spinning.PoseTransitions.ApplyWallJumpTrigger();
         AssertEqual(SamusPoseId.WallJumpRightPose, spinning.Pose, "a drained spinning Samus wall-jumps out");

@@ -1,13 +1,10 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
 using SuperMetroid.Core.Bosses.SporeSpawn;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.Artwork;
 using SuperMetroid.Verification.Harness;
 
@@ -49,7 +46,7 @@ internal static class EnemyTileArtworkSporeSpawnCollisionVerification
             int root = ((int)new SnesAddress(frame.Bank, frame.Pointer));
             SporeSpawnCollisionDefinitions.ComponentSequence components =
                 SporeSpawnCollisionDefinitions.ComponentsAt(frame.Pointer);
-            AssertEqual((int)rom.ReadCartridgeByte(root), components.Length,
+            AssertEqual(rom.ReadCartridgeByte(root), components.Length,
                 $"Spore Spawn frame {frame.Pointer:X4} native component count");
             for (int component = 0; component < components.Length; component++)
             {
@@ -72,7 +69,7 @@ internal static class EnemyTileArtworkSporeSpawnCollisionVerification
                 ushort targetX = unchecked((ushort)(0x100 + x));
                 ushort targetY = unchecked((ushort)(0x100 + y));
                 object?[] installedArguments =
-                    [installedSlot, new Position16<RoomPixels>(targetX, targetY), new Extent16<RoomPixels>((ushort)2, (ushort)2), shot != 0, (ushort)0];
+                    [installedSlot, new Position16<RoomPixels>(targetX, targetY), new Extent16<RoomPixels>(2, 2), shot != 0, (ushort)0];
                 bool nativeFound = NativeCallback(root, targetX, targetY, shot != 0, out ushort nativeCallback);
                 bool installedFound = ExtendedHitboxWalker.Find(installed, installedArguments);
                 AssertEqual(nativeFound, installedFound,
@@ -100,16 +97,16 @@ internal static class EnemyTileArtworkSporeSpawnCollisionVerification
         }
         var closedSpore = SporeSpawnCollisionDefinitions.ComponentsAt(0xee6f);
         var openSpore = SporeSpawnCollisionDefinitions.ComponentsAt(0xef3d);
-        AssertThrows<IndexOutOfRangeException>(() => _ = closedSpore[1], "Spore closed frame has no inner point");
-        AssertThrows<IndexOutOfRangeException>(() => _ = openSpore[-1], "Spore component rejects negative index");
-        AssertThrows<IndexOutOfRangeException>(() => _ = openSpore[2], "Spore open frame has exactly two components");
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = closedSpore[1], "Spore closed frame has no inner point");
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = openSpore[-1], "Spore component rejects negative index");
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = openSpore[2], "Spore open frame has exactly two components");
         Console.WriteLine($"  Spore Spawn collision: {frameCount} roots, {seenLists.Count} lists and {callbackComparisons} live touch/shot comparisons match the cartridge with installed ROM reads denied.");
 
         // Compares one compiled hitbox list with the cartridge list its component names.
         void AssertHitboxListMatchesRom(ushort pointer, IReadOnlyList<SporeSpawnCollisionHitbox> hitboxes, string at)
         {
             int list = ((int)new SnesAddress(DraygonBg2FrameDefinitions.Bank, pointer));
-            AssertEqual((int)CartridgeImportSource.Require(rom).ReadCartridgeWord(list), hitboxes.Count,
+            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(list), hitboxes.Count,
                 $"{at} native hitbox count");
             for (int index = 0; index < hitboxes.Count; index++)
             {

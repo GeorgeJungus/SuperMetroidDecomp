@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
@@ -27,8 +26,8 @@ internal static class PowampDeathSequenceVerification
         runtime.RoomLoader.InitializeCeresStartSamus();
         runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MtEverest);
         RoomEnemySlot body = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Powamp &&
-            !((PowampEnemyState)PowampBehavior.RequirePowampState(slot)).IsBalloon);
-        var state = (PowampEnemyState)PowampBehavior.RequirePowampState(body);
+            !PowampBehavior.RequirePowampState(slot).IsBalloon);
+        var state = PowampBehavior.RequirePowampState(body);
 
         body.Health = 0;
         state.Function = PowampEnemyFunction.DeathSequence;

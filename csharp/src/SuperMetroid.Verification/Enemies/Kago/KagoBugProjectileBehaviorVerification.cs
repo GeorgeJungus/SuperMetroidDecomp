@@ -3,7 +3,6 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Kago;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Kago;
@@ -19,7 +18,7 @@ internal static class KagoBugProjectileBehaviorVerification
         foreach (KagoBugProjectileProgram program in new[] { KagoBugProjectileProgram.Landed, KagoBugProjectileProgram.Falling, KagoBugProjectileProgram.JumpStart })
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-            enemies.VerificationServices().ReadRandom = (Func<ushort>)(() => 1);
+            enemies.VerificationServices().ReadRandom = () => 1;
             RoomEnemyProjectileSlot bug = enemies.Projectiles.EnemyProjectiles[0];
             bug.Kind = RoomEnemyProjectileKind.KagoBug;
             bug.StartAnimation(new KagoBugProjectileAnimation(program));

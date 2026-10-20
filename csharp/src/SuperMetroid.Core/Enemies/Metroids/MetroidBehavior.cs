@@ -1,15 +1,11 @@
-using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Enemies.Metroids.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
@@ -566,7 +562,6 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemyEntityFactory
                 // $A3:EF31 records the drop origin, EnemyDeath ($A3:EF4B) spawns the explosion, and only then
                 // $A3:EF74 spawns the five drops.
                 Position16<RoomPixels> dropOrigin = enemy.Position.Whole;
-                MetroidEnemyState dyingMetroid = RequireMetroidState(enemy);
                 FinishMetroidDeath(enemy, c.Samus);
                 _deathsAndDrops.StartGenericEnemyDeath(enemy, deathAnimation: 4);
                 RequestMetroidDrops(dropOrigin);

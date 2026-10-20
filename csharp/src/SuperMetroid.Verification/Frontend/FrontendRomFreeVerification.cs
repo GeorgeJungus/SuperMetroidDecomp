@@ -10,7 +10,6 @@ using static SuperMetroid.Verification.Frontend.FrontendRomFreeCensusVerificatio
 using static SuperMetroid.Verification.Bosses.Torizo.GoldenTorizoRoomSetupVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -19,7 +18,6 @@ using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Options;
 using SuperMetroid.Core.Frontend.Title;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Samus;
@@ -29,9 +27,9 @@ using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Frontend;
+
 using SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Assets;
 
 /// <summary>Compares installed ROM-free frontend execution with a cartridge-backed reference.</summary>
@@ -247,7 +245,7 @@ internal static class FrontendRomFreeVerification
             // Advance the narrator at a repeatable cadence; the original short
             // fixture ended before its first bank-$93 projectile animation frame.
             SnesButton input = !startSent ? SnesButton.Start :
-                frame % 47 == 0 ? SnesButton.A : (ushort)0;
+                frame % 47 == 0 ? SnesButton.A : 0;
             startSent = true;
             FrontendFrame expected = native.Step(input);
             FrontendFrame actual = installed.Step(input);
@@ -473,7 +471,7 @@ internal static class FrontendRomFreeVerification
             SnesButton input = frame < 24 ? SnesButton.Right :
                 frame == 25 ? SnesButton.X :
                 frame is >= 40 and < 60 ? (SnesButton.A | SnesButton.Left) :
-                frame >= 60 ? (SnesButton.Right | SnesButton.X) : (ushort)0;
+                frame >= 60 ? (SnesButton.Right | SnesButton.X) : 0;
             FrontendFrame expected = native.Step(input);
             FrontendFrame actual = installed.Step(input);
             Rgba32[] expectedPixels = native.PublishedPixels(), actualPixels = installed.PublishedPixels();

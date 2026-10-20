@@ -21,7 +21,6 @@ internal static class BabyMetroidDeathExplosionSoundVerification
     /// </summary>
     internal static void VerifyBabyMetroidDeathExplosionSound()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -35,9 +34,9 @@ internal static class BabyMetroidDeathExplosionSoundVerification
             DeathExplosion: new BabyMetroidDeathExplosionRequest(new(0x0080, 0x0080), MiscDustAnimation.SmallExplosion, MotherBrainSoundDefinitions.Explosion),
             BabyPaletteTransfer: null, AttackTileTransfer: null, BackgroundPaletteTransfer: null);
 
-        runtime.Enemies.BabyMetroidCutsceneBehavior.ApplyBabyMetroidFrameEffects((state ?? throw new InvalidOperationException("Verification requires state.")), step);
+        runtime.Enemies.BabyMetroidCutsceneBehavior.ApplyBabyMetroidFrameEffects((state), step);
         AssertEqual((SoundEffectId?)MotherBrainSoundDefinitions.Explosion, state.LastSoundEffectLibrary3, "the explosion queues library-three $13");
-        AssertEqual((SoundEffectId?)null, state.LastSoundEffect, "and nothing in library two");
+        AssertEqual(null, state.LastSoundEffect, "and nothing in library two");
 
         // Mother Brain's corpse-rot dust ($A9:B252) and escape-door explosion ($A9:B346) both
         // queue through QueueSound_Lib2_Max3.
@@ -50,7 +49,7 @@ internal static class BabyMetroidDeathExplosionSoundVerification
         };
         state.LastSoundEffectLibrary3 = null;
         runtime.Enemies.MotherBrainBehavior.ApplyLiveMotherBrainDeath(state, new MotherBrainRainbowBeamAttackSequence(), death);
-        AssertEqual((SoundEffectId?)null, state.LastSoundEffectLibrary3, "neither sound goes to library three");
+        AssertEqual(null, state.LastSoundEffectLibrary3, "neither sound goes to library three");
         AssertSequenceEqual(
             new[]
             {

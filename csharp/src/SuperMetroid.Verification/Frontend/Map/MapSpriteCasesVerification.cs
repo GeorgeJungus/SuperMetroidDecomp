@@ -8,7 +8,6 @@ using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Map;
-using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Menus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -82,7 +81,7 @@ internal static class MapSpriteCasesVerification
         }
         foreach (ushort invalid in new ushort[] { 0, 3, 8, 12, 0x37, 0x3f, 0x58, 0x5e, 0x64, ushort.MaxValue })
             AssertThrows<InvalidOperationException>(() => stock.Draw((MapSpriteId)invalid, ScreenSpritesFixtures.Blank(), new(0, 0), 0), "undefined map sprite identity fails");
-        AssertThrows<InvalidOperationException>(() => stock.Draw((MapSpriteId)0, ScreenSpritesFixtures.Blank(), new(0, 0), 0xffff), "undefined identity precedes invalid palette");
+        AssertThrows<InvalidOperationException>(() => stock.Draw(0, ScreenSpritesFixtures.Blank(), new(0, 0), 0xffff), "undefined identity precedes invalid palette");
         MapSpriteCatalog Load(Dictionary<string, SpriteVisualPart[]> frames)
         {
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(document with { Frames = frames }, ArtworkJson.Options);
@@ -95,7 +94,7 @@ internal static class MapSpriteCasesVerification
     [CpuBusBoundary("exact bus test: retail ROM oracle for the native map spritemap pointers")]
     internal static void VerifyMapSpriteNativeCompositions(ISnesAddressSpace bus, MapSpriteCatalog catalog)
     {
-        var native = new OamBuffer(); var installed = ScreenSpritesFixtures.Blank();
+        OamBuffer native; var installed = ScreenSpritesFixtures.Blank();
         foreach (var frame in MapSpriteRoleOracle())
         {
             int pointer = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),

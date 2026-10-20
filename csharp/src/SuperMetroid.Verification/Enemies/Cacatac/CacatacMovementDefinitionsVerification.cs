@@ -1,13 +1,8 @@
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Cacatac;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Cacatac;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Compares compiled Cacatac travel distances and initialized movement bounds with the pinned retail table.</summary>
 internal static class CacatacMovementDefinitionsVerification
 {
@@ -36,7 +31,7 @@ internal static class CacatacMovementDefinitionsVerification
                 slot.Position = slot.Position.WithWholeX(spawnX);
                 initialize(slot);
                 CacatacEnemyState state = (enemies.CacatacStates[0] ?? throw new InvalidOperationException("Verification requires enemies.CacatacStates[0]."));
-                AssertEqual(unchecked((ushort)(spawnX - native)), (state ?? throw new InvalidOperationException("Verification requires state.")).LeftPatrolLimit.X,
+                AssertEqual(unchecked((ushort)(spawnX - native)), state.LeftPatrolLimit.X,
                     $"Cacatac minimum X {spawnX:X4}/{distanceIndex}");
                 AssertEqual(unchecked((ushort)(spawnX + native)), state.RightPatrolLimit.X,
                     $"Cacatac maximum X {spawnX:X4}/{distanceIndex}");

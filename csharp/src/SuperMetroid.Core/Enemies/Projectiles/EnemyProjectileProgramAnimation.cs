@@ -1,6 +1,4 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
@@ -55,6 +53,8 @@ internal abstract class EnemyProjectileProgramAnimation<TProgram, TFrame, TCue> 
             case AnimationProgramAdvanceKind.Hold:
                 frame = default;
                 return false;
+            case AnimationProgramAdvanceKind.Wait:
+            case AnimationProgramAdvanceKind.Stop:
             default:
                 throw new InvalidOperationException($"A projectile program ended an update with {advance.Kind}.");
         }

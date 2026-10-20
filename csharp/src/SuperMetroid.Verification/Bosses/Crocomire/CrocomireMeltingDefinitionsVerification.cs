@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Frontend;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Crocomire;
@@ -8,8 +6,6 @@ using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
@@ -89,9 +85,9 @@ internal static class CrocomireMeltingDefinitionsVerification
 
             AssertEqual(pass, CrocomireMeltingTransferDefinitions.Transfers(pass.TransferStartOffset), "melt transfer selector");
         }
-        AssertEqual((ushort)0xb4, CrocomireMeltingTransferDefinitions.Passes[1].NextHeaderOffset, "native melt record extent");
-        AssertThrows<IndexOutOfRangeException>(() => _ = CrocomireMeltingTransferDefinitions.Passes[-1], "negative melt pass");
-        AssertThrows<IndexOutOfRangeException>(() => _ = CrocomireMeltingTransferDefinitions.Passes[2], "melt pass past end");
+        AssertEqual(0xb4, CrocomireMeltingTransferDefinitions.Passes[1].NextHeaderOffset, "native melt record extent");
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = CrocomireMeltingTransferDefinitions.Passes[-1], "negative melt pass");
+        AssertThrows<ArgumentOutOfRangeException>(() => _ = CrocomireMeltingTransferDefinitions.Passes[2], "melt pass past end");
         AssertThrows<InvalidDataException>(() => CrocomireMeltingTransferDefinitions.Header(1), "invalid melt header");
         AssertThrows<InvalidDataException>(() => CrocomireMeltingTransferDefinitions.Transfers(0), "header is not transfer start");
     }
@@ -123,8 +119,8 @@ internal static class CrocomireMeltingDefinitionsVerification
             int enumerated = 0;
             foreach (var copy in pass.Copies) AssertEqual(pass.Copies[enumerated++], copy, "melt copy enumeration");
             AssertEqual(pass.ChunkCount, enumerated, "melt copy enumeration count");
-            AssertThrows<IndexOutOfRangeException>(() => _ = pass.Copies[-1], "negative melt copy");
-            AssertThrows<IndexOutOfRangeException>(() => _ = pass.Copies[pass.ChunkCount], "melt copy past end");
+            AssertThrows<ArgumentOutOfRangeException>(() => _ = pass.Copies[-1], "negative melt copy");
+            AssertThrows<ArgumentOutOfRangeException>(() => _ = pass.Copies[pass.ChunkCount], "melt copy past end");
         }
     }
 
@@ -169,8 +165,8 @@ internal static class CrocomireMeltingDefinitionsVerification
             int enumerated = 0;
             foreach (var upload in pass.Uploads) AssertEqual(pass.Uploads[enumerated++], upload, "melt upload enumeration");
             AssertEqual(pass.ChunkCount, enumerated, "melt upload enumeration count");
-            AssertThrows<IndexOutOfRangeException>(() => _ = pass.Uploads[-1], "negative melt upload");
-            AssertThrows<IndexOutOfRangeException>(() => _ = pass.Uploads[pass.ChunkCount], "melt upload past end");
+            AssertThrows<ArgumentOutOfRangeException>(() => _ = pass.Uploads[-1], "negative melt upload");
+            AssertThrows<ArgumentOutOfRangeException>(() => _ = pass.Uploads[pass.ChunkCount], "melt upload past end");
             AssertThrows<InvalidDataException>(() => CrocomireMeltingTransferDefinitions.TryUpload(pass.TransferStartOffset + 1, out _), "misaligned melt upload");
         }
         AssertThrows<InvalidDataException>(() => CrocomireMeltingTransferDefinitions.TryUpload(0x54, out _), "header is not an upload");
@@ -235,7 +231,7 @@ internal static class CrocomireMeltingDefinitionsVerification
             upload(state);
             AssertEqual(phaseBeforeTerminator.Next(), state.DeathSequenceIndex,
                 $"Crocomire melt pass ${pass.HeaderOffset:X4} terminal phase");
-            AssertEqual((ushort)0, death.MeltingTransferOffset,
+            AssertEqual(0, death.MeltingTransferOffset,
                 $"Crocomire melt pass ${pass.HeaderOffset:X4} terminal reset");
             complete(state);
             AssertEqual(pass.NextHeaderOffset, death.MeltingTableOffset,
@@ -290,7 +286,7 @@ internal static class CrocomireMeltingDefinitionsVerification
         AssertTrue(death.MeltingColumnHeights.SequenceEqual(expectedHeights),
             "Crocomire melt production column heights");
         AssertTrue(erase(), "Crocomire melt post-table guard retains distortion phase");
-        AssertEqual((ushort)CrocomireMeltingDefinitions.ColumnCount,
+        AssertEqual(CrocomireMeltingDefinitions.ColumnCount,
             death.MeltingColumnCursor,
             "Crocomire melt post-table cursor");
     }
@@ -359,7 +355,7 @@ internal static class CrocomireMeltingDefinitionsVerification
             $"installed Crocomire melt tilemap ${sourceAddress:X6} body program");
         AssertEqual(CrocomireDeathPhase.CrumbleBridgeAndSink, state.DeathSequenceIndex,
             $"installed Crocomire melt tilemap ${sourceAddress:X6} phase timing");
-        AssertEqual((ushort)48, death.PixelsToErasePerColumn,
+        AssertEqual(48, death.PixelsToErasePerColumn,
             $"installed Crocomire melt tilemap ${sourceAddress:X6} erase count");
         AssertEqual(48, death.MeltTargetHeight,
             $"installed Crocomire melt tilemap ${sourceAddress:X6} target height");

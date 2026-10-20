@@ -1,6 +1,4 @@
 using P = SuperMetroid.Core.Enemies.Elevator.ElevatorProgram;
-using SuperMetroid.Core.Enemies.Elevator.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 
 namespace SuperMetroid.Core.Enemies.Elevator;
@@ -15,7 +13,6 @@ internal static class ElevatorAnimations
     internal static AnimationProgramSet<ElevatorProgram, ElevatorFrame, NoAnimationCue> Programs { get; } = new(
         new Dictionary<ElevatorProgram, AnimationProgramStep<ElevatorProgram, ElevatorFrame, NoAnimationCue>[]>
     {
-        // $A3:94D6
         [P.Loop] =
         [
             Show(0, 2),

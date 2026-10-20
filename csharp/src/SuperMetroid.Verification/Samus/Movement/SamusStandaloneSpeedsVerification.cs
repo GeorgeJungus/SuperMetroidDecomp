@@ -1,11 +1,8 @@
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.LevelData.SharedSlopeHeightsVerification;
-using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Movement;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Checks Samus's standalone speed records and retained mutable low-bank aliases.</summary>
 internal static class SamusStandaloneSpeedsVerification
 {
@@ -15,7 +12,7 @@ internal static class SamusStandaloneSpeedsVerification
     {
         static SpeedTableEntry Read(Func<int, byte> readByte, int a)
         {
-            ushort Word(int offset) => (ushort)(SnesLittleEndian.Word(readByte(a + offset), readByte(a + offset + 1)));
+            ushort Word(int offset) => SnesLittleEndian.Word(readByte(a + offset), readByte(a + offset + 1));
             SnesSignedSixteenSixteen Pair(int offset) => SnesSignedSixteenSixteen.FromParts(unchecked((short)Word(offset)), Word(offset + 2));
             return new(Pair(0), Pair(4), Pair(8));
         }

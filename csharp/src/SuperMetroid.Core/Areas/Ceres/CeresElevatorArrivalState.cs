@@ -2,7 +2,6 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
@@ -159,6 +158,8 @@ public sealed class CeresElevatorArrivalState
             case AnimationProgramAdvanceKind.Stop:
                 projectile.Active = false;
                 return;
+            case AnimationProgramAdvanceKind.Wait:
+            case AnimationProgramAdvanceKind.Hold:
             default:
                 throw new InvalidOperationException($"A Ceres elevator arrival program ended an update with {advance.Kind}.");
         }

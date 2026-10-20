@@ -7,10 +7,10 @@ namespace SuperMetroid.Core.Rendering;
 /// <summary>Exact pre-scaled and unscaled Power Bomb ellipse generation.</summary>
 public static class PowerBombShapeDefinitions
 {
-    // Rasterize the quarter ellipse on a 1,024-step circle before radius scaling.
-    // Select the last angular sample below the next row boundary. Binary search
-    // preserves that convention without retaining a generated sample cache.
     /// <summary>Finds the quarter-ellipse width at a source row before scaling by the selected blast radius.</summary>
+    /// <remarks>Rasterize the quarter ellipse on a 1,024-step circle before radius scaling. Select the last angular
+    /// sample below the next row boundary. Binary search preserves that convention without retaining a generated sample
+    /// cache.</remarks>
     private static byte PreScaledBasis(int row)
     {
         if (row == 191) return 0;
@@ -24,10 +24,10 @@ public static class PowerBombShapeDefinitions
         return (byte)Math.Min(255, (int)(256 * QuarterSine(256 - low)));
     }
 
-    // Domain 0..256 is established by the raster search. Exact endpoints avoid
-    // integer-boundary drift. Twelve alternating terms on [0, pi/2] leave less
-    // than 5.2e-21 remainder; 1e-19 also covers decimal and pi rounding.
     /// <summary>Evaluates a quarter-wave sine in decimal arithmetic with exact endpoints for stable shape bytes.</summary>
+    /// <remarks>Domain 0..256 is established by the raster search. Exact endpoints avoid integer-boundary drift. Twelve
+    /// alternating terms on [0, pi/2] leave less than 5.2e-21 remainder; 1e-19 also covers decimal and pi
+    /// rounding.</remarks>
     private static decimal QuarterSine(int angle)
     {
         if (angle == 0) return 0;
@@ -73,7 +73,7 @@ public static class PowerBombShapeDefinitions
     /// this quantization in the renderer. Invalid indices preserve span bounds behavior.</remarks>
     public static byte Width(int index)
     {
-        if ((uint)index >= 32) throw new IndexOutOfRangeException();
+        if ((uint)index >= 32) throw new ArgumentOutOfRangeException(nameof(index));
         return EnemyTrigonometryTables.EightBitHalfWave(2 * index);
     }
 
@@ -84,7 +84,7 @@ public static class PowerBombShapeDefinitions
     /// The renderer then scales by radius and fills inclusive band boundaries.</remarks>
     public static byte TopOffset(int index)
     {
-        if ((uint)index >= 32) throw new IndexOutOfRangeException();
+        if ((uint)index >= 32) throw new ArgumentOutOfRangeException(nameof(index));
         return (byte)(EnemyTrigonometryTables.EightBitHalfWave(63 - 2 * index) * 3 / 4);
     }
 }

@@ -1,5 +1,4 @@
 using SuperMetroid.Core;
-using System.Reflection;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
@@ -9,7 +8,6 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Audio;
@@ -23,7 +21,6 @@ internal static class DoorMusicTimingVerification
     /// <summary>Checks post-scroll stop, upload, and destination-track delays plus unchanged and zero-track handling.</summary>
     internal static void VerifyDoorMusicTiming()
     {
-        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var random = new CartridgeRandom();
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
@@ -61,15 +58,15 @@ internal static class DoorMusicTimingVerification
         audio.AdvanceFrame(default);
         audio.QueueRoomMusic(9, 5);
         for (int frame = 0; frame < 40; frame++) audio.AdvanceFrame(default);
-        AssertEqual((byte)9, audio.MusicDataIndex, "source music data is active");
-        AssertEqual((byte)5, audio.MusicTrackIndex, "source track is active");
+        AssertEqual(9, audio.MusicDataIndex, "source music data is active");
+        AssertEqual(5, audio.MusicTrackIndex, "source track is active");
         int trackFrame = -1, musicWaitFrame = -1, uploadFrame = -1;
         for (int frame = 0; frame < 400; frame++)
         {
             var phase = game.DoorTransitionPhaseForVerification;
             if (phase == DoorTransitionPhase.WaitForMusicQueue && musicWaitFrame < 0)
                 musicWaitFrame = frame;
-            var output = game.Step(0);
+            game.Step(0);
             // Bank loads and music-port writes are published in the update the CPU issues them.
             foreach (var audioEvent in game.AudioEventsForVerification)
             {
@@ -87,7 +84,7 @@ internal static class DoorMusicTimingVerification
         AssertEqual(musicWaitFrame + 15, uploadFrame, "stop and upload delays advance on outer dispatches after scrolling");
         AssertEqual(uploadFrame + 9, trackFrame, "track queued after upload is acquired on the next prologue, then waits eight dispatches");
         AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "music transition resumes gameplay");
-        AssertEqual((byte)6, audio.MusicDataIndex, "destination music bank is active");
+        AssertEqual(6, audio.MusicDataIndex, "destination music bank is active");
         audio.QueueRoomMusicTrack(6, 5);
         AssertTrue(!audio.HasQueuedMusic, "unchanged native music pair queues nothing");
         audio.QueueRoomMusicTrack(0, 0);

@@ -3,7 +3,6 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Corpses;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
@@ -12,7 +11,6 @@ using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
@@ -37,18 +35,14 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Receives the membrane cycle and the encounter's target palettes.</summary>
     private readonly EnemyPresentation _presentation;
 
-    /// <summary>Activates the Sidehopper corpse after Shitroid finishes feeding.</summary>
-    private readonly DeadSidehopperBehavior _deadSidehopperBehavior;
-
     /// <summary>Controls whether the normal membrane palette can advance during the Zebetite sequence.</summary>
     private readonly ZebetiteBehavior _zebetiteBehavior;
 
     /// <summary>Connects the Tourian Baby Metroid to room, victim, palette, and Zebetite owners.</summary>
-    internal ShitroidBehavior(EnemyRoomBinding room, EnemySlotTable slotTable, EnemyPresentation presentation, DeadSidehopperBehavior deadSidehopperBehavior, ZebetiteBehavior zebetiteBehavior, EnemyFrameResultBuilder frameResults)
+    internal ShitroidBehavior(EnemyRoomBinding room, EnemySlotTable slotTable, EnemyPresentation presentation, ZebetiteBehavior zebetiteBehavior, EnemyFrameResultBuilder frameResults)
     {
         _frameResults = frameResults;
         _zebetiteBehavior = zebetiteBehavior;
-        _deadSidehopperBehavior = deadSidehopperBehavior;
         _room = room;
         _slotTable = slotTable;
         _presentation = presentation;

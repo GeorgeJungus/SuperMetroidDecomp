@@ -1,6 +1,4 @@
 using P = SuperMetroid.Core.Enemies.Kzan.KzanProgram;
-using SuperMetroid.Core.Enemies.Kzan.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 
 namespace SuperMetroid.Core.Enemies.Kzan;
@@ -15,7 +13,6 @@ internal static class KzanAnimations
     internal static AnimationProgramSet<KzanProgram, KzanFrame, NoAnimationCue> Programs { get; } = new(
         new Dictionary<KzanProgram, AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue>[]>
     {
-        // $A6:8B29
         [P.Idle] =
         [
             Show(0, 1),

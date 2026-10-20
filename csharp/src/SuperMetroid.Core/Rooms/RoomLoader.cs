@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Areas.Ceres;
@@ -681,8 +680,6 @@ internal sealed class RoomLoader
     /// </summary>
     internal InitialViewportResult LoadPendingDoorDestinationForTransition(FixedPosition<RoomPixels> sourceSamus)
     {
-        CartridgeDoorHeader door = PendingDoorTransition
-            ?? throw new InvalidOperationException("No pending door destination exists.");
         return LoadPendingDoorDestination(RoomViewportLoadMode.StreamThroughDoor, sourceSamus);
     }
 

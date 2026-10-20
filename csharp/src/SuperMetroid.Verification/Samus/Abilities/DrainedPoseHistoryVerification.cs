@@ -2,8 +2,6 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Samus.Abilities;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Checks how drained Samus poses advance prior-pose metadata.</summary>
 internal static class DrainedPoseHistoryVerification
 {
@@ -16,7 +14,7 @@ internal static class DrainedPoseHistoryVerification
             samus.PoseMetadata.RefreshCollisionRadii();
             var history = samus.PoseHistory;
             history.PreviousPose = source;
-            history.PreviousDirectionAndMovement = (ushort)(SnesLittleEndian.Word(samus.PoseMetadata.ReadPoseXDirection(), (byte)samus.PoseMetadata.ReadMovementType()));
+            history.PreviousDirectionAndMovement = SnesLittleEndian.Word(samus.PoseMetadata.ReadPoseXDirection(), (byte)samus.PoseMetadata.ReadMovementType());
             history.LastDifferentPose = SamusPoseId.SpinJumpRightPose;
             history.LastDifferentDirectionAndMovement = 0x0308;
             (string Name, Action Apply)[] commands =

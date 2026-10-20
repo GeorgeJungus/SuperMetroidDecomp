@@ -98,7 +98,7 @@ internal static class GeneratedBossBg2CatalogsVerification
     /// <summary>Compares one family's exact frame domain, native stream markers, and extracted JSON bytes.</summary>
     private static byte[] VerifyGeneratedBg2Catalog(SuperMetroidAddressSpace rom, byte bank, string family, EnemyBg2FrameDefinition[] expected, EnemyBg2FrameDefinitionSequence frames, Bg2CatalogAccess access)
     {
-        ushort Word(int address) => (ushort)(SnesLittleEndian.Word(GeneratedBg2CatalogRomByte(rom, address), GeneratedBg2CatalogRomByte(rom, address + 1)));
+        ushort Word(int address) => SnesLittleEndian.Word(GeneratedBg2CatalogRomByte(rom, address), GeneratedBg2CatalogRomByte(rom, address + 1));
         AssertEqual(expected.Length, frames.Length, $"{family} catalog count");
         for (int index = 0; index < expected.Length; index++)
         {
@@ -116,8 +116,8 @@ internal static class GeneratedBossBg2CatalogsVerification
         var originalPointers = expected.Select(frame => frame.Pointer).ToHashSet();
         for (int pointer = 0; pointer <= ushort.MaxValue; pointer++)
             AssertEqual(originalPointers.Contains((ushort)pointer), access.IsFrame((ushort)pointer), $"{family} exact selector domain");
-        AssertThrows<IndexOutOfRangeException>(() => access.FrameAt(-1), $"{family} negative definition index");
-        AssertThrows<IndexOutOfRangeException>(() => access.FrameAt(expected.Length), $"{family} definition past end");
+        AssertThrows<ArgumentOutOfRangeException>(() => access.FrameAt(-1), $"{family} negative definition index");
+        AssertThrows<ArgumentOutOfRangeException>(() => access.FrameAt(expected.Length), $"{family} definition past end");
         byte[] originalJson = EnemyBg2FrameFiles.Extract(rom, bank, new EnemyBg2FrameDefinitionSequence(expected.Length, index => expected[index]), 1,
             family == "Phantoon" ? 2 : 1, family);
         byte[] generatedJson = access.Extract();

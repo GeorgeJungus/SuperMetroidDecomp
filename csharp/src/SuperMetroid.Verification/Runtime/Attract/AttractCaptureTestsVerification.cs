@@ -17,7 +17,6 @@ internal static class AttractCaptureTestsVerification
     /// <summary>Compares demo playback, held final image, cancellation, and return-to-title packets with the live frontend.</summary>
     internal static void VerifyAttractCapture()
     {
-        byte[] rom = File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc"));
         AreaMapPresentationCatalog presentation = RetailPresentationFixture();
         // Scene setup is compiled now. Bound only the live verification instance after
         // its real first scene has loaded; ROM table patches no longer affect admission.
@@ -48,7 +47,7 @@ internal static class AttractCaptureTestsVerification
                     }
                     bounded = true;
                 }
-                SnesButton input = cancel && legacy.AttractDemoHoldFramesRemaining == 80 ? SnesButton.Start : (ushort)0;
+                SnesButton input = cancel && legacy.AttractDemoHoldFramesRemaining == 80 ? SnesButton.Start : 0;
                 FrontendFrame expected = legacy.Step(input);
                 CapturedFrontendFrame actual = captured.StepCaptured(input, tick + 1, 1);
                 states.Add(expected.GameState);

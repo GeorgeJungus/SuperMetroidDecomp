@@ -119,13 +119,26 @@ public static class GameplayMessageRomData
             var bits when (bits & SnesButton.Select) != 0 => Select,
             var bits when (bits & SnesButton.L) != 0 => L,
             var bits when (bits & SnesButton.R) != 0 => R,
+            SnesButton.None or
+                SnesButton.R or
+                SnesButton.L or
+                SnesButton.X or
+                SnesButton.A or
+                SnesButton.Right or
+                SnesButton.Left or
+                SnesButton.Down or
+                SnesButton.Up or
+                SnesButton.Start or
+                SnesButton.Select or
+                SnesButton.Y or
+                SnesButton.B => UnknownGlyph.Raw,
             _ => UnknownGlyph.Raw,
         };
 
         /// <summary>$85:8749..877E Special_Button_Tilemap_Offsets, ID minus one; 1B is the native dummy boundary.</summary>
         public static ushort SpecialGlyphByteOffset(GameplayMessageId messageId)
         {
-            if ((uint)((byte)messageId - 1) >= 27) throw new IndexOutOfRangeException();
+            if ((uint)((byte)messageId - 1) >= 27) throw new ArgumentOutOfRangeException(nameof(messageId));
             return messageId switch
             {
                 GameplayMessageId.MissileTank or GameplayMessageId.SuperMissileTank or GameplayMessageId.Bombs => 0x12a,

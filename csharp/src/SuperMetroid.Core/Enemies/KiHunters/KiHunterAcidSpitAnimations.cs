@@ -2,7 +2,6 @@ using SuperMetroid.Core.Programs;
 using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
 using P = SuperMetroid.Core.Enemies.KiHunters.KiHunterAcidSpitProgram;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.KiHunters;
 
@@ -16,7 +15,6 @@ internal static class KiHunterAcidSpitAnimations
     internal static AnimationProgramSet<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue> Programs { get; } = new(
         new Dictionary<KiHunterAcidSpitProgram, AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue>[]>
     {
-        // $86:CF34
         [P.Left] =
         [
             Show(0, 3),
@@ -29,7 +27,6 @@ internal static class KiHunterAcidSpitAnimations
             Show(6, 1),
             Hold,
         ],
-        // $86:CF56
         [P.HitFloor] =
         [
             Cue(new(CK.ClearPreInstruction)),
@@ -41,7 +38,6 @@ internal static class KiHunterAcidSpitAnimations
             Cue(new(CK.Delete)),
             Hold,
         ],
-        // $86:CF6E
         [P.Right] =
         [
             Show(12, 3),

@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Assets;
 
@@ -158,6 +157,7 @@ internal sealed class IntroDiscoverySprite
             case AnimationProgramAdvanceKind.Stop:
                 Delete();
                 return;
+            case AnimationProgramAdvanceKind.Wait:
             default:
                 throw new InvalidOperationException($"A cinematic sprite program ended an update with {advance.Kind}.");
         }

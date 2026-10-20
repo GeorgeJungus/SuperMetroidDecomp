@@ -1,11 +1,8 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
@@ -42,7 +39,6 @@ internal static class MotherBrainBabyMetroidDefinitionsVerification
             population.DefinitionPointer,
             "Mother Brain Baby population definition");
 
-        var guarded = NewMotherBrainBabyPopulationReadGuard(rom);
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles };
         enemies.Presentation.BindCgram(new SnesCgram());
 
@@ -85,12 +81,6 @@ internal static class MotherBrainBabyMetroidDefinitionsVerification
         Console.WriteLine(
             "Mother Brain Baby definition: all eight population words and the real allocation, initialization AI, palette load, spawn snapshot and duplicate guard pass with the embedded record forbidden.");
     }
-
-    /// <summary>Forbids runtime reads of the migrated bank $A9 Baby Metroid population record.</summary>
-    private static CartridgeReadGuard NewMotherBrainBabyPopulationReadGuard(ISnesAddressSpace source) =>
-        new CartridgeReadGuard(source)
-            .Forbid(address => address is >= 0xa9be28 and < 0xa9be38,
-                address => $"Mother Brain Baby attempted migrated population read ${address:X6}.");
 
     /// <summary>Loads the retail cartridge and runs the Baby Metroid spawn-definition check.</summary>
     [VerificationCommand("--mother-brain-baby-metroid-definitions")]

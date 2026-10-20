@@ -1,11 +1,7 @@
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Enemies.Elevator.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -290,7 +286,7 @@ internal sealed class ElevatorBehavior : IEnemySpecies, IEnemyEntityFactory, IEl
     {
         uint fixedPosition = slot.Position.Y.RawValue;
         fixedPosition = unchecked(fixedPosition + (uint)signedVelocity);
-        slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked((uint)fixedPosition)));
+        slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked(fixedPosition)));
     }
 
     /// <summary>Ports <c>Elevator_Func_4</c> at $A3:9612.</summary>

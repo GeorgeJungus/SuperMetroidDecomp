@@ -1,5 +1,4 @@
 using SuperMetroid.Verification.Samus.Projectiles;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombCallbackDefinitionsVerification;
@@ -9,7 +8,6 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Enemies.Artwork;
 
@@ -127,7 +125,7 @@ internal static class ShotCallbackDefinitionsVerification
 
             AssertTrue(enemies.Collision.ResolveOrdinarySamusContact(samus, 0),
                 $"literal touch no-op ${callback:X6} is admitted by production collision");
-            AssertEqual((ushort)99, samus.Health,
+            AssertEqual(99, samus.Health,
                 $"literal touch no-op ${callback:X6} does not damage Samus");
             AssertEqual(0, guard.ForbiddenReadAttempts,
                 $"literal touch no-op ${callback:X6} requires no executable read");

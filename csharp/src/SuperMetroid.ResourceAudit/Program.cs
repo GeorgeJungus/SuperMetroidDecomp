@@ -4,7 +4,6 @@ using SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
 using SuperMetroid.ResourceAudit.ClosedContracts.Frontend;
 using SuperMetroid.ResourceAudit.ClosedContracts.Rooms;
 using SuperMetroid.ResourceAudit.EnemyVisualPrograms;
-using SuperMetroid.ResourceAudit.PlmPrograms;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
 using SuperMetroid.ResourceAudit.VramDma;
@@ -21,7 +20,7 @@ internal static class Program
         // never escape to the CLR/Windows reporter or open a modal error dialog.
         try
         {
-            if (OperatingSystem.IsWindows()) NativeConsoleProcess.SetErrorMode(ConsoleErrorPolicy.FailCriticalErrors |
+            if (OperatingSystem.IsWindows()) _ = NativeConsoleProcess.SetErrorMode(ConsoleErrorPolicy.FailCriticalErrors |
                 ConsoleErrorPolicy.NoFaultDialog | ConsoleErrorPolicy.NoOpenFileDialog);
             if (args is ["--pause-presentation-contract-check"])
             {

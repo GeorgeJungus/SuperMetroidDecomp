@@ -6,7 +6,6 @@ using static SuperMetroid.Verification.Rooms.Doors.LookupBlueCapVerification;
 using static SuperMetroid.Verification.Rooms.Doors.LookupBlueDoorStockVerification;
 using SuperMetroid.Verification.Rooms.Plms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
@@ -102,7 +101,7 @@ internal static class BlueDoorPlmDrawDefinitionsVerification
                     plms.Step(level);
                 AssertEqual(0, plms.SlotTable.ActiveCount,
                     $"{orientation} {program} reaches its deletion");
-                AssertEqual((int)behavior.Value,
+                AssertEqual(behavior.Value,
                     level.GetCollisionBlockByIndex(origin).Bts.Value,
                     $"{orientation} {program} restores the blue-door BTS");
             }

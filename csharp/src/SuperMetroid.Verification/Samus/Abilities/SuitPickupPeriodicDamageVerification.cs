@@ -6,7 +6,6 @@ using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
 
@@ -26,7 +25,6 @@ internal static class SuitPickupPeriodicDamageVerification
     /// </remarks>
     internal static void VerifySuitPickupPeriodicDamage()
     {
-        var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -85,8 +83,8 @@ internal static class SuitPickupPeriodicDamageVerification
             "the first ordinary beta applies all pickup-time damage, halved by Varia");
         AssertEqual(reference.SubunitHealth, samus.SubunitHealth,
             "the first ordinary beta applies the halved fractional damage");
-        AssertEqual((ushort)0, samus.LiquidPhysics.PeriodicSubDamage, "$90:E9CE clears the fractional word");
-        AssertEqual((ushort)0, samus.LiquidPhysics.PeriodicDamage, "$90:E9CE clears the whole word");
+        AssertEqual(0, samus.LiquidPhysics.PeriodicSubDamage, "$90:E9CE clears the fractional word");
+        AssertEqual(0, samus.LiquidPhysics.PeriodicDamage, "$90:E9CE clears the whole word");
         Console.WriteLine($"  Suit pickup periodic damage: {pickupFrames} pickup frames keep energy; the deferred damage lands afterwards.");
     }
 

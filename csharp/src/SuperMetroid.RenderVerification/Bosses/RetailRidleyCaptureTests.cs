@@ -8,8 +8,8 @@ using SuperMetroid.RenderVerification.Areas;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
 namespace SuperMetroid.RenderVerification.Bosses;
+
 using SuperMetroid.TestSupport.FrameCapture;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 
 /// <summary>Checks D3D11 captures of the retail Ceres Ridley Mode 7 scene and retained packet replay.</summary>
@@ -37,7 +37,7 @@ internal static class RetailRidleyCaptureTests
             ridley.Mode7MatrixB = SnesSignedEightEight.FromSignedRaw(tilt);
             ridley.Mode7MatrixC = SnesSignedEightEight.FromSignedRaw(unchecked((short)-tilt));
             ridley.Mode7Center = new Position16<Mode7Pixels>(128, 120);
-            ridley.Mode7Offset = new Offset16<Mode7Pixels>(7, unchecked((short)scroll));
+            ridley.Mode7Offset = new Offset16<Mode7Pixels>(7, unchecked(scroll));
             // Room main's M7A..M7Y shadows reach the PPU at the accepted NMI (#1307).
             runtime.FrameBoundary.BeginAcceptedFrame(0);
             var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()).ToArray();

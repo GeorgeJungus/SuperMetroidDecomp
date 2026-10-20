@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Hardware;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using static SuperMetroid.Verification.Audio.AudioBankTransitionVerification;
 using static SuperMetroid.Verification.Audio.AudioInstrumentsVerification;
 using static SuperMetroid.Verification.Audio.AudioMusicProgramsVerification;
@@ -8,10 +7,11 @@ using static SuperMetroid.Verification.Audio.AudioOverridesVerification;
 using static SuperMetroid.Verification.Audio.AudioSoundProgramsVerification;
 using static SuperMetroid.Verification.Audio.BrrLoopExtractionVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.Verification.Audio;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.TestSupport.AudioFixtures;
 
 /// <summary>Checks managed SPC, DSP, PCM replacement, and audio editor boundaries.</summary>
 internal static class ManagedAudioVerification

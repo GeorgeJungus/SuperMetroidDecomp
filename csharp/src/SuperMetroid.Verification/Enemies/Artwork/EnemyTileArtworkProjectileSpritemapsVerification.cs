@@ -17,7 +17,6 @@ using SuperMetroid.Core.Bosses.Torizo.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json;
-using System.Reflection;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.Projectiles.EnemyProjectileProgramOracleVerification;
@@ -25,19 +24,9 @@ using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Alcoon;
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Enemies.Chozo;
-using SuperMetroid.Core.Enemies.Dragon;
-using SuperMetroid.Core.Enemies.FallingSparks;
-using SuperMetroid.Core.Enemies.FuneNamihe;
-using SuperMetroid.Core.Enemies.Gunship;
-using SuperMetroid.Core.Enemies.KiHunters;
-using SuperMetroid.Core.Enemies.Magdollite;
-using SuperMetroid.Core.Enemies.Powamp;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Enemies.Skree;
 using SuperMetroid.Core.Rooms.Doors;
@@ -107,7 +96,7 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         foreach ((ushort originX, ushort originY, ushort graphicsIndex) in new[]
                  {
                      ((ushort)0x0080, (ushort)0x0004, (ushort)0x0000),
-                     ((ushort)0x01ff, (ushort)0x00fc, (ushort)FixtureGraphicsIndex),
+                     ((ushort)0x01ff, (ushort)0x00fc, FixtureGraphicsIndex),
                  })
         {
             var nativeOam = new OamBuffer();
@@ -507,7 +496,7 @@ internal static class EnemyTileArtworkProjectileSpritemapsVerification
         editedOam.BeginFrame();
         originalOam.AddEnemySpritemap(installed.Get(0xb1ba).Span,
             new Position16<OamPixels>(0x0080, 0x0004), 0, 0, clipVerticalWrap: true);
-        editedOam.AddEnemySpritemap((edited ?? throw new InvalidOperationException("Verification requires edited.")).Get(0xb1ba).Span,
+        editedOam.AddEnemySpritemap(edited.Get(0xb1ba).Span,
             new Position16<OamPixels>(0x0080, 0x0004), 0, 0, clipVerticalWrap: true);
         AssertEqual((byte)(originalOam.LowTable[0] + 1), editedOam.LowTable[0],
             "enemy-projectile composition override moves the live Ceres pad OAM part");

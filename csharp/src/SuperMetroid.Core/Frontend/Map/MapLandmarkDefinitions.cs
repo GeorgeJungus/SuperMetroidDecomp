@@ -24,6 +24,7 @@ public static class MapLandmarkDefinitions
         AreaId.Norfair or AreaId.Tourian => 1,
         AreaId.WreckedShip => 2,
         AreaId.Maridia => 3,
+        AreaId.Ceres => throw new ArgumentOutOfRangeException(nameof(area), "Only the six Zebes areas have elevator map labels."),
         _ => throw new ArgumentOutOfRangeException(nameof(area), "Only the six Zebes areas have elevator map labels."),
     });
 
@@ -48,7 +49,7 @@ public static class MapLandmarkDefinitions
         {
             get
             {
-                if ((uint)index >= Count) throw new IndexOutOfRangeException();
+                if ((uint)index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
                 return area switch
                 {
                     AreaId.Crateria => null,
@@ -57,6 +58,7 @@ public static class MapLandmarkDefinitions
                     AreaId.WreckedShip => "Boss.Phantoon",
                     AreaId.Maridia => "Boss.Draygon",
                     AreaId.Ceres => "Boss.CeresRidley",
+                    AreaId.Tourian => throw new ArgumentOutOfRangeException(nameof(area)),
                     _ => throw new ArgumentOutOfRangeException(nameof(area)),
                 };
             }
@@ -94,7 +96,7 @@ public static class MapLandmarkDefinitions
         {
             get
             {
-                if ((uint)index >= Count) throw new IndexOutOfRangeException();
+                if ((uint)index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
                 AreaId destination = (area, index) switch
                 {
                     (AreaId.Crateria, <= 2) or (AreaId.Norfair, 0) or (AreaId.Maridia, 1 or 2) => AreaId.Brinstar,
@@ -122,6 +124,8 @@ public static class MapLandmarkDefinitions
         AreaId.Crateria => MapSpriteId.ElevatorCrateria, AreaId.Brinstar => MapSpriteId.ElevatorBrinstar,
         AreaId.Norfair => MapSpriteId.ElevatorNorfair, AreaId.WreckedShip => MapSpriteId.ElevatorWreckedShip,
         AreaId.Maridia => MapSpriteId.ElevatorMaridia,
+        AreaId.Tourian or
+            AreaId.Ceres => throw new ArgumentOutOfRangeException(nameof(destination)),
         _ => throw new ArgumentOutOfRangeException(nameof(destination))
     };
 

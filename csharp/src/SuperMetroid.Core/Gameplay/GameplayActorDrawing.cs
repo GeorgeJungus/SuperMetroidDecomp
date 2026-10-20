@@ -1,10 +1,8 @@
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
@@ -228,7 +226,7 @@ internal sealed class GameplayActorDrawing
             // echoes, and grapple graphics. Projectile drawing remains in the shared
             // tail below, exactly as `DrawSamusAndProjectiles` does after this handler.
             bool elevatorOwnsSamusDrawing =
-                ((ushort)room.Enemies.Elevator.ElevatorStatus) != 0 && SamusPoseMetadata.IsForwardFacingPose(_player.Samus.Pose);
+                room.Enemies.Elevator.ElevatorStatus != 0 && SamusPoseMetadata.IsForwardFacingPose(_player.Samus.Pose);
             if (elevatorOwnsSamusDrawing)
             {
                 if (RoomMainRoutines.ShouldDrawSamusOnElevator(_clock.Counter))
@@ -406,7 +404,7 @@ internal sealed class GameplayActorDrawing
         }
 
         if (!deathOwnsSamus && room.Enemies.IsLoaded &&
-            _player.Samus?.Xray.AreEnemyProjectilesSuspended != true)
+            !_player.Samus.Xray.AreEnemyProjectilesSuspended)
         {
             room.Enemies.Projectiles.DrawLowPriorityEnemyProjectiles(
                 _sprites, ObjectPage,

@@ -15,7 +15,6 @@ using SuperMetroid.Core.Areas.Escape;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
@@ -487,25 +486,25 @@ internal static void VerifyFrameRuntime()
     };
     HostInfiniteAmmoFrameGuard ammoGuard =
         HostInfiniteAmmoFrameGuard.Begin(enabled: true, infiniteAmmoSamus);
-    AssertEqual((ushort)2, infiniteAmmoSamus.Missiles,
+    AssertEqual(2, infiniteAmmoSamus.Missiles,
         "infinite ammo lends a frame-local final missile");
-    AssertEqual((ushort)1, infiniteAmmoSamus.SuperMissiles,
+    AssertEqual(1, infiniteAmmoSamus.SuperMissiles,
         "infinite ammo repairs an exhausted unlocked type before selection");
-    AssertEqual((ushort)0, infiniteAmmoSamus.PowerBombs,
+    AssertEqual(0, infiniteAmmoSamus.PowerBombs,
         "infinite ammo does not unlock a missing upgrade");
 
     // Consume the lent missile exactly as the cartridge firing routine does. Completion
     // must keep it at one instead of allowing the native zero-ammo auto-cancel branch.
     infiniteAmmoSamus.Missiles--;
     ammoGuard.Complete(infiniteAmmoSamus);
-    AssertEqual((ushort)1, infiniteAmmoSamus.Missiles,
+    AssertEqual(1, infiniteAmmoSamus.Missiles,
         "infinite ammo preserves selection after the final missile");
-    AssertEqual((ushort)1, infiniteAmmoSamus.SuperMissiles,
+    AssertEqual(1, infiniteAmmoSamus.SuperMissiles,
         "infinite ammo retains the unlocked one-unit floor");
-    AssertEqual((ushort)0, infiniteAmmoSamus.PowerBombs,
+    AssertEqual(0, infiniteAmmoSamus.PowerBombs,
         "infinite ammo leaves locked ammunition at zero");
     ammoGuard.Complete(infiniteAmmoSamus);
-    AssertEqual((ushort)1, infiniteAmmoSamus.Missiles,
+    AssertEqual(1, infiniteAmmoSamus.Missiles,
         "repeated frame-exit reconciliation cannot remove the one-unit floor");
 
     var pickupDuringLoan = new SamusState { Missiles = 1, MaxMissiles = 5 };
@@ -514,10 +513,9 @@ internal static void VerifyFrameRuntime()
     pickupDuringLoan.Missiles += 2;
     pickupGuard.Complete(pickupDuringLoan);
     pickupGuard.Complete(pickupDuringLoan);
-    AssertEqual((ushort)3, pickupDuringLoan.Missiles,
+    AssertEqual(3, pickupDuringLoan.Missiles,
         "idempotent loan reconciliation preserves ammunition collected during the frame");
 
-    var bus = new TestAddressSpace();
     var runtime = CreateRetailRuntimeFixture();
     // Gameplay frames run in a loaded room; its queued transfers drain ahead of this one.
     runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -761,9 +759,6 @@ internal static void VerifyOamSpritemapPacking()
     Console.WriteLine(
         "  OAM: imported spritemap packing, enemy arithmetic, clipping, wrap, and finalization agree.");
 }
-
-// Fixes the first Samus slice to the retail pose-$01 pointer chain and independently
-// checks palette placement, split tile DMA, position math, and native OAM attributes.
 
 /// <summary>Seeds a two-part bank-$80 spritemap with distinct OAM positions and attributes.</summary>
 [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the two-entry common spritemap at $80:8000")]

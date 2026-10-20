@@ -117,6 +117,52 @@ internal static class RoomPlmProgramsVerification
             case RoomPlmInstruction.RevertSlopesToSpikes:
                 cue = new(ScriptedRoomPlmCueKind.RevertSlopesToSpikes);
                 return true;
+            case RoomPlmInstruction.SetGreyDoorPreInstruction:
+            case RoomPlmInstruction.Sleep:
+            case RoomPlmInstruction.Delete:
+            case RoomPlmInstruction.LinkInstruction:
+            case RoomPlmInstruction.GotoIfDoorBitSet:
+            case RoomPlmInstruction.IncrementDoorHitCounterAndGoto:
+            case RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual:
+            case RoomPlmInstruction.GotoIfSamusNear:
+            case RoomPlmInstruction.Goto:
+            case RoomPlmInstruction.DecrementTimerAndGoto:
+            case RoomPlmInstruction.SetEightBitTimer:
+            case RoomPlmInstruction.CopyFromRamToVram:
+            case RoomPlmInstruction.GotoIfAreaBossBitSet:
+            case RoomPlmInstruction.SetEvent:
+            case RoomPlmInstruction.SetPlmBtsFromByte:
+            case RoomPlmInstruction.DrawPlmBlock:
+            case RoomPlmInstruction.DrawPlmBlockClone:
+            case RoomPlmInstruction.QueueSoundLibrary3Maximum6:
+            case RoomPlmInstruction.ClearDownwardGateTrigger:
+            case RoomPlmInstruction.SpawnDownwardGateProjectile:
+            case RoomPlmInstruction.WakeDownwardGateProjectile:
+            case RoomPlmInstruction.ShootEyeDoorProjectile:
+            case RoomPlmInstruction.SpawnEyeDoorSweat:
+            case RoomPlmInstruction.SpawnTwoEyeDoorSmoke:
+            case RoomPlmInstruction.SpawnEyeDoorSmoke:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft:
+            case RoomPlmInstruction.DamageDraygonCannonFacingRight:
+            case RoomPlmInstruction.DamageDraygonCannonFacingLeft:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct:
+            case RoomPlmInstruction.GotoIfSamusHasNoBombs:
+            case RoomPlmInstruction.SetPlmBtsToOne:
+            case RoomPlmInstruction.GotoIfRoomArgumentLess:
+            case RoomPlmInstruction.SpawnFourMotherBrainGlassShards:
+            case RoomPlmInstruction.SpawnTorizoStatueBreaking:
+            case RoomPlmInstruction.QueueSongOneMusicTrack:
+            case RoomPlmInstruction.EnableNoobTubeWaterPhysics:
+            case RoomPlmInstruction.SpawnNoobTubeCrack:
+            case RoomPlmInstruction.TriggerNoobTubeEarthquake:
+            case RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles:
+            case RoomPlmInstruction.LockSamus:
+            case RoomPlmInstruction.UnlockSamus:
+            case RoomPlmInstruction.SamusEaterDamage:
+            case RoomPlmInstruction.SamusEaterReleaseImmunity:
+            case RoomPlmInstruction.MoveTourianAccessDown:
             default:
                 return false;
         }
@@ -140,6 +186,58 @@ internal static class RoomPlmProgramsVerification
             case RoomPlmInstruction.SetPlmBtsToOne:
                 (cue, length) = (new(BlockReactionPlmCueKind.SetBtsToOne, 0), 2);
                 return true;
+            case RoomPlmInstruction.SetGreyDoorPreInstruction:
+            case RoomPlmInstruction.Sleep:
+            case RoomPlmInstruction.Delete:
+            case RoomPlmInstruction.InstallPreInstruction:
+            case RoomPlmInstruction.ClearPreInstruction:
+            case RoomPlmInstruction.LinkInstruction:
+            case RoomPlmInstruction.GotoIfDoorBitSet:
+            case RoomPlmInstruction.IncrementDoorHitCounterAndGoto:
+            case RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual:
+            case RoomPlmInstruction.GotoIfSamusNear:
+            case RoomPlmInstruction.Goto:
+            case RoomPlmInstruction.DecrementTimerAndGoto:
+            case RoomPlmInstruction.SetEightBitTimer:
+            case RoomPlmInstruction.CopyFromRamToVram:
+            case RoomPlmInstruction.GotoIfAreaBossBitSet:
+            case RoomPlmInstruction.GotoIfEventSet:
+            case RoomPlmInstruction.SetEvent:
+            case RoomPlmInstruction.SetPlmBtsFromByte:
+            case RoomPlmInstruction.DrawPlmBlock:
+            case RoomPlmInstruction.DrawPlmBlockClone:
+            case RoomPlmInstruction.QueueSoundLibrary3Maximum6:
+            case RoomPlmInstruction.ClearDownwardGateTrigger:
+            case RoomPlmInstruction.SpawnDownwardGateProjectile:
+            case RoomPlmInstruction.WakeDownwardGateProjectile:
+            case RoomPlmInstruction.ShootEyeDoorProjectile:
+            case RoomPlmInstruction.SpawnEyeDoorSweat:
+            case RoomPlmInstruction.SpawnTwoEyeDoorSmoke:
+            case RoomPlmInstruction.SpawnEyeDoorSmoke:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft:
+            case RoomPlmInstruction.DamageDraygonCannonFacingRight:
+            case RoomPlmInstruction.DamageDraygonCannonFacingLeft:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1:
+            case RoomPlmInstruction.GotoIfSamusHasNoBombs:
+            case RoomPlmInstruction.GotoIfRoomArgumentLess:
+            case RoomPlmInstruction.SpawnFourMotherBrainGlassShards:
+            case RoomPlmInstruction.SpawnTorizoStatueBreaking:
+            case RoomPlmInstruction.QueueSongOneMusicTrack:
+            case RoomPlmInstruction.EnableNoobTubeWaterPhysics:
+            case RoomPlmInstruction.SpawnNoobTubeCrack:
+            case RoomPlmInstruction.TriggerNoobTubeEarthquake:
+            case RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles:
+            case RoomPlmInstruction.LockSamus:
+            case RoomPlmInstruction.UnlockSamus:
+            case RoomPlmInstruction.MoveRightFourBlocks:
+            case RoomPlmInstruction.SetAnimalsEscapedEvent:
+            case RoomPlmInstruction.SamusEaterDamage:
+            case RoomPlmInstruction.SamusEaterReleaseImmunity:
+            case RoomPlmInstruction.MoveTourianAccessDown:
+            case RoomPlmInstruction.TransformSpikesToSlopes:
+            case RoomPlmInstruction.RevertSlopesToSpikes:
+            case RoomPlmInstruction.SetLoweredAcidHeight:
             default:
                 return false;
         }
@@ -227,18 +325,68 @@ internal static class RoomPlmProgramsVerification
     private static bool DownwardGateCueAt(IImportCartridgeSource cartridge, ushort cursor, out DownwardGateCue cue, out int length)
     {
         ushort operand = cartridge.ReadCartridgeWord(ProgramBank | (cursor + 2));
-        (DownwardGateCue Cue, int Length)? decoded = InstructionAt<RoomPlmInstruction>(cartridge, cursor) switch
+        (bool known, cue, length) = InstructionAt<RoomPlmInstruction>(cartridge, cursor) switch
         {
-            RoomPlmInstruction.ClearDownwardGateTrigger => (DownwardGateCue.ClearTrigger, 2),
-            RoomPlmInstruction.InstallPreInstruction => ((DownwardGatePreInstruction)operand == DownwardGatePreInstruction.WakeIfTriggered
+            RoomPlmInstruction.ClearDownwardGateTrigger => (true, DownwardGateCue.ClearTrigger, 2),
+            RoomPlmInstruction.InstallPreInstruction => (true, (DownwardGatePreInstruction)operand == DownwardGatePreInstruction.WakeIfTriggered
                 ? DownwardGateCue.ArmWakeIfTriggered : DownwardGateCue.ArmWakeIfTriggeredOrSamusBelow, 4),
-            RoomPlmInstruction.SpawnDownwardGateProjectile => (DownwardGateCue.SpawnMovingGate, 4),
-            RoomPlmInstruction.WakeDownwardGateProjectile => (DownwardGateCue.WakeGateProjectile, 4),
-            RoomPlmInstruction.QueueSoundLibrary3Maximum6 => (DownwardGateCue.QueueMovementSound, 3),
-            _ => null,
+            RoomPlmInstruction.SpawnDownwardGateProjectile => (true, DownwardGateCue.SpawnMovingGate, 4),
+            RoomPlmInstruction.WakeDownwardGateProjectile => (true, DownwardGateCue.WakeGateProjectile, 4),
+            RoomPlmInstruction.QueueSoundLibrary3Maximum6 => (true, DownwardGateCue.QueueMovementSound, 3),
+            RoomPlmInstruction.SetGreyDoorPreInstruction or
+                RoomPlmInstruction.Sleep or
+                RoomPlmInstruction.Delete or
+                RoomPlmInstruction.ClearPreInstruction or
+                RoomPlmInstruction.LinkInstruction or
+                RoomPlmInstruction.GotoIfDoorBitSet or
+                RoomPlmInstruction.IncrementDoorHitCounterAndGoto or
+                RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual or
+                RoomPlmInstruction.GotoIfSamusNear or
+                RoomPlmInstruction.Goto or
+                RoomPlmInstruction.DecrementTimerAndGoto or
+                RoomPlmInstruction.SetEightBitTimer or
+                RoomPlmInstruction.CopyFromRamToVram or
+                RoomPlmInstruction.GotoIfAreaBossBitSet or
+                RoomPlmInstruction.GotoIfEventSet or
+                RoomPlmInstruction.SetEvent or
+                RoomPlmInstruction.SetPlmBtsFromByte or
+                RoomPlmInstruction.DrawPlmBlock or
+                RoomPlmInstruction.DrawPlmBlockClone or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum6 or
+                RoomPlmInstruction.ShootEyeDoorProjectile or
+                RoomPlmInstruction.SpawnEyeDoorSweat or
+                RoomPlmInstruction.SpawnTwoEyeDoorSmoke or
+                RoomPlmInstruction.SpawnEyeDoorSmoke or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft or
+                RoomPlmInstruction.DamageDraygonCannonFacingRight or
+                RoomPlmInstruction.DamageDraygonCannonFacingLeft or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum3 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct or
+                RoomPlmInstruction.GotoIfSamusHasNoBombs or
+                RoomPlmInstruction.SetPlmBtsToOne or
+                RoomPlmInstruction.GotoIfRoomArgumentLess or
+                RoomPlmInstruction.SpawnFourMotherBrainGlassShards or
+                RoomPlmInstruction.SpawnTorizoStatueBreaking or
+                RoomPlmInstruction.QueueSongOneMusicTrack or
+                RoomPlmInstruction.EnableNoobTubeWaterPhysics or
+                RoomPlmInstruction.SpawnNoobTubeCrack or
+                RoomPlmInstruction.TriggerNoobTubeEarthquake or
+                RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles or
+                RoomPlmInstruction.LockSamus or
+                RoomPlmInstruction.UnlockSamus or
+                RoomPlmInstruction.MoveRightFourBlocks or
+                RoomPlmInstruction.SetAnimalsEscapedEvent or
+                RoomPlmInstruction.SamusEaterDamage or
+                RoomPlmInstruction.SamusEaterReleaseImmunity or
+                RoomPlmInstruction.MoveTourianAccessDown or
+                RoomPlmInstruction.TransformSpikesToSlopes or
+                RoomPlmInstruction.RevertSlopesToSpikes or
+                RoomPlmInstruction.SetLoweredAcidHeight => (false, default, 0),
+            _ => (false, default, 0),
         };
-        (cue, length) = decoded ?? default;
-        if (decoded is null)
+        if (!known)
             return false;
         if (cue == DownwardGateCue.ArmWakeIfTriggeredOrSamusBelow)
             AssertEqual((ushort)DownwardGatePreInstruction.WakeIfTriggeredOrSamusBelow, operand, "downward gate closed wake");
@@ -307,14 +455,67 @@ internal static class RoomPlmProgramsVerification
     /// <summary>The blue caps' sound and BTS-restore instructions.</summary>
     private static bool BlueDoorCueAt(IImportCartridgeSource cartridge, ushort cursor, out BlueDoorCue cue, out int length)
     {
-        (BlueDoorCue Cue, int Length)? decoded = InstructionAt<RoomPlmInstruction>(cartridge, cursor) switch
+        (bool known, cue, length) = InstructionAt<RoomPlmInstruction>(cartridge, cursor) switch
         {
-            RoomPlmInstruction.QueueSoundLibrary3Maximum6 => (DoorSoundCue(Library3Sound(cartridge, cursor), BlueDoorCue.QueueOpenSound, BlueDoorCue.QueueCloseSound), 3),
-            RoomPlmInstruction.SetPlmBtsFromByte => (BlueDoorCue.RestoreBlueBts, 3),
-            _ => null,
+            RoomPlmInstruction.QueueSoundLibrary3Maximum6 => (true, DoorSoundCue(Library3Sound(cartridge, cursor), BlueDoorCue.QueueOpenSound, BlueDoorCue.QueueCloseSound), 3),
+            RoomPlmInstruction.SetPlmBtsFromByte => (true, BlueDoorCue.RestoreBlueBts, 3),
+            RoomPlmInstruction.SetGreyDoorPreInstruction or
+                RoomPlmInstruction.Sleep or
+                RoomPlmInstruction.Delete or
+                RoomPlmInstruction.InstallPreInstruction or
+                RoomPlmInstruction.ClearPreInstruction or
+                RoomPlmInstruction.LinkInstruction or
+                RoomPlmInstruction.GotoIfDoorBitSet or
+                RoomPlmInstruction.IncrementDoorHitCounterAndGoto or
+                RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual or
+                RoomPlmInstruction.GotoIfSamusNear or
+                RoomPlmInstruction.Goto or
+                RoomPlmInstruction.DecrementTimerAndGoto or
+                RoomPlmInstruction.SetEightBitTimer or
+                RoomPlmInstruction.CopyFromRamToVram or
+                RoomPlmInstruction.GotoIfAreaBossBitSet or
+                RoomPlmInstruction.GotoIfEventSet or
+                RoomPlmInstruction.SetEvent or
+                RoomPlmInstruction.DrawPlmBlock or
+                RoomPlmInstruction.DrawPlmBlockClone or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum6 or
+                RoomPlmInstruction.ClearDownwardGateTrigger or
+                RoomPlmInstruction.SpawnDownwardGateProjectile or
+                RoomPlmInstruction.WakeDownwardGateProjectile or
+                RoomPlmInstruction.ShootEyeDoorProjectile or
+                RoomPlmInstruction.SpawnEyeDoorSweat or
+                RoomPlmInstruction.SpawnTwoEyeDoorSmoke or
+                RoomPlmInstruction.SpawnEyeDoorSmoke or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft or
+                RoomPlmInstruction.DamageDraygonCannonFacingRight or
+                RoomPlmInstruction.DamageDraygonCannonFacingLeft or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum3 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct or
+                RoomPlmInstruction.GotoIfSamusHasNoBombs or
+                RoomPlmInstruction.SetPlmBtsToOne or
+                RoomPlmInstruction.GotoIfRoomArgumentLess or
+                RoomPlmInstruction.SpawnFourMotherBrainGlassShards or
+                RoomPlmInstruction.SpawnTorizoStatueBreaking or
+                RoomPlmInstruction.QueueSongOneMusicTrack or
+                RoomPlmInstruction.EnableNoobTubeWaterPhysics or
+                RoomPlmInstruction.SpawnNoobTubeCrack or
+                RoomPlmInstruction.TriggerNoobTubeEarthquake or
+                RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles or
+                RoomPlmInstruction.LockSamus or
+                RoomPlmInstruction.UnlockSamus or
+                RoomPlmInstruction.MoveRightFourBlocks or
+                RoomPlmInstruction.SetAnimalsEscapedEvent or
+                RoomPlmInstruction.SamusEaterDamage or
+                RoomPlmInstruction.SamusEaterReleaseImmunity or
+                RoomPlmInstruction.MoveTourianAccessDown or
+                RoomPlmInstruction.TransformSpikesToSlopes or
+                RoomPlmInstruction.RevertSlopesToSpikes or
+                RoomPlmInstruction.SetLoweredAcidHeight => (false, default, 0),
+            _ => (false, default, 0),
         };
-        (cue, length) = decoded ?? default;
-        return decoded is not null;
+        return known;
     }
 
     /// <summary>The library-3 sound a queue-sound instruction at <paramref name="cursor"/> names.</summary>
@@ -389,6 +590,57 @@ internal static class RoomPlmProgramsVerification
                     ? ColoredDoorCue.QueueHitSound
                     : DoorSoundCue(sound, ColoredDoorCue.QueueOpenSound, ColoredDoorCue.QueueCloseSound), 3);
                 return true;
+            case RoomPlmInstruction.SetGreyDoorPreInstruction:
+            case RoomPlmInstruction.Sleep:
+            case RoomPlmInstruction.Delete:
+            case RoomPlmInstruction.ClearPreInstruction:
+            case RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual:
+            case RoomPlmInstruction.GotoIfSamusNear:
+            case RoomPlmInstruction.Goto:
+            case RoomPlmInstruction.DecrementTimerAndGoto:
+            case RoomPlmInstruction.SetEightBitTimer:
+            case RoomPlmInstruction.CopyFromRamToVram:
+            case RoomPlmInstruction.GotoIfAreaBossBitSet:
+            case RoomPlmInstruction.GotoIfEventSet:
+            case RoomPlmInstruction.SetEvent:
+            case RoomPlmInstruction.SetPlmBtsFromByte:
+            case RoomPlmInstruction.DrawPlmBlock:
+            case RoomPlmInstruction.DrawPlmBlockClone:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum6:
+            case RoomPlmInstruction.ClearDownwardGateTrigger:
+            case RoomPlmInstruction.SpawnDownwardGateProjectile:
+            case RoomPlmInstruction.WakeDownwardGateProjectile:
+            case RoomPlmInstruction.ShootEyeDoorProjectile:
+            case RoomPlmInstruction.SpawnEyeDoorSweat:
+            case RoomPlmInstruction.SpawnTwoEyeDoorSmoke:
+            case RoomPlmInstruction.SpawnEyeDoorSmoke:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft:
+            case RoomPlmInstruction.DamageDraygonCannonFacingRight:
+            case RoomPlmInstruction.DamageDraygonCannonFacingLeft:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum3:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct:
+            case RoomPlmInstruction.GotoIfSamusHasNoBombs:
+            case RoomPlmInstruction.SetPlmBtsToOne:
+            case RoomPlmInstruction.GotoIfRoomArgumentLess:
+            case RoomPlmInstruction.SpawnFourMotherBrainGlassShards:
+            case RoomPlmInstruction.SpawnTorizoStatueBreaking:
+            case RoomPlmInstruction.QueueSongOneMusicTrack:
+            case RoomPlmInstruction.EnableNoobTubeWaterPhysics:
+            case RoomPlmInstruction.SpawnNoobTubeCrack:
+            case RoomPlmInstruction.TriggerNoobTubeEarthquake:
+            case RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles:
+            case RoomPlmInstruction.LockSamus:
+            case RoomPlmInstruction.UnlockSamus:
+            case RoomPlmInstruction.MoveRightFourBlocks:
+            case RoomPlmInstruction.SetAnimalsEscapedEvent:
+            case RoomPlmInstruction.SamusEaterDamage:
+            case RoomPlmInstruction.SamusEaterReleaseImmunity:
+            case RoomPlmInstruction.MoveTourianAccessDown:
+            case RoomPlmInstruction.TransformSpikesToSlopes:
+            case RoomPlmInstruction.RevertSlopesToSpikes:
+            case RoomPlmInstruction.SetLoweredAcidHeight:
             default:
                 (cue, length) = (default, 0);
                 return false;
@@ -458,6 +710,55 @@ internal static class RoomPlmProgramsVerification
                 AssertEqual(EntryOf(GreyDoorProgram.Closing), Word(2), "Bomb Torizo door repeats its closing");
                 (cue, length) = (GreyDoorCue.RepeatUntilSamusHasBombs, 4);
                 return true;
+            case RoomPlmInstruction.Sleep:
+            case RoomPlmInstruction.Delete:
+            case RoomPlmInstruction.ClearPreInstruction:
+            case RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual:
+            case RoomPlmInstruction.GotoIfSamusNear:
+            case RoomPlmInstruction.Goto:
+            case RoomPlmInstruction.DecrementTimerAndGoto:
+            case RoomPlmInstruction.SetEightBitTimer:
+            case RoomPlmInstruction.CopyFromRamToVram:
+            case RoomPlmInstruction.GotoIfAreaBossBitSet:
+            case RoomPlmInstruction.GotoIfEventSet:
+            case RoomPlmInstruction.SetEvent:
+            case RoomPlmInstruction.SetPlmBtsFromByte:
+            case RoomPlmInstruction.DrawPlmBlock:
+            case RoomPlmInstruction.DrawPlmBlockClone:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum6:
+            case RoomPlmInstruction.ClearDownwardGateTrigger:
+            case RoomPlmInstruction.SpawnDownwardGateProjectile:
+            case RoomPlmInstruction.WakeDownwardGateProjectile:
+            case RoomPlmInstruction.ShootEyeDoorProjectile:
+            case RoomPlmInstruction.SpawnEyeDoorSweat:
+            case RoomPlmInstruction.SpawnTwoEyeDoorSmoke:
+            case RoomPlmInstruction.SpawnEyeDoorSmoke:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight:
+            case RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft:
+            case RoomPlmInstruction.DamageDraygonCannonFacingRight:
+            case RoomPlmInstruction.DamageDraygonCannonFacingLeft:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum3:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct:
+            case RoomPlmInstruction.SetPlmBtsToOne:
+            case RoomPlmInstruction.GotoIfRoomArgumentLess:
+            case RoomPlmInstruction.SpawnFourMotherBrainGlassShards:
+            case RoomPlmInstruction.SpawnTorizoStatueBreaking:
+            case RoomPlmInstruction.QueueSongOneMusicTrack:
+            case RoomPlmInstruction.EnableNoobTubeWaterPhysics:
+            case RoomPlmInstruction.SpawnNoobTubeCrack:
+            case RoomPlmInstruction.TriggerNoobTubeEarthquake:
+            case RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles:
+            case RoomPlmInstruction.LockSamus:
+            case RoomPlmInstruction.UnlockSamus:
+            case RoomPlmInstruction.MoveRightFourBlocks:
+            case RoomPlmInstruction.SetAnimalsEscapedEvent:
+            case RoomPlmInstruction.SamusEaterDamage:
+            case RoomPlmInstruction.SamusEaterReleaseImmunity:
+            case RoomPlmInstruction.MoveTourianAccessDown:
+            case RoomPlmInstruction.TransformSpikesToSlopes:
+            case RoomPlmInstruction.RevertSlopesToSpikes:
+            case RoomPlmInstruction.SetLoweredAcidHeight:
             default:
                 (cue, length) = (default, 0);
                 return false;
@@ -499,6 +800,18 @@ internal static class RoomPlmProgramsVerification
                 {
                     EyeDoorPlmProgram.EyeOpened => EyeDoorPlmCue.ConvertIfOpened,
                     EyeDoorPlmProgram.ComponentDelete => EyeDoorPlmCue.DeleteIfOpened,
+                    EyeDoorPlmProgram.EyeStart or
+                        EyeDoorPlmProgram.EyeIdle or
+                        EyeDoorPlmProgram.EyeActivate or
+                        EyeDoorPlmProgram.EyeWatch or
+                        EyeDoorPlmProgram.EyeClose or
+                        EyeDoorPlmProgram.EyeHit or
+                        EyeDoorPlmProgram.EyeDestroyed or
+                        EyeDoorPlmProgram.EyeOpening or
+                        EyeDoorPlmProgram.ComponentStart or
+                        EyeDoorPlmProgram.ComponentIdle or
+                        EyeDoorPlmProgram.ComponentActivate or
+                        EyeDoorPlmProgram.ComponentCycle => throw new InvalidDataException($"{at}: door-bit branch to {ProgramAt(Word(2))}."),
                     var target => throw new InvalidDataException($"{at}: door-bit branch to {target}."),
                 }, 4);
                 return true;
@@ -513,6 +826,18 @@ internal static class RoomPlmProgramsVerification
                 {
                     EyeDoorPlmProgram.EyeHit => EyeDoorPlmCue.LinkHit,
                     EyeDoorPlmProgram.ComponentDelete => EyeDoorPlmCue.LinkDelete,
+                    EyeDoorPlmProgram.EyeStart or
+                        EyeDoorPlmProgram.EyeIdle or
+                        EyeDoorPlmProgram.EyeActivate or
+                        EyeDoorPlmProgram.EyeWatch or
+                        EyeDoorPlmProgram.EyeClose or
+                        EyeDoorPlmProgram.EyeDestroyed or
+                        EyeDoorPlmProgram.EyeOpening or
+                        EyeDoorPlmProgram.EyeOpened or
+                        EyeDoorPlmProgram.ComponentStart or
+                        EyeDoorPlmProgram.ComponentIdle or
+                        EyeDoorPlmProgram.ComponentActivate or
+                        EyeDoorPlmProgram.ComponentCycle => throw new InvalidDataException($"{at}: link to {ProgramAt(Word(2))}."),
                     var target => throw new InvalidDataException($"{at}: link to {target}."),
                 }, 4);
                 return true;
@@ -564,6 +889,48 @@ internal static class RoomPlmProgramsVerification
                     Word(2), $"{at}: the eye becomes its blue cap");
                 (cue, length) = (EyeDoorPlmCue.BecomeBlueDoor, 4);
                 return true;
+            case RoomPlmInstruction.SetGreyDoorPreInstruction:
+            case RoomPlmInstruction.Sleep:
+            case RoomPlmInstruction.Delete:
+            case RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual:
+            case RoomPlmInstruction.DecrementTimerAndGoto:
+            case RoomPlmInstruction.SetEightBitTimer:
+            case RoomPlmInstruction.CopyFromRamToVram:
+            case RoomPlmInstruction.GotoIfAreaBossBitSet:
+            case RoomPlmInstruction.GotoIfEventSet:
+            case RoomPlmInstruction.SetEvent:
+            case RoomPlmInstruction.SetPlmBtsFromByte:
+            case RoomPlmInstruction.DrawPlmBlock:
+            case RoomPlmInstruction.DrawPlmBlockClone:
+            case RoomPlmInstruction.QueueSoundLibrary3Maximum6:
+            case RoomPlmInstruction.ClearDownwardGateTrigger:
+            case RoomPlmInstruction.SpawnDownwardGateProjectile:
+            case RoomPlmInstruction.WakeDownwardGateProjectile:
+            case RoomPlmInstruction.DamageDraygonCannonFacingRight:
+            case RoomPlmInstruction.DamageDraygonCannonFacingLeft:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum3:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1:
+            case RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct:
+            case RoomPlmInstruction.GotoIfSamusHasNoBombs:
+            case RoomPlmInstruction.SetPlmBtsToOne:
+            case RoomPlmInstruction.GotoIfRoomArgumentLess:
+            case RoomPlmInstruction.SpawnFourMotherBrainGlassShards:
+            case RoomPlmInstruction.SpawnTorizoStatueBreaking:
+            case RoomPlmInstruction.QueueSongOneMusicTrack:
+            case RoomPlmInstruction.EnableNoobTubeWaterPhysics:
+            case RoomPlmInstruction.SpawnNoobTubeCrack:
+            case RoomPlmInstruction.TriggerNoobTubeEarthquake:
+            case RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles:
+            case RoomPlmInstruction.LockSamus:
+            case RoomPlmInstruction.UnlockSamus:
+            case RoomPlmInstruction.MoveRightFourBlocks:
+            case RoomPlmInstruction.SetAnimalsEscapedEvent:
+            case RoomPlmInstruction.SamusEaterDamage:
+            case RoomPlmInstruction.SamusEaterReleaseImmunity:
+            case RoomPlmInstruction.MoveTourianAccessDown:
+            case RoomPlmInstruction.TransformSpikesToSlopes:
+            case RoomPlmInstruction.RevertSlopesToSpikes:
+            case RoomPlmInstruction.SetLoweredAcidHeight:
             default:
                 (cue, length) = (default, 0);
                 return false;
@@ -609,17 +976,67 @@ internal static class RoomPlmProgramsVerification
     /// <summary>The plants' hold, chew-sound, damage, release and clear instructions.</summary>
     private static bool SamusEaterCueAt(IImportCartridgeSource cartridge, ushort cursor, out SamusEaterCue cue, out int length)
     {
-        (SamusEaterCue Cue, int Length)? decoded = InstructionAt<RoomPlmInstruction>(cartridge, cursor) switch
+        (bool known, cue, length) = InstructionAt<RoomPlmInstruction>(cartridge, cursor) switch
         {
-            RoomPlmInstruction.InstallPreInstruction => (SamusEaterCue.HoldSamus, 4),
-            RoomPlmInstruction.QueueSoundLibrary2Maximum6 => (SamusEaterCue.QueueChewSound, 3),
-            RoomPlmInstruction.SamusEaterDamage => (SamusEaterCue.DamageSamus, 2),
-            RoomPlmInstruction.SamusEaterReleaseImmunity => (SamusEaterCue.ReleaseSamus, 2),
-            RoomPlmInstruction.ClearPreInstruction => (SamusEaterCue.ClearPreInstruction, 2),
-            _ => null,
+            RoomPlmInstruction.InstallPreInstruction => (true, SamusEaterCue.HoldSamus, 4),
+            RoomPlmInstruction.QueueSoundLibrary2Maximum6 => (true, SamusEaterCue.QueueChewSound, 3),
+            RoomPlmInstruction.SamusEaterDamage => (true, SamusEaterCue.DamageSamus, 2),
+            RoomPlmInstruction.SamusEaterReleaseImmunity => (true, SamusEaterCue.ReleaseSamus, 2),
+            RoomPlmInstruction.ClearPreInstruction => (true, SamusEaterCue.ClearPreInstruction, 2),
+            RoomPlmInstruction.SetGreyDoorPreInstruction or
+                RoomPlmInstruction.Sleep or
+                RoomPlmInstruction.Delete or
+                RoomPlmInstruction.LinkInstruction or
+                RoomPlmInstruction.GotoIfDoorBitSet or
+                RoomPlmInstruction.IncrementDoorHitCounterAndGoto or
+                RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual or
+                RoomPlmInstruction.GotoIfSamusNear or
+                RoomPlmInstruction.Goto or
+                RoomPlmInstruction.DecrementTimerAndGoto or
+                RoomPlmInstruction.SetEightBitTimer or
+                RoomPlmInstruction.CopyFromRamToVram or
+                RoomPlmInstruction.GotoIfAreaBossBitSet or
+                RoomPlmInstruction.GotoIfEventSet or
+                RoomPlmInstruction.SetEvent or
+                RoomPlmInstruction.SetPlmBtsFromByte or
+                RoomPlmInstruction.DrawPlmBlock or
+                RoomPlmInstruction.DrawPlmBlockClone or
+                RoomPlmInstruction.QueueSoundLibrary3Maximum6 or
+                RoomPlmInstruction.ClearDownwardGateTrigger or
+                RoomPlmInstruction.SpawnDownwardGateProjectile or
+                RoomPlmInstruction.WakeDownwardGateProjectile or
+                RoomPlmInstruction.ShootEyeDoorProjectile or
+                RoomPlmInstruction.SpawnEyeDoorSweat or
+                RoomPlmInstruction.SpawnTwoEyeDoorSmoke or
+                RoomPlmInstruction.SpawnEyeDoorSmoke or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft or
+                RoomPlmInstruction.DamageDraygonCannonFacingRight or
+                RoomPlmInstruction.DamageDraygonCannonFacingLeft or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum3 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct or
+                RoomPlmInstruction.GotoIfSamusHasNoBombs or
+                RoomPlmInstruction.SetPlmBtsToOne or
+                RoomPlmInstruction.GotoIfRoomArgumentLess or
+                RoomPlmInstruction.SpawnFourMotherBrainGlassShards or
+                RoomPlmInstruction.SpawnTorizoStatueBreaking or
+                RoomPlmInstruction.QueueSongOneMusicTrack or
+                RoomPlmInstruction.EnableNoobTubeWaterPhysics or
+                RoomPlmInstruction.SpawnNoobTubeCrack or
+                RoomPlmInstruction.TriggerNoobTubeEarthquake or
+                RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles or
+                RoomPlmInstruction.LockSamus or
+                RoomPlmInstruction.UnlockSamus or
+                RoomPlmInstruction.MoveRightFourBlocks or
+                RoomPlmInstruction.SetAnimalsEscapedEvent or
+                RoomPlmInstruction.MoveTourianAccessDown or
+                RoomPlmInstruction.TransformSpikesToSlopes or
+                RoomPlmInstruction.RevertSlopesToSpikes or
+                RoomPlmInstruction.SetLoweredAcidHeight => (false, default, 0),
+            _ => (false, default, 0),
         };
-        (cue, length) = decoded ?? default;
-        if (decoded is null)
+        if (!known)
             return false;
         if (cue == SamusEaterCue.HoldSamus)
             AssertEqual(SamusEaterPlmRomDataConstants.HoldPreInstruction, cartridge.ReadCartridgeWord(ProgramBank | (cursor + 2)), "plant hold pre-instruction");
@@ -637,25 +1054,68 @@ internal static class RoomPlmProgramsVerification
         ushort Operand(int offset) => cartridge.ReadCartridgeWord(ProgramBank | (cursor + offset));
         NoobTubeProgram Entry(ushort address) => NoobTubeEntries.Single(entry => entry.Entry == address).Program;
         RoomPlmInstruction instruction = InstructionAt<RoomPlmInstruction>(cartridge, cursor);
-        (NoobTubeCue Cue, int Length)? decoded = instruction switch
+        (bool known, cue, length) = instruction switch
         {
-            RoomPlmInstruction.GotoIfEventSet => (NoobTubeCue.SkipIfBroken, 6),
-            RoomPlmInstruction.LinkInstruction => (Entry(Operand(2)) == NoobTubeProgram.WaitForInput ? NoobTubeCue.LinkInputWait : NoobTubeCue.LinkBreak, 4),
+            RoomPlmInstruction.GotoIfEventSet => (true, NoobTubeCue.SkipIfBroken, 6),
+            RoomPlmInstruction.LinkInstruction => (true, Entry(Operand(2)) == NoobTubeProgram.WaitForInput ? NoobTubeCue.LinkInputWait : NoobTubeCue.LinkBreak, 4),
             RoomPlmInstruction.InstallPreInstruction =>
-                ((NoobTubePlmPreInstruction)Operand(2) == NoobTubePlmPreInstruction.WakeOnPowerBomb ? NoobTubeCue.ArmPowerBombWake : NoobTubeCue.ArmInputWake, 4),
-            RoomPlmInstruction.ClearPreInstruction => (NoobTubeCue.ClearPreInstruction, 2),
-            RoomPlmInstruction.LockSamus => (NoobTubeCue.LockSamus, 2),
-            RoomPlmInstruction.SpawnNoobTubeCrack => (NoobTubeCue.SpawnCrack, 2),
-            RoomPlmInstruction.QueueSoundLibrary2Maximum6 => (NoobTubeCue.QueueBreakSound, 3),
-            RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles => (NoobTubeCue.SpawnShardsAndBubbles, 2),
-            RoomPlmInstruction.TriggerNoobTubeEarthquake => (NoobTubeCue.TriggerEarthquake, 2),
-            RoomPlmInstruction.SetEvent => (NoobTubeCue.SetBrokenEvent, 4),
-            RoomPlmInstruction.EnableNoobTubeWaterPhysics => (NoobTubeCue.EnableWaterPhysics, 2),
-            RoomPlmInstruction.UnlockSamus => (NoobTubeCue.UnlockSamus, 2),
-            _ => null,
+                (true, (NoobTubePlmPreInstruction)Operand(2) == NoobTubePlmPreInstruction.WakeOnPowerBomb ? NoobTubeCue.ArmPowerBombWake : NoobTubeCue.ArmInputWake, 4),
+            RoomPlmInstruction.ClearPreInstruction => (true, NoobTubeCue.ClearPreInstruction, 2),
+            RoomPlmInstruction.LockSamus => (true, NoobTubeCue.LockSamus, 2),
+            RoomPlmInstruction.SpawnNoobTubeCrack => (true, NoobTubeCue.SpawnCrack, 2),
+            RoomPlmInstruction.QueueSoundLibrary2Maximum6 => (true, NoobTubeCue.QueueBreakSound, 3),
+            RoomPlmInstruction.SpawnNoobTubeShardsAndBubbles => (true, NoobTubeCue.SpawnShardsAndBubbles, 2),
+            RoomPlmInstruction.TriggerNoobTubeEarthquake => (true, NoobTubeCue.TriggerEarthquake, 2),
+            RoomPlmInstruction.SetEvent => (true, NoobTubeCue.SetBrokenEvent, 4),
+            RoomPlmInstruction.EnableNoobTubeWaterPhysics => (true, NoobTubeCue.EnableWaterPhysics, 2),
+            RoomPlmInstruction.UnlockSamus => (true, NoobTubeCue.UnlockSamus, 2),
+            RoomPlmInstruction.SetGreyDoorPreInstruction or
+                RoomPlmInstruction.Sleep or
+                RoomPlmInstruction.Delete or
+                RoomPlmInstruction.GotoIfDoorBitSet or
+                RoomPlmInstruction.IncrementDoorHitCounterAndGoto or
+                RoomPlmInstruction.IncrementArgumentAndGotoIfGreaterOrEqual or
+                RoomPlmInstruction.GotoIfSamusNear or
+                RoomPlmInstruction.Goto or
+                RoomPlmInstruction.DecrementTimerAndGoto or
+                RoomPlmInstruction.SetEightBitTimer or
+                RoomPlmInstruction.CopyFromRamToVram or
+                RoomPlmInstruction.GotoIfAreaBossBitSet or
+                RoomPlmInstruction.SetPlmBtsFromByte or
+                RoomPlmInstruction.DrawPlmBlock or
+                RoomPlmInstruction.DrawPlmBlockClone or
+                RoomPlmInstruction.QueueSoundLibrary3Maximum6 or
+                RoomPlmInstruction.ClearDownwardGateTrigger or
+                RoomPlmInstruction.SpawnDownwardGateProjectile or
+                RoomPlmInstruction.WakeDownwardGateProjectile or
+                RoomPlmInstruction.ShootEyeDoorProjectile or
+                RoomPlmInstruction.SpawnEyeDoorSweat or
+                RoomPlmInstruction.SpawnTwoEyeDoorSmoke or
+                RoomPlmInstruction.SpawnEyeDoorSmoke or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingRight or
+                RoomPlmInstruction.MoveUpAndMakeBlueDoorFacingLeft or
+                RoomPlmInstruction.DamageDraygonCannonFacingRight or
+                RoomPlmInstruction.DamageDraygonCannonFacingLeft or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum3 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1 or
+                RoomPlmInstruction.QueueSoundLibrary2Maximum1Direct or
+                RoomPlmInstruction.GotoIfSamusHasNoBombs or
+                RoomPlmInstruction.SetPlmBtsToOne or
+                RoomPlmInstruction.GotoIfRoomArgumentLess or
+                RoomPlmInstruction.SpawnFourMotherBrainGlassShards or
+                RoomPlmInstruction.SpawnTorizoStatueBreaking or
+                RoomPlmInstruction.QueueSongOneMusicTrack or
+                RoomPlmInstruction.MoveRightFourBlocks or
+                RoomPlmInstruction.SetAnimalsEscapedEvent or
+                RoomPlmInstruction.SamusEaterDamage or
+                RoomPlmInstruction.SamusEaterReleaseImmunity or
+                RoomPlmInstruction.MoveTourianAccessDown or
+                RoomPlmInstruction.TransformSpikesToSlopes or
+                RoomPlmInstruction.RevertSlopesToSpikes or
+                RoomPlmInstruction.SetLoweredAcidHeight => (false, default, 0),
+            _ => (false, default, 0),
         };
-        (cue, length) = decoded ?? default;
-        if (decoded is null)
+        if (!known)
             return false;
         switch (cue)
         {
@@ -676,6 +1136,18 @@ internal static class RoomPlmProgramsVerification
             case NoobTubeCue.SetBrokenEvent:
                 AssertEqual((ushort)NoobTubePlmRomData.BrokenEvent, Operand(2), "n00b tube broken event");
                 break;
+            case NoobTubeCue.LinkInputWait:
+            case NoobTubeCue.ArmPowerBombWake:
+            case NoobTubeCue.ClearPreInstruction:
+            case NoobTubeCue.LockSamus:
+            case NoobTubeCue.SpawnCrack:
+            case NoobTubeCue.SpawnShardsAndBubbles:
+            case NoobTubeCue.TriggerEarthquake:
+            case NoobTubeCue.EnableWaterPhysics:
+            case NoobTubeCue.UnlockSamus:
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(NoobTubeCue)} {cue}.");
         }
         return true;
     }

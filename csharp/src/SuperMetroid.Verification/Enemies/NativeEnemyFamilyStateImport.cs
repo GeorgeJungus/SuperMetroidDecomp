@@ -36,7 +36,6 @@ using SuperMetroid.Core.Enemies.Choot;
 using SuperMetroid.Core.Enemies.Corpses;
 using SuperMetroid.Core.Enemies.Crawlers;
 using SuperMetroid.Core.Enemies.Dragon;
-using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Enemies.FaceBlocks;
 using SuperMetroid.Core.Enemies.Flies;
 using SuperMetroid.Core.Enemies.FuneNamihe;
@@ -48,7 +47,6 @@ using SuperMetroid.Core.Enemies.MamaTurtles;
 using SuperMetroid.Core.Enemies.Metaree;
 using SuperMetroid.Core.Enemies.Nuclear;
 using SuperMetroid.Core.Enemies.Skree;
-using SuperMetroid.Core.Enemies.Platforms;
 using SuperMetroid.Core.Enemies.Polyp;
 using SuperMetroid.Core.Enemies.Powamp;
 using SuperMetroid.Core.Enemies.Puyo;
@@ -149,7 +147,8 @@ internal static class NativeEnemyFamilyStateImport
         if (slot.SpeciesState<CrocomireEnemyState>() is { } crocomireRecord)
         {
             crocomireRecord.DeathSequenceIndex = (CrocomireDeathPhase)words.A;
-            crocomireRecord.FightFlags = (CrocomireFightFlags)words.B;
+            crocomireRecord.FightFlags = CrocomireFightFlagBits.Flags(words.B);
+            crocomireRecord.HitCount = CrocomireFightFlagBits.HitCount(words.B);
             crocomireRecord.FightFunction = (CrocomireFightFunction)words.C;
             crocomireRecord.RumbleTableOffset = words.D;
             crocomireRecord.VerticalSpeed = words.E;

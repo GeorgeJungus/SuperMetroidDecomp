@@ -4,7 +4,6 @@ using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.MorphBallEye;
 using SuperMetroid.Core.Enemies.MorphBallEye.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.MorphBallEye;
@@ -95,7 +94,7 @@ internal static class MorphBallEyeBehaviorVerification
             AssertEqual(Math.Max(MorphBallEyeBeamDefinitions.InitialRed - update, MorphBallEyeBeamDefinitions.FadedRed), beam.Red,
                 $"eye beam red after fading update {update}");
             AssertEqual(MorphBallEyeBeamDefinitions.InitialGreen - update, beam.Green, $"eye beam green after fading update {update}");
-            AssertEqual((int)MorphBallEyeBeamDefinitions.Blue, beam.Blue, $"eye beam blue after fading update {update}");
+            AssertEqual(MorphBallEyeBeamDefinitions.Blue, beam.Blue, $"eye beam blue after fading update {update}");
             AssertEqual(MorphBallEyeBeamPhase.Deactivating, beam.Phase, $"eye beam still fading after update {update}");
         }
         enemies.MorphBallEyeBehavior.StepMorphBallEyeBeam();

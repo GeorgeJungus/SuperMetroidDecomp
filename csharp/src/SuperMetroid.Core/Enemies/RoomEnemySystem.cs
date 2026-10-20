@@ -81,7 +81,6 @@ using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Areas.Escape.Artwork;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies;
@@ -572,7 +571,7 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         ElevatorBehavior = new ElevatorBehavior(Room, Audio, FrameResults);
         ZebetiteBehavior = new ZebetiteBehavior(new ZebetiteBehaviorDependencies { Dispatch = this, Room = Room, Projectiles = Projectiles, Earthquake = Earthquake, SlotTable = SlotTable, Presentation = Presentation, ElevatorBehavior = ElevatorBehavior, RoomStatus = RoomStatus, Collision = Collision });
         YardBehavior = new YardEnemyBehavior(Room, Terrain, Earthquake, Collision);
-        YappingMawBehavior = new YappingMawBehavior(Room, Projectiles, SpriteObjects, ScrollCap);
+        YappingMawBehavior = new YappingMawBehavior(Projectiles, SpriteObjects, ScrollCap);
         WreckedShipGhostBehavior = new WreckedShipGhostBehavior(Presentation);
         WorkRobotBehavior = new WorkRobotBehavior(Room, Terrain, Projectiles, Presentation);
         WaverBehavior = new WaverBehavior(Terrain);
@@ -588,12 +587,12 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         SkreeBehavior = new SkreeBehavior(Audio, Projectiles, DeathsAndDrops);
         ShuttersBehavior = new ShuttersBehavior();
         DeadSidehopperBehavior = new DeadSidehopperBehavior(new DeadSidehopperBehaviorDependencies { Room = Room, Terrain = Terrain, SlotTable = SlotTable, Presentation = Presentation, FrameContext = FrameContext, Projectiles = Projectiles, Collision = Collision, DeadMonsters = DeadMonsters });
-        ShitroidBehavior = new ShitroidBehavior(Room, SlotTable, Presentation, DeadSidehopperBehavior, ZebetiteBehavior, FrameResults);
+        ShitroidBehavior = new ShitroidBehavior(Room, SlotTable, Presentation, ZebetiteBehavior, FrameResults);
         ShaktoolBehavior = new ShaktoolBehavior(Terrain, Projectiles, SlotTable, Collision);
         SbugBehavior = new SbugBehavior(Room, Terrain);
         RipperBehavior = new RipperBehavior(Terrain);
         RioBehavior = new RioBehavior(Room, Terrain);
-        RinkaBehavior = new RinkaBehavior(this, SlotTable, Collision, FrameContext, Projectiles, Room, DeathsAndDrops);
+        RinkaBehavior = new RinkaBehavior(SlotTable, Collision, FrameContext, Projectiles, DeathsAndDrops);
         CeresRidleyBehavior = new CeresRidleyBehavior(new CeresRidleyBehaviorDependencies { FrameResults = FrameResults, Dispatch = this, Room = Room, Earthquake = Earthquake, Audio = Audio, SlotTable = SlotTable, Presentation = Presentation, Collision = Collision, RidleyEncounter = RidleyEncounter, RidleyTail = RidleyTail, RoomStatus = RoomStatus });
         RidleyBehavior = new RidleyBehavior(new RidleyBehaviorDependencies { Dispatch = this, Room = Room, Earthquake = Earthquake, Audio = Audio, Presentation = Presentation, DeathsAndDrops = DeathsAndDrops, RidleyEncounter = RidleyEncounter, RidleyTail = RidleyTail, CeresRidleyBehavior = CeresRidleyBehavior, RidleyProjectiles = RidleyProjectiles, RoomStatus = RoomStatus, RoomFx = RoomFx });
         PuyoBehavior = new PuyoBehavior(Room, Terrain);
@@ -619,7 +618,7 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         MetroidBehavior = new MetroidBehavior(Room, Terrain, Audio, SpriteObjects, FrameContext, DeathsAndDrops);
         MetareeBehavior = new MetareeBehavior(Projectiles);
         MaridiaLargeSnailBehavior = new MaridiaLargeSnailBehavior(Terrain, Collision);
-        MamaTurtleBehavior = new MamaTurtleBehavior(Room, Terrain, Earthquake, SlotTable, Collision);
+        MamaTurtleBehavior = new MamaTurtleBehavior(Terrain, Earthquake, SlotTable, Collision);
         MagdolliteBehavior = new MagdolliteBehavior(Room, Projectiles, SlotTable, Presentation, Collision, DeathsAndDrops);
         LowerNorfairRioBehavior = new LowerNorfairRioBehavior(Room, Terrain, SlotTable);
         KzanBehavior = new KzanBehavior(SlotTable);
@@ -638,7 +637,7 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         EtecoonBehavior = new EtecoonBehavior(Terrain, Earthquake, ElevatorBehavior);
         EscapeExplosionsBehavior = new EscapeExplosionsBehavior(Audio, SpriteObjects);
         EscapeAnimalsBehavior = new EscapeAnimalsBehavior(Room, Terrain);
-        DraygonBehavior = new DraygonBehavior(new DraygonBehaviorDependencies { FrameResults = FrameResults, Room = Room, Projectiles = Projectiles, Earthquake = Earthquake, Audio = Audio, SpriteObjects = SpriteObjects, Presentation = Presentation, FrameContext = FrameContext, Collision = Collision, DeathsAndDrops = DeathsAndDrops, RoomStatus = RoomStatus, ScrollCap = ScrollCap });
+        DraygonBehavior = new DraygonBehavior(new DraygonBehaviorDependencies { FrameResults = FrameResults, Room = Room, Projectiles = Projectiles, Earthquake = Earthquake, Audio = Audio, SpriteObjects = SpriteObjects, Presentation = Presentation, FrameContext = FrameContext, Collision = Collision, DeathsAndDrops = DeathsAndDrops, ScrollCap = ScrollCap });
         DragonBehavior = new DragonBehavior(Projectiles, SlotTable, Collision, Audio);
         DownwardGateBehavior = new DownwardGateBehavior(Room, Projectiles);
         DeadTourianBehavior = new DeadTourianBehavior(Room, FrameContext, Projectiles, DeadMonsters);
@@ -656,7 +655,7 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         BoulderBehavior = new BoulderBehavior(Terrain, Projectiles);
         BotwoonBehavior = new BotwoonBehavior(new BotwoonBehaviorDependencies { Room = Room, Projectiles = Projectiles, SpriteObjects = SpriteObjects, SlotTable = SlotTable, Presentation = Presentation, Collision = Collision, DeathsAndDrops = DeathsAndDrops, FrameResults = FrameResults });
         Instructions = new EnemyInstructionInterpreter(CrocomireBehavior, MotherBrainEncounter, Presentation, Room);
-        Drawing = new EnemyDrawList(new EnemyDrawListDependencies { CeresRidleyBehavior = CeresRidleyBehavior, DeadTorizoBehavior = DeadTorizoBehavior, FrameContext = FrameContext, Instructions = Instructions, MotherBrainBehavior = MotherBrainBehavior, Presentation = Presentation, RidleyEncounter = RidleyEncounter, Room = Room, SlotTable = SlotTable });
+        Drawing = new EnemyDrawList(new EnemyDrawListDependencies { DeadTorizoBehavior = DeadTorizoBehavior, FrameContext = FrameContext, Instructions = Instructions, MotherBrainBehavior = MotherBrainBehavior, Presentation = Presentation, Room = Room, SlotTable = SlotTable });
         BombTorizoBehavior = new BombTorizoBehavior(new BombTorizoBehaviorDependencies { Room = Room, Terrain = Terrain, Projectiles = Projectiles, Earthquake = Earthquake, Audio = Audio, Presentation = Presentation, FrameContext = FrameContext, Collision = Collision, DeathsAndDrops = DeathsAndDrops });
         BlueBrinstarFaceBlockBehavior = new BlueBrinstarFaceBlockBehavior(Room, Presentation, ElevatorBehavior);
         BeetomBehavior = new BeetomBehavior(Room, Terrain, Audio, FrameContext, Collision);
@@ -1207,9 +1206,9 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         return table;
     }
 
-    // Each species registers its own run of reactions; first match wins, so the interleaving below is the
-    // established precedence between species and shared registrations.
     /// <summary>Maps enemy-definition bomb reaction pointers to translated handlers.</summary>
+    /// <remarks>Each species registers its own run of reactions; first match wins, so the interleaving below is the
+    /// established precedence between species and shared registrations.</remarks>
     private void RegisterBombReactions(EnemySharedReactions table)
     {
         CrocomireBehavior.RegisterCrocomireBombReactions(table);
@@ -1262,10 +1261,10 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         OwtchBehavior.RegisterOwtchBombReactions(table);
 }
 
-    // Each species registers its own run of reactions; first match wins, so the interleaving below is the
-    // established precedence between species and shared registrations.
-    // Matches are mutually exclusive: each names its definition and header reaction callback.
     /// <summary>Maps banked power-bomb reaction pointers for each supported species.</summary>
+    /// <remarks>Each species registers its own run of reactions; first match wins, so the interleaving below is the
+    /// established precedence between species and shared registrations. Matches are mutually exclusive: each names its
+    /// definition and header reaction callback.</remarks>
     private void RegisterPowerBombReactions(EnemySharedReactions table)
     {
         // These headers install private callbacks instead of falling through common power-bomb damage. A literal RTL
@@ -1382,11 +1381,11 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         DeathsAndDrops.RegisterDeathExplosionInstructions(table);
     }
 
-    // Each species registers its own run of reactions; first match wins, so the interleaving below is the
-    // established precedence between species and shared registrations.
-    // Matches are mutually exclusive. Kraid's parts precede the generic literal no-op header and the ordinary
-    // normal-shot reaction is last, because Crocomire's tongue also uses NormalEnemyShot.
     /// <summary>Maps shot-response pointers, including species-specific damage behavior.</summary>
+    /// <remarks>Each species registers its own run of reactions; first match wins, so the interleaving below is the
+    /// established precedence between species and shared registrations. Matches are mutually exclusive. Kraid's parts
+    /// precede the generic literal no-op header and the ordinary normal-shot reaction is last, because Crocomire's
+    /// tongue also uses NormalEnemyShot.</remarks>
     private void RegisterShotReactions(EnemySharedReactions table)
     {
         DeadTorizoBehavior.RegisterDeadTorizoShotReactions(table);
@@ -1446,11 +1445,11 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         table.AddShot(new EnemyShotReaction(enemy => EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.NormalEnemyShot));
 }
 
-    // Each species registers its own run of reactions; first match wins, so the interleaving below is the
-    // established precedence between species and shared registrations.
-    // Matches are mutually exclusive (each names its definition and header callback); the ordinary normal-touch
-    // handler is last because Crocomire's tongue also uses NormalEnemyTouch.
     /// <summary>Registers Samus-contact handlers after species instruction registrations.</summary>
+    /// <remarks>Each species registers its own run of reactions; first match wins, so the interleaving below is the
+    /// established precedence between species and shared registrations. Matches are mutually exclusive (each names its
+    /// definition and header callback); the ordinary normal-touch handler is last because Crocomire's tongue also uses
+    /// NormalEnemyTouch.</remarks>
     private void RegisterTouchHandlers(EnemySharedReactions table)
     {
         KraidBehavior.RegisterKraidNailTouch(table);
@@ -1513,8 +1512,9 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         SporeSpawnBehavior.ConsumeTargetColors(write);
     }
 
-    // Hurt AI is a first-match list in EnemyMain's original dispatch order; the shared literal no-op hurt pointer is last.
     /// <summary>Maps hurt-state AI pointers used while enemies are flashing or reacting.</summary>
+    /// <remarks>Hurt AI is a first-match list in EnemyMain's original dispatch order; the shared literal no-op hurt
+    /// pointer is last.</remarks>
     private void RegisterHurtAi(EnemySharedReactions table)
     {
         MetroidBehavior.RegisterMetroidHurtAi(table);
@@ -1525,8 +1525,9 @@ public sealed class RoomEnemySystem : IEnemyDispatch, IEnemyProjectileHandlerSou
         table.AddHurt(slot => slot.Definition.HurtAiPointer == EnemyAiCodePointers.BankA0.NoOp, (_, _) => { });
     }
 
-    // Rinka's frozen tail runs before the common thaw and can consume the frame; the others run after it.
     /// <summary>Maps frozen-state AI pointers used while ice suspends normal behavior.</summary>
+    /// <remarks>Rinka's frozen tail runs before the common thaw and can consume the frame; the others run after
+    /// it.</remarks>
     private void RegisterFrozenAi(EnemySharedReactions table)
     {
         RinkaBehavior.RegisterRinkaFrozenPreemption(table);

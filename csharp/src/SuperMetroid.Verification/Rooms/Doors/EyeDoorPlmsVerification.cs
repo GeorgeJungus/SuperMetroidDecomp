@@ -7,7 +7,6 @@ using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
@@ -16,6 +15,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Verification.Enemies;
 
 /// <summary>Constructed-room checks for both eye-door facings, their linked PLMs and spawned enemy projectiles.</summary>
 internal static class EyeDoorPlmsVerification
@@ -66,7 +66,7 @@ internal static class EyeDoorPlmsVerification
             "eye-door attack initializer applies cartridge PLM Y offset");
         for (int frame = 0; frame < 10; frame++)
             enemies.StepEnemyProjectiles(level, samus);
-        AssertEqual((ushort)0x0080, attack.Variable0,
+        AssertEqual(0x0080, attack.Variable0,
             "direction opcode stores twice the rightward byte angle");
         AssertEqual((ushort)0x0100, attack.Velocity.X.RawValue,
             "direction opcode seeds rightward signed 8.8 X velocity");

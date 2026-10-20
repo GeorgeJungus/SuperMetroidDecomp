@@ -118,6 +118,8 @@ internal sealed class ReferenceCollector(SymbolIdentity identity, ReachabilityGr
                 return;
             case not ExpressionSyntax:
                 return;
+            default:
+                break;
         }
 
         var expression = (ExpressionSyntax)node;
@@ -151,6 +153,8 @@ internal sealed class ReferenceCollector(SymbolIdentity identity, ReachabilityGr
                 json.ObserveInvocation(model, invocation, method);
                 reflection.ObserveInvocation(model, invocation, method, owner);
                 reflection.ObserveCall(model, invocation, method);
+                break;
+            default:
                 break;
         }
     }
@@ -189,14 +193,13 @@ internal sealed class ReferenceCollector(SymbolIdentity identity, ReachabilityGr
     /// </summary>
     private void AddWrappedRecordValueReads(ExpressionSyntax expression, SymbolInfo info, List<ISymbol?> targets)
     {
-        INamedTypeSymbol? constructed = info.Symbol switch
-        {
-            INamedTypeSymbol { IsGenericType: true } type when expression is GenericNameSyntax => type,
-            IMethodSymbol { ContainingType: { IsGenericType: true } owner } => owner,
-            IPropertySymbol { ContainingType: { IsGenericType: true } owner } => owner,
-            _ => null,
-        };
-        if (constructed is null)
+        if (info.Symbol switch
+            {
+                INamedTypeSymbol { IsGenericType: true } type when expression is GenericNameSyntax => type,
+                IMethodSymbol { ContainingType: { IsGenericType: true } owner } => owner,
+                IPropertySymbol { ContainingType: { IsGenericType: true } owner } => owner,
+                _ => null,
+            } is not { } constructed)
             return;
         foreach (int ordinal in HashedTypeParameters(constructed.OriginalDefinition, 0))
             AddRecordMembers(constructed.TypeArguments[ordinal], targets);
@@ -380,6 +383,8 @@ internal sealed class ReferenceCollector(SymbolIdentity identity, ReachabilityGr
                     or EventDeclarationSyntax or EnumMemberDeclarationSyntax or BaseTypeDeclarationSyntax
                     or DelegateDeclarationSyntax:
                     return identity.Key(model.GetDeclaredSymbol(ancestor));
+                default:
+                    break;
             }
         }
         return null;

@@ -14,7 +14,6 @@ internal static class ShutterRepeatedBombsVerification
     /// <summary>Records the worst vertical gap across specified bomb intervals, offsets, and unmorph times.</summary>
     internal static void AuditRepeatedShutterBombs()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         int cases = 0, worstGap = 0;
         foreach (int slotIndex in new[] { 0, 1 })
         foreach (int offset in new[] { -3, 0, 3 })
@@ -37,7 +36,7 @@ internal static class ShutterRepeatedBombsVerification
             runtime.StepFrame(0);
             for (int frame = 0; frame < 320; frame++)
             {
-                SnesButton input = frame < 220 && frame % interval == 0 ? runtime.Options.ControllerBindings.Shoot : (ushort)0;
+                SnesButton input = frame < 220 && frame % interval == 0 ? runtime.Options.ControllerBindings.Shoot : 0;
                 if (frame == unmorphAt) input |= SnesButton.Up;
                 runtime.StepFrame(input);
                 int gap = platform.Position.Y.Whole - platform.Radius.Y - samus.Position.Y.Whole - samus.Kinematics.Radius.Y;

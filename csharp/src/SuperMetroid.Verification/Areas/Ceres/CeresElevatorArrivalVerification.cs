@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Verification.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -126,7 +125,7 @@ internal static class CeresElevatorArrivalVerification
                     break;
                 }
                 VerificationAssert.AssertEqual(AnimationProgramStepKind.Show, step.Kind, $"{at}: frame");
-                VerificationAssert.AssertEqual((int)word, step.Duration, $"{at}: duration");
+                VerificationAssert.AssertEqual(word, step.Duration, $"{at}: duration");
                 VerificationAssert.AssertEqual(operand, CeresElevatorArrivalDefinitions.Spritemap(step.Frame), $"{at}: spritemap");
                 cursor = unchecked((ushort)(cursor + 4));
             }

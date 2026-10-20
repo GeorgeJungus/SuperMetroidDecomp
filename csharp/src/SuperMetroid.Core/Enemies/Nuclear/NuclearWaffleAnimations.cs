@@ -1,6 +1,5 @@
 using P = SuperMetroid.Core.Enemies.Nuclear.NuclearWaffleProgram;
 using SuperMetroid.Core.Enemies.Nuclear.Artwork;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
 
 namespace SuperMetroid.Core.Enemies.Nuclear;
@@ -15,7 +14,6 @@ internal static class NuclearWaffleAnimations
     internal static AnimationProgramSet<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue> Programs { get; } = new(
         new Dictionary<NuclearWaffleProgram, AnimationProgramStep<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue>[]>
     {
-        // $A6:9490
         [P.BodyLoop] =
         [
             Show(0, 3),

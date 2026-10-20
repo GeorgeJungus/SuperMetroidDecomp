@@ -1,6 +1,5 @@
 using static SuperMetroid.Verification.Rooms.Doors.DoorAlignmentVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -93,7 +92,6 @@ internal static void VerifyControllerBindingsAndOptionsSubmenus()
         GameOptionsRomData.Pages.Get(GameOptionsTilemap.SpecialJapanese).Address,
         GameOptionsRomData.TilemapByteCount,
         0);
-    var bus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
     var options = new GameOptionsMenuState(mapPresentation: RetailPresentationFixture());
     StepOptionsUntil(options, GameOptionsPhase.Main);
 

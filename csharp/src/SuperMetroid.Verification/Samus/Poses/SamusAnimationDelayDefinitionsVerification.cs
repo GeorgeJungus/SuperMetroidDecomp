@@ -1,7 +1,6 @@
 using static SuperMetroid.Verification.Samus.Movement.RunningCadenceVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -61,8 +60,8 @@ internal static class SamusAnimationDelayDefinitionsVerification
             Pose = SamusPoseId.FacingLeftNormalPose,
         };
         flashbackSamus.Presentation.InitializeAnimation();
-        AssertEqual((int)(0x910000 |
-            SamusAnimationDelayDefinitions.PointerForPose(SamusPoseId.FacingLeftNormalPose)),
+        AssertEqual(0x910000 |
+            SamusAnimationDelayDefinitions.PointerForPose(SamusPoseId.FacingLeftNormalPose),
             flashbackSamus.AnimationDelayListAddress,
             "Mother Brain flashback pose initializes through compiled animation timing");
         AssertThrows<InvalidDataException>(

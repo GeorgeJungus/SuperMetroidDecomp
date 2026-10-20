@@ -1,14 +1,12 @@
 using SuperMetroid.Core.Programs;
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Areas.Ceres;
+
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Verification.Enemies;
 
 /// <summary>Checks Ceres steam selector definitions against native words and actual enemy initialization.</summary>
@@ -34,7 +32,7 @@ internal static class CeresSteamDefinitionsVerification
                 $"Ceres steam {variant} function");
 
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-            enemies.VerificationServices().NextRandom = (Func<ushort>)(() => 0x001f);
+            enemies.VerificationServices().NextRandom = () => 0x001f;
             RoomEnemySlot slot = enemies.SlotTable.Slots[0];
             slot.SetSpawnParameter1((ushort)variant);
             slot.Bind(EnemyDefinitionId.Steam, slot.Definition);

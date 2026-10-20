@@ -1,5 +1,4 @@
 ﻿using SuperMetroid.Core.Areas.Maridia;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 
@@ -46,14 +45,6 @@ internal sealed class WreckedShipTreadmillPlms : IPlmFamilySource
                 PlmHeaderId.WreckedShipEntranceTreadmillFromEast,
             _ => throw new ArgumentOutOfRangeException(
                 nameof(direction), direction, "Unknown Wrecked Ship treadmill direction."),
-        };
-        ushort instructionList = direction switch
-        {
-            WreckedShipTreadmillDirection.Rightwards =>
-                RoomPlmInstructionLists.WreckedShipEntranceTreadmillFromWest,
-            WreckedShipTreadmillDirection.Leftwards =>
-                RoomPlmInstructionLists.WreckedShipEntranceTreadmillFromEast,
-            _ => throw new ArgumentOutOfRangeException(nameof(direction)),
         };
 
         int origin = level.GetBlockIndex(

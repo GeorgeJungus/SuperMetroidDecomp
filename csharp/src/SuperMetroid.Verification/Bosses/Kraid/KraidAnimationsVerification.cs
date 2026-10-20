@@ -7,7 +7,6 @@ using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Kraid;
@@ -67,7 +66,7 @@ internal static class KraidAnimationsVerification
             {
                 case NativeEnemyListDefinitions.WordKind.Frame:
                     AssertEqual(AnimationProgramStepKind.Show, steps[index].Kind, $"{at}: frame");
-                    AssertEqual((int)word, steps[index].Duration, $"{at}: duration");
+                    AssertEqual(word, steps[index].Duration, $"{at}: duration");
                     AssertEqual(operand, KraidPartFrameDefinitions.Spritemap(steps[index].Frame), $"{at}: spritemap");
                     cursor = unchecked((ushort)(cursor + 4));
                     index++;
@@ -121,7 +120,7 @@ internal static class KraidAnimationsVerification
     /// </summary>
     private static void VerifyArmSpeedSwitch()
     {
-        (RoomEnemySystem enemies, KraidEnemyState state, RoomEnemySlot body, RoomEnemySlot arm) = NewKraid();
+        (_, KraidEnemyState state, RoomEnemySlot body, RoomEnemySlot arm) = NewKraid();
         body.Health = 104;
         state.Parts[1].Cursor = AnimationProgramCursor<KraidPartProgram>.Start(KraidPartProgram.ArmNormalPause);
         arm.InstructionTimer = NativeCountdown.Start(1);
@@ -165,7 +164,7 @@ internal static class KraidAnimationsVerification
         foreach ((KraidRockProgram program, ushort entry) in RockEntries)
         {
             (RoomEnemySystem enemies, _, _, _) = NewKraid();
-            enemies.VerificationServices().ReadRandom = (Func<ushort>)(() => 32);
+            enemies.VerificationServices().ReadRandom = () => 32;
             AssertTrue(enemies.KraidBehavior.SpawnKraidSpitRock(NewRockSource()), "the real spit producer allocates a rock");
             RoomEnemyProjectileSlot rock = enemies.Projectiles.EnemyProjectiles.Single(item => item.Kind == RoomEnemyProjectileKind.KraidSpitRock);
             rock.StartAnimation(new KraidRockAnimation(program));
@@ -203,12 +202,12 @@ internal static class KraidAnimationsVerification
     {
         (RoomEnemySystem enemies, _, _, _) = NewKraid();
         ushort random = 0;
-        enemies.VerificationServices().ReadRandom = (Func<ushort>)(() => random);
+        enemies.VerificationServices().ReadRandom = () => random;
         RoomEnemySlot source = NewRockSource();
         random = 32;
         AssertTrue(enemies.KraidBehavior.SpawnKraidSpitRock(source), "the real spit producer allocates its rock");
         random = 32;
-        AssertTrue(enemies.KraidBehavior.SpawnKraidCeilingRock((ushort)96), "the real ceiling producer allocates its rock");
+        AssertTrue(enemies.KraidBehavior.SpawnKraidCeilingRock(96), "the real ceiling producer allocates its rock");
         var state = new KraidEnemyState();
         random = 0;
         enemies.KraidBehavior.RequestKraidRisingRock(source, state);

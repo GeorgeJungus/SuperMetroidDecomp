@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Reflection;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoHandArtworkVerification;
@@ -34,7 +33,7 @@ internal static class EscapeRunningFootstepsVerification
             if (!able)
             {
                 AssertTrue(samus.Drained.StepGetUpHandler(samus, SnesButton.Up), "cutscene still accepts failed stand-up");
-                AssertEqual((ushort)18, samus.AnimationFrame, "native failed stand-up still selects frame eighteen");
+                AssertEqual(18, samus.AnimationFrame, "native failed stand-up still selects frame eighteen");
             }
 
             // Begin at the identified native timer-handoff phase, not a boss playthrough.
@@ -66,7 +65,7 @@ internal static class EscapeRunningFootstepsVerification
             samus.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom(), ControllerInput = (SnesButton.Up | SnesButton.A) });
             AssertEqual(DrainedGetUpHandler.Inactive, samus.Drained.GetUpHandler,
                 "escape timer replaces the drained hack handler");
-            AssertEqual((ushort)9, samus.AnimationFrame, "Up edge in acid advances the running animation normally");
+            AssertEqual(9, samus.AnimationFrame, "Up edge in acid advances the running animation normally");
             AssertTrue(!samus.AnimationFrameTimer.IsZero, "running cadence receives its real next-frame delay");
         }
         Console.WriteLine("Escape running footsteps: native timer handoff displaces both drained handlers; Up/jump in acid preserves both running animations and the cutscene failed-stand branch.");

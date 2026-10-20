@@ -4,8 +4,6 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 namespace SuperMetroid.Verification.Fx;
-using SuperMetroid.Verification.Harness;
-
 /// <summary>Checks conveyor inside-block reactions, standing carry,
 /// Wrecked Ship power gating, and solid-wall clipping.</summary>
 internal static class TreadmillPhysicsVerification
@@ -14,7 +12,6 @@ internal static class TreadmillPhysicsVerification
     /// conveyor direction and the resulting production horizontal motion.</summary>
     internal static void VerifyTreadmillPhysics()
     {
-        var bus = new TestAddressSpace();
         ushort[] words = new ushort[16];
         byte[] bts = new byte[16];
         for (int i = 8; i < 12; i++) { words[i] = 0x30ff; bts[i] = 8; }

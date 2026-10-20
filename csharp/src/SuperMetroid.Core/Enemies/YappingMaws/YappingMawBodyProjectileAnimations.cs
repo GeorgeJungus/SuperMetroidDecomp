@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Programs;
 using P = SuperMetroid.Core.Enemies.YappingMaws.YappingMawBodyProjectileProgram;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.YappingMaws;
 
@@ -15,13 +14,11 @@ internal static class YappingMawBodyProjectileAnimations
     internal static AnimationProgramSet<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue> Programs { get; } = new(
         new Dictionary<YappingMawBodyProjectileProgram, AnimationProgramStep<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue>[]>
     {
-        // $86:EC56
         [P.FacingDown] =
         [
             Show(0, 1),
             Hold,
         ],
-        // $86:EC5C
         [P.FacingUp] =
         [
             Show(1, 1),

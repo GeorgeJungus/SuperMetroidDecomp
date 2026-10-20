@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -9,7 +8,6 @@ using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
@@ -89,7 +87,7 @@ internal static class EnemyTileArtworkShitroidColorsVerification
         Type type = typeof(RoomEnemySystem);
         enemies.Presentation.BindCgram(cgram);
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        enemies.ShitroidBehavior.InitializeShitroid(slot, (ushort)0);
+        enemies.ShitroidBehavior.InitializeShitroid(slot, 0);
         ShitroidEnemyState state = enemies.Shitroid ??
             throw new InvalidDataException("Shitroid initialization produced no state.");
         CheckLiveTarget(ShitroidColorTarget.Sidehopper, 0x90);

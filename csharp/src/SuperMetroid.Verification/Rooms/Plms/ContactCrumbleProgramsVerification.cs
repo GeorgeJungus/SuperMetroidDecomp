@@ -4,7 +4,6 @@ using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidRouteDefini
 using static SuperMetroid.Verification.Rooms.LevelData.LinkedRestoreVisualsVerification;
 using static SuperMetroid.Verification.Rooms.Plms.ShotBlockPlmProgramsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -130,9 +129,9 @@ internal static class ContactCrumbleProgramsVerification
             AssertEqual(run, draw.RunCount, "contact restoration complete calculated runs");
             AssertEqual(run, list.Runs.Length, "contact restoration complete exported runs");
             foreach (int invalid in new[] {int.MinValue, -1, run, int.MaxValue})
-                AssertThrows<IndexOutOfRangeException>(() => draw.WordAt(invalid, 0), "contact restoration run bounds");
+                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(invalid, 0), "contact restoration run bounds");
             foreach (int invalid in new[] {int.MinValue, -1, 2, int.MaxValue})
-                AssertThrows<IndexOutOfRangeException>(() => draw.WordAt(0, invalid), "contact restoration block bounds");
+                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(0, invalid), "contact restoration block bounds");
         }
     }
 

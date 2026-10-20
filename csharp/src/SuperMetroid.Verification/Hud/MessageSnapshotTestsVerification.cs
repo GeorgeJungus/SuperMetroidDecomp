@@ -6,7 +6,6 @@ using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Harness.GraphDigestVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Hud;
 
 /// <summary>Checks gameplay message snapshots, reveal geometry and frame ownership.</summary>
@@ -60,8 +59,8 @@ internal static class MessageSnapshotTestsVerification
                     }
                 }
                 SnesButton input = state.Phase == GameplayMessageBoxPhase.AwaitingInput
-                    ? tick % 3 == 0 ? SnesButton.Right : tick % 3 == 2 ? SnesButton.A : (ushort)0
-                    : (ushort)0;
+                    ? tick % 3 == 0 ? SnesButton.Right : tick % 3 == 2 ? SnesButton.A : 0
+                    : 0;
                 if (id == GameplayMessageIds.SaveConfirmation && state.Phase == GameplayMessageBoxPhase.AwaitingInput)
                 {
                     if (!toggledSave) { input = SnesButton.Right; toggledSave = true; }

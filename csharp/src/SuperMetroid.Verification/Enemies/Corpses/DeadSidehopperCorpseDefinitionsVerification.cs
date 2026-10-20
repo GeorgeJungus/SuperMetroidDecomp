@@ -1,11 +1,8 @@
-using System.Reflection;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Corpses;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Corpses;
 using SuperMetroid.Verification.Harness;
@@ -77,7 +74,7 @@ internal static class DeadSidehopperCorpseDefinitionsVerification
         initialize(slot);
 
         DeadSidehopperEnemyState state = (enemies.DeadSidehoppers[0] ?? throw new InvalidOperationException("Verification requires enemies.DeadSidehoppers[0]."));
-        AssertEqual(graphicsVariant, (state ?? throw new InvalidOperationException("Verification requires state.")).GraphicsVariant,
+        AssertEqual(graphicsVariant, state.GraphicsVariant,
             $"dead sidehopper parameter {parameter1} graphics variant");
         CorpseRotTableChecks.AssertConfiguredRotTable(enemies, expected.RottingTablePointer, expected.EntryCount,
             state.RotTable, $"dead sidehopper parameter {parameter1}");
