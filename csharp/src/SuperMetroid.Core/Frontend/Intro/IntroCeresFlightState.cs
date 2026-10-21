@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
@@ -47,7 +46,7 @@ internal sealed class IntroCeresFlightState
     /// </summary>
     private int brightness;
     /// <summary>Five station and asteroid sprites created when the camera switches to rear view.</summary>
-    internal IntroDiscoverySprite[] rearViewActors = [];
+    internal IntroDiscoverySprite[] RearViewActors { get; private set; } = [];
     /// <summary>
     /// The intensity of the rear-view flash's fixed color, from zero to 31: set to 31 when the rear view starts and
     /// lowered by one per update, stopping at zero. The native COLDATA writes select red, green and blue separately
@@ -203,7 +202,7 @@ internal sealed class IntroCeresFlightState
         }
         else
         {
-            var (a, b, c, d) = CalculateMatrix();
+            var (a, b, c, d) = Mode7RotationMatrix.Calculate(angle, zoom);
             layers.Add(new Mode7RenderLayer(new(a, b, c, d,
                 new Offset16<Mode7Pixels>(CeresFlightRenderDefinitions.CenterX, CeresFlightRenderDefinitions.CenterY),
                 background.Whole.AsSignedRegister())));
@@ -225,7 +224,7 @@ internal sealed class IntroCeresFlightState
     {
         objects.BeginFrame();
         if (Phase is IntroCeresFlightPhase.FlyingTowardCeres or IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut)
-            foreach (IntroDiscoverySprite actor in rearViewActors)
+            foreach (IntroDiscoverySprite actor in RearViewActors)
                 actor.Draw(objects, installedArt: spriteArtwork);
         else stars.Draw(objects, installedArt: spriteArtwork);
         objects.FinishFrame();
@@ -260,7 +259,7 @@ internal sealed class IntroCeresFlightState
         // These five slots are the exact $BE3B-$BE5C spawn order. Their visual lists
         // remain cartridge streams; the compiled definitions supply callback identity,
         // initializer results and the physical motion applied by StepRearViewActors.
-        rearViewActors = Enumerable.Range(0, CeresFlightActorDefinitions.RearViewActorCount)
+        RearViewActors = Enumerable.Range(0, CeresFlightActorDefinitions.RearViewActorCount)
             .Select(index =>
             {
                 CeresFlightActorDefinition definition =
@@ -366,9 +365,9 @@ internal sealed class IntroCeresFlightState
     /// <summary>Writes one authored title glyph to the caption tilemap.</summary>
     private void WriteNextSpaceColonyLetter()
     {
-        (int column, ushort tile) = SpaceColonyCaptionDefinitions.Letter(spaceColonyLetterIndex++);
+        (int column, int tile) = SpaceColonyCaptionDefinitions.Letter(spaceColonyLetterIndex++);
         const int CaptionRow = 24;
-        spaceColonyTilemap[CaptionRow * 32 + column] = tile;
+        spaceColonyTilemap[CaptionRow * 32 + column] = checked((ushort)tile);
     }
 
     /// <summary>Writes the alternate Japanese caption below the English title.</summary>
@@ -396,9 +395,9 @@ internal sealed class IntroCeresFlightState
     /// <summary>Moves each rear-view actor according to its compiled motion before stepping its sprite list.</summary>
     private void StepRearViewActors()
     {
-        for (int index = 0; index < rearViewActors.Length; index++)
+        for (int index = 0; index < RearViewActors.Length; index++)
         {
-            IntroDiscoverySprite actor = rearViewActors[index];
+            IntroDiscoverySprite actor = RearViewActors[index];
             CeresFlightActorDefinition definition =
                 CeresFlightActorDefinitions.RearViewActor(index);
             if (actor.PreInstruction != definition.ActivePreInstruction)
@@ -450,25 +449,6 @@ internal sealed class IntroCeresFlightState
             IntroCinematicMotion.AddEightEight(background.X, velocity),
             IntroCinematicMotion.AddEightEight(background.Y, velocity));
     }
-
-    /// <summary>Builds the rotated Mode 7 scale matrix from the signed sine table and current zoom.</summary>
-    private (short A, short B, short C, short D) CalculateMatrix()
-    {
-        // $8532 reads signed 8-bit sine words from $A0:B443 and keeps product bits 8..23.
-        // Reading the retail table makes the rotation agree at every one of 256 angles.
-        short cosine = ReadSine(angle.AddRaw(SnesAngle.QuarterTurn.RawValue).TableIndex);
-        short sine = ReadSine(angle.TableIndex);
-        short a = Scale(cosine, zoom);
-        short b = Scale(sine, zoom);
-        return (a, b, unchecked((short)-b), a);
-    }
-
-    /// <summary>Reads the native signed sine sample for a Mode 7 angle index.</summary>
-    internal static short ReadSine(byte tableIndex) => EnemyTrigonometryTables.SignedSine(new SnesByteAngle(tableIndex));
-
-    /// <summary>Multiplies a signed trigonometric component by the scene's 8.8 scale.</summary>
-    private static short Scale(short component, int scalar) =>
-        unchecked((short)(SnesEightEight.Multiply(component, checked((short)scalar))));
 
     /// <summary>Rejects installed art streams shorter than the native transfer size.</summary>
     private static void RequireMinimum(int length, int minimum, string name)

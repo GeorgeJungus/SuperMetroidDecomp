@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -6,6 +7,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.TestSupport.ScenarioFixtures;
 
@@ -41,7 +43,10 @@ internal sealed class BombSpreadTransitionScenario
     /// <summary>Clears a bounded Landing Site fixture and equips Samus for an input-earned charged spread.</summary>
     internal BombSpreadTransitionScenario(SuperMetroidRuntime runtime, bool left, int timingCase, bool wallRoute)
     {
-        (Runtime, Left, TimingCase, WallRoute) = (runtime, left, timingCase, wallRoute);
+        Runtime = runtime;
+        Left = left;
+        TimingCase = timingCase;
+        WallRoute = wallRoute;
         Delay = timingCase < 10 ? timingCase : timingCase + 30;
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -63,8 +68,8 @@ internal sealed class BombSpreadTransitionScenario
         samus.EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs);
         samus.EquippedBeams = SamusBeamFlags.Charge;
         samus.Position = samus.Position.WithWhole(new(512, 490));
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
     }
 
     /// <summary>Controller word for <paramref name="frame"/>.</summary>

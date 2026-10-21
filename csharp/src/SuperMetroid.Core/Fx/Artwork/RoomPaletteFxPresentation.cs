@@ -1,8 +1,6 @@
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Areas.Escape.Artwork;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 
 namespace SuperMetroid.Core.Fx.Artwork;
 

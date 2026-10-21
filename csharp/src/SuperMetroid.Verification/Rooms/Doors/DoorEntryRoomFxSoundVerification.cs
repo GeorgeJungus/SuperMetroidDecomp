@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
@@ -10,8 +11,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.VerificationImporters;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Rooms.Doors;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
@@ -43,7 +44,7 @@ internal static class DoorEntryRoomFxSoundVerification
         var samus = runtime.Player.IntroducedSamus;
         var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
         game.AdoptRuntime(runtime);
-        game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
+        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
         game.GameState = SuperMetroidGameState.MainGameplay;
 
         SuperMetroid.Core.Runtime.SuperMetroidRuntime LoadRisingTide(CartridgeDoorHeader door, CartridgeRandom random)
@@ -59,7 +60,7 @@ internal static class DoorEntryRoomFxSoundVerification
 
         // Run real frames until the rising lava's rumble timer will fire on the next HDMA pass.
         StepUntil(() => runtime.RoomLayer3Fx.EarthquakeRequest.HasValue &&
-                runtime.RoomLayer3Fx.earthquakeSoundTimer.IsZero,
+                runtime.RoomLayer3Fx.EarthquakeSoundTimer.IsZero,
             _ => game.Step(0), maximumFrames: 600, context: "Rising Tide rumble timer reaches zero");
 
         var level = runtime.Room.LoadedLevelData;
@@ -69,7 +70,7 @@ internal static class DoorEntryRoomFxSoundVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            level.ResolveDoorCollision(block.Bts.Value, samus.Pose, true);
+            level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
             selected = true;
         }
         AssertTrue(selected, "Rising Tide has an exit");

@@ -14,6 +14,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Samus.Grapple;
+
 using SuperMetroid.Verification.Harness;
 /// <summary>Checks damage feedback when Samus remains attached to a Grapple swing.</summary>
 internal static class GrappleHurtFeedbackVerification
@@ -26,7 +27,7 @@ internal static class GrappleHurtFeedbackVerification
         var game=new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore());
         InstalledFixtures.BindGame(game);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
-        var runtime=game.Session.runtime;
+        var runtime = game.Session.GameplayRuntime;
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus();
         runtime.System.SetEvent(EventNumber.ZebesAwake);
@@ -87,7 +88,7 @@ internal static class GrappleHurtFeedbackVerification
         current.Position = 0;
         var restored = DebuggerObjectGraphSerializer.Deserialize<SamusState>(current);
         AssertEqual(99, restored.PreviousHealthForHurtCheck, "current captures preserve pending health-loss history");
-        restored.InputSnapshot.UpdateHurtFlashFromHealthLoss();
+        SamusInputSnapshot.UpdateHurtFlashFromHealthLoss(restored);
         AssertEqual(1, restored.HurtFlashCounter, "restored pending health loss starts feedback");
 
         // Construct the immediately preceding graph layout by removing only this

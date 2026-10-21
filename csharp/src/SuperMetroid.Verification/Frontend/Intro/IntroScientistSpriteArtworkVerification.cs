@@ -22,7 +22,7 @@ internal static class IntroScientistSpriteArtworkVerification
     {
         const ushort x = 120;
         ushort palette = IntroBabyActorDefinitions.DeliveredBaby.PaletteBits;
-        foreach (IntroScientistSpriteFrameDefinition definition in
+        foreach (IntroSpriteFrameDefinition definition in
             IntroScientistSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
@@ -76,7 +76,7 @@ internal static class IntroScientistSpriteArtworkVerification
                 state.StepBabyMetroidDeliveryCrossfade();
             AssertEqual(IntroCinematicPhase.BabyMetroidDelivery, state.Phase,
                 "scientist sprite probe reached the lit delivery scene");
-            var scientist = state.scientistCutscene;
+            var scientist = state.CurrentScientistCutscene;
             (scientist ?? throw new InvalidOperationException("Verification requires scientist.")).Step(0, introCrossfadeTimer: 0x007f);
         }
         Rgba32[] stockPixels = stockState.RenderScientistCutscene();

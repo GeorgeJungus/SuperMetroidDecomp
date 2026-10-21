@@ -1,10 +1,8 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Nuclear.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.SpriteObjects;
+using SuperMetroid.Core.Enemies.SpriteObjects;
 
 namespace SuperMetroid.Core.Enemies.Nuclear;
 
@@ -167,7 +165,7 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
             // Initializer $BB92 writes collision option one for these four links. Property
             // $8000 admits the beam overlap; this independent flag selects the persistent
             // dud response rather than the definition's delete-on-shot instruction list.
-            segment.CollisionOption = 1;
+            segment.CollisionOption = EnemyProjectileCollisionOption.IndestructibleDud;
             state.ProjectileSegments[segmentIndex] = segment;
         }
     }
@@ -248,7 +246,7 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
     /// Ports clamp/finished helper <c>$A6:98AD</c>. Every angle the sweep produces stays far inside a signed word, so
     /// the native signed differences are ordinary comparisons.
     /// </summary>
-    private static (int Angle, bool Finished) ClampNuclearWaffleAngle(
+    private static NuclearWaffleAngleClamp ClampNuclearWaffleAngle(
         NuclearWaffleEnemyState state,
         int angle)
     {
@@ -257,17 +255,17 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
             if (angle >= state.SweepEndAngle)
             {
                 return angle < state.SweepStartAngle
-                    ? (angle, false)
-                    : (state.SweepStartAngle, false);
+                    ? new NuclearWaffleAngleClamp(angle, false)
+                    : new NuclearWaffleAngleClamp(state.SweepStartAngle, false);
             }
-            return (state.SweepEndAngle, true);
+            return new NuclearWaffleAngleClamp(state.SweepEndAngle, true);
         }
 
         if (angle >= state.SweepEndAngle)
-            return (state.SweepEndAngle, true);
+            return new NuclearWaffleAngleClamp(state.SweepEndAngle, true);
         return angle < state.SweepStartAngle
-            ? (state.SweepStartAngle, false)
-            : (angle, false);
+            ? new NuclearWaffleAngleClamp(state.SweepStartAngle, false)
+            : new NuclearWaffleAngleClamp(angle, false);
     }
 
     /// <summary>Ports orientation helper <c>$A6:98E7</c>.</summary>
@@ -278,17 +276,17 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
         if (state.SweepsForward)
         {
             if (angle >= state.FirstTurnThreshold)
-                return new NuclearWaffleOrientation(TurnsCounterClockwise: true, NuclearWaffleTurnState.PastFallingThreshold);
+                return new NuclearWaffleOrientation(RotationDirection.Counterclockwise, NuclearWaffleTurnState.PastFallingThreshold);
             if (angle >= state.SecondTurnThreshold)
-                return new NuclearWaffleOrientation(TurnsCounterClockwise: false, NuclearWaffleTurnState.PastRisingThreshold);
-            return new NuclearWaffleOrientation(TurnsCounterClockwise: false, NuclearWaffleTurnState.BeforeTurns);
+                return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.PastRisingThreshold);
+            return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.BeforeTurns);
         }
 
         if (angle < state.FirstTurnThreshold)
-            return new NuclearWaffleOrientation(TurnsCounterClockwise: false, NuclearWaffleTurnState.PastFallingThreshold);
+            return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.PastFallingThreshold);
         if (angle < state.SecondTurnThreshold)
-            return new NuclearWaffleOrientation(TurnsCounterClockwise: true, NuclearWaffleTurnState.PastRisingThreshold);
-        return new NuclearWaffleOrientation(TurnsCounterClockwise: false, NuclearWaffleTurnState.BeforeTurns);
+            return new NuclearWaffleOrientation(RotationDirection.Counterclockwise, NuclearWaffleTurnState.PastRisingThreshold);
+        return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.BeforeTurns);
     }
 
     /// <summary>Emits a turn overlay and direction sprite, queuing sound on the rising turn.</summary>
@@ -303,7 +301,7 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
             graphicsAttributes.Raw);
         _ = _spriteObjects.SpawnRoomSpriteObject(
             position,
-            orientation.TurnsCounterClockwise
+            orientation.Turn == RotationDirection.Counterclockwise
                 ? RoomSpriteObjectKind.NuclearWaffleTurnCounterClockwise
                 : RoomSpriteObjectKind.NuclearWaffleTurnClockwise,
             graphicsAttributes.Raw);
@@ -333,11 +331,6 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
     private static void AddNuclearWaffleAngularSpeed(NuclearWaffleEnemyState state) =>
         state.SweepAngle += state.AngularSpeed;
 
-    /// <summary>Gets the orbit state attached to a Puromi slot and rejects an uninitialized slot.</summary>
-    internal static NuclearWaffleEnemyState RequireNuclearWaffleState(RoomEnemySlot slot) =>
-        slot.SpeciesState<NuclearWaffleEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Nuclear Waffle state.");
-
     /// <summary>Advances NuclearWaffle's typed animation.</summary>
     internal static void AdvanceNuclearWaffleTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
     {
@@ -350,16 +343,10 @@ internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
         state.Program = cursor;
     }
 
-    /// <summary>Ports NuclearWaffle's initialization AI.</summary>
-    internal void RunNuclearWaffleInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeNuclearWaffle(slot);
-    }
-
     /// <summary>Ports NuclearWaffle's main AI.</summary>
     internal void RunNuclearWaffleMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
-        RunNuclearWaffleMain(slot, RequireNuclearWaffleState(slot));
+        RunNuclearWaffleMain(slot, slot.RequireSpeciesState<NuclearWaffleEnemyState>());
     }
 
     /// <inheritdoc/>

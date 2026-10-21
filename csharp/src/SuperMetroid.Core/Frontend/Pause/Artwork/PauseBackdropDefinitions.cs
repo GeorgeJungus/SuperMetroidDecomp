@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 
@@ -9,10 +9,6 @@ public static class PauseBackdropDefinitions
     public const int Version = 1;
     /// <summary>Installed JSON resource containing all seven area backdrops and the separate mutable-button foreground image.</summary>
     public const string FileName = "pause-backdrops.json";
-    /// <summary>Case-sensitive artwork key for the first 256-character pause graphics page, mapped to native tile numbers $000-$0FF.</summary>
-    public const string MapAtlas = "Map";
-    /// <summary>Case-sensitive artwork key for the second 256-character pause graphics page, mapped to native tile numbers $100-$1FF.</summary>
-    public const string InterfaceAtlas = "Interface";
     /// <summary>Full backdrop dimensions: 32 tile columns and 32 tile rows, with cells serialized in row-major order.</summary>
     public const int Columns = 32, Rows = 32;
     /// <summary>Full backdrop size: 1024 tile-reference cells and 2048 transfer bytes, with each cell encoded as a little-endian sixteen-bit BG word.</summary>
@@ -84,13 +80,13 @@ public static class PauseBackdropDefinitions
     {
         int row = cell / Columns, column = cell % Columns;
         if (row is >= 6 and <= 23)
-            return column is 0 or 31 ? Styled(Side, flipX: column == 0) : InsetWord;
+            return column is 0 or 31 ? Styled(Side, flips: (column == 0 ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None)) : InsetWord;
         if (row == 24)
-            return Styled(column is 0 or 31 ? Corner : Bar, flipX: column == 0, flipY: true);
+            return Styled(column is 0 or 31 ? Corner : Bar, flips: (column == 0 ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None) | SnesTileFlipFlags.Vertical);
         if (row == 5)
         {
-            if (column is 0 or 31) return Styled(Corner, flipX: column == 0);
-            if (column is 9 or 22) return Styled(TitleEnd, flipX: column == 9);
+            if (column is 0 or 31) return Styled(Corner, flips: (column == 0 ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
+            if (column is 9 or 22) return Styled(TitleEnd, flips: (column == 9 ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
             return column is >= 10 and <= 21 ? BlankWord : Styled(Bar);
         }
         if (row is 25 or 26)
@@ -98,10 +94,10 @@ public static class PauseBackdropDefinitions
             int lower = (row - 25) * ControlAtlasStride;
             if (column is >= 1 and <= 4) return Styled(ShoulderButton + column - 1 + lower);
             if (column is >= 5 and <= 9) return Styled(MapButton + column - 5 + lower);
-            if (column is 10 or 21) return Styled(ControlSeparator, flipX: column == 10);
+            if (column is 10 or 21) return Styled(ControlSeparator, flips: (column == 10 ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
             if (column is >= 12 and <= 15) return Styled(ExitButton + column - 12 + lower);
             if (column is >= 16 and <= 19)
-                return column == 19 && row == 25 ? Styled(StartButton, flipX: true)
+                return column == 19 && row == 25 ? Styled(StartButton, flips: SnesTileFlipFlags.Horizontal)
                     : Styled(StartButton + column - 16 + lower);
             if (column is >= 22 and <= 26) return Styled(SamusButton + column - 22 + lower);
             if (column is 27 or 30) return Styled(ShoulderButton + column - 27 + lower);
@@ -111,6 +107,6 @@ public static class PauseBackdropDefinitions
     }
 
     /// <summary>Applies stock palette and priority bits with optional tile flips to a frame glyph.</summary>
-    private static ushort Styled(int glyph, bool flipX = false, bool flipY = false) =>
-        (ushort)(0x2800 | glyph | (flipX ? 0x4000 : 0) | (flipY ? 0x8000 : 0));
+    private static ushort Styled(int glyph, SnesTileFlipFlags flips = SnesTileFlipFlags.None) =>
+        (ushort)(0x2800 | glyph | (ushort)flips);
 }

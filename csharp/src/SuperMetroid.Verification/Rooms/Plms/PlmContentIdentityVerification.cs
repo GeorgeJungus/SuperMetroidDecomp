@@ -1,12 +1,9 @@
 using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Areas.Maridia;
 using SuperMetroid.Core.Areas.Tourian;
-using SuperMetroid.Core.Bosses.Botwoon;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.SporeSpawn;
 using SuperMetroid.Core.Bosses.Torizo;
@@ -19,6 +16,12 @@ using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Bosses.Torizo.Artwork;
+using SuperMetroid.Core.Bosses.Crocomire.Artwork;
+using SuperMetroid.Core.Bosses.Draygon.Artwork;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core.Areas.Tourian.Artwork;
 
 /// <summary>Checks that room-actor artwork identity tracks selected visuals independently across all PLM domains.</summary>
 internal static class PlmContentIdentityVerification
@@ -71,10 +74,10 @@ internal static class PlmContentIdentityVerification
     {
         // Native definitions determine only the required shape/IDs. Copy visible words before editing;
         // the physical collision words, run geometry and native programs must remain untouched.
-        IEnumerable<(ushort Pointer, ushort[][] Runs)> Runs(string domain,
+        IEnumerable<PlmContentIdentityFrame> Runs(string domain,
             IEnumerable<RoomPlmShotBlockDrawDefinitions.DrawList> definitions)
         {
-            var frames = definitions.Select(draw => (draw.Pointer, Runs: draw.Runs.Span
+            var frames = definitions.Select(draw => new PlmContentIdentityFrame(draw.Pointer, Runs:draw.Runs.Span
                 .SelectToArray(run => run.LevelWords.Span
                     .SelectToArray(word => new RoomLevelWord(word).VisualWord)))).ToArray();
             if (domain == edited)
@@ -83,11 +86,11 @@ internal static class PlmContentIdentityVerification
             return reverse ? frames.Reverse() : frames;
         }
 
-        IEnumerable<(ushort Pointer, ushort Word)> Words(string domain,
-            IEnumerable<(ushort Pointer, ushort Word)> definitions)
+        IEnumerable<PlmContentIdentityDefinition> Words(string domain,
+            IEnumerable<PlmContentIdentityDefinition> definitions)
         {
             var frames = definitions.Select(draw =>
-                (draw.Pointer, Word: (ushort)(new RoomLevelWord(draw.Word).VisualWord ^
+                new PlmContentIdentityDefinition(draw.Pointer, Word:(ushort)(new RoomLevelWord(draw.Word).VisualWord ^
                     (domain == edited ? 1 : 0)))).ToArray();
             return reverse ? frames.Reverse() : frames;
         }
@@ -102,32 +105,32 @@ internal static class PlmContentIdentityVerification
 
         return RoomPlmPresentationIdentity.Create(new RoomPlmVisualCatalogSet { ShotBlock = new RoomPlmShotBlockVisualCatalog(Runs(GameInstallationLayout.RoomPlmShotBlockVisualDirectoryName, RoomPlmShotBlockDrawDefinitions.All)
                 .Select(draw => new RoomPlmShotBlockVisualEntry(draw.Pointer, draw.Runs))), GrappleBlock = new RoomPlmGrappleBlockVisualCatalog(Words(GameInstallationLayout.RoomPlmGrappleBlockVisualDirectoryName,
-                RoomPlmGrappleBlockDrawDefinitions.All.Select(draw => (draw.Pointer, draw.LevelWord)))
+                RoomPlmGrappleBlockDrawDefinitions.All.Select(draw => new PlmContentIdentityDefinition(draw.Pointer, draw.LevelWord)))
                 .Select(draw => new RoomPlmGrappleBlockVisualEntry(draw.Pointer, draw.Word))), Station = new RoomPlmStationVisualCatalog(Runs(GameInstallationLayout.RoomPlmStationVisualDirectoryName, RoomPlmStationDrawDefinitions.All)
-                .Select(draw => new RoomPlmStationVisualEntry(RoomPlmStationDrawDefinitions.VisualId(draw.Pointer), draw.Runs))), BlueDoor = new RoomPlmBlueDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmBlueDoorVisualDirectoryName, BlueDoorPlmDrawDefinitions.Editable)
-                .Select(draw => new RoomPlmBlueDoorVisualEntry(BlueDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), ColoredDoor = new RoomPlmColoredDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmColoredDoorVisualDirectoryName, ColoredDoorPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmColoredDoorVisualEntry(ColoredDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), GreyDoor = new RoomPlmGreyDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmGreyDoorVisualDirectoryName, GreyDoorPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmGreyDoorVisualEntry(GreyDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), EyeDoor = new RoomPlmEyeDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmEyeDoorVisualDirectoryName, EyeDoorPlmDrawDefinitions.Editable)
-                .Select(draw => new RoomPlmEyeDoorVisualEntry(EyeDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), MotherBrainGlass = new RoomPlmMotherBrainGlassVisualCatalog(Runs(GameInstallationLayout.RoomPlmMotherBrainGlassVisualDirectoryName, MotherBrainGlassPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmMotherBrainGlassVisualEntry(MotherBrainGlassPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), NoobTube = new RoomPlmNoobTubeVisualCatalog(Runs(GameInstallationLayout.RoomPlmNoobTubeVisualDirectoryName, NoobTubePlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmNoobTubeVisualEntry(NoobTubePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), DownwardGate = new RoomPlmDownwardGateVisualCatalog(Runs(GameInstallationLayout.RoomPlmDownwardGateVisualDirectoryName, DownwardGatePlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmDownwardGateVisualEntry(DownwardGatePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs))), ElevatorPlatform = new RoomPlmElevatorPlatformVisualCatalog(Runs(GameInstallationLayout.RoomPlmElevatorPlatformVisualDirectoryName, ElevatorPlatformPlmDefinitions.DrawLists)
-                .Select(draw => new RoomPlmElevatorPlatformVisualEntry(ElevatorPlatformPlmDefinitions.VisualId(draw.Pointer), draw.Runs))), EscapeGate = new RoomPlmEscapeGateVisualCatalog(Runs(GameInstallationLayout.RoomPlmEscapeGateVisualDirectoryName, MotherBrainEscapeGatePlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmEscapeGateVisualEntry(MotherBrainEscapeGatePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), BombTorizoHand = new RoomPlmBombTorizoHandVisualCatalog(Runs(GameInstallationLayout.RoomPlmBombTorizoHandVisualDirectoryName, BombTorizoHandPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmBombTorizoHandVisualEntry(BombTorizoHandPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), DraygonCannon = new RoomPlmDraygonCannonVisualCatalog(Runs(GameInstallationLayout.RoomPlmDraygonCannonVisualDirectoryName, DraygonCannonPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmDraygonCannonVisualEntry(DraygonCannonPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), ChozoStatue = new RoomPlmChozoStatueVisualCatalog(Runs(GameInstallationLayout.RoomPlmChozoStatueVisualDirectoryName, ChozoStatuePlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmChozoStatueVisualEntry(ChozoStatuePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), LinkedRestore = new RoomPlmLinkedRestoreVisualCatalog(Runs(GameInstallationLayout.RoomPlmLinkedRestoreVisualDirectoryName, RoomPlmLinkedRestoreDrawDefinitions.All)
-                .Select(draw => new RoomPlmLinkedRestoreVisualEntry(RoomPlmLinkedRestoreDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), TourianAccess = new RoomPlmTourianAccessVisualCatalog(Runs(GameInstallationLayout.RoomPlmTourianAccessVisualDirectoryName, TourianAccessPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmTourianAccessVisualEntry(TourianAccessPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), SpeedBooster = new RoomPlmSpeedBoosterVisualCatalog(Runs(GameInstallationLayout.RoomPlmSpeedBoosterVisualDirectoryName, SpeedBoosterBlockPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmSpeedBoosterVisualEntry(SpeedBoosterBlockPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), MaridiaElevatube = new RoomPlmMaridiaElevatubeVisualCatalog(Runs(GameInstallationLayout.RoomPlmMaridiaElevatubeVisualDirectoryName, MaridiaElevatubePlmDefinitions.AllDraws)
-                .Select(draw => new RoomPlmMaridiaElevatubeVisualEntry(MaridiaElevatubePlmDefinitions.DrawVisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), SporeSpawnCeiling = new RoomPlmSporeSpawnCeilingVisualCatalog(Runs(GameInstallationLayout.RoomPlmSporeSpawnCeilingVisualDirectoryName, SporeSpawnCeilingPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmSporeSpawnCeilingVisualEntry(SporeSpawnCeilingPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), SamusEater = new RoomPlmSamusEaterVisualCatalog(Runs(GameInstallationLayout.RoomPlmSamusEaterVisualDirectoryName, SamusEaterPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmSamusEaterVisualEntry(SamusEaterPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), BotwoonWall = new RoomPlmBotwoonWallVisualCatalog(Runs(GameInstallationLayout.RoomPlmBotwoonWallVisualDirectoryName, BotwoonWallPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmBotwoonWallVisualEntry(BotwoonWallPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), Kraid = new RoomPlmKraidVisualCatalog(Runs(GameInstallationLayout.RoomPlmKraidVisualDirectoryName, KraidRoomPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmKraidVisualEntry(KraidRoomPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), Crocomire = new RoomPlmCrocomireVisualCatalog(Runs(GameInstallationLayout.RoomPlmCrocomireVisualDirectoryName, CrocomireArenaPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmCrocomireVisualEntry(CrocomireArenaPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), MotherBrainFakeDeath = new RoomPlmMotherBrainFakeDeathVisualCatalog(Runs(GameInstallationLayout.RoomPlmMotherBrainFakeDeathVisualDirectoryName, MotherBrainFakeDeathPlmDrawDefinitions.All)
-                .Select(draw => new RoomPlmMotherBrainFakeDeathVisualEntry(MotherBrainFakeDeathPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), Collectible = new RoomPlmCollectibleVisualCatalog(Words(GameInstallationLayout.RoomPlmCollectibleVisualDirectoryName,
-                RoomPlmCollectibleDrawDefinitions.All.Select(draw => (checked((ushort)draw.Pointer), draw.LevelWord.Raw)))
+                .Select(draw => new RoomPlmVisualRunEntry(RoomPlmStationDrawDefinitions.VisualId(draw.Pointer), draw.Runs))), BlueDoor = new RoomPlmBlueDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmBlueDoorVisualDirectoryName, BlueDoorPlmDrawDefinitions.Editable)
+                .Select(draw => new RoomPlmVisualEntry(BlueDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), ColoredDoor = new RoomPlmColoredDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmColoredDoorVisualDirectoryName, ColoredDoorPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(ColoredDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), GreyDoor = new RoomPlmGreyDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmGreyDoorVisualDirectoryName, GreyDoorPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(GreyDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), EyeDoor = new RoomPlmEyeDoorVisualCatalog(Runs(GameInstallationLayout.RoomPlmEyeDoorVisualDirectoryName, EyeDoorPlmDrawDefinitions.Editable)
+                .Select(draw => new RoomPlmVisualEntry(EyeDoorPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), MotherBrainGlass = new RoomPlmMotherBrainGlassVisualCatalog(Runs(GameInstallationLayout.RoomPlmMotherBrainGlassVisualDirectoryName, MotherBrainGlassPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(MotherBrainGlassPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), NoobTube = new RoomPlmNoobTubeVisualCatalog(Runs(GameInstallationLayout.RoomPlmNoobTubeVisualDirectoryName, NoobTubePlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(NoobTubePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), DownwardGate = new RoomPlmDownwardGateVisualCatalog(Runs(GameInstallationLayout.RoomPlmDownwardGateVisualDirectoryName, DownwardGatePlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualRunEntry(DownwardGatePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs))), ElevatorPlatform = new RoomPlmElevatorPlatformVisualCatalog(Runs(GameInstallationLayout.RoomPlmElevatorPlatformVisualDirectoryName, ElevatorPlatformPlmDefinitions.DrawLists)
+                .Select(draw => new RoomPlmVisualRunEntry(ElevatorPlatformPlmDefinitions.VisualId(draw.Pointer), draw.Runs))), EscapeGate = new RoomPlmEscapeGateVisualCatalog(Runs(GameInstallationLayout.RoomPlmEscapeGateVisualDirectoryName, MotherBrainEscapeGatePlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(MotherBrainEscapeGatePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), BombTorizoHand = new RoomPlmBombTorizoHandVisualCatalog(Runs(GameInstallationLayout.RoomPlmBombTorizoHandVisualDirectoryName, BombTorizoHandPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(BombTorizoHandPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), DraygonCannon = new RoomPlmDraygonCannonVisualCatalog(Runs(GameInstallationLayout.RoomPlmDraygonCannonVisualDirectoryName, DraygonCannonPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(DraygonCannonPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), ChozoStatue = new RoomPlmChozoStatueVisualCatalog(Runs(GameInstallationLayout.RoomPlmChozoStatueVisualDirectoryName, ChozoStatuePlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(ChozoStatuePlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), LinkedRestore = new RoomPlmLinkedRestoreVisualCatalog(Runs(GameInstallationLayout.RoomPlmLinkedRestoreVisualDirectoryName, RoomPlmLinkedRestoreDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(RoomPlmLinkedRestoreDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), TourianAccess = new RoomPlmTourianAccessVisualCatalog(Runs(GameInstallationLayout.RoomPlmTourianAccessVisualDirectoryName, TourianAccessPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(TourianAccessPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), SpeedBooster = new RoomPlmSpeedBoosterVisualCatalog(Runs(GameInstallationLayout.RoomPlmSpeedBoosterVisualDirectoryName, SpeedBoosterBlockPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(SpeedBoosterBlockPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), MaridiaElevatube = new RoomPlmMaridiaElevatubeVisualCatalog(Runs(GameInstallationLayout.RoomPlmMaridiaElevatubeVisualDirectoryName, MaridiaElevatubePlmDefinitions.AllDraws)
+                .Select(draw => new RoomPlmVisualEntry(MaridiaElevatubePlmDefinitions.DrawVisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), SporeSpawnCeiling = new RoomPlmSporeSpawnCeilingVisualCatalog(Runs(GameInstallationLayout.RoomPlmSporeSpawnCeilingVisualDirectoryName, SporeSpawnCeilingPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(SporeSpawnCeilingPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), SamusEater = new RoomPlmSamusEaterVisualCatalog(Runs(GameInstallationLayout.RoomPlmSamusEaterVisualDirectoryName, SamusEaterPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(SamusEaterPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), BotwoonWall = new RoomPlmBotwoonWallVisualCatalog(Runs(GameInstallationLayout.RoomPlmBotwoonWallVisualDirectoryName, BotwoonWallPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(BotwoonWallPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), Kraid = new RoomPlmKraidVisualCatalog(Runs(GameInstallationLayout.RoomPlmKraidVisualDirectoryName, KraidRoomPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(KraidRoomPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), Crocomire = new RoomPlmCrocomireVisualCatalog(Runs(GameInstallationLayout.RoomPlmCrocomireVisualDirectoryName, CrocomireArenaPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(CrocomireArenaPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), MotherBrainFakeDeath = new RoomPlmMotherBrainFakeDeathVisualCatalog(Runs(GameInstallationLayout.RoomPlmMotherBrainFakeDeathVisualDirectoryName, MotherBrainFakeDeathPlmDrawDefinitions.All)
+                .Select(draw => new RoomPlmVisualEntry(MotherBrainFakeDeathPlmDrawDefinitions.VisualId(draw.Pointer), draw.Runs.SelectMany(run => run).ToArray()))), Collectible = new RoomPlmCollectibleVisualCatalog(Words(GameInstallationLayout.RoomPlmCollectibleVisualDirectoryName,
+                RoomPlmCollectibleDrawDefinitions.All.Select(draw => new PlmContentIdentityDefinition(checked((ushort)draw.Pointer), draw.LevelWord.Raw)))
                 .Select(draw => new RoomPlmCollectibleVisualEntry(RoomPlmCollectibleDrawDefinitions.All.Single(frame => frame.Pointer == draw.Pointer).Id, draw.Word))), DynamicCollectibleArt = new RoomPlmDynamicCollectibleArtCatalog(reverse ? dynamicEntries.Reverse() : dynamicEntries) });
     }
 

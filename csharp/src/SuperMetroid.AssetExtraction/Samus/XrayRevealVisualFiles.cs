@@ -8,7 +8,6 @@ using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Rooms.Xray;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
 
@@ -56,7 +55,7 @@ public static class XrayRevealVisualFiles
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
         Directory.CreateDirectory(directory);
 
-        var groups = new Dictionary<(RoomCollisionType Type, XrayRevealDefinition Definition),
+        var groups = new Dictionary<XrayRevealGroupKey,
             List<int>>();
         foreach (RoomCollisionType type in Enum.GetValues<RoomCollisionType>())
         for (int bts = 0; bts <= byte.MaxValue; bts++)
@@ -67,7 +66,7 @@ public static class XrayRevealVisualFiles
                     $"Compiled X-ray rule {type}/BTS ${bts:X2} differs from the cartridge.");
             if (native is not { } definition || !XrayRevealVisualCatalog.IsDrawable(definition.Command))
                 continue;
-            var key = (type, definition);
+            var key = new XrayRevealGroupKey(type, definition);
             if (!groups.TryGetValue(key, out List<int>? values))
                 groups.Add(key, values = []);
             values.Add(bts);
@@ -144,7 +143,7 @@ public static class XrayRevealVisualFiles
             selected.Rooms.Length != stock.Rooms.Length)
             throw new InvalidDataException($"X-ray visuals {selectedPath} changed overlay count.");
 
-        var mappings = new List<(RoomCollisionType Type, byte Bts, XrayRevealVisualWords Visual)>();
+        var mappings = new List<XrayRevealVisualDefinition>();
         for (int index = 0; index < stock.Entries.Length; index++)
         {
             XrayRevealVisualEntry original = stock.Entries[index];
@@ -157,7 +156,7 @@ public static class XrayRevealVisualFiles
             var visual = new XrayRevealVisualWords(checked((ushort)edited.TopLeft), checked((ushort)edited.TopRight),
                 checked((ushort)edited.BottomLeft), checked((ushort)edited.BottomRight));
             foreach (int bts in edited.BtsValues)
-                mappings.Add((edited.CollisionType, unchecked((byte)bts), visual));
+                mappings.Add(new XrayRevealVisualDefinition(edited.CollisionType, unchecked((byte)bts), visual));
         }
         for (int index = 0; index < stock.Rooms.Length; index++)
         {
@@ -167,8 +166,8 @@ public static class XrayRevealVisualFiles
                     $"X-ray visuals {selectedPath} changed room-overlay structure at entry {index}.");
         }
         var overlays = new XrayOverlayVisualCatalog(selected.ItemMetatiles,
-            selected.Rooms.Select(room => (XrayRoomOverlaySources.Overlay(checked((ushort)room.Pointer)),
-                (IReadOnlyList<XrayRoomOverlayVisual>)room.Tiles.Select(tile =>
+            selected.Rooms.Select(room => new XrayRoomOverlayTiles(XrayRoomOverlaySources.Overlay(checked((ushort)room.Pointer)),
+                room.Tiles.Select(tile =>
                     new XrayRoomOverlayVisual(tile.Block, new RoomLevelWord(checked((ushort)tile.Word)))).ToArray())));
         return new XrayRevealVisualCatalog(mappings, overlays);
     }

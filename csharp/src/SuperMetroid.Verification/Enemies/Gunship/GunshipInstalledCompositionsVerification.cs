@@ -1,5 +1,5 @@
+using SuperMetroid.Core.World.Artwork;
 using SuperMetroid.Tooling;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using System.Text.Json;
 using SuperMetroid.Core.Frontend;
@@ -17,7 +17,6 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Frontend.CeresCinematics;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Enemies.Gunship;
 using SuperMetroid.Verification.Harness;
 
@@ -36,14 +35,14 @@ internal static class GunshipInstalledCompositionsVerification
         string directory = Path.Combine(Path.GetFullPath(outputRoot), "enemy-tiles-" + Guid.NewGuid().ToString("N"));
         EnemyTileArtworkFiles.Extract(imported, directory, SupportedCartridge.Sha256);
         EnemyTileArtworkFiles.ValidateStock(directory);
-        EnemyTileArtworkCatalog stock = EnemyTileArtworkFiles.Load(directory, overrideDirectory: null);
-        EnemySpritemapCatalog compositions = (stock.Spritemaps ?? throw new InvalidOperationException("Verification requires stock.Spritemaps."));
+        InstalledEnemyArtwork stock = EnemyTileArtworkFiles.Load(directory, overrideDirectory: null);
+        EnemySpritemapCatalog compositions = (stock.Enemies.Spritemaps ?? throw new InvalidOperationException("Verification requires stock.Spritemaps."));
         EnemySpritemapDefinition[] shipFrames = GunshipVisualDefinitions.Frames();
         AssertEqual(GunshipVisualDefinitions.FrameCount, shipFrames.Length,
             "#1154 gunship exports its two hull and eleven pad compositions");
         foreach (EnemySpritemapDefinition frame in shipFrames)
         {
-            EnemySpritemapPart[] native = EnemySpritemapCatalog.CompileParts(
+            SpritemapPart[] native = EnemySpritemapCatalog.CompileParts(
                 EnemySpritemapFiles.ExtractParts(imported, frame.Bank, frame.Pointer), frame.Name);
             AssertTrue(compositions.TryGetDisplay(frame.Bank, frame.Pointer, out var installed),
                 $"#1154 installed gunship composition {frame.Name} is resolvable");
@@ -66,7 +65,7 @@ internal static class GunshipInstalledCompositionsVerification
         string editedName = oldFrames[0].Name;
         legacy.Frames[editedName][0] = legacy.Frames[editedName][0] with { OffsetX = 7 };
         using var legacyJson = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(legacy, jsonOptions));
-        var merged = EnemySpritemapCatalog.Load(legacyJson, compositions);
+        var merged = EnemySpritemapDocuments.Load(legacyJson, compositions);
         AssertTrue(merged.TryGetDisplay(oldFrames[0].Bank, oldFrames[0].Pointer, out var edited),
             "#1154 schema-60 edited frame remains resolvable");
         AssertTrue(edited.SequenceEqual(EnemySpritemapCatalog.CompileParts(legacy.Frames[editedName], editedName)),
@@ -87,7 +86,7 @@ internal static class GunshipInstalledCompositionsVerification
     /// destruction handoff. Retain the actual initialized gameplay/HUD owner,
     /// as the reported escape-to-Landing-Site transition does. No replay is needed.
     /// </summary>
-    internal static void VerifyGunshipLandingCompositions(string installationRoot, EnemyTileArtworkCatalog? enemyArtwork = null)
+    internal static void VerifyGunshipLandingCompositions(string installationRoot, InstalledEnemyArtwork? enemyArtwork = null)
     {
         var installation = new GameInstallation(Path.GetFullPath(installationRoot));
         var bus = SuperMetroidAddressSpace.CreateWithoutCartridge();
@@ -105,10 +104,10 @@ internal static class GunshipInstalledCompositionsVerification
         while (game.Session.ResumesGameLoadingWait)
             game.StepCaptured(0, ++sequence, 1);
         game.GameplayRuntimeForVerification.System.SetBossBits(AreaId.Ceres, BossBits.AreaBoss);
-        game.GameplayRuntimeForVerification.System.LoadSavedLoadingGameState(SaveLoadingGameStates.CeresDestruction);
+        game.GameplayRuntimeForVerification.System.LoadSavedLoadingGameState(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.CeresDestruction));
         SetState(game, SuperMetroidGameState.CeresGoesBoom);
         game.StepCaptured(0, ++sequence, 1);
-        var scene = game.Session.ceresDestruction;
+        var scene = game.Session.ScreenAs<CeresDestructionCinematicState>();
         (scene ?? throw new InvalidOperationException("Verification requires scene.")).Phase = CeresDestructionPhase.Finished;
         game.StepCaptured(0, ++sequence, 1);
         game.StepCaptured(0, ++sequence, 1);

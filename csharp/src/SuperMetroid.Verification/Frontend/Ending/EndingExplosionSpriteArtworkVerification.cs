@@ -142,7 +142,12 @@ internal static class EndingExplosionSpriteArtworkVerification
                     "independent edited field keeps supplied composition");
             }
             visual[0] = first;
-            (visual[0], visual[1]) = (visual[1], visual[0]);
+            {
+                var held0 = visual[1];
+                var held1 = visual[0];
+                visual[0] = held0;
+                visual[1] = held1;
+            }
             SpriteComposition reordered = IntroCinematicSpriteCompiler.Compile(visual, "reordered grid");
             AssertTrue(pose >= 13 ? Identity(reordered) == Identity(Calculate(pointer, reordered)) : ReferenceEquals(reordered, Calculate(pointer, reordered)), "edited part order is preserved");
             SpriteComposition shortened = IntroCinematicSpriteCompiler.Compile(visual[..^1], "shortened grid");
@@ -159,7 +164,7 @@ internal static class EndingExplosionSpriteArtworkVerification
     {
         Suite(nameof(VerifyEndingExplosionFrameCatalog), () => VerifyEndingExplosionFrameCatalog(bus));
 
-        foreach (EndingExplosionSpriteFrameDefinition frame in EndingExplosionSpriteDefinitions.Frames)
+        foreach (SpriteFrameDefinition frame in EndingExplosionSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
             {
@@ -209,23 +214,23 @@ internal static class EndingExplosionSpriteArtworkVerification
             EndingObjectArtworkCatalog edited = installation.LoadEndingObjectArt();
             var audio = new CartridgeAudioState();
             var scene = CreateRetailEndingFixture(audio, 0, 0);
-            scene.BindObjectArtwork(stock);
+            scene.InstalledArtwork.BindObjectArtwork(stock);
             for (int frame = 0; frame < 10000 &&
-                scene.Phase != EndingCreditsPhase.FadeInZebesExplosion; frame++)
+                scene.Stage.Phase != EndingCreditsPhase.FadeInZebesExplosion; frame++)
             {
                 scene.Step();
                 audio.AdvanceFrame(default);
             }
-            AssertEqual(EndingCreditsPhase.FadeInZebesExplosion, scene.Phase,
+            AssertEqual(EndingCreditsPhase.FadeInZebesExplosion, scene.Stage.Phase,
                 "ending explosion edit reaches its actual scene");
             bool visible = false;
             for (int frame = 0; frame < 2400 &&
-                scene.Phase != EndingCreditsPhase.PlanetEscapeFast && !visible; frame++)
+                scene.Stage.Phase != EndingCreditsPhase.PlanetEscapeFast && !visible; frame++)
             {
-                scene.BindObjectArtwork(stock);
-                LayeredRenderSnapshot before = scene.Presentation.CaptureRenderSnapshot();
-                scene.BindObjectArtwork(edited);
-                LayeredRenderSnapshot after = scene.Presentation.CaptureRenderSnapshot();
+                scene.InstalledArtwork.BindObjectArtwork(stock);
+                LayeredRenderSnapshot before = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
+                scene.InstalledArtwork.BindObjectArtwork(edited);
+                LayeredRenderSnapshot after = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
                 visible = !before.Memory.SpriteParts().SequenceEqual(after.Memory.SpriteParts()) &&
                     !SoftwareLayeredSnapshotRenderer.Render(before).SequenceEqual(
                         SoftwareLayeredSnapshotRenderer.Render(after));

@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Crocomire bridge fragment positions and the eleven-fragment spawn limit.</summary>
 internal static class CrocomireBridgeFragmentDefinitionsVerification
@@ -33,8 +34,8 @@ internal static class CrocomireBridgeFragmentDefinitionsVerification
         var state = new CrocomireEnemyState(enemies.SlotTable.Slots[0]);
         // $86:92A5 reads the seed without advancing it; generating one would fail here.
         enemies.VerificationServices().ReadRandom = () => 0x1234;
-        enemies.CrocomireBehavior.CrocomireDeath = death;
-        Action spawn = enemies.CrocomireBehavior.SpawnNextCrocomireBridgeFragment;
+        enemies.CrocomireBehavior.Access.CrocomireDeath = death;
+        Action spawn = enemies.CrocomireBehavior.BridgeCollapse.SpawnNextCrocomireBridgeFragment;
 
         for (ushort fragment = 0; fragment < 11; fragment++)
         {

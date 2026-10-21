@@ -1,9 +1,9 @@
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
@@ -68,13 +68,13 @@ internal sealed class BeamFiring
     }
 
     /// <summary>Handles held Shoot, release, pose-transition release, Hyper Beam, and special attack timing.</summary>
-    internal (int? Slot, SoundEffectId? Sound, int MaximumQueued) HandleBeamInput(
+    internal BeamFiringResult HandleBeamInput(
         RoomLevelData level,
         SamusState samus,
         SnesButton controllerInput,
         SnesButton controllerNewInput,
         SamusBombProjectileSystem sharedProjectiles,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         const SnesButton shoot = SnesButton.X;
         _charge.PreviousBeamChargeCounter = _charge.FlareCounter;
@@ -86,8 +86,8 @@ internal sealed class BeamFiring
         {
             (int? slot, SoundEffectId? sound) = (controllerInput & shoot) != 0
                 ? TryFireHyperBeam(level, samus, sharedProjectiles, roomPlms)
-                : (null, null);
-            return (slot, sound, sound is null ? 0 : 15);
+                : new BeamShot(null, null);
+            return new(slot, sound, sound is null ? 0 : 15);
         }
 
         // Retail inventory normally owns twelve low-nibble combinations, but the native
@@ -110,8 +110,8 @@ internal sealed class BeamFiring
                     sharedProjectiles,
                     roomPlms,
                     charged: false)
-                : (null, null);
-            return (slot, sound, sound is null ? 0 : 15);
+                : new BeamShot(null, null);
+            return new(slot, sound, sound is null ? 0 : 15);
         }
 
         if (samus.PoseTransitionShotDirection != 0)
@@ -151,7 +151,7 @@ internal sealed class BeamFiring
                         sharedProjectiles,
                         roomPlms,
                         charged: false);
-                    return (slot, sound, sound is null ? 0 : 15);
+                    return new(slot, sound, sound is null ? 0 : 15);
                 }
 
                 // `$90:BAFC` owns both flare graphics and their audio. Its draw-time call
@@ -160,7 +160,7 @@ internal sealed class BeamFiring
                 // here, on the alpha pass that advances the counter to sixteen.
                 if (_charge.FlareCounter == SamusProjectileRomData.Beams.ChargeSoundStartCounter)
                 {
-                    return (null, SoundEffectLibrary1Sounds.ChargeBeamStart, MaximumQueued: 9);
+                    return new(null, SoundEffectLibrary1Sounds.ChargeBeamStart, MaximumQueued: 9);
                 }
             }
             else if (_combos.TryActivateCombo(samus, sharedProjectiles, out ushort comboSound))
@@ -171,13 +171,13 @@ internal sealed class BeamFiring
                 _charge.FlareCounter = 0;
                 _animation.ClearFlareAnimationState();
                 samus.HorizontalSpeed.RequestNormalSuitPaletteRestore();
-                return (null, LibraryOneRequest(comboSound), 6);
+                return new(null, LibraryOneRequest(comboSound), 6);
             }
-            return (null, null, 0);
+            return new(null, null, 0);
         }
 
         if (_charge.FlareCounter == 0)
-            return (null, null, 0);
+            return new(null, null, 0);
 
         bool releaseCharged =
             _charge.FlareCounter >= SamusProjectileRomData.Beams.FullyChargedCounter;
@@ -198,8 +198,8 @@ internal sealed class BeamFiring
     /// muzzle initialization rejects a release after counter sixteen, the cartridge queues
     /// library-one `$02` instead so the sustained charge cannot remain audible.
     /// </summary>
-    private (int? Slot, SoundEffectId? Sound, int MaximumQueued) CompleteBeamRelease(
-        (int? Slot, SoundEffectId? Sound) firing)
+    private BeamFiringResult CompleteBeamRelease(
+        BeamShot firing)
     {
         // FireChargedBeam's success path queues the indexed sound value even when an
         // out-of-domain beam combination reads zero from the adjacent table. Allocation,
@@ -207,12 +207,12 @@ internal sealed class BeamFiring
         // tail which cancels an audible charge. Murder Beam is the observable index-15
         // case: it allocates a persistent projectile while requesting no new sound.
         if (firing.Slot is not null)
-            return (firing.Slot, firing.Sound, MaximumQueued: 15);
+            return new(firing.Slot, firing.Sound, MaximumQueued: 15);
 
         return _charge.PreviousBeamChargeCounter >=
             SamusProjectileRomData.Beams.ChargeSoundStartCounter
-            ? (null, SoundEffectLibrary1Sounds.CancelAll, MaximumQueued: 15)
-            : (null, null, 0);
+            ? new(null, SoundEffectLibrary1Sounds.CancelAll, MaximumQueued: 15)
+            : new(null, null, 0);
     }
 
     /// <summary>
@@ -223,12 +223,12 @@ internal sealed class BeamFiring
         request == 0 ? null : SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, request);
 
     /// <summary>Attempts allocation and muzzle setup for an ordinary or charged beam shot.</summary>
-    internal (int? Slot, SoundEffectId? Sound) TryFireBeam(
+    internal BeamShot TryFireBeam(
         RoomLevelData level,
         SamusState samus,
         SnesButton controllerNewInput,
         SamusBombProjectileSystem sharedProjectiles,
-        RoomPlmSystem? roomPlms,
+        ISamusRoomPlms? roomPlms,
         bool charged)
     {
         const SnesButton shoot = SnesButton.X;
@@ -240,7 +240,7 @@ internal sealed class BeamFiring
         if (_slotTable.ProjectileCounter >= SamusProjectileSystem.SlotCount ||
             (SnesLittleEndian.LowByte(sharedProjectiles.CooldownTimer.RawValue)) != 0)
         {
-            return (null, null);
+            return new BeamShot(null, null);
         }
 
         // `$90:AC39` writes one before allocating storage. A corrupt counter/free-slot
@@ -254,7 +254,7 @@ internal sealed class BeamFiring
             // Consistent state cannot arrive here. Match the producer's defensive rollback
             // so a debugger mutation does not leave the count permanently above five.
             _slotTable.ProjectileCounter = NativeWordCounter.Decrement(_slotTable.ProjectileCounter).Value;
-            return (null, null);
+            return new BeamShot(null, null);
         }
 
         // The fire routines overwrite only the words they initialize. Words such as the
@@ -264,12 +264,12 @@ internal sealed class BeamFiring
 
         byte direction = samus.PoseTransitionShotDirection != 0
             ? unchecked((byte)samus.PoseTransitionShotDirection)
-            : samus.PoseMetadata.ReadShotDirection();
+            : SamusPoseMetadata.ReadShotDirection(samus);
 
         if (!new SamusProjectileDirectionWord(direction).IsValidInitialDirection)
         {
             _slotTable.ProjectileCounter = NativeWordCounter.Decrement(_slotTable.ProjectileCounter).Value;
-            return (null, null);
+            return new BeamShot(null, null);
         }
 
         slot.Direction = direction;
@@ -332,22 +332,22 @@ internal sealed class BeamFiring
                 $"Beam callback $90:{callback.NativePointer:X4} is not translated.");
             InitializePowerBeamVelocity(samus.ProjectileInheritance, slot);
         }
-        return (slotIndex, sound);
+        return new BeamShot(slotIndex, sound);
     }
 
     /// <summary>Allocates charged-Plasma art with Hyper damage, Wave collision, and a 21-frame cooldown.</summary>
-    internal (int? Slot, SoundEffectId? Sound) TryFireHyperBeam(
+    internal BeamShot TryFireHyperBeam(
         RoomLevelData level,
         SamusState samus,
         SamusBombProjectileSystem sharedProjectiles,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         // `$90:AC39` is shared with normal beams: five counted ordinary slots and a nonzero
         // low cooldown byte reject firing before any slot fields are touched.
         if (_slotTable.ProjectileCounter >= SamusProjectileSystem.SlotCount ||
             (SnesLittleEndian.LowByte(sharedProjectiles.CooldownTimer.RawValue)) != 0)
         {
-            return (null, null);
+            return new BeamShot(null, null);
         }
 
         sharedProjectiles.SetSharedCooldown(1);
@@ -356,16 +356,16 @@ internal sealed class BeamFiring
         if (slotIndex < 0)
         {
             _slotTable.ProjectileCounter = NativeWordCounter.Decrement(_slotTable.ProjectileCounter).Value;
-            return (null, null);
+            return new BeamShot(null, null);
         }
 
         // As for ordinary beams, the slot keeps its previous occupant's uninitialized words.
         SamusProjectileSlot slot = _slotTable.Slots[slotIndex];
-        byte direction = samus.PoseMetadata.ReadShotDirection();
+        byte direction = SamusPoseMetadata.ReadShotDirection(samus);
         if (!new SamusProjectileDirectionWord(direction).IsValidInitialDirection)
         {
             _slotTable.ProjectileCounter = NativeWordCounter.Decrement(_slotTable.ProjectileCounter).Value;
-            return (null, null);
+            return new BeamShot(null, null);
         }
         slot.Direction = direction;
 
@@ -408,11 +408,11 @@ internal sealed class BeamFiring
 
         SoundEffectId? sound = LibraryOneRequest(SamusProjectileSoundRoutingDefinitions.Resolve(
             charged: true, hyperBeamType));
-        return (slotIndex, sound);
+        return new BeamShot(slotIndex, sound);
     }
 
     /// <summary>Consumes a current or retained Shoot edge, ammo, and cooldown to launch a missile.</summary>
-    internal (int? Slot, SoundEffectId? Sound) TryFireMissile(
+    internal BeamShot TryFireMissile(
         SamusState samus,
         SnesButton controllerNewInput,
         SnesButton controllerPreviousNewInput,
@@ -426,7 +426,7 @@ internal sealed class BeamFiring
         // Bank-$91 demo playback supplies the analogous scripted edge. Cooldown still
         // owns admission, so the delayed copy cannot manufacture held-button auto-fire.
         if (((controllerNewInput | controllerPreviousNewInput) & shoot) == 0)
-            return (null, null);
+            return new BeamShot(null, null);
 
         // Admission reserves room for a Super Missile's later collision link. Ammo/free-
         // slot rejection rolls back the native count, but does not undo its cooldown write.
@@ -436,22 +436,22 @@ internal sealed class BeamFiring
         if (_slotTable.ProjectileCounter >= admissionLimit ||
             (SnesLittleEndian.LowByte(sharedProjectiles.CooldownTimer.RawValue)) != 0)
         {
-            return (null, null);
+            return new BeamShot(null, null);
         }
 
         sharedProjectiles.SetSharedCooldown(1);
         if (ammo == 0)
-            return (null, null);
+            return new BeamShot(null, null);
 
         int slotIndex = _slotTable.FindFreeSlotIndex();
         if (slotIndex < 0)
-            return (null, null);
+            return new BeamShot(null, null);
 
         // As for beams, the slot keeps its previous occupant's uninitialized words.
         SamusProjectileSlot slot = _slotTable.Slots[slotIndex];
-        byte direction = samus.PoseMetadata.ReadShotDirection();
+        byte direction = SamusPoseMetadata.ReadShotDirection(samus);
         if (!new SamusProjectileDirectionWord(direction).IsValidInitialDirection)
-            return (null, null);
+            return new BeamShot(null, null);
         slot.Direction = direction;
 
         InitializePosition(samus, slot);
@@ -495,7 +495,7 @@ internal sealed class BeamFiring
         }
         else if ((isSuperMissile ? samus.SuperMissiles : samus.Missiles) == 0)
             samus.SelectedHudItem = HudItem.Beam;
-        return (slotIndex, LibraryOneRequest(isSuperMissile
+        return new BeamShot(slotIndex, LibraryOneRequest(isSuperMissile
             ? SamusProjectileSoundRoutingDefinitions.SuperMissileRequest
             : SamusProjectileSoundRoutingDefinitions.MissileRequest));
     }
@@ -506,7 +506,7 @@ internal sealed class BeamFiring
         SamusProjectileSlot slot)
     {
         byte poseYOffset = SamusPoseProjectileOriginDefinitions.ReadYOffset(samus.Pose);
-        SamusMovementType movementType = samus.PoseMetadata.ReadMovementType();
+        SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
 
         // `$90:BA94` uses the running/moonwalk origin table for movement type one and for
         // the two diagonally-up moonwalk poses $75/$76. Every other pose uses the default.

@@ -28,9 +28,9 @@ internal static class AudioMusicProgramsVerification
             programCount += bank.MusicPrograms.Count;
             instructionCount += bank.MusicPrograms.Sum(program => program.Instructions.Count);
             var raw = new ManagedSpcPlayer();
-            raw.Upload(stock.GetUpload(AudioBank.SpcEngine).Span);
+            raw.Uploads.Upload(stock.GetUpload(AudioBank.SpcEngine).Span);
             if (definition.Bank != AudioBank.SpcEngine)
-                raw.Upload(stock.GetUpload(definition.Bank).Span);
+                raw.Uploads.Upload(stock.GetUpload(definition.Bank).Span);
             foreach ((int address, byte value) in SpcMusicDefinitionCodec.CompileBank(bank))
             {
                 AssertEqual(
@@ -121,9 +121,9 @@ internal static class AudioMusicProgramsVerification
             ExtractedAudioAssetCatalog edited = ExtractedAudioAssetCatalog.Load(editedDirectory);
             var stockRenderer = CartridgeAudioSessionAccess.CreateSynthesizing(stock);
             var editedRenderer = CartridgeAudioSessionAccess.CreateSynthesizing(edited);
-            CartridgeAudioCommand common = CartridgeAudioCommand.Upload(AudioBank.SpcEngine);
-            CartridgeAudioCommand titleUpload = CartridgeAudioCommand.Upload(AudioBank.TitleSequence);
-            CartridgeAudioCommand titleCommand = CartridgeAudioCommand.WritePort(
+            CartridgeAudioCommand common = new CartridgeAudioCommand.Upload(AudioBank.SpcEngine);
+            CartridgeAudioCommand titleUpload = new CartridgeAudioCommand.Upload(AudioBank.TitleSequence);
+            CartridgeAudioCommand titleCommand = new CartridgeAudioCommand.WritePort(
                 ApuPort.Music,
                 unchecked((byte)titleTrackIndex));
             stockRenderer.RenderFrame([common]);

@@ -10,6 +10,7 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Fake Kraid's typed spit and spike programs against the retail lists through the real producers.</summary>
 internal static class FakeKraidProjectileInstructionProgramDefinitionsVerification
@@ -59,12 +60,12 @@ internal static class FakeKraidProjectileInstructionProgramDefinitionsVerificati
 
         var cases = new[]
         {
-            (Kind: RoomEnemyProjectileKind.FakeKraidSpit, Pose: FakeKraidProjectilePose.Spit,
-                List: FakeKraidProjectileInstructionProgramToolingDefinitions.Spit),
-            (Kind: RoomEnemyProjectileKind.FakeKraidSpikeLeft, Pose: FakeKraidProjectilePose.SpikeLeft,
-                List: FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeLeft),
-            (Kind: RoomEnemyProjectileKind.FakeKraidSpikeRight, Pose: FakeKraidProjectilePose.SpikeRight,
-                List: FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeRight),
+            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpit, Pose:FakeKraidProjectilePose.Spit,
+List:FakeKraidProjectileInstructionProgramToolingDefinitions.Spit),
+            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpikeLeft, Pose:FakeKraidProjectilePose.SpikeLeft,
+List:FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeLeft),
+            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpikeRight, Pose:FakeKraidProjectilePose.SpikeRight,
+List:FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeRight),
         };
 
         foreach (var testCase in cases)

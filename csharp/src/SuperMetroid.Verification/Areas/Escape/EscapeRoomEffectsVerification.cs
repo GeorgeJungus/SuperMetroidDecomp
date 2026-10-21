@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Bosses.Botwoon;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Rendering;
@@ -29,13 +30,13 @@ internal static class EscapeRoomEffectsVerification
             runtime.Player.IntroducedSamus.Control.LockHandlers();
             int explosionFrames = 0;
             bool visibleExplosion = false, visibleShake = false;
-            var offsets = new HashSet<(short, short)>();
+            var offsets = new HashSet<OctantVector>();
             for (int frame = 0; frame < 80; frame++)
             {
                 runtime.StepFrame(0);
                 if (runtime.Enemies.RoomSpriteObjects.Any(s => s.IsActive)) explosionFrames++;
                 var shake = runtime.Enemies.Earthquake.LastRoomShake;
-                offsets.Add((shake.Bg1.X, shake.Bg1.Y));
+                offsets.Add(new OctantVector(shake.Bg1.X, shake.Bg1.Y));
                 if (frame % 10 == 9)
                 {
                     var capture = GameplayDisplayCapture.CaptureOrdinaryBase(runtime.PublishDisplayFrame());
@@ -90,7 +91,7 @@ internal static class EscapeRoomEffectsVerification
                 samus.Kinematics.Position = samus.Kinematics.Position.WithWhole(new(48, 112));
                 samus.Kinematics.Radius = new(5, 16);
                 for (int frame = 0; frame < 32 && !runtime.RoomLoader.HasPendingDoorTransition; frame++)
-                    SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = runtime.Plms }, samus.Kinematics, new HorizontalBlockMove { Displacement = -(1 << 16) });
+                    SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = runtime.Plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = -(1 << 16) });
                 AssertTrue(runtime.RoomLoader.HasPendingDoorTransition, "Samus can cross opened rescue exit and trigger room transition");
                 AssertEqual((ushort)184, runtime.RoomLayer3Fx.TargetSurface.Y, "rescue liquid target matches retail FX header");
             }

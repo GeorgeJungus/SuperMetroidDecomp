@@ -95,6 +95,7 @@ public static class PauseEquipmentBaseDefinitions
     /// <summary>Right-column panels whose left border joins the beam panel's guide line.</summary>
     private static readonly PanelKind[] GuidedPanels = [PanelKind.Suit, PanelKind.Misc, PanelKind.Boots];
     /// <summary>Inclusive frame bounds and title rendering choices for one equipment-page section.</summary>
+    [IndependentFlag("the panel text's BG priority bit, a fact of the authored panel")]
     private readonly record struct PanelShape(int Left, int Top, int Right, int Bottom,
         int TextColumn, int TextWidth, int TextTile, int TextPalette, bool TextPriority);
 
@@ -118,8 +119,8 @@ public static class PauseEquipmentBaseDefinitions
     /// <summary>Frames the reserve-mode and tank labels with two-cell left padding and centered title.</summary>
     private static PanelShape SupplyPanel()
     {
-        int label = PauseReserveUiDefinitions.StockLabelOffset("Mode") / sizeof(ushort);
-        int last = PauseReserveUiDefinitions.StockLabelOffset("ReserveTank") / sizeof(ushort);
+        int label = PauseReserveUiDefinitions.StockLabelOffset(PauseReserveLabel.Mode) / sizeof(ushort);
+        int last = PauseReserveUiDefinitions.StockLabelOffset(PauseReserveLabel.ReserveTank) / sizeof(ushort);
         int left = label % Columns - 2, right = label % Columns + PauseReserveUiDefinitions.LabelWords;
         const int titleWidth = 4;
         return new(left, label / Columns - 1, right, last / Columns + 2,
@@ -129,8 +130,8 @@ public static class PauseEquipmentBaseDefinitions
     private static PanelShape InventoryPanel(PauseEquipmentCategory category, int firstItem, int lastItem,
         int titleWidth, int titleGlyph, int titlePalette)
     {
-        int first = PauseEquipmentLabelDefinitions.StockDestinationByte(PauseEquipmentLabelDefinitions.Key(category, firstItem)) / sizeof(ushort);
-        int last = PauseEquipmentLabelDefinitions.StockDestinationByte(PauseEquipmentLabelDefinitions.Key(category, lastItem)) / sizeof(ushort);
+        int first = PauseEquipmentLabelDefinitions.StockDestinationByte(PauseEquipmentLabelDefinitions.Label(category, firstItem)) / sizeof(ushort);
+        int last = PauseEquipmentLabelDefinitions.StockDestinationByte(PauseEquipmentLabelDefinitions.Label(category, lastItem)) / sizeof(ushort);
         int left = first % Columns - 1, right = first % Columns + PauseEquipmentLabelDefinitions.WordCount(category);
         return new(left, first / Columns - 1, right, last / Columns + 1,
             (left + right - titleWidth + 1) / 2, titleWidth, titleGlyph, titlePalette, true);
@@ -144,10 +145,10 @@ public static class PauseEquipmentBaseDefinitions
         int row = cell / Columns, column = cell % Columns;
         foreach (var label in PauseEquipmentLabelDefinitions.Labels())
         {
-            int first = PauseEquipmentLabelDefinitions.StockDestinationByte(label.Key) / sizeof(ushort);
+            int first = PauseEquipmentLabelDefinitions.StockDestinationByte(label.Label) / sizeof(ushort);
             int index = cell - first;
-            if ((uint)index >= PauseEquipmentLabelDefinitions.StockWordCount(label.Key)) continue;
-            ushort word = PauseEquipmentLabelDefinitions.StockWord(label.Key, index);
+            if ((uint)index >= PauseEquipmentLabelDefinitions.StockWordCount(label.Label)) continue;
+            ushort word = PauseEquipmentLabelDefinitions.StockWord(label.Label, index);
             bool grayTemplate = label.Category == PauseEquipmentCategory.Boots ||
                 (label.Category == PauseEquipmentCategory.Suits && label.Item < 2);
             return grayTemplate ? (ushort)((word & ~0x1c00) | PauseEquipmentLabelDefinitions.DisabledPalette << 10) : word;
@@ -167,7 +168,7 @@ public static class PauseEquipmentBaseDefinitions
             PanelShape panel = Panel(kind);
             int guideRow = kind == PanelKind.Boots ? panel.Bottom - 1 : panel.Top + 2;
             if (column == panel.Left && row == guideRow)
-                return Tile(GuideBorderJunction, 6, flipX: true, flipY: kind == PanelKind.Boots);
+                return Tile(GuideBorderJunction, 6, flips: SnesTileFlipFlags.Horizontal | (kind == PanelKind.Boots ? SnesTileFlipFlags.Vertical : SnesTileFlipFlags.None));
         }
         if (row == 12 && column == 2) return Tile(ArrowJoin, 7);
         if (row == 12 && column is >= 3 and <= 6) return Tile(EmptyGauge, 7, false);
@@ -179,18 +180,18 @@ public static class PauseEquipmentBaseDefinitions
             if (row == panel.Top)
             {
                 if (column == panel.Left || column == panel.Right)
-                    return Tile(PanelCorner, 6, flipX: column == panel.Right);
+                    return Tile(PanelCorner, 6, flips: (column == panel.Right ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
                 if (column >= panel.TextColumn && column < panel.TextColumn + panel.TextWidth)
                     return Tile(panel.TextTile + column - panel.TextColumn, panel.TextPalette, panel.TextPriority);
                 if (column == panel.TextColumn - 1 || column == panel.TextColumn + panel.TextWidth)
-                    return Tile(PanelTitleEnd, 6, flipX: column > panel.TextColumn);
+                    return Tile(PanelTitleEnd, 6, flips: (column > panel.TextColumn ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
                 return Tile(PanelHorizontal, 6);
             }
             if (row == panel.Bottom)
                 return Tile(column == panel.Left || column == panel.Right ? PanelCorner : PanelHorizontal,
-                    6, flipX: column == panel.Right, flipY: true);
+                    6, flips: (column == panel.Right ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None) | SnesTileFlipFlags.Vertical);
             if (column == panel.Left || column == panel.Right)
-                return Tile(PanelSide, 6, flipX: column == panel.Right);
+                return Tile(PanelSide, 6, flips: (column == panel.Right ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
             if (kind == PanelKind.Supply) return Tile(1, 2);
         }
         if (column == 1 && row is >= 4 and <= 12)
@@ -199,7 +200,7 @@ public static class PauseEquipmentBaseDefinitions
         if (row == 5 && column is >= 9 and <= 22)
         {
             if (column is 9 or 10 or 21 or 22) return Tile(TitleBar, 2);
-            if (column is 11 or 20) return Tile(TitleBarEnd, 2, flipX: column == 11);
+            if (column is 11 or 20) return Tile(TitleBarEnd, 2, flips: (column == 11 ? SnesTileFlipFlags.Horizontal : SnesTileFlipFlags.None));
             if (column is 12 or 19) return Tile(1, 2);
             return Tile(SamusTitle + column - 13, 2);
         }
@@ -207,6 +208,6 @@ public static class PauseEquipmentBaseDefinitions
     }
 
     /// <summary>Packs a SNES tilemap word from its glyph, palette, priority, and reflection bits.</summary>
-    private static ushort Tile(int character, int palette, bool priority = true, bool flipX = false, bool flipY = false) =>
-        (ushort)(character | palette << 10 | (priority ? 0x2000 : 0) | (flipX ? 0x4000 : 0) | (flipY ? 0x8000 : 0));
+    private static ushort Tile(int character, int palette, bool priority = true, SnesTileFlipFlags flips = SnesTileFlipFlags.None) =>
+        (ushort)(character | palette << 10 | (priority ? 0x2000 : 0) | (ushort)flips);
 }

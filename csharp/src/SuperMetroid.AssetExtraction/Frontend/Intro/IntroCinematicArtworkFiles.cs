@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Frontend.Ending;
 using SuperMetroid.Core;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
@@ -253,7 +254,7 @@ public static class IntroCinematicArtworkFiles
         void WriteCaretSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroCaretFrameDefinition definition in IntroCaretSpriteDefinitions.Frames)
+            foreach (IntroSpriteFrameDefinition definition in IntroCaretSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, definition.StockPartCount, definition.Name));
             using var json = new MemoryStream();
@@ -272,7 +273,7 @@ public static class IntroCinematicArtworkFiles
         void WriteMotherBrainSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroMotherBrainSpriteFrameDefinition definition in
+            foreach (SpritemapFrameDefinition definition in
                 IntroMotherBrainSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, IntroMotherBrainSpriteDefinitions.StockPartCount,
@@ -293,7 +294,7 @@ public static class IntroCinematicArtworkFiles
         void WriteMotherBrainExplosionSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroMotherBrainExplosionSpriteFrameDefinition definition in
+            foreach (IntroSpriteFrameDefinition definition in
                 IntroMotherBrainExplosionSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, definition.StockPartCount, definition.Name));
@@ -315,7 +316,7 @@ public static class IntroCinematicArtworkFiles
         void WriteRinkaSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroRinkaSpriteFrameDefinition definition in IntroRinkaSpriteDefinitions.Frames)
+            foreach (SpritemapFrameDefinition definition in IntroRinkaSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, IntroRinkaSpriteDefinitions.StockPartCount,
                     definition.Name));
@@ -336,7 +337,7 @@ public static class IntroCinematicArtworkFiles
         void WriteEggEffectSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroEggEffectSpriteFrameDefinition definition in
+            foreach (SpritemapFrameDefinition definition in
                 IntroEggEffectSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, IntroEggEffectSpriteDefinitions.StockPartCount,
@@ -358,7 +359,7 @@ public static class IntroCinematicArtworkFiles
         void WriteDiscoveryActorSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroDiscoveryActorSpriteFrameDefinition definition in
+            foreach (IntroSpriteFrameDefinition definition in
                 IntroDiscoveryActorSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, definition.StockPartCount, definition.Name));
@@ -380,7 +381,7 @@ public static class IntroCinematicArtworkFiles
         void WriteScientistSprites()
         {
             var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroScientistSpriteFrameDefinition definition in
+            foreach (IntroSpriteFrameDefinition definition in
                 IntroScientistSpriteDefinitions.Frames)
                 frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
                     definition.Pointer, definition.StockPartCount, definition.Name));
@@ -650,7 +651,7 @@ public static class IntroCinematicArtworkFiles
             }
         }
 
-        (string Path, byte[] Bytes) ReadSelected(string name)
+        SelectedArtworkFile ReadSelected(string name)
         {
             string stockPath = Path.Combine(stockDirectory, name);
             byte[] stock = File.ReadAllBytes(stockPath);
@@ -660,7 +661,7 @@ public static class IntroCinematicArtworkFiles
             string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
             string selectedPath = overridePath is not null && File.Exists(overridePath)
                 ? overridePath : stockPath;
-            return (selectedPath, selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath));
+            return new SelectedArtworkFile(selectedPath, selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath));
         }
     }
 

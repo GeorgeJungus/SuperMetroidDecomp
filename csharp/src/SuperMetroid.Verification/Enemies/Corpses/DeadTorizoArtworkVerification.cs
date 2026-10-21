@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
@@ -13,6 +15,7 @@ using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.Corpses;
 
@@ -22,10 +25,10 @@ internal static class DeadTorizoArtworkVerification
     /// <summary>Checks installed corpse staging, native OAM, and the visible effect of an edited sheet pixel.</summary>
     [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyInstalledDeadTorizoArtwork(
-        string directory, EnemyTileArtworkCatalog stock)
+        string directory, InstalledEnemyArtwork stock)
     {
         Suite(nameof(VerifyDeadTorizoVramTransferDefinitions), () => VerifyDeadTorizoVramTransferDefinitions(stock));
-        Suite(nameof(VerifyDeadTorizoStationaryVisual), () => VerifyDeadTorizoStationaryVisual(stock));
+        Suite(nameof(VerifyDeadTorizoStationaryVisual), () => VerifyDeadTorizoStationaryVisual(stock.Enemies));
         // The corpse initializer copies discontinuous portions of the ordinary ED3F
         // enemy sheet to WRAM. Later rotting frames draw sand words from that same
         // sheet. Guard the entire source interval so neither path can accidentally
@@ -55,7 +58,7 @@ internal static class DeadTorizoArtworkVerification
         AssertEqual(0, DrawDeadTorizoCorpseFrame(stock, installedBus, new(0, 188)).NextByteOffset,
             "Dead Torizo private hook retains its above-screen cull");
 
-        var missing = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+        var missing = new InstalledEnemyArtwork(EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), new BossArtworkCatalog(), new AreaArtworkCatalog());
         AssertThrows<InvalidDataException>(() => InitializeDeadTorizoArtwork(
                 SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"), missing),
             "bound installation missing the dead-Torizo sheet fails instead of reading ROM");
@@ -73,7 +76,7 @@ internal static class DeadTorizoArtworkVerification
         Directory.CreateDirectory(overrideDirectory);
         using (var output = File.Create(Path.Combine(overrideDirectory, fileName)))
             IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(directory, overrideDirectory);
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(directory, overrideDirectory);
         var editedBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         RoomEnemySystem editedEnemies = InitializeDeadTorizoArtwork(editedBus, edited);
         StagingByteView installedTiles = installed.Room.Staging.CorpseTiles;
@@ -128,7 +131,7 @@ internal static class DeadTorizoArtworkVerification
     /// <summary>Compares both corpse-animation transfer tables and their live queues with retail descriptors.</summary>
     [CpuBusBoundary("exact bus test: retail ROM oracle for Dead Torizo VRAM transfer definitions")]
     private static void VerifyDeadTorizoVramTransferDefinitions(
-        EnemyTileArtworkCatalog stock)
+        InstalledEnemyArtwork stock)
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         for (ushort phase = 0; phase < 2; phase++)
@@ -193,14 +196,14 @@ internal static class DeadTorizoArtworkVerification
     {
         StagingByteView tiles = staging.CorpseTiles;
         tiles.Fill(0);
-        (int Source, int Destination, int Length)[] copies =
+        DeadTorizoArtworkCopy[] copies =
         [
-            (288, 0x060, 0xc0), (800, 0x1a0, 0xc0),
-            (1280, 0x2c0, 0x100), (1792, 0x400, 0x100),
-            (2304, 0x540, 0x100), (2816, 0x680, 0x100),
-            (3328, 0x7c0, 0x100), (3840, 0x900, 0x100),
-            (4352, 0xa40, 0x100), (4832, 0xb60, 0x120),
-            (5312, 0xc80, 0x140), (5824, 0xdc0, 0x140),
+            new DeadTorizoArtworkCopy(288, 0x060, 0xc0), new DeadTorizoArtworkCopy(800, 0x1a0, 0xc0),
+            new DeadTorizoArtworkCopy(1280, 0x2c0, 0x100), new DeadTorizoArtworkCopy(1792, 0x400, 0x100),
+            new DeadTorizoArtworkCopy(2304, 0x540, 0x100), new DeadTorizoArtworkCopy(2816, 0x680, 0x100),
+            new DeadTorizoArtworkCopy(3328, 0x7c0, 0x100), new DeadTorizoArtworkCopy(3840, 0x900, 0x100),
+            new DeadTorizoArtworkCopy(4352, 0xa40, 0x100), new DeadTorizoArtworkCopy(4832, 0xb60, 0x120),
+            new DeadTorizoArtworkCopy(5312, 0xc80, 0x140), new DeadTorizoArtworkCopy(5824, 0xdc0, 0x140),
         ];
         foreach (var copy in copies)
             for (int offset = 0; offset < copy.Length; offset++)
@@ -224,16 +227,16 @@ internal static class DeadTorizoArtworkVerification
 
     /// <summary>Obtains a sand line's WRAM destination and sheet source from separate retail tables.</summary>
     [CpuBusBoundary("exact bus test: retail ROM oracle for the Dead Torizo sand-line destination and source offset tables")]
-    private static (int Destination, int Source) ReadNativeDeadTorizoSandLineOffsets(ISnesAddressSpace rom, ushort line)
+    private static ReadNativeDeadTorizoSandLineOffsetsResult ReadNativeDeadTorizoSandLineOffsets(ISnesAddressSpace rom, ushort line)
     {
-        return (CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa9d67c + line * 2)), CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa9d69c + line * 2)));
+        return new ReadNativeDeadTorizoSandLineOffsetsResult(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa9d67c + line * 2)), CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa9d69c + line * 2)));
     }
 
     /// <summary>Initializes the corpse actor with installed artwork while forbidding reads from its ROM sheet.</summary>
     private static RoomEnemySystem InitializeDeadTorizoArtwork(
-        SuperMetroidAddressSpace bus, EnemyTileArtworkCatalog artwork)
+        SuperMetroidAddressSpace bus, InstalledEnemyArtwork artwork)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         ISnesAddressSpace source = NewDeadTorizoArtworkReadGuard(bus);
         new Action<RoomEnemySlot>(enemies.DeadTorizoBehavior.InitializeDeadTorizo)(enemies.SlotTable.Slots[0]);
         return enemies;
@@ -247,7 +250,7 @@ internal static class DeadTorizoArtworkVerification
 
     /// <summary>Renders the corpse hook's published frame as the OAM image it stands for, with its native map reads guarded.</summary>
     internal static OamBuffer DrawDeadTorizoCorpseFrame(
-        EnemyTileArtworkCatalog artwork, SuperMetroidAddressSpace bus,
+        InstalledEnemyArtwork artwork, SuperMetroidAddressSpace bus,
         Position16<RoomPixels> camera)
     {
         RoomEnemySystem enemies = InitializeDeadTorizoArtwork(bus, artwork);

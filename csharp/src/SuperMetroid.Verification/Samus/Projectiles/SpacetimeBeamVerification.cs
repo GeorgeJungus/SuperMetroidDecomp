@@ -3,7 +3,6 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Frontend.Pause.PauseEquipmentRulesVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
@@ -24,7 +23,6 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
 
@@ -100,7 +98,7 @@ internal static class SpacetimeBeamVerification
         system.LoadOpenedDoorBytes(a5Doors);
         system.LoadUsedSaveStationBytes(a5Stations);
         system.LoadMapStationBytes(a5Maps);
-        system.LoadSavedLoadingGameState(SaveLoadingGameStates.OpeningCinematic);
+        system.LoadSavedLoadingGameState(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.OpeningCinematic));
 
         var shared = CreateBombFixture();
         var projectiles = CreateProjectileFixture();
@@ -220,7 +218,7 @@ internal static class SpacetimeBeamVerification
                 CollectedBeams = (SamusBeamFlags)0x100f,
                 EquippedItems = SamusEquipmentFlags.GravitySuit,
                 CollectedItems = SamusEquipmentFlags.GravitySuit,
-                LoadingGameState = SaveLoadingGameStates.OpeningCinematic,
+                LoadingGameState = SaveLoadingGameStateCodec.Word(SaveLoadingGameState.OpeningCinematic),
             };
             Array.Fill(snapshot.EventBytes, byte.MaxValue);
             return snapshot;

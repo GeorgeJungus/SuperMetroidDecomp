@@ -52,6 +52,60 @@ counted as services). Every flag names a shape the design forbids (`manifesto.md
 explicit dependencies, no context bags, no reach-backs, no monoliths), so "it is a large boss translation" or
 "the Samus aggregate constructs its parts" is not a reason; it is the finding restated. Those types are fixed.
 
+## Large types split along their own structure
+
+A `large` finding is fixed by splitting the type where its content already divides, never by moving an arbitrary
+slice of lines out (#1395):
+
+- A catalog splits by the domain key its entries already carry. Room states, doors, enemy populations and enemy
+  graphics sets split by room-header region (`CrateriaRoomStateDefinitions`, `NorfairDoorDefinitions`, ...). The
+  original catalog keeps the one table that concatenates the regions in native order, so lookups and ordering are
+  unchanged. Body programs split by encounter concern (`TorizoFacingLeftPrograms`, `GoldenTorizoPrograms`), sharing
+  the step vocabulary (`TorizoProgramSteps`).
+- Each part keeps the catalog suffix of its source (`Definitions.cs`), because catalog status, and with it the
+  cartridge-encoding analyzer's treatment of the literals it holds, follows the file name.
+- A helper type used by only one part moves into that part; a type used by several stays with the source and is
+  named through it.
+- A static class of operations splits by the situation each operation handles (`SamusAerialPoseTransitions`,
+  `SamusGroundedPoseTransitions`, `SamusPosturePoseTransitions`), not by size.
+- A behaviour with injected collaborators splits into components that each take only the collaborators they use.
+  A component never receives its creator: dependencies between components run one way, passed at construction,
+  so the split introduces no `back-reference` finding.
+
+## Composition sits above what it composes
+
+A Core module cycle is broken by moving each dependency to the side it belongs on, never by merging modules or
+recording the cycle (#1395). Code that assembles a room from every domain (the enemy system that constructs each
+species, room loading, door transitions, the room scope and the per-frame phases that step enemies, PLMs and effects
+together) lives in the `World` module, above the domains it composes. A domain below it never names the composition:
+it states what it needs as a capability interface in its own module (`IEnemyPlmRequests`, `IRoomPlmFx`,
+`IRoomWaterPhysics`), and `World` implements it over the species and owners. A contract only the composition
+consumes, such as the display sources the frame boundary reads, belongs to `World` itself. Shared facts a lower domain
+needs move to the lowest type that owns them: the enemy slot limits are `EnemySlotTable`'s, and a solid enemy body
+carries its slot and whether it blocks Samus instead of the raw enemy words Samus would have to decode.
+
+The seams that broke the cycle follow a few shapes, and a new dependency should reuse them:
+
+- A lower domain sees a higher owner through a view of what it uses: room objects reach Samus through `IRoomSamus`,
+  which `SamusRoomView` presents, and rooms and FX read whether a power bomb is active through `IActivePowerBomb`. The
+  owner holds the view instead of implementing the interface itself, so its own callers keep the concrete type.
+- A pass's results are written by each producer to its own builder: enemies write the elevator and gunship events,
+  bosses write their room effects through `BossFrameResultBuilder`, and `World` composes the frame result.
+- A family that owns a behaviour starts it itself: the Tourian statue and Mother Brain spawners start their typed
+  projectile programs, and a PLM a shot triggers records it through `IShotTriggeredPlm`, rather than a lower table or
+  caller naming every family.
+- A schema that enumerates every family (the enemy-bank frame definitions, the room-state catalogs) is composition
+  and lives in `World`; a lower domain reads it through a lookup the binding carries (`IEnemyFrameWords`).
+- A small vocabulary type (a projectile type word, a message identity, a definition record) lives in the lowest
+  module that uses it, or in `Hardware` when it is shared math.
+
+Installed artwork follows the same rule. The enemy directory is read once, but it is published as three catalogs, one
+per owning domain: `EnemyTileArtworkCatalog` (ordinary enemies), `BossArtworkCatalog` (bosses) and
+`AreaArtworkCatalog` (the Ceres and Tourian actors). The runtime owns a `BossArtworkBinding` and an
+`AreaArtworkBinding` for the session; each room's enemy system hands them to the classes that read them, so a rebind
+reaches actors already in the room. The runtime artwork resolves boss and area transfers through the bindings, and
+the directory's content identity covers all three catalogs.
+
 ## Partial types
 
 The build analyzer enforces partial-type rules in every project:
@@ -122,6 +176,121 @@ The only comments a tool requires are accepted, by their exact text: the `// <au
 reviewed same-line `// cartridge-encoding: allow(Class) - reason` and `// magic-number-audit: allow(Category) - reason`
 allowances. Repository generators emit only that marker and document their provenance on the generated type. Files
 the .NET SDK writes into a project's `obj` directory are not repository source and are not analyzed.
+
+## Sequences are collections
+
+**SME6415** reports a type whose fields or properties spell one sequence as numbered siblings (#1369): at least three
+members of the same type whose names differ only by one digit run, with ordinals running gap-free from 0 or 1
+(`Segment0Distance`..`Segment4Distance`). The type holds one array or indexed collection instead, and its XML summary
+says what the index means; an element with its own role gets a named index or a named accessor over the collection.
+**SME6416** reports a switch whose consecutive integer arms each return or assign one member of such a family, from
+two members up, since it is an indexer written by hand. **SME6417** reports a hand-written list type: an integer
+indexer that switches over constant indices or returns the same value for every index, beside a hand-written
+`GetEnumerator`. It becomes an array, an `ImmutableArray`, or one value.
+
+A gap-free numbered family that is a set of distinct identities, not a sequence, says so at its site with
+`[NumberedIdentities(reason)]` on its members or its type. Gapped or mixed-type numbering (hex sound IDs, sparse pose
+IDs) is not reported.
+
+## Behaviour is written once, not once per direction
+
+**SME6418** reports two methods of one type whose names differ only by opposing direction tokens (`Left`/`Right`,
+`Up`/`Down`, `Clockwise`/`Counterclockwise`, `Add`/`Subtract`, `First`/`Second`) when their bodies are the same syntax
+once mirrored (#1370): identifiers may swap direction tokens, numeric literals may differ in sign, and `+`/`-`,
+`+=`/`-=`, `++`/`--` and the ordering comparisons stand for each other. The pair becomes one method taking a typed
+direction or a small side descriptor that names what the sides vary; a body that only forwards to one call is already
+that shape. Samus's left-facing pose rules and predicates are their right-facing rule applied through
+`SamusPoseMirror` and the Left/Right button exchange. A deliberate, behaviourally distinct asymmetry says so at its
+site with `[MirroredAsymmetry(reason)]`.
+
+## Helpers are written once, not once per species
+
+**SME6419** reports, in `SuperMetroid.Core`, a method body of at least five statements (nested statements counted,
+blocks not) that is the same token sequence as a method in a different type once references to its declaring type's
+own members, every type argument and every string literal's contents are normalised (#1371). Each clone group is
+reported once and names every member; it becomes one shared implementation that takes what differs as data.
+**SME6420** reports positional records with two or more parameters of the same names, types and attributes and no
+members of their own: they are one record type. A one-field record is a typed identity, such as each species' pose
+type, whose distinct type is its purpose, and is not compared. A copy that must stay separate says why at its site
+with `[IntendedDuplicate(reason)]`.
+
+## Modes are named, not numbered
+
+**SME6421** reports, in `SuperMetroid.Core`, an integral field or property whose name says it holds a category (`Mode`,
+`State`, `Phase`, `Direction`, `Kind`, `Page`, `Selection`, `SelectedItem`, `Function`, `Stage`, `Status`, `Type`) and
+that is compared to a literal (#1372). **SME6422** reports such a member, whatever its name, once at its declaration
+when equality comparisons or `is` patterns test it against two or more distinct literals; switch arms are index lookups
+and are not counted. The member becomes an enum, or a state object, with semantic members, and the native word is
+converted once at the import or snapshot codec. Samus's acceleration mode, the pause page, the game-over and file-select
+Yes/No prompts, the file-select rows, Ridley's grab, shutter trigger modes, Yard's airborne facing, door-cap
+orientations and the enemy-projectile collision option were converted that way. A genuine count, index, coordinate or
+size says so at its declaration with `[IntegerQuantity(reason)]`; a packed native word whose bit fields a typed view
+decodes, and whose zero test asks whether it holds anything, says so with `[NativeWord(reason)]`.
+
+## Choices are named, not flagged
+
+**SME6423** reports, in `SuperMetroid.Core`, a by-value bool parameter of a method, constructor or delegate to which
+every argument in the compilation is a `true` or `false` literal (#1373). Such a bool chooses behaviour when the code is
+written, so the member is split in two or takes an enum naming the cases (`HorizontalDirection`, `Axis`,
+`GamePhaseAudio`, `StationSetupGate`, ...). **SME6424** reports a member taking two or more by-value bool parameters,
+whose combinations become an enum or a split member; ref and out bools are results, not choices, and are not counted.
+**SME6425** reports a field, property or parameter whose delegate type takes a bool input; the fact goes on the
+event's context as a named property, or the delegate is split. Overrides, implementations and
+method groups that escape to a delegate follow their contract and are not reported. Bools that are independent facts
+read from runtime state, such as saved options, equipment, or per-frame conditions, say so at the member, or for a
+record at its type, with `[IndependentFlag(reason)]`.
+
+## Contracts are as narrow as their implementations
+
+**SME6426** reports, in `SuperMetroid.Core`, a method whose body never reads two or more of its parameters, discards
+and named parameters alike (#1374). **SME6427** reports a method whose whole body is one call to another method of its
+own type, passing a strict subset of its parameters unchanged. Both mean a delegate, interface or base shape is wider
+than the method needs, so the shape is narrowed and the real method is registered directly. An enemy's initialization
+AI takes only its slot; the few species that read the room, Samus, the controller or the camera implement
+`IEnemySurroundingsInitialization` and receive the spawn's `EnemySpawnSurroundings`. A main AI or typed animation that
+needs only the slot is bound with a lambda at its entity, literal-RTL routines share `EnemyNoOpAi`, and cueless PLM
+programs derive from `PlmCuelessProgramAnimation`. A method fulfilling a contract outside the repository, such as a
+`System.Text.Json` converter, says so with `[ExternalContract(reason)]`.
+
+## Concepts are defined once
+
+**SME6428** reports, in `SuperMetroid.Core`, an enum whose every member is assigned one constant of the same other type,
+and a static class of integral constants whose names and values all appear in one enum (#1375). Each value is written
+once: in the enum, with any constant others read derived from it, or in the constant, with the enum gone. **SME6429**
+reports a switch over an enum whose every arm maps a member to the member after it; a sequence's order is its enum's
+order, stepped with `EnumOrder.Next` or `EnumOrder.NextWrapping`, and a partial map lists the members that have a
+successor in one arm. **SME6430** reports a member signature carrying a tuple with three or more named elements, or a
+tuple shaped like a type Core declares; the value gets its declared type, held to the same spatial and encoding rules
+as any other. Palette-FX colour families read their rows from their programs (`PaletteFxColorRows.Of`), the rainbow-beam
+sequence runs on Mother Brain's body functions, and timeline animations run on the one program-set engine.
+
+## Variants are types, not tags
+
+A closed set of variants is a closed hierarchy (#1376): an abstract record with a private constructor and one sealed
+record per variant, each holding only its own fields. A record that carries every variant's fields plus a `Kind` enum
+saying which of them mean anything lets a reader read a field that is meaningless for the current kind, and makes every
+construction a row of placeholders. Consumers switch on the variant type and throw on an unknown one. Operand-less
+commands share one `Command` variant whose kind enum lists only those commands; kinds that share one operand shape may
+share a variant with their own kind enum. **SME6431** reports a construction of a type with an enum `Kind` member that
+passes two or more placeholders beside the kind: `default`, a literal `0`, `false` or `null`, or an optional parameter
+left to its default. **SME6432** reports a switch on such a kind-tagged type's kind whose arms read different subsets
+of its other members.
+
+## Identities are typed, and state has one writer
+
+An identity is a type, not a string (#1377). A menu page, a sprite, a label, an anchor, a map-screen page or a room is
+named by an enum member, a closed record or the definition object itself; the JSON name is a codec at the document
+boundary (`PageName`, `FrameName`, `MapScreenPageId.Name`), and the loader keys its compiled dictionaries by the type.
+The compiler then proves a selection exists, so the resource audit no longer resolves finite string flows. Text that
+is a file format, such as PNG chunk names or player-authored INI values, stays text at its decoder, with a
+justification on the decoder. A field another type writes is a field nobody owns: each mutable field is private or a
+property whose setter is private, and other types change the state through named operations of its owner
+(`ClipLibraryState.Play`, `SamusHandlerFrame.SampleFrameStartPose`, `FrontendSession.ChooseOptions`). Shared frontend
+state lives in owners with real lifetimes: one screen at a time behind `IFrontendScreen`, fades in `BrightnessFade`,
+the attract schedule in `AttractDemoSchedule`. **SME6433** reports a switch on string constants or a string member
+compared with a string constant. **SME6434** reports a string field or property every assignment of which is a
+constant of one type. **SME6435** reports an interpolated string of only integral or enum holes used as a dictionary
+key. **SME6436** reports a non-private, non-readonly instance field of a class outside a privately nested type.
 
 ## Diagnostics are resolved, not disabled
 

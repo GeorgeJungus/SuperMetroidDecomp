@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Tooling;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
@@ -7,12 +8,11 @@ using static SuperMetroid.Verification.Bosses.Kraid.KraidPaletteDefinitionsVerif
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
@@ -22,15 +22,15 @@ internal static class EnemyTileArtworkKraidColorsVerification
     /// <summary>Compares every stock color with ROM, checks guarded production writes, and confirms edited colors survive reload.</summary>
     [CpuBusBoundary("exact bus test: retail ROM oracle for installed Kraid palette rows")]
     internal static void VerifyInstalledKraidColors(
-        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom, string directory, EnemyTileArtworkCatalog stock)
+        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom, string directory, InstalledEnemyArtwork stock)
     {
         Suite(nameof(VerifyKraidPaletteSourceAddresses), () => VerifyKraidPaletteSourceAddresses(rom));
         Suite(nameof(VerifyKraidPaletteSourceLengths), () => VerifyKraidPaletteSourceLengths());
-        KraidColorCatalog catalog = stock.KraidColors
+        KraidColorCatalog catalog = stock.Bosses.KraidColors
             ?? throw new InvalidDataException("Installed enemy artwork lacks Kraid colors.");
         var guardForAllColors = NewKraidPaletteSourceGuard(rom);
-        var colorReaderOwner = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = stock };
-        Func<KraidPaletteSource, int, Bgr555> productionReader = colorReaderOwner.KraidBehavior.ReadKraidColor;
+        var colorReaderOwner = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = stock.Enemies, BossArtwork = stock.Bosses, AreaArtwork = stock.Areas };
+        Func<KraidPaletteSource, int, Bgr555> productionReader = colorReaderOwner.KraidBehavior.Background.ReadKraidColor;
         foreach (KraidPaletteSource source in Enum.GetValues<KraidPaletteSource>())
         {
             int count = KraidPaletteRomData.ColorCount(source);
@@ -84,15 +84,15 @@ internal static class EnemyTileArtworkKraidColorsVerification
         Directory.CreateDirectory(overrides);
         string overridePath = Path.Combine(overrides, KraidColorFormat.FileName);
         File.WriteAllBytes(overridePath, KraidColorCatalog.Write(editedDocument));
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(directory, overrides);
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(directory, overrides);
         foreach ((KraidPaletteConsumer consumer, int cgramIndex) in new[]
         {
-            (KraidPaletteConsumer.BackdropLoad, 96),
-            (KraidPaletteConsumer.InitialTargetLoad, 176),
-            (KraidPaletteConsumer.BackdropFade, 96),
-            (KraidPaletteConsumer.HealthNormal, 112),
-            (KraidPaletteConsumer.HealthNormal, 240),
-            (KraidPaletteConsumer.DeathArm, 112),
+            new VerifyInstalledKraidColorsCase(KraidPaletteConsumer.BackdropLoad, 96),
+            new VerifyInstalledKraidColorsCase(KraidPaletteConsumer.InitialTargetLoad, 176),
+            new VerifyInstalledKraidColorsCase(KraidPaletteConsumer.BackdropFade, 96),
+            new VerifyInstalledKraidColorsCase(KraidPaletteConsumer.HealthNormal, 112),
+            new VerifyInstalledKraidColorsCase(KraidPaletteConsumer.HealthNormal, 240),
+            new VerifyInstalledKraidColorsCase(KraidPaletteConsumer.DeathArm, 112),
         })
         {
             ushort[] baseline = ReferenceKraidPaletteConsumer(rom, consumer);
@@ -103,7 +103,7 @@ internal static class EnemyTileArtworkKraidColorsVerification
             AssertEqual((ushort)(baseline[cgramIndex] ^ 1), changed[cgramIndex],
                 $"edited Kraid {consumer} changes CGRAM {cgramIndex}");
         }
-        EnemyTileArtworkCatalog reloaded = EnemyTileArtworkFiles.Load(directory, overrides);
+        InstalledEnemyArtwork reloaded = EnemyTileArtworkFiles.Load(directory, overrides);
         AssertTrue(CaptureKraidPaletteConsumer(reloaded,
                 KraidPaletteConsumer.HealthNormal)
             .SequenceEqual(CaptureKraidPaletteConsumer(edited, KraidPaletteConsumer.HealthNormal)),
@@ -190,47 +190,47 @@ internal static class EnemyTileArtworkKraidColorsVerification
     /// <summary>Runs one Kraid palette consumer and captures the resulting complete CGRAM image.</summary>
     [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     private static Bgr555[] CaptureKraidPaletteConsumer(
-        EnemyTileArtworkCatalog artwork,
+        InstalledEnemyArtwork artwork,
         KraidPaletteConsumer consumer)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         var cgram = new SnesCgram();
         enemies.Presentation.BindCgram(cgram);
         RoomEnemySlot body = enemies.SlotTable.Slots[0];
         body.Health = 1000;
         var state = new KraidEnemyState();
         // The death setup restarts the arm's typed program (#641), which lives in the room's Kraid state.
-        enemies.KraidBehavior.Kraid = state;
+        enemies.KraidBehavior.Access.Kraid = state;
         switch (consumer)
         {
             case KraidPaletteConsumer.BackdropLoad:
             case KraidPaletteConsumer.InitialTargetLoad:
-                new Action<KraidPaletteSource, CgramPalette>(enemies.KraidBehavior.LoadKraidColorBand)(
+                new Action<KraidPaletteSource, CgramPalette>(enemies.KraidBehavior.Rise.LoadKraidColorBand)(
                         consumer == KraidPaletteConsumer.BackdropLoad
                             ? KraidPaletteSource.RoomBackdrop
                             : KraidPaletteSource.InitialTarget,
                         consumer == KraidPaletteConsumer.BackdropLoad
-                            ? new EnemyPalettes(cgram).KraidRoomBackdrop
-                            : new EnemyPalettes(cgram).KraidSprites);
+                            ? new BossPalettes(cgram).KraidRoomBackdrop
+                            : new BossPalettes(cgram).KraidSprites);
                 break;
             case KraidPaletteConsumer.BackdropFade:
                 for (int step = 0; step < 13; step++)
                     enemies.Presentation.GradualColorChange.Advance();
-                _ = new Func<bool, bool>(enemies.KraidBehavior.AdvanceKraidRoomBackgroundFade)(false);
+                _ = new Func<KraidBackdropFade, bool>(enemies.KraidBehavior.Background.AdvanceKraidRoomBackgroundFade)(KraidBackdropFade.ToRoomColors);
                 break;
             case KraidPaletteConsumer.HealthNormal:
             case KraidPaletteConsumer.HealthFlash:
                 state.HurtFrame = consumer == KraidPaletteConsumer.HealthFlash
                     ? (ushort)1 : (ushort)0;
-                new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.UpdateKraidHealthPalettes)(body, state);
+                new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.Head.UpdateKraidHealthPalettes)(body, state);
                 break;
             case KraidPaletteConsumer.EyeUnglow:
                 for (int eye = 0; eye < 3; eye++)
                     cgram.SetColor(113 + eye, Bgr555.FromWord(0x03ff));
-                new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.UnglowKraidEye)(body, state);
+                new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.Head.UnglowKraidEye)(body, state);
                 break;
             case KraidPaletteConsumer.DeathArm:
-                new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.InitializeKraidDeath)(body, state);
+                new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.Death.InitializeKraidDeath)(body, state);
                 break;
             default:
                 throw new InvalidOperationException($"Unknown Kraid palette consumer {consumer}.");

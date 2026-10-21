@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
@@ -12,6 +13,7 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Fx;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 
@@ -43,7 +45,7 @@ internal static class AcidStatueFirstEntryVerification
             RoomCollisionBlock block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock)
                 continue;
-            CartridgeDoorHeader? candidate = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose, false).Door;
+            CartridgeDoorHeader? candidate = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose.ForRoomCollision(), false).Door;
             if (candidate?.DestinationRoom != destinationRoom)
                 continue;
             doorX = x;
@@ -60,10 +62,10 @@ internal static class AcidStatueFirstEntryVerification
         samus.Control.Unlock();
         samus.PoseId = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new((ushort)(doorX * 16 + 8), (ushort)(doorY * 16 + 8)));
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose, true);
+        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose.ForRoomCollision(), true);
 
         var transition = new DoorTransitionState();
         var audio = new CartridgeAudioState();

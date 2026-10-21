@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Frontend;
@@ -14,8 +15,8 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Enemies.KiHunters;
+
 using SuperMetroid.Verification.Audio;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
@@ -43,8 +44,8 @@ internal static class KiHunterSpitAudioVerification
         samus.PoseId = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(64, 128));
         samus.Control.LockHandlers();
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         var body = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.KihunterGreen);
         var state = runtime.Enemies.KiHunterStates[body.NativeIndex / 64];
         body.Position = body.Position.WithWhole(new(128, 128));
@@ -62,7 +63,7 @@ internal static class KiHunterSpitAudioVerification
         {
             var frame = game.Step(0);
             requests += runtime.Enemies.Audio.SoundRequests.Count(request => request.SoundEffect == spit);
-            starts += game.AudioEventsForVerification.Count(audioEvent => audioEvent.Kind == AudioEventKind.StartSoundEffect && audioEvent.SoundEffect == spit);
+            starts += game.AudioEventsForVerification.Count(audioEvent => audioEvent is AudioEvent.StartSoundEffect started && started.SoundEffect == spit);
         }
         Step();
         AssertEqual(1, runtime.Enemies.Projectiles.EnemyProjectiles.Count(projectile => projectile.Kind == RoomEnemyProjectileKind.KiHunterAcidSpitRight), "staged attack spawns one real acid projectile");
@@ -80,7 +81,7 @@ internal static class KiHunterSpitAudioVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            level.ResolveDoorCollision(block.Bts.Value, samus.Pose, true);
+            level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
             selected = true;
         }
         AssertTrue(selected, "real KiHunter room has an exit");

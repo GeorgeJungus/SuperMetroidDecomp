@@ -2,8 +2,8 @@ using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.SpriteObjects;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 internal sealed record KraidBehaviorDependencies
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required EnemyFrameResultBuilder FrameResults { get; init; }
+    public required BossFrameResultBuilder FrameResults { get; init; }
 
     /// <summary>Room.</summary>
     public required EnemyRoomBinding Room { get; init; }
@@ -35,8 +35,8 @@ internal sealed record KraidBehaviorDependencies
     /// <summary>Slot table.</summary>
     public required EnemySlotTable SlotTable { get; init; }
 
-    /// <summary>Presentation.</summary>
-    public required EnemyPresentation Presentation { get; init; }
+    /// <summary>What the boss draws with: the room\'s presentation surfaces and the installed boss artwork.</summary>
+    public required BossPresentation Presentation { get; init; }
 
     /// <summary>Collision.</summary>
     public required EnemyCollision Collision { get; init; }
@@ -46,4 +46,5 @@ internal sealed record KraidBehaviorDependencies
 
     /// <summary>Zebetite behavior.</summary>
     public required ZebetiteBehavior ZebetiteBehavior { get; init; }
+
 }

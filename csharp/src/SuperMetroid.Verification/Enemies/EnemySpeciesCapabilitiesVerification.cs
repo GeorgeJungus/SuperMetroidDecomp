@@ -1,9 +1,9 @@
 using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Enemies.Corpses;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies;
 
@@ -147,7 +147,7 @@ internal static class EnemySpeciesCapabilitiesVerification
     {
         Dictionary<EnemyDefinitionId, EnemyCapabilities> capabilities = ExpectedCapabilities();
         Dictionary<EnemyDefinitionId, EnemyInteractionCallback[]> namedCallbacks = ExpectedNamedShotCallbacks();
-        IEnumerable<EnemyDefinitionId> definitions = RoomEnemyDefinitionCatalog.Definitions.Select(entry => entry.Pointer)
+        IEnumerable<EnemyDefinitionId> definitions = RoomEnemyDefinitionCatalog.Definitions.Select(entry => entry.Id)
             .Concat(RoomEnemyAuxiliaryDefinitionCatalog.Definitions.Keys)
             .Concat(capabilities.Keys)
             .Concat(namedCallbacks.Keys)

@@ -9,6 +9,7 @@ using SuperMetroid.Core.Hud;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
+using SuperMetroid.Core.Gameplay;
 
 namespace SuperMetroid.Verification.Rooms.Backgrounds;
 
@@ -93,7 +94,7 @@ internal static class RoomBackgroundsVerification
         RoomLevelPlane before = level.ForegroundPlane;
         AssertTrue(ReferenceEquals(before, level.ForegroundPlane), "an unchanged room publishes one plane");
         const int block = 2 * Side + 1;
-        PlmBlockDrawing.DrawLevelWord(level, block, 0x8007);
+        PlmLevelWrites.DrawLevelWord(level, block, 0x8007);
         RoomLevelPlane after = level.ForegroundPlane;
         AssertEqual(LevelBlockTilemapExpander.Expand(0x8007, definitions), after.BlockTiles(new(1, 2)),
             "the next plane shows the PLM's block");
@@ -114,7 +115,7 @@ internal static class RoomBackgroundsVerification
         runtime.RoomLoader.InitializeStartingCeresRoom();
         runtime.RoomLoader.InitializeCeresStartSamus();
         // The room-state data selects layer-2 scroll $00/$C0 for the main shaft (streams) and $01/$01 for Kraid (fixed).
-        foreach ((RoomHeaderDefinition room, bool streams) in new[] { (RoomHeaderDefinitions.GreenBrinstarMainShaft, true), (RoomHeaderDefinitions.Kraid, false) })
+        foreach ((RoomHeaderDefinition room, bool streams) in new[] { new VerifyPublishedRoomBackgroundsCase(RoomHeaderDefinitions.GreenBrinstarMainShaft, true), new VerifyPublishedRoomBackgroundsCase(RoomHeaderDefinitions.Kraid, false) })
         {
             runtime.LoadCartridgeRoomForDebug(room, new Position16<RoomPixels>(0, 0x30));
             runtime.FrameBoundary.BeginAcceptedFrame(0);

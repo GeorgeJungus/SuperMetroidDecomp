@@ -1,3 +1,5 @@
+using SuperMetroid.Verification.Samus.Artwork;
+using SuperMetroid.Core.Samus.Drawing;
 using System.Text;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
@@ -17,10 +19,11 @@ using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Palettes;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks installed Samus visor RGB5 colors through room and X-ray palette cycles.</summary>
 internal static class SamusVisorColorsVerification
@@ -102,7 +105,7 @@ internal static class SamusVisorColorsVerification
                 AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(SamusVisorColorFormat.SourceAddress + sourceOffset), installedCgram.Colors[196],
                     $"room visor frame {frame} matches native color word");
             AssertEqual(expectedWrite, actualWrite, $"room visor frame {frame} action");
-            AssertEqual((native.Timer, native.PaletteByteOffset), (installed.Timer, installed.PaletteByteOffset),
+            AssertEqual(new VerifySamusVisorPaletteCase(native.Timer, native.PaletteByteOffset), new VerifySamusVisorPaletteCase(installed.Timer, installed.PaletteByteOffset),
                 $"room visor frame {frame} timer and index");
             AssertEqual(nativeCgram.Colors[196], installedCgram.Colors[196],
                 $"room visor frame {frame} CGRAM");
@@ -160,8 +163,8 @@ internal static class SamusVisorColorsVerification
             Pose = SamusPoseId.FacingRightNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)),
         };
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         AssertTrue(samus.Xray.TryBegin(samus, SamusMovementType.Standing, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }),
             "stock X-ray setup is accepted");
         return samus;

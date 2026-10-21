@@ -22,6 +22,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Samus.Artwork;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Audio;
 
 /// <summary>Verifies Samus body, arm cannon, visor, and hurt palette rendering with cartridge-shaped fixtures.</summary>
 internal static class SamusRenderingVerification
@@ -53,7 +54,7 @@ internal static void VerifySamusRenderingSlice()
     AssertEqual(0x000d, cgram.Colors[207], "Samus power-suit palette color fifteen at CGRAM 207");
 
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.PrimeGraphics();
+    samus.Presentation.PrimeGraphics(samus);
     AssertEqual(0x92d0b0, samus.Presentation.TileTransfers.TopDefinitionAddress, "pose 1 frame 0 top tile definition");
     AssertEqual(0x92d1c8, samus.Presentation.TileTransfers.BottomDefinitionAddress, "pose 1 frame 0 bottom tile definition");
     AssertTrue(samus.Presentation.TileTransfers.TopTransferEnabled, "Samus top tile DMA flag");
@@ -65,32 +66,32 @@ internal static void VerifySamusRenderingSlice()
     AssertEqual(0x30, vram.ReadByte(0xc100), "Samus bottom part 1 reaches VRAM word $6080");
     AssertEqual(0x40, vram.ReadByte(0xc300), "Samus bottom part 2 reaches VRAM word $6180");
 
-    samus.Presentation.InitializeAnimation();
+    SamusPresentation.InitializeAnimation(samus);
     AssertEqual(10, samus.AnimationFrameTimer.RawValue, "pose 1 initial animation delay");
 
     // Frames 0-3 each last ten calls. The fifth byte is command $F6, which returns a
     // healthy Samus to frame zero rather than ever exposing command index four as art.
     for (int tick = 0; tick < 9; tick++)
-        samus.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(0, samus.AnimationFrame, "standing frame remains zero for first nine ticks");
     AssertEqual(1, samus.AnimationFrameTimer.RawValue, "standing timer reaches one before advance");
-    samus.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+    SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(1, samus.AnimationFrame, "standing frame advances on tenth tick");
     AssertEqual(10, samus.AnimationFrameTimer.RawValue, "next standing frame reloads ten ticks");
     for (int tick = 0; tick < 30; tick++)
-        samus.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(0, samus.AnimationFrame, "healthy $F6 command loops standing animation");
 
     // Below 30 energy, the same command enters frames 5-8. Command $FE,$04 then subtracts
     // four byte positions and loops that faster eight-tick breathing sequence.
     samus.Health = 29;
-    samus.Presentation.InitializeAnimation();
+    SamusPresentation.InitializeAnimation(samus);
     for (int tick = 0; tick < 40; tick++)
-        samus.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(5, samus.AnimationFrame, "low-health $F6 enters alternate sequence");
     AssertEqual(8, samus.AnimationFrameTimer.RawValue, "low-health sequence uses eight-tick delay");
     for (int tick = 0; tick < 32; tick++)
-        samus.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(5, samus.AnimationFrame, "$FE,$04 loops low-health standing sequence");
 
     // Pose $FD overreads the native pointer table and selects $91:0302, a mutable
@@ -100,18 +101,18 @@ internal static void VerifySamusRenderingSlice()
     // Advance through the production death-animation entry point, which shares the
     // delay interpreter but does not require valid gameplay movement metadata for $FD.
     const SamusPoseId unusedInstructionPose = (SamusPoseId)0xfd;
-    var unusedInstructionResidue = new SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue();
+    var unusedInstructionResidue = new SuperMetroid.Core.Hardware.Mode7TransferQueueResidue();
     var unusedInstructionSamus = new SamusState { Pose = unusedInstructionPose, Mode7QueueResidue = unusedInstructionResidue };
 
     // `$FA gg aa` selects `gg` only when both vertical speed halves are zero.
     WriteUnusedPoseDelayInstruction(unusedInstructionResidue, [0x01, 0xfa, 0x31, 0x32]);
-    unusedInstructionSamus.Presentation.InitializeAnimation();
-    unusedInstructionSamus.Presentation.AnimateDeathFrame();
+    SamusPresentation.InitializeAnimation(unusedInstructionSamus);
+    SamusPresentation.AnimateDeathFrame(unusedInstructionSamus);
     AssertEqual(SamusPoseId.MorphBallFallingRightPose, unusedInstructionSamus.PendingTransitionalPose,
         "$FA` zero Y speed selects first pose byte");
     unusedInstructionSamus.Kinematics.YSpeed = unusedInstructionSamus.Kinematics.YSpeed.WithFraction(1);
-    unusedInstructionSamus.Presentation.InitializeAnimation();
-    unusedInstructionSamus.Presentation.AnimateDeathFrame();
+    SamusPresentation.InitializeAnimation(unusedInstructionSamus);
+    SamusPresentation.AnimateDeathFrame(unusedInstructionSamus);
     AssertEqual(SamusPoseId.MorphBallFallingLeftPose, unusedInstructionSamus.PendingTransitionalPose,
         "$FA` nonzero Y subspeed selects second pose byte");
 
@@ -119,23 +120,23 @@ internal static void VerifySamusRenderingSlice()
     WriteUnusedPoseDelayInstruction(unusedInstructionResidue, [0x01, 0xfc, 0x02, 0x00, 0x41, 0x42]);
     unusedInstructionSamus.Kinematics.YSpeed = unusedInstructionSamus.Kinematics.YSpeed.WithFraction(0);
     unusedInstructionSamus.EquippedItems = 0;
-    unusedInstructionSamus.Presentation.InitializeAnimation();
-    unusedInstructionSamus.Presentation.AnimateDeathFrame();
+    SamusPresentation.InitializeAnimation(unusedInstructionSamus);
+    SamusPresentation.AnimateDeathFrame(unusedInstructionSamus);
     AssertEqual(SamusPoseId.MorphBallGroundLeftPose, unusedInstructionSamus.PendingTransitionalPose,
         "$FC` unequipped branch selects first pose byte");
     unusedInstructionSamus.EquippedItems = (SamusEquipmentFlags)0x0002;
-    unusedInstructionSamus.Presentation.InitializeAnimation();
-    unusedInstructionSamus.Presentation.AnimateDeathFrame();
+    SamusPresentation.InitializeAnimation(unusedInstructionSamus);
+    SamusPresentation.AnimateDeathFrame(unusedInstructionSamus);
     AssertEqual(SamusPoseId.UnusedPose42, unusedInstructionSamus.PendingTransitionalPose,
         "$FC` equipped branch selects second pose byte");
 
     // Restore the ordinary debugger scenario before verifying frame-zero drawing below.
     samus.Health = 99;
-    samus.Presentation.InitializeAnimation();
+    SamusPresentation.InitializeAnimation(samus);
 
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
 
     // Pose $01's graphics Y offset is six, so world (1152,134) becomes origin (128,128).
@@ -150,7 +151,7 @@ internal static void VerifySamusRenderingSlice()
     SpriteDraw[] body = [.. oamFrame.Draws.Where(draw => draw.Source.Kind == SpriteSourceKind.Samus)];
     AssertEqual(2, body.Length, "Samus pose 1 publishes its top and bottom body frames");
     foreach ((SpriteDraw draw, int index, int instance) in new[] {
-        (body[0], samus.Presentation.TopSpritemapIndex, 0), (body[1], samus.Presentation.BottomSpritemapIndex, 1) })
+        new VerifySamusRenderingSliceCase(body[0], samus.Presentation.TopSpritemapIndex, 0), new VerifySamusRenderingSliceCase(body[1], samus.Presentation.BottomSpritemapIndex, 1) })
     {
         AssertTrue(spritemaps.TryGet(index, out SamusSpritemapDefinition? definition), "body spritemap is installed");
         AssertEqual($"Samus.{definition?.Pointer:X4}", draw.Frame.Name, $"body draw {instance} names its spritemap record");
@@ -177,7 +178,7 @@ internal static void VerifySamusRenderingSlice()
     // The verified ordinary transition applies pose $09 after movement/animation and before
     // drawing. Its movement type one uses default position math and always draws both halves.
     SeedPoseNineSamusData(bus);
-    samus.PoseTransitions.ApplyStandingRightToRunningRight();
+    SamusGroundedPoseTransitions.ApplyStandingRightToRunningRight(samus);
     AssertEqual(SamusPoseId.MovingRightNormalPose, samus.Pose, "standing-right transition applies running-right pose");
     AssertEqual(0, samus.AnimationFrame, "running transition resets animation frame");
     AssertEqual(2, samus.AnimationFrameTimer.RawValue, "running pose first delay byte");
@@ -185,13 +186,13 @@ internal static void VerifySamusRenderingSlice()
 
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x00f9, samus.Presentation.TopSpritemapIndex, "running pose top spritemap index");
     AssertEqual(0x00e3, samus.Presentation.BottomSpritemapIndex, "running pose bottom spritemap index");
     AssertEqual(2, oam.LastFinalizedSpriteCount, "synthetic running pose draws top and bottom pieces");
 
-    samus.PoseTransitions.ApplyRunningRightToStandingRight();
+    SamusGroundedPoseTransitions.ApplyRunningRightToStandingRight(samus);
     AssertEqual(SamusPoseId.FacingRightNormalPose, samus.Pose, "running no-button fallback applies standing-right pose");
     AssertEqual(0, samus.AnimationFrame, "standing fallback resets animation frame");
     AssertEqual(10, samus.AnimationFrameTimer.RawValue, "standing fallback reloads frame-zero delay");
@@ -211,15 +212,15 @@ internal static void VerifySamusRenderingSlice()
     // checks below keep Samus at the seeded Y.
     samus.Kinematics.Radius = samus.Kinematics.Radius.WithY(0x18);
     ushort radiusBeforeForwardSetup = samus.Kinematics.Radius.Y;
-    samus.PoseMetadata.ApplyForwardFacingPoseSetup();
+    SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
     AssertEqual(SamusPoseId.SpinJumpRightPose, samus.PoseHistory.LastDifferentPose,
         "forward setup shifts previous pose, not stale older walljump history");
     AssertEqual(0x0308, samus.PoseHistory.LastDifferentDirectionAndMovement,
         "forward setup shifts packed direction/movement metadata");
     AssertEqual(samus.Pose, samus.PoseHistory.PreviousPose, "forward setup commits new pose");
-    AssertEqual(SnesLittleEndian.Word(samus.PoseMetadata.ReadPoseXDirection(), (byte)samus.PoseMetadata.ReadMovementType()),
+    AssertEqual(SnesLittleEndian.Word(SamusPoseMetadata.ReadPoseXDirection(samus), (byte)SamusPoseMetadata.ReadMovementType(samus)),
         samus.PoseHistory.PreviousDirectionAndMovement, "forward setup commits new metadata");
-    samus.PoseMetadata.ApplyForwardFacingPoseSetup();
+    SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
     AssertEqual(samus.Pose, samus.PoseHistory.LastDifferentPose,
         "same-pose forward setup still shifts native history");
     AssertTrue(!samus.PoseHistory.AllowsWallJumpProbe,
@@ -233,7 +234,7 @@ internal static void VerifySamusRenderingSlice()
     AssertEqual(0, samus.Kinematics.YSpeed.Whole, "forward setup clears Y speed");
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x0002, samus.Presentation.TopSpritemapIndex, "power-suit forward top spritemap index");
     AssertEqual(0x0062, samus.Presentation.BottomSpritemapIndex, "power-suit forward bottom spritemap index");
@@ -248,12 +249,12 @@ internal static void VerifySamusRenderingSlice()
 
     // `$9B` uses dedicated suited art and therefore must not inherit `$00`'s chest patch.
     samus.EquippedItems = (SamusEquipmentFlags)0x0001;
-    samus.PoseMetadata.ApplyForwardFacingPoseSetup();
+    SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
     AssertEqual(SamusPoseId.ForwardFacingSuitedPose, samus.Pose, "Varia selects suited forward pose");
     SpriteArtwork bodyBeforeSuited = samus.Presentation.TileTransfers.BodyArtwork;
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
     // The suited forward frame selects bottom set $FF: no bottom transfer. Its body draws keep binding the bottom
     // characters the previous frame selected (characters 8-15 and 24-31), as retained VRAM did natively.
@@ -275,7 +276,7 @@ internal static void VerifySamusRenderingSlice()
     samus.Presentation.TileTransfers.ClearTransferFlags();
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 1);
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 1);
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0, oam.LastFinalizedSpriteCount,
         "odd invincibility frame suppresses complete Samus body");
@@ -286,7 +287,7 @@ internal static void VerifySamusRenderingSlice()
 
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 2);
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 2);
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(2, oam.LastFinalizedSpriteCount,
         "even invincibility frame draws complete Samus body");
@@ -296,7 +297,7 @@ internal static void VerifySamusRenderingSlice()
     samus.KnockbackTimer = NativeCountdown.Start(1);
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 1);
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 1);
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(2, oam.LastFinalizedSpriteCount,
         "knockback overrides odd-frame invincibility blink");
@@ -306,7 +307,7 @@ internal static void VerifySamusRenderingSlice()
         "test fixture installs nonzero native shine timer");
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 1);
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0), nmiFrameCounter: 1);
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(2, oam.LastFinalizedSpriteCount,
         "shine timer overrides odd-frame invincibility blink");
@@ -324,24 +325,24 @@ internal static void VerifySamusRenderingSlice()
     SeedBodyHalfRoutingTileAnimation(bus);
     foreach ((SamusPoseId pose, byte movementType, ushort frame, int expectedSprites, string name) in new[]
     {
-        (SamusPoseId.DeathSequenceRightPose, (byte)0x0a, (ushort)0, 1, "$D7 frame zero top-only"),
-        (SamusPoseId.DeathSequenceLeftPose, (byte)0x0a, (ushort)2, 1, "$D8 frame two top-only"),
-        (SamusPoseId.DeathSequenceRightPose, (byte)0x0a, (ushort)3, 2, "$D7 frame three split"),
-        (SamusPoseId.CrouchingTransitionRightPose, (byte)0x0f, (ushort)0, 2, "$35 basic crouch transition split"),
-        (SamusPoseId.MorphingTransitionRightPose, (byte)0x0f, (ushort)0, 1, "$37 morph transition top-only"),
-        (SamusPoseId.UnmorphingTransitionRightPose, (byte)0x0f, (ushort)1, 1, "$3D unmorph transition top-only"),
-        (SamusPoseId.UnusedPoseDb, (byte)0x0f, (ushort)0, 2, "$DB frame-zero split"),
-        (SamusPoseId.UnusedPoseDc, (byte)0x0f, (ushort)1, 1, "$DC nonzero frame top-only"),
-        (SamusPoseId.UnusedPoseDd, (byte)0x0f, (ushort)1, 1, "$DD pre-frame-two top-only"),
-        (SamusPoseId.UnusedPoseDd, (byte)0x0f, (ushort)2, 2, "$DD frame-two transition split"),
-        (SamusPoseId.DraygonGrabbedMovingRightPose, (byte)0x1a, (ushort)2, 2, "$F0 held body split"),
-        (SamusPoseId.CrouchingTransitionAimUpRightPose, (byte)0x0f, (ushort)0, 2, "$F1 aimed transition always split"),
-        (SamusPoseId.UnusedPose20, (byte)0x07, (ushort)0, 1, "unused type-seven top-only"),
-        (SamusPoseId.UnusedKnockbackRightPose, (byte)0x09, (ushort)0, 1, "unused type-nine top-only"),
-        (SamusPoseId.UnusedPose5D, (byte)0x0b, (ushort)0, 2, "unused type-B split"),
-        (SamusPoseId.UnusedPose65, (byte)0x0d, (ushort)0, 2, "unused type-D pose $65 frame-zero split"),
-        (SamusPoseId.UnusedPose66, (byte)0x0d, (ushort)1, 1, "unused type-D pose $66 later top-only"),
-        (SamusPoseId.UnusedPose63, (byte)0x0d, (ushort)1, 2, "other unused type-D pose remains split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.DeathSequenceRightPose, 0x0a, 0, 1, "$D7 frame zero top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.DeathSequenceLeftPose, 0x0a, 2, 1, "$D8 frame two top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.DeathSequenceRightPose, 0x0a, 3, 2, "$D7 frame three split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.CrouchingTransitionRightPose, 0x0f, 0, 2, "$35 basic crouch transition split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.MorphingTransitionRightPose, 0x0f, 0, 1, "$37 morph transition top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnmorphingTransitionRightPose, 0x0f, 1, 1, "$3D unmorph transition top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPoseDb, 0x0f, 0, 2, "$DB frame-zero split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPoseDc, 0x0f, 1, 1, "$DC nonzero frame top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPoseDd, 0x0f, 1, 1, "$DD pre-frame-two top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPoseDd, 0x0f, 2, 2, "$DD frame-two transition split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.DraygonGrabbedMovingRightPose, 0x1a, 2, 2, "$F0 held body split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.CrouchingTransitionAimUpRightPose, 0x0f, 0, 2, "$F1 aimed transition always split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPose20, 0x07, 0, 1, "unused type-seven top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedKnockbackRightPose, 0x09, 0, 1, "unused type-nine top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPose5D, 0x0b, 0, 2, "unused type-B split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPose65, 0x0d, 0, 2, "unused type-D pose $65 frame-zero split"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPose66, 0x0d, 1, 1, "unused type-D pose $66 later top-only"),
+        new SamusRenderingVerifySamusRenderingSliceCase(SamusPoseId.UnusedPose63, 0x0d, 1, 2, "other unused type-D pose remains split"),
     })
     {
         WritePoseDefinition(bus, (int)pose, [8, movementType, 0xff, 0xff, 0, 0, 16, 0]);
@@ -352,7 +353,7 @@ internal static void VerifySamusRenderingSlice()
         samus.AnimationFrame = frame;
         oamFrame.BeginFrame();
         BindSyntheticSamusRendering(bus, samus);
-        samus.Presentation.Draw(oamFrame, layer1: samus.Position.Whole);
+        samus.Presentation.Draw(samus, oamFrame, layer1: samus.Position.Whole);
         oam = oamFrame.FinalizeAsOam();
         AssertEqual(expectedSprites, oam.LastFinalizedSpriteCount, name);
     }
@@ -364,11 +365,11 @@ internal static void VerifySamusRenderingSlice()
     samus.Pose = (SamusPoseId)0xfd;
     samus.AnimationFrame = 0;
     AssertThrows<InvalidDataException>(
-        () => samus.PoseMetadata.ReadMovementType(),
+        () => SamusPoseMetadata.ReadMovementType(samus),
         "movement-type API rejects a discriminator outside the complete retail domain");
     oamFrame.BeginFrame();
     AssertThrows<InvalidDataException>(
-        () => samus.Presentation.Draw(oamFrame, layer1: samus.Position.Whole),
+        () => samus.Presentation.Draw(samus, oamFrame, layer1: samus.Position.Whole),
         "movement type beyond complete bottom-half table is rejected as malformed pose data");
 
     // Positioning must consume those same ROM bytes instead of duplicating a convenient
@@ -379,14 +380,14 @@ internal static void VerifySamusRenderingSlice()
     samus.AnimationFrame = 0;
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(samus.Position.X.Whole, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(samus.Position.X.Whole, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x0082, samus.Presentation.SpritemapPosition.Y,
         "morph transition frame zero reads signed minus-four table byte");
     samus.AnimationFrame = 1;
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(samus.Position.X.Whole, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(samus.Position.X.Whole, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x0084, samus.Presentation.SpritemapPosition.Y,
         "morph transition frame one reads signed minus-two table byte");
@@ -398,7 +399,7 @@ internal static void VerifySamusRenderingSlice()
     samus.AnimationFrame = 0;
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(samus.Position.X.Whole, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(samus.Position.X.Whole, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x0086, samus.Presentation.SpritemapPosition.Y,
         "unused transition pose reads native zero instead of generic graphics offset");
@@ -412,7 +413,7 @@ internal static void VerifySamusRenderingSlice()
     samus.Position = samus.Position.WithWholeY(0x0086);
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x0085, samus.Presentation.SpritemapPosition.Y,
         "front-facing frame two uses fixed one-pixel graphics offset");
@@ -435,7 +436,7 @@ internal static void VerifySamusRenderingSlice()
     samus.AnimationFrame = 0;
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0xfa83, samus.Presentation.SpritemapPosition.Y,
         "normal-jump landing frame zero preserves unaligned word subtraction");
@@ -445,7 +446,7 @@ internal static void VerifySamusRenderingSlice()
     samus.AnimationFrame = 1;
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(oamFrame, layer1: new(0x0400, 0));
+    samus.Presentation.Draw(samus, oamFrame, layer1: new(0x0400, 0));
     oam = oamFrame.FinalizeAsOam();
     AssertEqual(0x0080, samus.Presentation.SpritemapPosition.Y,
         "normal-jump landing frame one reads overlapping 0006 word");
@@ -464,7 +465,7 @@ internal static void VerifySamusRenderingSlice()
         Center: new Position16<RoomPixels>(0x0480, 0x0080));
     oamFrame.BeginFrame();
     BindSyntheticSamusRendering(bus, samus);
-    samus.Presentation.Draw(
+    samus.Presentation.Draw(samus, 
         oamFrame,
         layer1: new(0x0400, 0),
         mode7Transform: quarterTurn);
@@ -651,7 +652,7 @@ internal static void VerifySamusVisorPalette()
     state.Update(
         cgram, specialSamusPaletteType: 0,
         layerBlendingDefaultConfig: LayerBlendingConfiguration.NormalGameplay);
-    AssertEqual((1, 6), (state.Timer, state.PaletteByteOffset),
+    AssertEqual(new VerifySamusVisorPaletteCase(1, 6), new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset),
         "ordinary room resets visor animation, priming timer one and table offset six");
     AssertEqual(0x7777, cgram.Colors[196],
         "ordinary room reset does not overwrite current visor color");
@@ -663,7 +664,7 @@ internal static void VerifySamusVisorPalette()
         "backdrop room writes first visor color immediately");
     AssertEqual(colors[6 / 2], cgram.Colors[196], "first visor source is table offset six");
     AssertEqual(0x2000, cgram.Colors[196], "first backdrop visor color");
-    AssertEqual((5, 8), (state.Timer, state.PaletteByteOffset),
+    AssertEqual(new VerifySamusVisorPaletteCase(5, 8), new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset),
         "first write reloads five and advances the offset to eight");
 
     // Four calls retain timers 4/3/2/1. The fifth reaches zero, writes, and reloads five.
@@ -685,22 +686,22 @@ internal static void VerifySamusVisorPalette()
         cgram, 0, LayerBlendingConfiguration.VisorBackdrop2A);
     AssertEqual(colors[8 / 2], cgram.Colors[196], "second visor source is table offset eight");
     AssertEqual(0x2001, cgram.Colors[196], "second backdrop visor color");
-    AssertEqual((5, 10), (state.Timer, state.PaletteByteOffset),
+    AssertEqual(new VerifySamusVisorPaletteCase(5, 10), new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset),
         "second write advances the offset to ten");
 
     for (int call = 0; call < 5; call++)
         state.Update(cgram, SamusSpecialPaletteType.None, LayerBlendingConfiguration.VisorBackdrop28);
     AssertEqual(0x2002, cgram.Colors[196], "third backdrop visor color");
-    AssertEqual((5, 6), (state.Timer, state.PaletteByteOffset),
+    AssertEqual(new VerifySamusVisorPaletteCase(5, 6), new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset),
         "third write wraps only to room-cycle offset six");
 
-    (int Timer, int Offset) beforeXray = (state.Timer, state.PaletteByteOffset);
+    VerifySamusVisorPaletteCase beforeXray = new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset);
     cgram.SetColor(196, Bgr555.FromWord(0x3456));
     state.Update(
         cgram, SamusSpecialPaletteType.Xray, LayerBlendingConfiguration.VisorBackdrop28);
-    AssertTrue((state.Timer, state.PaletteByteOffset) == beforeXray && cgram.Colors[196].ToWord() == 0x3456,
+    AssertTrue(new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset) == beforeXray && cgram.Colors[196].ToWord() == 0x3456,
         "X-ray special handler suppresses ordinary visor cycle");
-    AssertEqual(beforeXray, (state.Timer, state.PaletteByteOffset),
+    AssertEqual(beforeXray, new VerifySamusVisorPaletteCase(state.Timer, state.PaletteByteOffset),
         "X-ray suppression freezes the countdown and the offset");
     AssertEqual(0x3456, cgram.Colors[196],
         "X-ray suppression preserves its independently owned color");
@@ -715,7 +716,7 @@ internal static void VerifySamusVisorPalette()
         layerBlendingDefaultConfig: LayerBlendingConfiguration.VisorBackdrop28);
     AssertEqual(SamusBeamChargePaletteAction.Inactive, charge.Action,
         "inactive charging retains beam-palette result");
-    AssertEqual((5, 8), (integratedSamus.VisorPalette.Timer, integratedSamus.VisorPalette.PaletteByteOffset),
+    AssertEqual(new VerifySamusVisorPaletteCase(5, 8), new VerifySamusVisorPaletteCase(integratedSamus.VisorPalette.Timer, integratedSamus.VisorPalette.PaletteByteOffset),
         "inactive charging falls through to visor handler, which writes and advances");
     AssertEqual(0x2000, cgram.Colors[196],
         "integrated visor call reads bank-$9B room-cycle color");
@@ -795,7 +796,7 @@ internal static void VerifySamusHurtFlashPalette()
         {
             AssertEqual(soundsBefore + 1, samus.LiquidPhysics.SoundRequests.Count,
                 "hurt call two publishes impact SFX");
-            AssertEqual(new SamusSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x35), 6),
+            AssertEqual(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x35), 6),
                 samus.LiquidPhysics.SoundRequests[^1],
                 "hurt impact uses library one sound $35 maximum six");
         }
@@ -838,7 +839,7 @@ internal static void VerifySamusHurtFlashPalette()
         cgram, spinning, controllerInput: 0);
     AssertEqual(1, spinning.LiquidPhysics.SoundRequests.Count,
         "counter forty restores Screw Attack sound");
-    AssertEqual(new SamusSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x33), 9),
+    AssertEqual(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x33), 9),
         spinning.LiquidPhysics.SoundRequests[^1],
         "Screw Attack recovery uses library one maximum nine");
 
@@ -863,7 +864,7 @@ internal static void VerifySamusHurtFlashPalette()
         "post-draw handler queues held charging sound");
     AssertEqual(ResumeChargingBeamSoundLatch.Clear, charging.ResumeChargingBeamSound,
         "post-draw handler clears charging recovery flag");
-    AssertEqual(new SamusSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x41), 9),
+    AssertEqual(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x41), 9),
         charging.LiquidPhysics.SoundRequests[^1],
         "charging recovery queues library one sound $41 maximum nine");
 
@@ -875,7 +876,7 @@ internal static void VerifySamusHurtFlashPalette()
         cgram, grapple, controllerInput: 0);
     AssertEqual(1, grapple.LiquidPhysics.SoundRequests.Count,
         "counter forty restores pre-cancel grapple sound");
-    AssertEqual(new SamusSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x06), 9),
+    AssertEqual(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x06), 9),
         grapple.LiquidPhysics.SoundRequests[^1],
         "grapple recovery uses library one sound six maximum nine");
 
@@ -1025,10 +1026,10 @@ static void SeedPoseNineSamusData(TestAddressSpace bus)
 /// Installs a delay stream at <c>$91:0302</c>, the Mode 7 transfer queue residue byte that pose
 /// <c>$FD</c>'s overread of the bank-$91 delay pointer table selects.
 /// </summary>
-static void WriteUnusedPoseDelayInstruction(SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue residue, ReadOnlySpan<byte> stream)
+static void WriteUnusedPoseDelayInstruction(SuperMetroid.Core.Hardware.Mode7TransferQueueResidue residue, ReadOnlySpan<byte> stream)
 {
     for (int index = 0; index < stream.Length; index++)
-        residue.Write(0x7e0302 - SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueLayout.QueueStart + index, stream[index]);
+        residue.Write(0x7e0302 - SuperMetroid.Core.Hardware.Mode7TransferQueueLayout.QueueStart + index, stream[index]);
 }
 
 /// <summary>

@@ -3,6 +3,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Skultera;
 namespace SuperMetroid.Verification.Enemies.Skultera;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the Skultera state the species owns: its oscillation phase wrap, speeds and the cleared record.</summary>
 internal static class SkulteraOwnedStateVerification
@@ -28,7 +29,7 @@ internal static class SkulteraOwnedStateVerification
         SnesSignedSixteenSixteen left = EnemyLinearSpeedDefinitions.Read(speedRecord * EnemyLinearSpeedDefinitions.RecordSize + 4);
         AssertEqual(right, state.RightVelocity, "rightward speed");
         AssertEqual(left, state.LeftVelocity, "leftward speed");
-        AssertEqual((20, 10), (state.Radius, state.AngleDelta), "radius and angle step come from parameter two");
+        AssertEqual(new VerifySkulteraOwnedStateCase(20, 10), new VerifySkulteraOwnedStateCase(state.Radius, state.AngleDelta), "radius and angle step come from parameter two");
 
         state.Angle = SnesAngle.FromTableIndex(250);
         state.AdvanceAngle();

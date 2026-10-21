@@ -5,6 +5,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Enemies.MaridiaSnails;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Oum's bounce record steps, caps, goes below zero on a late impact and clamps on the rise as the cartridge's does.</summary>
 internal static class MaridiaLargeSnailBounceVerification
@@ -23,19 +24,19 @@ internal static class MaridiaLargeSnailBounceVerification
         var floor = new RoomLevelData(new Extent16<RoomBlocks>(8, 8), new RoomLevelPlanes(floorBlocks, new byte[64], new ushort[64]), new byte[8]);
 
         foreach ((string context, RoomLevelData level, MaridiaLargeSnailBounceFunction phase, int start, int expected, MaridiaLargeSnailBounceFunction expectedPhase, bool expectedSettled) in
-                 new (string, RoomLevelData, MaridiaLargeSnailBounceFunction, int, int, MaridiaLargeSnailBounceFunction, bool)[]
+                 new VerifyMaridiaLargeSnailBounceRecordCase[]
                  {
-                     ("falling in the air past the cap", air, MaridiaLargeSnailBounceFunction.Falling, 16200, 16384, MaridiaLargeSnailBounceFunction.Falling, false),
-                     ("falling in the air below the cap", air, MaridiaLargeSnailBounceFunction.Falling, 1000, 1384, MaridiaLargeSnailBounceFunction.Falling, false),
-                     ("landing with a low record", floor, MaridiaLargeSnailBounceFunction.Falling, 1000, -2712, MaridiaLargeSnailBounceFunction.Rising, true),
-                     ("rising past zero", air, MaridiaLargeSnailBounceFunction.Rising, 200, 0, MaridiaLargeSnailBounceFunction.Falling, false),
+                     new VerifyMaridiaLargeSnailBounceRecordCase("falling in the air past the cap", air, MaridiaLargeSnailBounceFunction.Falling, 16200, 16384, MaridiaLargeSnailBounceFunction.Falling, false),
+                     new VerifyMaridiaLargeSnailBounceRecordCase("falling in the air below the cap", air, MaridiaLargeSnailBounceFunction.Falling, 1000, 1384, MaridiaLargeSnailBounceFunction.Falling, false),
+                     new VerifyMaridiaLargeSnailBounceRecordCase("landing with a low record", floor, MaridiaLargeSnailBounceFunction.Falling, 1000, -2712, MaridiaLargeSnailBounceFunction.Rising, true),
+                     new VerifyMaridiaLargeSnailBounceRecordCase("rising past zero", air, MaridiaLargeSnailBounceFunction.Rising, 200, 0, MaridiaLargeSnailBounceFunction.Falling, false),
                  })
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemySlot slot = enemies.SlotTable.Slots[0];
             slot.Bind(EnemyDefinitionId.Oum, slot.Definition);
             MaridiaLargeSnailBehavior.InitializeMaridiaLargeSnail(slot);
-            MaridiaLargeSnailEnemyState state = MaridiaLargeSnailBehavior.RequireMaridiaLargeSnailState(slot);
+            MaridiaLargeSnailEnemyState state = slot.RequireSpeciesState<MaridiaLargeSnailEnemyState>();
             slot.Radius = new(16, 16);
             // On the floor level the lowest pixel row already rests in the floor, so even a sub-pixel fall lands.
             slot.Position = FixedPosition<RoomPixels>.FromWhole(new(64, level == floor ? (ushort)49 : (ushort)48));

@@ -7,8 +7,8 @@ using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Frontend.Pause;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
 
@@ -23,7 +23,7 @@ internal static class UnpauseReserveBlackoutVerification
     /// </summary>
     internal static void VerifyUnpauseReserveBlackout()
     {
-        (SuperMetroidGame Game, SuperMetroidRuntime Runtime) Create()
+        UnpauseReserveBlackoutCreateResult Create()
         {
             var random = new CartridgeRandom();
             SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(random: random);
@@ -34,8 +34,8 @@ internal static class UnpauseReserveBlackoutVerification
             runtime.Player.IntroducedSamus.Control.Unlock();
             var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
             game.AdoptRuntime(runtime);
-            game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
-            return (game, runtime);
+            game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
+            return new UnpauseReserveBlackoutCreateResult(game, runtime);
         }
 
         var (unpausing, unpausingRuntime) = Create();
@@ -43,17 +43,17 @@ internal static class UnpauseReserveBlackoutVerification
         samus.Health = 0;
         samus.MaxReserveEnergy = samus.ReserveEnergy = 100;
         samus.ReserveTankMode = ReserveTankMode.Auto;
-        unpausing.Session.pauseBrightness = 0;
+        unpausing.Session.PauseBrightness = 0;
         unpausing.GameState = SuperMetroidGameState.Unpausing;
         unpausing.Step(0);
         AssertEqual(SuperMetroidGameState.ReserveTanksAuto, unpausing.GameState,
             "state $12's gameplay pass routes zero health into the auto reserve refill");
-        AssertEqual(0, unpausing.Session.pauseBrightness, "the interrupted fade-in leaves $51 black");
+        AssertEqual(0, unpausing.Session.PauseBrightness, "the interrupted fade-in leaves $51 black");
 
         // Once gameplay resumes the screen is still black; a pause darkens from there.
         var (pausing, _) = Create();
         pausing.GameState = SuperMetroidGameState.MainGameplay;
-        pausing.Session.pauseBrightness = 0;
+        pausing.Session.PauseBrightness = 0;
         pausing.Step(0);
         pausing.Step(SnesButton.Start);
         AssertEqual(SuperMetroidGameState.PausingDarkening, pausing.GameState, "Start pauses");

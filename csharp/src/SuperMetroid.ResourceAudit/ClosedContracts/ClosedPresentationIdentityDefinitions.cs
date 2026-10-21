@@ -1,16 +1,13 @@
 using SuperMetroid.Core;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Frontend.Map;
-using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Areas.Escape.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
@@ -19,6 +16,9 @@ using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Escape.Artwork;
+using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
 
@@ -26,7 +26,7 @@ namespace SuperMetroid.ResourceAudit.ClosedContracts;
 internal static class ClosedPresentationIdentityDefinitions
 {
     /// <summary>Returns audited finite argument identities for a presentation call, or null when no closed set applies.</summary>
-    internal static int[]? Get(string type, string method, string parameter) => (type, method, parameter) switch
+    internal static int[]? Get(string type, string method, string parameter) => new PresentationParameter(type, method, parameter) switch
     {
         ("GameplayMessageTitlePresentation", "Build", "messageId") =>
             GameplayMessageTitleDefinitions.MessageIds.SelectToArray(id => (int)id),
@@ -48,7 +48,7 @@ internal static class ClosedPresentationIdentityDefinitions
         ("IntroNarrationPresentation", "GetLines" or "Compile", "page") =>
             Enum.GetValues<IntroNarrationPageId>().Select(id => (int)id).ToArray(),
         ("EndingTextPresentation", "Compile", "sequence") => Enum.GetValues<EndingTextSequence>().Select(id => (int)id).ToArray(),
-        ("MapSpriteCatalog", "Draw", "id") => MapSpriteDefinitions.Frames.Select(frame => (int)frame.NativeId).ToArray(),
+        ("MapSpriteCatalog", "Draw", "id") => MapSpriteDefinitions.Frames.Select(frame => (int)frame.Id).ToArray(),
         ("PauseReserveTankPresentation", "Draw", "nativeIdentity") => PauseReserveTankDefinitions.Frames().Select(frame => (int)frame.Id).ToArray(),
         ("TitleGraphicsPresentation", "DrawSprite", "sprite") => TitleSpriteDefinitions.All.Select(sprite => (int)sprite).ToArray(),
         ("IntroCaretSpritePresentation", "Draw", "pointer") => IntroCaretSpriteDefinitions.Frames.Select(frame => (int)frame.Pointer).ToArray(),

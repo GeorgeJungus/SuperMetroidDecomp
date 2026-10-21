@@ -7,6 +7,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Metroids;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the Metroid's initial animation and both pulse loops with their closing sounds.</summary>
 internal static class MetroidBehaviorVerification
@@ -27,7 +28,7 @@ internal static class MetroidBehaviorVerification
         MetroidEnemyState state = enemies.MetroidStates[0] ?? throw new InvalidOperationException("The Metroid has no state.");
         AssertEqual(AnimationProgramCursor<MetroidProgram>.Start(MetroidProgram.ChasingSamus), state.Program, "the Metroid starts chasing");
 
-        foreach ((MetroidProgram loop, int cries) in new[] { (MetroidProgram.ChasingSamus, 1), (MetroidProgram.DrainingSamus, 0) })
+        foreach ((MetroidProgram loop, int cries) in new[] { new VerifyMetroidBehaviorCase(MetroidProgram.ChasingSamus, 1), new VerifyMetroidBehaviorCase(MetroidProgram.DrainingSamus, 0) })
         {
             int randomCalls = 0;
             enemies.VerificationServices().NextRandom = () => { randomCalls++; return 0; };

@@ -1,11 +1,13 @@
 using SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Debugger witness for one Mother Brain active-rainbow body-function call.</summary>
+[IndependentFlag("independent requests and edges one attack step reports to the room")]
 public readonly record struct MotherBrainRainbowBeamAttackStepResult(
-    MotherBrainRainbowBeamAttackPhase PhaseBefore,
-    MotherBrainRainbowBeamAttackPhase PhaseAfter,
+    MotherBrainBodyFunction? PhaseBefore,
+    MotherBrainBodyFunction? PhaseAfter,
     MotherBrainForcedSamusMovementResult? Movement,
     bool SoundQueued,
     bool PaletteRequested,
@@ -28,7 +30,7 @@ public readonly record struct MotherBrainRainbowBeamAttackStepResult(
     IReadOnlyList<PaletteFxObject> EscapePaletteFxRequests,
     bool EscapeTypewriterSetupRequested,
     bool TimeBombSetSubtitleSpawnRequested,
-    MotherBrainEscapeDoorExplosionRequest? EscapeDoorExplosion,
+    DustExplosionRequest? EscapeDoorExplosion,
     bool TimerHandlingEnableRequested,
     bool MotherBrainEscapeTimerStartRequested,
     bool MotherBrainBossBitRequested,

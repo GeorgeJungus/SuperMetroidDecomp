@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.Doors;
@@ -9,6 +9,7 @@ using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 
 namespace SuperMetroid.Verification.Rooms.Doors;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
 
@@ -28,7 +29,7 @@ internal static class DoorEntryShotBindingVerification
             Shoot = SnesButton.Y, ItemSelect = SnesButton.X, ItemCancel = SnesButton.Select,
             AimUp = SnesButton.L, AimDown = SnesButton.R,
         };
-        foreach ((SnesButton held, bool cancels) in new[] { (SnesButton.X, true), (SnesButton.Y, false) })
+        foreach ((SnesButton held, bool cancels) in new[] { new VerifyDoorEntryShotBindingCase(SnesButton.X, true), new VerifyDoorEntryShotBindingCase(SnesButton.Y, false) })
         {
             var random = new CartridgeRandom();
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
@@ -40,7 +41,7 @@ internal static class DoorEntryShotBindingVerification
             samus.Control.LockHandlers();
             var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
             game.AdoptRuntime(runtime);
-            game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
+            game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
             game.GameState = SuperMetroidGameState.MainGameplay;
 
             var level = runtime.Room.LoadedLevelData;
@@ -50,7 +51,7 @@ internal static class DoorEntryShotBindingVerification
             {
                 var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
                 if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-                level.ResolveDoorCollision(block.Bts.Value, samus.Pose, true);
+                level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
                 selected = true;
             }
             AssertTrue(selected, "the Ceres start room has an exit");

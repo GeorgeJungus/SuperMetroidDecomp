@@ -6,7 +6,6 @@ using static SuperMetroid.Verification.Bosses.Kraid.KraidRoomVisualSelectionVeri
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Areas.Maridia;
-using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -15,6 +14,7 @@ using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Kraid ceiling and spike PLM visuals, edited block streaming, and isolation from the Maridia elevatube catalog.</summary>
 internal static class KraidRoomVisualsVerification
@@ -118,7 +118,7 @@ internal static class KraidRoomVisualsVerification
         RoomPlmKraidVisualCatalog edited)
     {
         var tube = new RoomPlmMaridiaElevatubeVisualCatalog(
-            [new RoomPlmMaridiaElevatubeVisualEntry(
+            [new RoomPlmVisualEntry(
                 MaridiaElevatubePlmDefinitions.VisualId, [0x005b])]);
         Suite(nameof(VerifyKraidDraw), () => VerifyKraidDraw(PlmHeaderId.CrumbleKraidCeilingIntoBackground1, (ushort)KraidRoomDraw.CrumbleFirst, 0, 0x8180, 0x0058, new KraidRoomVisualCatalogs { Kraid = edited, Tube = tube }));
         Suite(nameof(VerifyKraidDraw), () => VerifyKraidDraw(PlmHeaderId.ClearKraidCeiling, (ushort)KraidRoomDraw.ClearCeiling, 14, 0x0130, 0x0059, new KraidRoomVisualCatalogs { Kraid = edited, Tube = tube }));

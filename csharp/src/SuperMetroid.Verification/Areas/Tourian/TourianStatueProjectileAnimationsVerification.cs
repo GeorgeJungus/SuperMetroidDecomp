@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -11,18 +12,18 @@ namespace SuperMetroid.Verification.Areas.Tourian;
 internal static class TourianStatueProjectileAnimationsVerification
 {
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly (TourianStatueProjectileProgram Program, ushort Entry)[] Entries =
+    internal static readonly NativeProgramEntry<TourianStatueProjectileProgram>[] Entries =
     [
-        (TourianStatueProjectileProgram.Delete, TourianStatueProjectileInstructionProgramToolingDefinitions.Delete),
-        (TourianStatueProjectileProgram.Splash, TourianStatueProjectileInstructionProgramDefinitionsConstants.Splash),
-        (TourianStatueProjectileProgram.EyeGlow, TourianStatueProjectileInstructionProgramDefinitionsConstants.EyeGlow),
-        (TourianStatueProjectileProgram.Particle, TourianStatueProjectileInstructionProgramDefinitions.Particle),
-        (TourianStatueProjectileProgram.Tail, TourianStatueProjectileInstructionProgramDefinitions.Tail),
-        (TourianStatueProjectileProgram.Soul, TourianStatueProjectileInstructionProgramDefinitions.Soul),
-        (TourianStatueProjectileProgram.BaseDecoration, TourianStatueProjectileInstructionProgramDefinitionsConstants.BaseDecoration),
-        (TourianStatueProjectileProgram.BaseDecorationLoop, BaseDecorationLoop),
-        (TourianStatueProjectileProgram.Ridley, TourianStatueProjectileInstructionProgramDefinitionsConstants.Ridley),
-        (TourianStatueProjectileProgram.Phantoon, TourianStatueProjectileInstructionProgramDefinitionsConstants.Phantoon),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Delete, TourianStatueProjectileInstructionProgramToolingDefinitions.Delete),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Splash, TourianStatueProjectileInstructionProgramDefinitionsConstants.Splash),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.EyeGlow, TourianStatueProjectileInstructionProgramDefinitionsConstants.EyeGlow),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Particle, TourianStatueProjectileInstructionProgramDefinitions.Particle),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Tail, TourianStatueProjectileInstructionProgramDefinitions.Tail),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Soul, TourianStatueProjectileInstructionProgramDefinitions.Soul),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.BaseDecoration, TourianStatueProjectileInstructionProgramDefinitionsConstants.BaseDecoration),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.BaseDecorationLoop, BaseDecorationLoop),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Ridley, TourianStatueProjectileInstructionProgramDefinitionsConstants.Ridley),
+        new NativeProgramEntry<TourianStatueProjectileProgram>(TourianStatueProjectileProgram.Phantoon, TourianStatueProjectileInstructionProgramDefinitionsConstants.Phantoon),
     ];
 
     /// <summary>$86:B862, where the base decoration's list rests after installing its movement.</summary>
@@ -32,15 +33,15 @@ internal static class TourianStatueProjectileAnimationsVerification
     private const ushort ParticleListEnd = 0xb818;
 
     /// <summary>Each command the lists use, the cue it becomes and its operand bytes.</summary>
-    private static readonly Dictionary<ushort, (TourianStatueProjectileCueKind Kind, int OperandBytes)> Commands = new()
+    private static readonly Dictionary<ushort, TourianStatueProjectileAnimationsCommand> Commands = new()
     {
-        [(ushort)NativeEnemyProjectileInstruction.Delete] = (TourianStatueProjectileCueKind.Delete, 0),
-        [(ushort)NativeEnemyProjectileInstruction.QueueSoundInY_Lib2_Max6] = (TourianStatueProjectileCueKind.PlayReleaseSound, 1),
-        [(ushort)TourianStatueInstruction.Earthquake] = (TourianStatueProjectileCueKind.Earthquake, 0),
-        [(ushort)TourianStatueInstruction.SpawnParticle] = (TourianStatueProjectileCueKind.SpawnParticle, 0),
-        [(ushort)TourianStatueInstruction.SpawnTail] = (TourianStatueProjectileCueKind.SpawnTail, 0),
-        [(ushort)TourianStatueInstruction.AddY] = (TourianStatueProjectileCueKind.MoveDown, 2),
-        [(ushort)NativeEnemyProjectileInstruction.PreInstructionInY] = (TourianStatueProjectileCueKind.StartMoving, 2),
+        [(ushort)NativeEnemyProjectileInstruction.Delete] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Exactly(new TourianStatueProjectileCue.Command(TourianStatueProjectileCueKind.Delete)), 0),
+        [(ushort)NativeEnemyProjectileInstruction.QueueSoundInY_Lib2_Max6] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Exactly(new TourianStatueProjectileCue.Command(TourianStatueProjectileCueKind.PlayReleaseSound)), 1),
+        [(ushort)TourianStatueInstruction.Earthquake] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Exactly(new TourianStatueProjectileCue.Command(TourianStatueProjectileCueKind.Earthquake)), 0),
+        [(ushort)TourianStatueInstruction.SpawnParticle] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Exactly(new TourianStatueProjectileCue.Command(TourianStatueProjectileCueKind.SpawnParticle)), 0),
+        [(ushort)TourianStatueInstruction.SpawnTail] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Exactly(new TourianStatueProjectileCue.Command(TourianStatueProjectileCueKind.SpawnTail)), 0),
+        [(ushort)TourianStatueInstruction.AddY] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Of<TourianStatueProjectileCue.MoveDown>(""), 2),
+        [(ushort)NativeEnemyProjectileInstruction.PreInstructionInY] = new TourianStatueProjectileAnimationsCommand(NativeCueShape<TourianStatueProjectileCue>.Of<TourianStatueProjectileCue.StartMoving>(""), 2),
     };
 
     /// <summary>The oracle rules for the statue projectile programs.</summary>
@@ -48,28 +49,25 @@ internal static class TourianStatueProjectileAnimationsVerification
         word => Commands.TryGetValue(word, out var command) ? command.OperandBytes : null,
         (word, operands, cue, at) =>
         {
-            AssertEqual(Commands[word].Kind, cue.Kind, $"{at}: cue");
-            switch (cue.Kind)
+            Commands[word].Cue.Check(cue, at);
+            switch (cue)
             {
-                case TourianStatueProjectileCueKind.PlayReleaseSound:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.PlayReleaseSound }:
                     AssertEqual(SoundEffectLibrary2Sounds.TourianStatueRelease.Value, (int)operands[0], $"{at}: sound");
                     break;
-                case TourianStatueProjectileCueKind.MoveDown:
-                    AssertEqual((short)(operands[0] | operands[1] << 8), cue.Pixels, $"{at}: Y offset");
+                case TourianStatueProjectileCue.MoveDown moveDown:
+                    AssertEqual((short)(operands[0] | operands[1] << 8), moveDown.Pixels, $"{at}: Y offset");
                     break;
-                case TourianStatueProjectileCueKind.StartMoving:
-                    AssertEqual((ushort)(operands[0] | operands[1] << 8), EnemyProjectilePreInstructionAccess.Word(cue.Movement), $"{at}: movement");
+                case TourianStatueProjectileCue.StartMoving startMoving:
+                    AssertEqual((ushort)(operands[0] | operands[1] << 8), EnemyProjectilePreInstructionAccess.Word(startMoving.Movement), $"{at}: movement");
                     break;
-                case TourianStatueProjectileCueKind.Delete:
-                case TourianStatueProjectileCueKind.Earthquake:
-                case TourianStatueProjectileCueKind.SpawnParticle:
-                case TourianStatueProjectileCueKind.SpawnTail:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Delete } or TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Earthquake } or TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.SpawnParticle } or TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.SpawnTail }:
                     break;
                 default:
-                    throw new InvalidOperationException($"Undefined {nameof(TourianStatueProjectileCueKind)} {cue.Kind}.");
+                    throw new InvalidOperationException($"Undefined Tourian statue projectile cue {cue}.");
             }
         },
-        cue => cue.Kind == TourianStatueProjectileCueKind.Delete,
+        cue => cue is TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Delete },
         EndsAt: address => address == ParticleListEnd);
 
     /// <summary>The family's typed programs beside their native lists.</summary>

@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Fx.PaletteFx;
 
@@ -14,7 +14,7 @@ public sealed record PaletteFxConditions
     public required int SamusY { get; init => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
 
     /// <summary>Equipped items.</summary>
-    public required SuperMetroid.Core.Samus.SamusEquipmentFlags EquippedItems { get; init; }
+    public required SuperMetroid.Core.Progression.SamusEquipmentFlags EquippedItems { get; init; }
 
     /// <summary>Enemy zero is dead.</summary>
     public required bool EnemyZeroIsDead { get; init; }
@@ -23,7 +23,7 @@ public sealed record PaletteFxConditions
     public required bool AreaMiniBossDefeated { get; init; }
 
     /// <summary>Samus.</summary>
-    public SamusState? Samus { get; init; } = null;
+    public IRoomSamus? Samus { get; init; } = null;
 
     /// <summary>
     /// The frame counter this frame, 0 through 65535: the heat pre-instruction plays its damage sound on every

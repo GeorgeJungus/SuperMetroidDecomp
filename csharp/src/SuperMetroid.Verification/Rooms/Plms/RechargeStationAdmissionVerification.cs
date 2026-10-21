@@ -1,6 +1,5 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationVerification;
 using static SuperMetroid.Verification.Harness.SyntheticRoomCartridgeFixturesVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
@@ -12,6 +11,8 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Spatial;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks admission and input-lock behavior for energy and missile stations approached from either side.</summary>
 internal static class RechargeStationAdmissionVerification
@@ -34,8 +35,8 @@ internal static class RechargeStationAdmissionVerification
             int accessX = right ? 9 : 7;
             var behavior = new RoomBlockBehavior(level.GetCollisionBlock(new(checked((ushort)accessX), 8)).Bts.Value);
             bool Touch() => plms.Stations.TryNotifyStationCollision(level.GetBlockIndex(new(checked((ushort)accessX), 8)), behavior,
-                right ? SamusPoseId.RanIntoWallLeftPose : SamusPoseId.RanIntoWallRightPose,
-                horizontal: true, movingPositive: !right, roomWidthInBlocks: 32);
+                (right ? SamusPoseId.RanIntoWallLeftPose : SamusPoseId.RanIntoWallRightPose).ForRoomCollision(),
+                Axis.Horizontal, movingPositive: !right, roomWidthInBlocks: 32);
             AssertTrue(Touch(), "full recharge station remains solid");
             AssertTrue(!samus.Control.AlphaLocked, "full resource must be rejected before station input lock");
             plms.Step(level);

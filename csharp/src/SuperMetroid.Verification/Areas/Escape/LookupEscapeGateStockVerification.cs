@@ -2,6 +2,7 @@ using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.Verification.Areas.Escape;
 
@@ -12,7 +13,7 @@ internal static class LookupEscapeGateStockVerification
     internal static void VerifyEscapeGateStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmEscapeGateVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9473,"open"),(0x947f,"half-closed"),(0x948b,"closed")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9473,"open"),new LookupEscapeGateStockFrame(0x947f,"half-closed"),new LookupEscapeGateStockFrame(0x948b,"closed")];
         var native = new Dictionary<ushort, ushort[]>();
         foreach (var frame in frames)
         {
@@ -21,7 +22,7 @@ internal static class LookupEscapeGateStockVerification
                 words[row] = (ushort)(ReadSamusEaterPlmWord(rom, 0x840000 | (frame.Pointer + 2 + row * 2)) & 0xfff);
             native.Add(frame.Pointer, words);
         }
-        var entries = frames.Select(frame => new RoomPlmEscapeGateVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
         var stock = RoomPlmEscapeGateVisualCatalog.Stock();
         var imported = new RoomPlmEscapeGateVisualCatalog(entries.Reverse());
         string Hash(Dictionary<ushort, ushort[]> words) => SuperMetroid.Core.Assets.SelectedPresentationHash.FromWordFrames(

@@ -43,7 +43,7 @@ internal static class GrappleRopeGeometryVerification
             int dx = (short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xa0b443 + angle * 2) * 2048;
             int dy = (short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xa0b3c3 + angle * 2) * 2048;
             int x = unchecked(SnesSixteenSixteen.FromWhole(origin - 4)), y = 124 << 16;
-            var expected = new List<(byte X, byte Y)>();
+            var expected = new List<GrappleRopeGeometryExpected>();
             int visited = 0;
             if ((short)length >= 0)
             {
@@ -53,12 +53,12 @@ internal static class GrappleRopeGeometryVerification
                     visited++;
                     ushort sx = SnesFixedPosition.WholeOf(x), sy = SnesFixedPosition.WholeOf(y);
                     if (SnesLittleEndian.HighByte(unchecked((ushort)(sx | sy))) != 0) break;
-                    expected.Add(((byte)sx, (byte)sy));
+                    expected.Add(new GrappleRopeGeometryExpected((byte)sx, (byte)sy));
                     x = unchecked(x + dx); y = unchecked(y + dy);
                 }
             }
             var oamFrame = new SpriteFrameBuffer();
-            SamusGrappleMovement.DrawConnectedBeam(grapple, oamFrame, new(0, 0), SpriteFrameTestArtwork.BlankGrapple, standardObjects: SpriteFrameTestArtwork.StandardObjects);
+            SamusGrappleBeamDrawing.DrawConnectedBeam(grapple, oamFrame, new(0, 0), SpriteFrameTestArtwork.BlankGrapple, standardObjects: SpriteFrameTestArtwork.StandardObjects);
             OamBuffer oam = oamFrame.FinalizeAsOam();
             string context = $"direction {direction}, origin {origin}, length {length}";
             int endpointCount = (short)length < 0 ? 0 : 1;

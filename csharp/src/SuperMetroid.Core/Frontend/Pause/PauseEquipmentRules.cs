@@ -1,5 +1,5 @@
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Frontend.Pause.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Pause;
 
@@ -18,7 +18,7 @@ internal static class PauseEquipmentRules
     {
         if (category is not (PauseEquipmentCategory.Beams or PauseEquipmentCategory.Suits or PauseEquipmentCategory.Boots))
             throw new ArgumentOutOfRangeException(nameof(category), "Reserves have their own controls, not equipment masks.");
-        return (category, item) switch
+        return new PauseEquipmentSlot(category, item) switch
         {
             (PauseEquipmentCategory.Beams, 0) => PauseEquipmentBit.Of(SamusBeamFlags.Charge),
             (PauseEquipmentCategory.Beams, 1) => PauseEquipmentBit.Of(SamusBeamFlags.Ice),
@@ -42,7 +42,7 @@ internal static class PauseEquipmentRules
     /// searches [neither, Hi-Jump, Varia, both]. Pack Hi-Jump into result bit0 and
     /// Varia into bit1. All65536 input words are supported; every other bit, including
     /// Gravity, is ignored. The resulting0..3 ordinal selects the matching wireframe kind.</summary>
-    public static int WireframeIndex(SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems) =>
+    public static int WireframeIndex(SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems) =>
         (equippedItems.HasAny(SamusEquipmentFlags.HiJumpBoots) ? 1 : 0) |
         (equippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? 2 : 0);
 }

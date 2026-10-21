@@ -1,3 +1,6 @@
+using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -37,7 +40,7 @@ internal static class InstalledFixtures
     private static readonly Lazy<AreaMapPresentationCatalog> maps = new(() => RepositoryInstallation.Installation.LoadMaps());
 
     /// <summary>Lazy installed enemy tile and sprite artwork.</summary>
-    private static readonly Lazy<EnemyTileArtworkCatalog> enemyTiles = new(() => RepositoryInstallation.Installation.LoadEnemyTiles());
+    private static readonly Lazy<InstalledEnemyArtwork> enemyArtwork = new(() => RepositoryInstallation.Installation.LoadEnemyTiles());
 
     /// <summary>Lazy projectile art, bindings, and tiles.</summary>
     private static readonly Lazy<InstalledProjectilePresentation> projectiles = new(() => RepositoryInstallation.Installation.LoadProjectiles());
@@ -59,7 +62,16 @@ internal static class InstalledFixtures
     internal static AreaMapPresentationCatalog Maps => maps.Value;
 
     /// <summary>The installation's stock enemy artwork, loaded once per process.</summary>
-    internal static EnemyTileArtworkCatalog EnemyTiles => enemyTiles.Value;
+    internal static EnemyTileArtworkCatalog EnemyTiles => enemyArtwork.Value.Enemies;
+
+    /// <summary>The installation's stock enemy, boss and area artwork, loaded once per process.</summary>
+    internal static InstalledEnemyArtwork EnemyArtwork => enemyArtwork.Value;
+
+    /// <summary>The installation's stock boss artwork, loaded once per process with the enemy artwork.</summary>
+    internal static BossArtworkCatalog BossArtwork => enemyArtwork.Value.Bosses;
+
+    /// <summary>The installation's stock area artwork, loaded once per process with the enemy artwork.</summary>
+    internal static AreaArtworkCatalog AreaArtwork => enemyArtwork.Value.Areas;
 
 
     /// <summary>The installation's projectile artwork and frame bindings, loaded once per process.</summary>
@@ -151,13 +163,13 @@ internal static class InstalledFixtures
         ushort gameTimeHours, ushort gameTimeMinutes, EndingInventorySnapshot inventory = default, bool japaneseText = false)
     {
         var ending = new EndingCreditsState(audio, new EndingCreditsSetup { GameTimeHours = gameTimeHours, GameTimeMinutes = gameTimeMinutes, Inventory = inventory, JapaneseText = japaneseText, EndingText = Maps.EndingText });
-        ending.BindFlightArtwork(IntroArtwork.CeresFlight);
-        ending.BindMode7Artwork(RepositoryInstallation.Installation.LoadEndingMode7Art());
-        ending.BindObjectArtwork(RepositoryInstallation.Installation.LoadEndingObjectArt());
-        ending.BindPaletteArtwork(RepositoryInstallation.Installation.LoadEndingPalettes());
-        ending.BindPaletteFxColors(Maps.RoomPaletteFx);
-        ending.BindEndingFont(Maps.EndingFont);
-        ending.BindStaffCredits(Maps.StaffCredits);
+        ending.Flyaway.BindFlightArtwork(IntroArtwork.CeresFlight);
+        ending.Stage.BindMode7Artwork(RepositoryInstallation.Installation.LoadEndingMode7Art());
+        ending.InstalledArtwork.BindObjectArtwork(RepositoryInstallation.Installation.LoadEndingObjectArt());
+        ending.InstalledArtwork.BindPaletteArtwork(RepositoryInstallation.Installation.LoadEndingPalettes());
+        ending.InstalledArtwork.BindPaletteFxColors(Maps.RoomPaletteFx);
+        ending.Stage.BindEndingFont(Maps.EndingFont);
+        ending.InstalledArtwork.BindStaffCredits(Maps.StaffCredits);
         return ending;
     }
 
@@ -197,8 +209,10 @@ internal static class InstalledFixtures
         SuperMetroidGameHostServices? hostServices = null, CartridgeRandom? random = null)
     {
         // A fixture game without a supplied word is a session of its own.
-        var game = new SuperMetroidGame(saves, gameOptions, renderGameplayFrames, hostServices ?? SuperMetroidGameHostServices.Default,
-            random ?? new CartridgeRandom());
+        SuperMetroidGameHostServices services = hostServices ?? SuperMetroidGameHostServices.Default;
+        if (!renderGameplayFrames)
+            services = services with { GameplayFrames = RetainedGameplayFrames.Instance };
+        var game = new SuperMetroidGame(saves, gameOptions, services, random ?? new CartridgeRandom());
         gameBindings.Value(game);
         return game;
     }

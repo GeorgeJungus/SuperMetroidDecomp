@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Enemies.Corpses.Artwork;
+﻿using SuperMetroid.Core.Enemies.Corpses.Artwork;
 using System.Buffers.Binary;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -45,9 +43,9 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Native corpse and sand DMA records produced during the current enemy update.</summary>
     internal readonly List<VramWriteEntry> DeadTorizoFrameVramTransfers = [];
     /// <summary>Single corpse state owned by enemy slot zero in the loaded room.</summary>
-    internal DeadTorizoEnemyState? DeadTorizo;
+    internal DeadTorizoEnemyState? DeadTorizo { get; private set; }
     /// <summary>Slot zero's typed corpse pose (#641), started before the corpse state exists.</summary>
-    internal AnimationProgramCursor<DeadTorizoProgram> DeadTorizoProgram;
+    private AnimationProgramCursor<DeadTorizoProgram> program;
 
     /// <summary>The dust sound requested by a completed corpse row this frame, or null.</summary>
     public SoundEffectId? LastDeadTorizoSoundEffect { get; private set; }
@@ -65,7 +63,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
 
         slot.Properties = slot.Properties.With(
             EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions);
-        DeadTorizoProgram = AnimationProgramCursor<DeadTorizoProgram>.Start(Corpses.DeadTorizoProgram.Stationary);
+        program = AnimationProgramCursor<DeadTorizoProgram>.Start(Corpses.DeadTorizoProgram.Stationary);
         slot.InstructionTimer = NativeCountdown.Start(1);
         slot.Timer = NativeCountdown.Start(0);
         slot.PaletteIndex = EnemyPaletteBits.Palette1;
@@ -154,7 +152,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
             state.RotTable,
             state.YLimit,
             state.LateMoveEntryIndex,
-            (yOffset, move) => CopyOrMoveDeadTorizoPixelRow(state, yOffset, move),
+            (yOffset, operation) => CopyOrMoveDeadTorizoPixelRow(state, yOffset, operation),
             _ => FinishDeadTorizoCorpseRow(state));
         if (!stillRotting)
             state.Function = DeadTorizoFunction.NoOperation;
@@ -180,7 +178,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
     private static bool DeadTorizoCustomHitboxOverlaps(RoomEnemySlot slot, SamusState samus)
     {
         SamusKinematicsState kinematics = samus.Kinematics;
-        foreach (DeadCorpseTouchHitbox hitbox in DeadMonsterRottingDefinitions.TorizoTouchHitboxes)
+        foreach (EnemyHitboxRectangle hitbox in DeadMonsterRottingDefinitions.TorizoTouchHitboxes)
         {
             // The cartridge takes the magnitude of whichever signed edge faces Samus, so each edge
             // acts as a reach on its own side of the corpse origin.
@@ -238,7 +236,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
         StagingByteView tiles = _room.Staging.CorpseTiles;
         for (int row = 0; row < DeadTorizoGeometryDefinitions.Rows; row++)
         {
-            DeadTorizoGraphicsCopy copy = DeadTorizoGeometryDefinitions.InitialCopy(row);
+            CorpseGraphicsCopy copy = DeadTorizoGeometryDefinitions.InitialCopy(row);
             for (int byteIndex = 0; byteIndex < copy.Length; byteIndex++)
             {
                 int sourceOffset = copy.SourceOffset + byteIndex;
@@ -268,7 +266,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
     internal void CopyOrMoveDeadTorizoPixelRow(
         DeadTorizoEnemyState state,
         ushort yOffset,
-        bool move)
+        CorpseRowOperation operation)
     {
         ushort sourceOffset = unchecked((ushort)(
             DeadMonsterRottingDefinitions.RotationOffset(CorpseRotationTable.Torizo, yOffset) + (yOffset & 7) * 2));
@@ -289,7 +287,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
                 WriteWorkWord(destinationWord + 8, ReadWorkWord(sourceWord + 8));
             }
 
-            if (move)
+            if (operation == CorpseRowOperation.Move)
             {
                 WriteWorkWord(sourceWord, 0);
                 WriteWorkWord(sourceWord + 8, 0);
@@ -420,13 +418,7 @@ internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if (!EnemyProgramAnimation.Expire(slot))
             return;
-        EnemyProgramAnimation.Run(slot, DeadTorizoAnimations.Programs, ref DeadTorizoProgram, DeadTorizoFrameDefinitions.ShownFrames.Of);
-    }
-
-    /// <summary>Ports DeadTorizo's initialization AI.</summary>
-    internal void RunDeadTorizoInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeDeadTorizo(slot);
+        EnemyProgramAnimation.Run(slot, DeadTorizoAnimations.Programs, ref program, DeadTorizoFrameDefinitions.ShownFrames.Of);
     }
 
     /// <summary>Ports DeadTorizo's main AI.</summary>

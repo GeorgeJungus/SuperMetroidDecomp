@@ -31,7 +31,7 @@ internal sealed class BotwoonHealthPaintDefinitions
     private static Bgr555 Calculate(int band, int color)
     {
         if (color == 0) return band is 1 or 2 ? EarlyBandTransparentTarget : Bgr555.Black;
-        Bgr555 first = Endpoint(false, color), last = Endpoint(true, color);
+        Bgr555 first = Endpoint(BotwoonHealthEndpoint.Healthy, color), last = Endpoint(BotwoonHealthEndpoint.Damaged, color);
         return first.Zip(last, (_, start, end) =>
         {
             int difference = end - start;
@@ -40,50 +40,49 @@ internal sealed class BotwoonHealthPaintDefinitions
     }
 
     /// <summary>Chooses the healthy or damaged material paint for one Botwoon palette slot.</summary>
-    private static Bgr555 Endpoint(bool damaged, int color)
+    private static Bgr555 Endpoint(BotwoonHealthEndpoint endpoint, int color)
     {
-        (int red, int green, int blue) = color switch
+        return color switch
         {
-            >= 1 and <= 4 => Eye(damaged, color - 1),
-            >= 5 and <= 8 => Jaw(damaged, color - 5),
-            >= 9 and <= 13 => Skin(damaged, color - 9),
-            14 => damaged ? (31, 31, 17) : (29, 29, 31),
-            15 => damaged ? (11, 0, 0) : (5, 0, 3),
+            >= 1 and <= 4 => Eye(endpoint == BotwoonHealthEndpoint.Damaged, color - 1),
+            >= 5 and <= 8 => Jaw(endpoint == BotwoonHealthEndpoint.Damaged, color - 5),
+            >= 9 and <= 13 => Skin(endpoint == BotwoonHealthEndpoint.Damaged, color - 9),
+            14 => endpoint == BotwoonHealthEndpoint.Damaged ? new Bgr555(31, 31, 17) : new Bgr555(29, 29, 31),
+            15 => endpoint == BotwoonHealthEndpoint.Damaged ? new Bgr555(11, 0, 0) : new Bgr555(5, 0, 3),
             _ => throw new ArgumentOutOfRangeException(nameof(color)),
         };
-        return new Bgr555(red, green, blue);
     }
 
     /// <summary>Supplies four eye shades, shifting from gray-green highlights to warmer damaged colors.</summary>
-    private static (int Red, int Green, int Blue) Eye(bool damaged, int shade)
+    private static Bgr555 Eye(bool damaged, int shade)
     {
         if (!damaged)
         {
             int grey = shade switch { 0 => 9, 1 => 6, 2 => 5, _ => 3 };
-            return (grey, shade == 0 ? 31 : 19 - 7 * (shade - 1), grey);
+            return new Bgr555(grey, shade == 0 ? 31 : 19 - 7 * (shade - 1), grey);
         }
         int red = shade switch { 0 => 24, 1 => 21, 2 => 17, _ => 11 };
         int green = shade switch { 0 => 31, 1 => 24, 2 => 18, _ => red };
         int blue = shade switch { 0 => 7, 3 => 1, _ => 3 };
-        return (red, green, blue);
+        return new Bgr555(red, green, blue);
     }
 
     /// <summary>Builds four jaw shades from healthy blue and damaged red ramps.</summary>
-    private static (int Red, int Green, int Blue) Jaw(bool damaged, int shade)
+    private static Bgr555 Jaw(bool damaged, int shade)
     {
         static int Ramp(int peak, int floor, int phase) => (peak * (3 - phase) + floor * phase) / 3;
-        if (damaged) return (Ramp(30, 23, shade), Math.Max(0, 12 - 9 * shade / 2), Ramp(10, 5, shade));
+        if (damaged) return new Bgr555(Ramp(30, 23, shade), Math.Max(0, 12 - 9 * shade / 2), Ramp(10, 5, shade));
         int blue = Ramp(15, 4, shade), red = blue + 13 - shade;
         int green = shade switch { 0 => red, 1 => 20, 2 => 11, _ => blue };
-        return (red, green, blue);
+        return new Bgr555(red, green, blue);
     }
 
     /// <summary>Builds five skin shades with reduced green in the damaged endpoint.</summary>
-    private static (int Red, int Green, int Blue) Skin(bool damaged, int shade)
+    private static Bgr555 Skin(bool damaged, int shade)
     {
         int healthyGreen = shade == 4 ? 1 : 18 - 4 * shade;
-        if (!damaged) return (shade == 4 ? 12 : 31 - 9 * shade / 2, healthyGreen, 2);
+        if (!damaged) return new Bgr555(shade == 4 ? 12 : 31 - 9 * shade / 2, healthyGreen, 2);
         int red = shade switch { 0 => 31, 1 => 28, 2 => 23, 3 => 20, _ => 15 };
-        return (red, Math.Max(1, healthyGreen / 2), 6);
+        return new Bgr555(red, Math.Max(1, healthyGreen / 2), 6);
     }
 }

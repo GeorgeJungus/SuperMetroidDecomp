@@ -1,3 +1,6 @@
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Areas;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -5,7 +8,6 @@ using SuperMetroid.Verification.Enemies.Magdollite;
 using SuperMetroid.Verification.Enemies.MorphBallEye;
 using SuperMetroid.Tooling;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms;
 using System.Reflection;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
@@ -56,6 +58,7 @@ using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Areas.Ceres;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>Cartridge-oracle checks for Ceres, boss, projectile and map visual definitions in lookup stream five.</summary>
@@ -71,14 +74,14 @@ internal static class LookupStream5Verification
         try
         {
             SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkFiles.Extract(oracle, directory, SuperMetroid.AssetExtraction.Cartridge.SupportedCartridge.Sha256);
-            EnemyTileArtworkCatalog catalog = SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkFiles.Load(directory, null);
-            CrocomireMeltingArtwork art = (catalog.CrocomireMelting ?? throw new InvalidOperationException("Verification requires catalog.CrocomireMelting."));
+            InstalledEnemyArtwork catalog = SuperMetroid.AssetExtraction.Enemies.EnemyTileArtworkFiles.Load(directory, null);
+            CrocomireMeltingArtwork art = (catalog.Bosses.CrocomireMelting ?? throw new InvalidOperationException("Verification requires catalog.CrocomireMelting."));
             var native = new ushort[2][];
             for (int phase = 0; phase < 2; phase++)
             {
                 CrocomireMeltingTilemapAddress source = phase == 0 ? CrocomireMeltingTilemapAddress.FirstTilemap : CrocomireMeltingTilemapAddress.SecondTilemap;
                 native[phase] = Enumerable.Range(0, 256).Select(i => ReadVerificationWord(oracle, (int)source + i * 2)).ToArray();
-                var calculated = new CrocomireMeltingTilemap(phase != 0, native[phase]);
+                var calculated = new CrocomireMeltingTilemap((phase != 0) ? CrocomireMeltingIllustration.Second : CrocomireMeltingIllustration.First, native[phase]);
                 AssertEqual(0, calculated.edits.Count,
                     "Every native melt tilemap word calculates without fallback");
                 AssertTrue(calculated.Words().SequenceEqual(native[phase]), "All native melt words");
@@ -88,13 +91,13 @@ internal static class LookupStream5Verification
                 for (int index = 0; index < 256; index++)
                 {
                     ushort[] edited = (ushort[])native[phase].Clone(); edited[index] ^= 0xffff;
-                    var independent = new CrocomireMeltingTilemap(phase != 0, edited);
+                    var independent = new CrocomireMeltingTilemap((phase != 0) ? CrocomireMeltingIllustration.Second : CrocomireMeltingIllustration.First, edited);
                     edited[index] = native[phase][index];
                     ushort[] expected = (ushort[])native[phase].Clone(); expected[index] ^= 0xffff;
                     AssertTrue(independent.Words().SequenceEqual(expected), "Full-word edit owns input and preserves neighbors");
                     AssertTrue(calculated.Words().SequenceEqual(native[phase]), "Edited map does not mutate stock");
                 }
-                AssertThrows<InvalidDataException>(() => _ = new CrocomireMeltingTilemap(phase != 0, new ushort[255]), "Short melt map rejects");
+                AssertThrows<InvalidDataException>(() => _ = new CrocomireMeltingTilemap((phase != 0) ? CrocomireMeltingIllustration.Second : CrocomireMeltingIllustration.First, new ushort[255]), "Short melt map rejects");
             }
             var first = (art ?? throw new InvalidOperationException("Verification requires art.")).first;
             var second = art.second;
@@ -142,7 +145,7 @@ internal static class LookupStream5Verification
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes("Super Metroid.smc"))), "Rumble native revision");
         for (int index = 0; index < 4; index++)
-            AssertEqual((unchecked((short)ReadVerificationWord(rom, 0xa6f840 + 4 * index)),
+            AssertEqual(new Offset16<RoomPixels>(unchecked((short)ReadVerificationWord(rom, 0xa6f840 + 4 * index)),
                 unchecked((short)ReadVerificationWord(rom, 0xa6f842 + 4 * index))),
                 CeresDoorRumbleGeometryDefinitions.Offset(index), "All eight native anchor words");
         AssertThrows<ArgumentOutOfRangeException>(() => CeresDoorRumbleGeometryDefinitions.Offset(-1), "Rumble lower bound");
@@ -195,14 +198,16 @@ internal static class LookupStream5Verification
             var body = system.SlotTable.Slots[0];
             var eye = system.SlotTable.Slots[1];
             var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = system.SlotTable.Slots[2], Mouth = system.SlotTable.Slots[3] };
-            system.PhantoonBehavior.Phantoon = state;
+            system.PhantoonBehavior.Combat.Phantoon = state;
             int randomCalls = 0;
             system.VerificationServices().NextRandom = () => (ushort)(++randomCalls == 1 ? bucket : nextPattern);
             // The fade writes Phantoon's palette rows toward its installed fade colors.
             system.Presentation.BindCgram(new SnesCgram());
             system.TileArtwork = InstalledFixtures.EnemyTiles;
-            Action<RoomEnemySlot, PhantoonEnemyState> fade = system.PhantoonBehavior.RunPhantoonFlameRainFadeOut;
-            Action<RoomEnemySlot, PhantoonEnemyState> tick = system.PhantoonBehavior.RunPhantoonHiddenFlameRain;
+            system.BossArtwork = InstalledFixtures.BossArtwork;
+            system.AreaArtwork = InstalledFixtures.AreaArtwork;
+            Action<RoomEnemySlot, PhantoonEnemyState> fade = system.PhantoonBehavior.Patterns.RunPhantoonFlameRainFadeOut;
+            Action<RoomEnemySlot, PhantoonEnemyState> tick = system.PhantoonBehavior.Patterns.RunPhantoonHiddenFlameRain;
             body.Position = body.Position.WithWhole(new(111, 99)); state.Parts[body.SlotIndex].PathCursor = 42; state.Parts[body.SlotIndex].FunctionTimer = 17;
             state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeOutDuringFlameRain;
             fade(body, state); // The eye's independent fade has not completed yet.
@@ -255,11 +260,11 @@ internal static class LookupStream5Verification
             var eye = system.SlotTable.Slots[1];
             var mouth = system.SlotTable.Slots[3];
             var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = system.SlotTable.Slots[2], Mouth = mouth };
-            system.PhantoonBehavior.Phantoon = state;
+            system.PhantoonBehavior.Combat.Phantoon = state;
             int randomCalls = 0;
             system.VerificationServices().NextRandom = () => { randomCalls++; return (ushort)(reversed ? 1 : 0); };
-            Action<RoomEnemySlot, PhantoonEnemyState> begin = system.PhantoonBehavior.RunPhantoonPickFirstRoundPattern;
-            Action<RoomEnemySlot, PhantoonEnemyState> tick = system.PhantoonBehavior.RunPhantoonFirstRoundFigureEight;
+            Action<RoomEnemySlot, PhantoonEnemyState> begin = system.PhantoonBehavior.Patterns.RunPhantoonPickFirstRoundPattern;
+            Action<RoomEnemySlot, PhantoonEnemyState> tick = system.PhantoonBehavior.Patterns.RunPhantoonFirstRoundFigureEight;
             // The duration bucket is the enemy frame's NMI counter bits 1-2, not a random draw.
             system.FrameContext.SeedNmiFrameCounter((ushort)(bucket << 1));
             body.Position = body.Position.WithWhole(new(128, 96)); state.Parts[body.SlotIndex].FunctionTimer = 1; state.Parts[body.SlotIndex].FlameRainRequested = true;
@@ -350,7 +355,7 @@ internal static class LookupStream5Verification
         {
             var system = new RoomEnemySystem(new EnemySession())
             {
-                TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresDoorVisual = visual }),
+                TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = visual },
             };
             var vram = new SnesVram();
             int destination = CeresDoorVisualRomData.Mode7DestinationWord;
@@ -400,10 +405,10 @@ internal static class LookupStream5Verification
             var eye = system.SlotTable.Slots[1];
             var tentacles = system.SlotTable.Slots[2];
             var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = tentacles, Mouth = system.SlotTable.Slots[3] };
-            system.PhantoonBehavior.Phantoon = state;
+            system.PhantoonBehavior.Combat.Phantoon = state;
             system.VerificationServices().NextRandom = () => (ushort)bucket;
             Action<PhantoonEnemyState> open = system.PhantoonBehavior.BeginPhantoonEyeTracking;
-            Action<RoomEnemySlot, PhantoonEnemyState, SamusState> tick = PhantoonBehavior.RunPhantoonEyeTracking;
+            Action<RoomEnemySlot, PhantoonEnemyState, SamusState> tick = PhantoonPatterns.RunPhantoonEyeTracking;
             body.Position = body.Position.WithWhole(new(128, 96));
             open(state);
             ushort duration = ReadVerificationWord(rom, 0xa7cd41 + bucket * 2);
@@ -478,9 +483,9 @@ internal static class LookupStream5Verification
             var overlay = new RecordedBg1Overlay();
             var system = new RoomEnemySystem(new EnemySession(), services: overlay.Services())
             {
-                TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresEscapeOverlayTilemaps = result }),
+                TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresEscapeOverlayTilemaps = result },
             };
-            system.CeresRidleyBehavior.DrawCeresEmergencyText();
+            system.CeresRidleyBehavior.Getaway.DrawCeresEmergencyText();
             int first = ReadVerificationWord(rom, 0xa6c162) - GameplayVramLayout.Bg1TilemapWord;
             int count = ReadVerificationWord(rom, 0xa6c15d) / sizeof(ushort);
             AssertEqual(count, overlay.Overlay.Words.Count(word => word != RoomTilemapOverlay.Unwritten), "Native emergency word extent");
@@ -574,7 +579,7 @@ internal static class LookupStream5Verification
     /// <summary>Checks the Ceres visual transfer source pages selected by compiled definitions.</summary>
     internal static void VerifyLookupStream5CeresSourcePages()
     {
-        CeresEscapeTileSheetDefinition[] tilePages = [new(0xb7da00, 0x900, "ceres-escape-warning-tiles.png"), new(0xb0ba00, 0x600, "ceres-escape-door-tiles.png")];
+        TileSheetDefinition[] tilePages = [new(0xb7da00, 0x900, "ceres-escape-warning-tiles.png"), new(0xb0ba00, 0x600, "ceres-escape-door-tiles.png")];
         AssertTrue(tilePages.SequenceEqual(CeresEscapeTileArtworkDefinitions.All), "Original named character page order/source/extent/file");
         foreach (var page in tilePages)
         {
@@ -591,10 +596,10 @@ internal static class LookupStream5Verification
             AssertTrue(!CeresEscapeOverlayTilemapDefinitionsTooling.IsSource(page.SourceAddress, page.WordCount * 2 - 1), "Partial overlay extent rejected");
             AssertTrue(CeresEscapeOverlayTilemapDefinitions.ContainsByteAddress(page.SourceAddress) && CeresEscapeOverlayTilemapDefinitions.ContainsByteAddress(page.SourceAddress + page.WordCount * 2 - 1), "Overlay byte endpoints admitted");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = CeresEscapeTileArtworkDefinitions.All[-1], "Tile page lower bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = CeresEscapeTileArtworkDefinitions.All[2], "Tile page upper bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = CeresEscapeOverlayTilemapDefinitions.All[-1], "Overlay lower bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = CeresEscapeOverlayTilemapDefinitions.All[5], "Overlay upper bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeTileArtworkDefinitions.All[-1], "Tile page lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeTileArtworkDefinitions.All[2], "Tile page upper bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeOverlayTilemapDefinitions.All[-1], "Overlay lower bound");
+        AssertThrows<IndexOutOfRangeException>(() => _ = CeresEscapeOverlayTilemapDefinitions.All[5], "Overlay upper bound");
         Console.WriteLine("Ceres source page cases: two character sheets/five overlays preserve exact identities, order, extents, enumeration and range domains.");
     }
     /// <summary>Checks authored area-map landmark tiles and their native reveal cases.</summary>
@@ -634,10 +639,10 @@ internal static class LookupStream5Verification
                     }
                     count++;
                 }
-            AssertEqual(count, bosses.Count, "Native boss slot count");
+            AssertEqual(count, bosses.Length, "Native boss slot count");
             AssertEqual(count, bosses.ToArray().Length, "Boss enumeration count");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = bosses[-1], "Boss lower bound");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = bosses[count], "Boss upper bound");
+            AssertThrows<IndexOutOfRangeException>(() => _ = bosses[-1], "Boss lower bound");
+            AssertThrows<IndexOutOfRangeException>(() => _ = bosses[count], "Boss upper bound");
             bossSlots += count;
             if (area == AreaId.Ceres) continue;
             var elevators = MapLandmarkDefinitions.Elevators(area);
@@ -714,12 +719,12 @@ internal static class LookupStream5Verification
     {
         int componentCount = 0;
         var lists = new HashSet<ushort>();
-        foreach (EnemyBg2FrameDefinition frame in PhantoonBg2FrameDefinitions.Frames)
+        foreach (SpritemapFrameDefinition frame in PhantoonBg2FrameDefinitions.Frames)
         {
             int root = 0xa70000 | frame.Pointer;
             var components = PhantoonCollisionDefinitions.ComponentsAt(frame.Pointer);
-            AssertEqual(ReadVerificationWord(rom, root), components.Count, "Native component extent");
-            for (int index = 0; index < components.Count; index++)
+            AssertEqual(ReadVerificationWord(rom, root), components.Length, "Native component extent");
+            for (int index = 0; index < components.Length; index++)
             {
                 int record = root + 2 + index * 8;
                 PhantoonCollisionComponent component = components[index];
@@ -737,23 +742,23 @@ internal static class LookupStream5Verification
                 for (int hitbox = 0; hitbox < hitboxes.Count; hitbox++)
                 {
                     int native = address + 2 + hitbox * 12;
-                    (short, short, short, short, ushort, ushort) expected = (unchecked((short)ReadVerificationWord(rom, native)),
+                    LookupStream5Expected expected = new LookupStream5Expected(unchecked((short)ReadVerificationWord(rom, native)),
                         unchecked((short)ReadVerificationWord(rom, native + 2)), unchecked((short)ReadVerificationWord(rom, native + 4)),
                         unchecked((short)ReadVerificationWord(rom, native + 6)), ReadVerificationWord(rom, native + 8), ReadVerificationWord(rom, native + 10));
                     PhantoonCollisionHitbox actual = hitboxes[hitbox];
-                    (short, short, short, short, ushort, ushort) compiled = (actual.Left, actual.Top, actual.Right, actual.Bottom,
+                    LookupStream5Expected compiled = new LookupStream5Expected(actual.Left, actual.Top, actual.Right, actual.Bottom,
                         PhantoonHitboxCallbackCodec.ToCallbackWord(actual.Touch), PhantoonHitboxCallbackCodec.ToCallbackWord(actual.Shot));
                     AssertEqual(expected, compiled, "Native shape and callback pair");
                 }
             }
-            AssertEqual(components.Count, components.ToArray().Length, "Component enumeration compatibility");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = components[components.Count], "Component upper bound");
+            AssertEqual(components.Length, components.ToArray().Length, "Component enumeration compatibility");
+            AssertThrows<IndexOutOfRangeException>(() => _ = components[components.Length], "Component upper bound");
         }
         AssertEqual(25, componentCount, "All native components");
         AssertEqual(3, lists.Count, "All native hitbox lists");
-        AssertEqual(PhantoonCollisionDefinitions.ShotAi, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyFullHitbox, new(128, 128), true), "Actual full-body shot callback");
-        AssertEqual(PhantoonCollisionDefinitions.TouchAi, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyFullHitbox, new(128, 128), false), "Actual full-body touch callback");
-        AssertEqual(PhantoonCollisionDefinitions.ShotAi, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyEyeHitboxOnly, new(128, 153), true), "Actual vulnerable eye callback");
+        AssertEqual(EnemyAiCodePointers.BankA7.PhantoonShot, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyFullHitbox, new(128, 128), true), "Actual full-body shot callback");
+        AssertEqual(EnemyAiCodePointers.BankA7.PhantoonTouch, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyFullHitbox, new(128, 128), false), "Actual full-body touch callback");
+        AssertEqual(EnemyAiCodePointers.BankA7.PhantoonShot, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyEyeHitboxOnly, new(128, 153), true), "Actual vulnerable eye callback");
         AssertEqual((ushort)0, FindPhantoonHitboxCallback(null, (ushort)PhantoonCollisionFrame.BodyEyeHitboxOnly, new(128, 128), true), "Eye-only frame excludes body collision");
         AssertThrows<InvalidDataException>(() => PhantoonCollisionDefinitions.ComponentsAt(0), "Frame domain");
         Console.WriteLine("Phantoon collision: 22 native frames, 25 components, all seven rectangles/callbacks, actual full-body/eye selection and bounds pass.");
@@ -1075,7 +1080,7 @@ internal static class LookupStream5Verification
         {
             Eye = enemies.SlotTable.Slots[1], Tentacles = enemies.SlotTable.Slots[2], Mouth = enemies.SlotTable.Slots[3],
         };
-        Action<RoomEnemySlot, PhantoonEnemyState, ushort, int> shot = enemies.PhantoonBehavior.ResolvePhantoonShotReaction;
+        Action<RoomEnemySlot, PhantoonEnemyState, ushort, int> shot = enemies.PhantoonBehavior.Combat.ResolvePhantoonShotReaction;
         ushort random = 0;
         int calls = 0;
         enemies.VerificationServices().NextRandom = () => { calls++; return random; };
@@ -1242,11 +1247,11 @@ internal static class LookupStream5Verification
     {
         for (int direction = 0; direction < 4; direction++)
         {
-            var expected = (unchecked((short)ReadVerificationWord(rom, 0xa890ca + direction * 2)),
+            var expected = new LookupStream5Expected2(unchecked((short)ReadVerificationWord(rom, 0xa890ca + direction * 2)),
                 unchecked((short)ReadVerificationWord(rom, 0xa890d2 + direction * 2)),
                 ReadVerificationWord(rom, 0xa890da + direction * 2));
             var mount = MorphBallEyeGeometryDefinitions.Mount(direction);
-            AssertEqual(expected, (mount.X, mount.Y, NativeEnemyProgramOracle.EntryOf(MorphBallEyeNativeListAddresses.Entries, mount.Program)),
+            AssertEqual(expected, new LookupStream5Expected2(mount.Offset.X, mount.Offset.Y, NativeEnemyProgramOracle.EntryOf(MorphBallEyeNativeListAddresses.Entries, mount.Program)),
                 "Native directional mount tuple");
             foreach (ushort origin in new ushort[] { 0, 65535 })
             {
@@ -1256,8 +1261,8 @@ internal static class LookupStream5Verification
                 slot.SetSpawnParameter2((ushort)(0x8000 | direction));
                 slot.Position = slot.Position.WithWhole(new(origin, origin));
                 new Action<RoomEnemySlot>(enemies.MorphBallEyeBehavior.InitializeMorphBallEye)(slot);
-                AssertEqual(unchecked((ushort)(origin + expected.Item1)), slot.Position.X.Whole, "Actual mount X with native wrap");
-                AssertEqual(unchecked((ushort)(origin + expected.Item2)), slot.Position.Y.Whole, "Actual mount Y with native wrap");
+                AssertEqual(unchecked((ushort)(origin + expected.First)), slot.Position.X.Whole, "Actual mount X with native wrap");
+                AssertEqual(unchecked((ushort)(origin + expected.Second)), slot.Position.Y.Whole, "Actual mount Y with native wrap");
                 MorphBallEyeEnemyState eye = enemies.MorphBallEyeBehavior.MorphBallEyeStates[0] ?? throw new InvalidOperationException("The mount has no state.");
                 AssertEqual(AnimationProgramCursor<MorphBallEyeProgram>.Start(mount.Program),
                     eye.Program,
@@ -1276,11 +1281,11 @@ internal static class LookupStream5Verification
         Action step = owner.MorphBallEyeBehavior.StepFullMorphBallEyeBeam;
         for (int phase = 0; phase < 16; phase++)
         {
-            var expected = (rom.ReadCartridgeByte(0x88ea8b + phase * 4), rom.ReadCartridgeByte(0x88ea8c + phase * 4));
+            var expected = new RedGreenLevels(rom.ReadCartridgeByte(0x88ea8b + phase * 4), rom.ReadCartridgeByte(0x88ea8c + phase * 4));
             AssertEqual(expected, MorphBallEyeGeometryDefinitions.BeamColor(phase), "Native two-channel triangle");
             step();
-            AssertEqual(expected.Item1, owner.MorphBallEyeBehavior.MorphBallEyeBeam.Red, "Actual raw red COLDATA");
-            AssertEqual(expected.Item2, owner.MorphBallEyeBehavior.MorphBallEyeBeam.Green, "Actual raw green COLDATA");
+            AssertEqual(expected.Red, owner.MorphBallEyeBehavior.MorphBallEyeBeam.Red, "Actual raw red COLDATA");
+            AssertEqual(expected.Green, owner.MorphBallEyeBehavior.MorphBallEyeBeam.Green, "Actual raw green COLDATA");
             AssertEqual(rom.ReadCartridgeByte(0x88ea8d + phase * 4), owner.MorphBallEyeBehavior.MorphBallEyeBeam.Blue, "Actual zero blue intensity");
             AssertEqual((ushort)((phase + 1) & 15), owner.MorphBallEyeBehavior.MorphBallEyeBeam.ColorIndex, "Actual masked cycling and wrap");
         }
@@ -1368,7 +1373,7 @@ internal static class LookupStream5Verification
                 int source = Word(native + 2) - 0xc000;
                 int destination = Word(native + 5) - 0x2000;
                 int length = Word(native + 8) + 1;
-                AssertEqual((source, destination, length),
+                AssertEqual(new CorpseGraphicsCopy(source, destination, length),
                     DeadMonsterRottingDefinitions.SidehopperInitialCopy(variant, row), "Native Sidehopper MVN geometry");
                 ReadSidehopperCorpseRomBytes(rom, 0xb7c000 + source, length).CopyTo(expected, destination);
             }
@@ -1390,7 +1395,7 @@ internal static class LookupStream5Verification
                     DeadMonsterRottingDefinitions.SidehopperColumnMinimumY(variant, column), "Native missing top-row clipping");
             }
             var state = new DeadSidehopperEnemyState(enemies.SlotTable.Slots[0], variant, new CorpseRottingProgram { YLimit = 0, LateMoveEntryIndex = 0, WrapOffset = 148 });
-            Action<DeadSidehopperEnemyState, ushort, bool> copy = enemies.DeadSidehopperBehavior.CopyOrMoveDeadSidehopperPixelRow;
+            Action<DeadSidehopperEnemyState, ushort, CorpseRowOperation> copy = enemies.DeadSidehopperBehavior.CopyOrMoveDeadSidehopperPixelRow;
             foreach (ushort y in new ushort[] { 0, 7, 8, 37, 38 })
             foreach (bool move in new[] { false, true })
             {
@@ -1418,7 +1423,7 @@ internal static class LookupStream5Verification
                         if (move) { expected[source] = 0; expected[source + 1] = 0; }
                     }
                 }
-                copy(state, y, move);
+                copy(state, y, move ? CorpseRowOperation.Move : CorpseRowOperation.Copy);
                 for (int i = 0; i < expected.Length; i++)
                     AssertEqual(expected[i], corpseTiles[i], "Actual Sidehopper pixel copy/move including clipping, wrap and terminal row");
             }
@@ -1465,8 +1470,8 @@ internal static class LookupStream5Verification
         {
             var placement = PhantoonPatternDefinitions.RainPlacement(i);
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdad + i * 8)), placement.Cursor, "Native rain figure-eight cursor");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdaf + i * 8)), placement.X, "Native rain body X");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdb1 + i * 8)), placement.Y, "Native rain body Y");
+            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdaf + i * 8)), placement.Position.X, "Native rain body X");
+            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdb1 + i * 8)), placement.Position.Y, "Native rain body Y");
             AssertEqual((ushort)0, CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdb3 + i * 8)), "Native unused rain record word");
             AssertEqual(rom.ReadCartridgeByte(0xa7cfc2 + i), PhantoonPatternDefinitions.FirstRainColumns[i], "Native first rain column");
         }
@@ -1480,10 +1485,10 @@ internal static class LookupStream5Verification
             var body = enemies.SlotTable.Slots[0];
             var eye = enemies.SlotTable.Slots[1];
             var state = new PhantoonEnemyState(body) { Eye = eye };
-            enemies.PhantoonBehavior.Phantoon = state;
+            enemies.PhantoonBehavior.Combat.Phantoon = state;
             state.Parts[body.SlotIndex].FunctionTimer = 1;
             state.Parts[eye.SlotIndex].FigureEightReversed = true;
-            new Action<RoomEnemySlot, PhantoonEnemyState>(enemies.PhantoonBehavior.RunPhantoonHiddenFlameRain)(body, state);
+            new Action<RoomEnemySlot, PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.RunPhantoonHiddenFlameRain)(body, state);
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdad + pattern * 8)), state.Parts[body.SlotIndex].PathCursor, "Real rain cursor handoff");
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdaf + pattern * 8)), body.Position.X.Whole, "Real rain body placement X");
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cdb1 + pattern * 8)), body.Position.Y.Whole, "Real rain body placement Y");
@@ -1502,10 +1507,10 @@ internal static class LookupStream5Verification
             }
         }
 
-        (short X, short Y, ushort Direction)[] eyeTargets =
+        EyeTarget[] eyeTargets =
         [
-            (0, -100, 0), (100, -100, 1), (100, 0, 2), (100, 100, 3),
-            (0, 100, 4), (-100, 100, 6), (-100, 0, 7), (-100, -100, 8),
+            new EyeTarget(0, -100, 0), new EyeTarget(100, -100, 1), new EyeTarget(100, 0, 2), new EyeTarget(100, 100, 3),
+            new EyeTarget(0, 100, 4), new EyeTarget(-100, 100, 6), new EyeTarget(-100, 0, 7), new EyeTarget(-100, -100, 8),
         ];
         for (ushort direction = 0; direction < 9; direction++)
         {
@@ -1514,7 +1519,7 @@ internal static class LookupStream5Verification
                 $"native Phantoon eye direction {direction}");
         }
         var eyeEnemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot, PhantoonEnemyState, SamusState> pointEye = PhantoonBehavior.PointPhantoonEyeAtSamus;
+        Action<RoomEnemySlot, PhantoonEnemyState, SamusState> pointEye = PhantoonPatterns.PointPhantoonEyeAtSamus;
         RoomEnemySlot eyeBody = eyeEnemies.SlotTable.Slots[0];
         RoomEnemySlot trackingEye = eyeEnemies.SlotTable.Slots[1];
         var eyeState = new PhantoonEnemyState(eyeBody) { Eye = trackingEye, Tentacles = eyeEnemies.SlotTable.Slots[2], Mouth = eyeEnemies.SlotTable.Slots[3] };
@@ -1640,8 +1645,8 @@ internal static class LookupStream5Verification
                 expected.Add(row);
             }
             AssertEqual(rows.Length, index, "corpse DMA enumeration count");
-            AssertThrows<ArgumentOutOfRangeException>(() => { _ = rows[-1]; }, "corpse DMA negative index");
-            AssertThrows<ArgumentOutOfRangeException>(() => { _ = rows[rows.Length]; }, "corpse DMA past end");
+            AssertThrows<IndexOutOfRangeException>(() => { _ = rows[-1]; }, "corpse DMA negative index");
+            AssertThrows<IndexOutOfRangeException>(() => { _ = rows[rows.Length]; }, "corpse DMA past end");
         }
         AssertTrue(expected.SequenceEqual(DeadMonsterRottingDefinitionsAccess.AllTransfers), "audit DMA order matches all native lists");
         AssertThrows<InvalidDataException>(() => DeadMonsterRottingDefinitions.ForTransferTable(0xe0e1), "unaligned DMA list rejected");
@@ -1666,8 +1671,8 @@ internal static class LookupStream5Verification
             CeresFlightActorLayout.Write(encoded, new() { Version = 1, Actors = values });
             encoded.Position = 0;
             var layout = CeresFlightActorLayout.Load(encoded);
-            return (layout, layout.placements, index => layout[index], layout.ContentIdentity);
-        }, value => (value.Id, value.X, value.Y),
+            return new LookupStream5Load<CeresFlightActorPlacement>(layout, layout.placements, index => layout[index], layout.ContentIdentity);
+        }, value => new LookupStream5Field(value.Id, value.X, value.Y),
             (value, x) => x ? value with { X = unchecked((ushort)(value.X + 1)) } : value with { Y = unchecked((ushort)(value.Y + 1)) });
         var reveal = Enumerable.Range(0, 6).Select(index =>
         {
@@ -1682,8 +1687,8 @@ internal static class LookupStream5Verification
             CeresRevealActorLayout.Write(encoded, new() { Version = 1, Actors = values });
             encoded.Position = 0;
             var layout = CeresRevealActorLayout.Load(encoded);
-            return (layout, layout.placements, index => layout[index], layout.ContentIdentity);
-        }, value => (value.Id, value.X, value.Y),
+            return new LookupStream5Load<CeresRevealActorPlacement>(layout, layout.placements, index => layout[index], layout.ContentIdentity);
+        }, value => new LookupStream5Field(value.Id, value.X, value.Y),
             (value, x) => x ? value with { X = unchecked((ushort)(value.X + 1)) } : value with { Y = unchecked((ushort)(value.Y + 1)) });
         var destruction = Enumerable.Range(0, 3).Select(index =>
         {
@@ -1697,14 +1702,14 @@ internal static class LookupStream5Verification
             CeresDestructionActorLayout.Write(encoded, new() { Version = 1, Actors = values });
             encoded.Position = 0;
             var layout = CeresDestructionActorLayout.Load(encoded);
-            return (layout, layout.placements, index => layout[index], layout.ContentIdentity);
-        }, value => (value.Id, value.X, value.Y),
+            return new LookupStream5Load<CeresDestructionActorPlacement>(layout, layout.placements, index => layout[index], layout.ContentIdentity);
+        }, value => new LookupStream5Field(value.Id, value.X, value.Y),
             (value, x) => x ? value with { X = unchecked((ushort)(value.X + 1)) } : value with { Y = unchecked((ushort)(value.Y + 1)) });
         Console.WriteLine("Ceres layouts: all14 original actor placements/28 coordinate operands, no stored stock rows, all28 independent coordinate edits, complete identity preservation and bounds pass.");
 
         static void Check<T>(T[] original,
-            Func<T[], (object Layout, object? Placements, Func<int, T> Read, string Identity)> load,
-            Func<T, (string Id, int X, int Y)> fields, Func<T, bool, T> edit)
+            Func<T[], LookupStream5Load<T>> load,
+            Func<T, LookupStream5Field> fields, Func<T, bool, T> edit)
         {
             var stock = load(original);
             AssertTrue(stock.Placements is null, "Ceres stock placements select semantic actor dispatch");
@@ -1721,7 +1726,7 @@ internal static class LookupStream5Verification
             AssertThrows<ArgumentOutOfRangeException>(() => stock.Read(-1), "Ceres layout lower bound");
             AssertThrows<ArgumentOutOfRangeException>(() => stock.Read(original.Length), "Ceres layout upper bound");
 
-            void Verify((object Layout, object? Placements, Func<int, T> Read, string Identity) actual, T[] expected)
+            void Verify(LookupStream5Load<T> actual, T[] expected)
             {
                 for (int index = 0; index < expected.Length; index++)
                     AssertEqual(fields(expected[index]), fields(actual.Read(index)), "Ceres complete selected placement");
@@ -1779,11 +1784,11 @@ internal static class LookupStream5Verification
         CheckEntryCount(CeresCinematicLightPaletteFxColorDefinitionsTooling.All, 3);
         foreach ((ushort definition, ushort program) in new[]
         {
-            (CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineDefinitionPointer,
+            new VerifyLookupStream5PaletteEntriesCase(CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineDefinitionPointer,
                 CeresCinematicLightPaletteFxColorDefinitionsConstants.GunshipEngineProgramStart),
-            (CeresCinematicLightPaletteFxColorDefinitions.SpriteNavigationLightsDefinitionPointer,
+            new VerifyLookupStream5PaletteEntriesCase(CeresCinematicLightPaletteFxColorDefinitions.SpriteNavigationLightsDefinitionPointer,
                 CeresCinematicLightPaletteFxColorDefinitionsConstants.SpriteNavigationLightsProgramStart),
-            (CeresCinematicLightPaletteFxColorDefinitions.BackgroundNavigationLightsDefinitionPointer,
+            new VerifyLookupStream5PaletteEntriesCase(CeresCinematicLightPaletteFxColorDefinitions.BackgroundNavigationLightsDefinitionPointer,
                 CeresCinematicLightPaletteFxColorDefinitionsConstants.BackgroundNavigationLightsProgramStart),
         })
         {
@@ -1791,14 +1796,14 @@ internal static class LookupStream5Verification
                 "Original palette definition list pointer");
         }
         CheckEntries(CinematicGlowPaletteFxColorDefinitions.All,
-            entry => (entry.DefinitionPointer, entry.ProgramStart), 2);
+            entry => new Project(entry.DefinitionPointer, entry.ProgramStart), 2);
         CheckEntries(TourianEscapeSharedRedFlashPaletteFxColorToolingDefinitions.All,
-            entry => (entry.DefinitionPointer, entry.ProgramStart), 2);
+            entry => new Project(entry.DefinitionPointer, entry.ProgramStart), 2);
         CheckEntries(TourianStatueGreyPaletteFxColorToolingDefinitions.All,
-            entry => (entry.DefinitionPointer, entry.ProgramStart), 4);
+            entry => new Project(entry.DefinitionPointer, entry.ProgramStart), 4);
         Console.WriteLine("Stream 5 palette entries: all eleven entry identities, original controls and collection bounds pass.");
 
-        void CheckEntries<T>(IReadOnlyList<T> entries, Func<T, (ushort Definition, ushort Program)> project, int expectedCount)
+        void CheckEntries<T>(IReadOnlyList<T> entries, Func<T, Project> project, int expectedCount)
         {
             AssertEqual(expectedCount, entries.Count, "Palette entry count");
             int index = 0;
@@ -1834,7 +1839,7 @@ internal static class LookupStream5Verification
     {
         Suite(nameof(VerifyCeresDoorQuakeDefinitions), () => VerifyCeresDoorQuakeDefinitions(rom));
         byte[] stockJson = SuperMetroid.AssetExtraction.Enemies.EnemySpritemapFiles.Extract(rom);
-        var installed = EnemySpritemapCatalog.Load(new MemoryStream(stockJson, writable: false));
+        var installed = EnemySpritemapDocuments.Load(new MemoryStream(stockJson, writable: false));
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
         {
             RidleyEncounter = { CeresStatus = CeresEscapeStatus.RidleyEscaped },
@@ -1853,7 +1858,7 @@ internal static class LookupStream5Verification
         {
             door.Position = door.Position.WithWholeX(x); enemies.Earthquake.EarthquakeTimer = NativeCountdown.FromRaw(phase);
             var actual = new OamBuffer(); actual.BeginFrame();
-            actual.AppendDrawn(frame => enemies.CeresRidleyBehavior.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(camera, 0))); actual.FinalizeFrame();
+            actual.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(camera, 0))); actual.FinalizeFrame();
             ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(0xa6a321 + phase);
             AssertEqual(native & 0x1ff, CeresDoorQuakeDefinitions.XOffset(phase) & 0x1ff,
                 "Native overlapping high byte retains the same ninth coordinate bit");
@@ -1986,7 +1991,7 @@ internal static class LookupStream5Verification
             for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Normal[color]), basis.ColorAt(color), "Every supplied normal channel remains independent");
             foreach (ushort variant in new ushort[] { 0, 3 })
             {
-                var system = new RoomEnemySystem(new EnemySession()) { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresDoorVisual = visual }) };
+                var system = new RoomEnemySystem(new EnemySession()) { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = visual } };
                 var cgram = new SnesCgram();
                 system.Presentation.BindCgram(cgram);
                 var slot = system.SlotTable.Slots[0]; slot.SetSpawnParameter1(variant);
@@ -2052,7 +2057,7 @@ internal static class LookupStream5Verification
             for (int color = 0; color < 15; color++) AssertEqual(Pack(document.Escape[color]), basis.ColorAt(color), "Every supplied escape channel remains independent");
             foreach (ushort variant in new ushort[] { 0, 3 })
             {
-                var system = new RoomEnemySystem(new EnemySession()) { RidleyEncounter = { CeresStatus = CeresEscapeStatus.SelfDestructStarted }, TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresDoorVisual = visual }) };
+                var system = new RoomEnemySystem(new EnemySession()) { RidleyEncounter = { CeresStatus = CeresEscapeStatus.SelfDestructStarted }, TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = visual } };
                 var cgram = new SnesCgram();
                 system.Presentation.BindCgram(cgram);
                 var slot = system.SlotTable.Slots[0]; slot.SetSpawnParameter1(variant);
@@ -2119,7 +2124,7 @@ internal static class LookupStream5Verification
             var visual = CeresDoorVisualCatalog.Load(new MemoryStream(png.ToArray()), new MemoryStream(CeresDoorVisualCatalog.Write(document)));
             for (int row = 0; row < 8; row++) for (int color = 0; color < 6; color++)
                 AssertEqual(Pack(document.Animation[row][color]), basis.ColorAt(row, color), "Every supplied beacon channel remains independent");
-            var system = new RoomEnemySystem(new EnemySession()) { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresDoorVisual = visual }) };
+            var system = new RoomEnemySystem(new EnemySession()) { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = visual } };
             var cgram = new SnesCgram();
             system.Presentation.BindCgram(cgram);
             system.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));

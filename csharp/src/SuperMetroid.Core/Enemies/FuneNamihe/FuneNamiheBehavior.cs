@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.FuneNamihe.Artwork;
 using SuperMetroid.Core.Enemies.Cacatac;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -36,16 +34,16 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
                 QueueFuneNamiheSpitSound();
                 break;
             case FuneNamiheCueKind.NamiheFireLeft:
-                SpawnFuneNamiheFireball(slot, movingRight: false, RoomEnemyProjectileKind.NamiheFireball);
+                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Left, RoomEnemyProjectileKind.NamiheFireball);
                 break;
             case FuneNamiheCueKind.NamiheFireRight:
-                SpawnFuneNamiheFireball(slot, movingRight: true, RoomEnemyProjectileKind.NamiheFireball);
+                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Right, RoomEnemyProjectileKind.NamiheFireball);
                 break;
             case FuneNamiheCueKind.FuneFireLeft:
-                SpawnFuneNamiheFireball(slot, movingRight: false, RoomEnemyProjectileKind.FuneFireball);
+                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Left, RoomEnemyProjectileKind.FuneFireball);
                 break;
             case FuneNamiheCueKind.FuneFireRight:
-                SpawnFuneNamiheFireball(slot, movingRight: true, RoomEnemyProjectileKind.FuneFireball);
+                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Right, RoomEnemyProjectileKind.FuneFireball);
                 break;
             case FuneNamiheCueKind.FinishActivity:
                 // Left/right lists use duplicate native opcodes with byte-for-byte state effects.
@@ -160,17 +158,13 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>The animation for <paramref name="state"/>'s species, activity and facing.</summary>
     internal static FuneNamiheProgram SelectFuneNamiheProgram(FuneNamiheEnemyState state) =>
-        (state.IsNamihe, state.ShowsActiveAnimation, state.FacingRight) switch
-        {
-            (false, true, false) => FuneNamiheProgram.FuneActiveLeft,
-            (false, true, true) => FuneNamiheProgram.FuneActiveRight,
-            (false, false, false) => FuneNamiheProgram.FuneIdleLeft,
-            (false, false, true) => FuneNamiheProgram.FuneIdleRight,
-            (true, true, false) => FuneNamiheProgram.NamiheActiveLeft,
-            (true, true, true) => FuneNamiheProgram.NamiheActiveRight,
-            (true, false, false) => FuneNamiheProgram.NamiheIdleLeft,
-            (true, false, true) => FuneNamiheProgram.NamiheIdleRight,
-        };
+        state.IsNamihe
+            ? state.ShowsActiveAnimation
+                ? state.FacingRight ? FuneNamiheProgram.NamiheActiveRight : FuneNamiheProgram.NamiheActiveLeft
+                : state.FacingRight ? FuneNamiheProgram.NamiheIdleRight : FuneNamiheProgram.NamiheIdleLeft
+            : state.ShowsActiveAnimation
+                ? state.FacingRight ? FuneNamiheProgram.FuneActiveRight : FuneNamiheProgram.FuneActiveLeft
+                : state.FacingRight ? FuneNamiheProgram.FuneIdleRight : FuneNamiheProgram.FuneIdleLeft;
 
     /// <summary>Publishes the shared library-two spit cue for the outer enemy audio queue.</summary>
     private void QueueFuneNamiheSpitSound() =>
@@ -185,11 +179,6 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
             : FuneNamiheEnemyFunction.FuneWaitForCooldown;
     }
 
-    /// <summary>Rejects a family AI or finish opcode before the slot's variant state has been initialized.</summary>
-    internal static FuneNamiheEnemyState RequireFuneNamiheState(RoomEnemySlot slot) =>
-        slot.SpeciesState<FuneNamiheEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Fune/Namihe state.");
-
     /// <summary>Binds the shared fireball pre-instruction to 8.8 horizontal travel and inclusive camera culling.</summary>
     internal static void RegisterFuneNamiheProjectiles(EnemyProjectileHandlerTable table)
     {
@@ -200,29 +189,17 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
         }, EnemyProjectilePreInstruction.NamiFuneFireball);
     }
 
-    /// <summary>Ports FuneNamihe's initialization AI.</summary>
-    internal static void RunFuneNamiheInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeFuneNamihe(slot);
-    }
-
     /// <summary>Ports FuneNamihe's main AI.</summary>
     internal static void RunFuneNamiheMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunFuneNamiheMain(slot, RequireFuneNamiheState(slot), frame.Samus);
+        RunFuneNamiheMain(slot, slot.RequireSpeciesState<FuneNamiheEnemyState>(), frame.Samus);
     }
 
     /// <summary>Advances FuneNamihe's typed animation.</summary>
-    internal void AdvanceFuneNamiheTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireFuneNamiheState(slot);
-        AnimationProgramCursor<FuneNamiheProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, FuneNamiheAnimations.Programs, ref cursor, FuneNamiheFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyFuneNamiheCue(slot, state, cue));
-        state.Program = cursor;
-    }
+    internal void AdvanceFuneNamiheTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, FuneNamiheAnimations.Programs, FuneNamiheFrameDefinitions.ShownFrames.Of,
+            static (FuneNamiheEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyFuneNamiheCue(slot, state, cue));
 
     /// <summary>Shared projectile movement callback installed for both Fune and Namihe fireballs.</summary>
     private const EnemyProjectilePreInstruction NamiFuneFireballPreInstruction =
@@ -236,7 +213,7 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
     /// </summary>
     internal void SpawnFuneNamiheFireball(
         RoomEnemySlot source,
-        bool movingRight,
+        HorizontalDirection direction,
         RoomEnemyProjectileKind kind)
     {
         RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
@@ -247,12 +224,12 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
             projectile,
             kind,
             unchecked((ushort)(source.PaletteIndex | source.VramTilesIndex)));
-        projectile.InstallAnimation(new FuneNamiheFireballAnimation(movingRight ? FuneNamiheFireballProgram.Right : FuneNamiheFireballProgram.Left));
+        projectile.InstallAnimation(new FuneNamiheFireballAnimation(direction == HorizontalDirection.Right ? FuneNamiheFireballProgram.Right : FuneNamiheFireballProgram.Left));
         projectile.PreInstruction = NamiFuneFireballPreInstruction;
-        projectile.Variable0 = movingRight
+        projectile.Variable0 = direction == HorizontalDirection.Right
             ? (ushort)NamiFuneFireballFunction.MovingRight
             : (ushort)NamiFuneFireballFunction.MovingLeft;
-        projectile.DirectionParameter = movingRight ? (ushort)1 : (ushort)0;
+        projectile.DirectionParameter = direction == HorizontalDirection.Right ? (ushort)1 : (ushort)0;
 
         projectile.Position = source.Position;
 
@@ -262,7 +239,7 @@ internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
             projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + 4)));
 
         var velocities = EnemyFireballLaunchDefinitions.NamiFuneVelocities(checked((ushort)source.Spawn.Population.Parameter2));
-        projectile.Velocity = new(new SnesSignedEightEight(velocities.Right), new SnesSignedEightEight(velocities.Left));
+        projectile.Velocity = new(new SnesSignedEightEight(checked((ushort)velocities.Right)), new SnesSignedEightEight(checked((ushort)velocities.Left)));
     }
 
     /// <summary>Ports pre-instruction $86:DF39 and both directional movers.</summary>

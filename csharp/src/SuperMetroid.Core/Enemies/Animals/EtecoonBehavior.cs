@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
 using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Fx;
@@ -255,12 +254,12 @@ internal sealed class EtecoonBehavior : IEnemySpecies, IEnemyEntityFactory
                 if (unchecked((short)(direction - 5)) < 0)
                 {
                     InstallEtecoonInstruction(slot, state, EtecoonProgram.LookRightAtSamusAndRunLeft);
-                    state.Head(right: false);
+                    state.Head(side: HorizontalDirection.Left);
                 }
                 else
                 {
                     InstallEtecoonInstruction(slot, state, EtecoonProgram.LookLeftAtSamusAndRunRight);
-                    state.Head(right: true);
+                    state.Head(side: HorizontalDirection.Right);
                 }
                 state.FunctionTimer = NativeCountdown.Start(32);
                 state.Function = EtecoonAiFunction.FaceSamusPause;
@@ -314,7 +313,7 @@ internal sealed class EtecoonBehavior : IEnemySpecies, IEnemyEntityFactory
         SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
         state.Function = EtecoonAiFunction.RunRightToWall;
         InstallEtecoonInstruction(slot, state, EtecoonProgram.RunningRight);
-        state.Head(right: true);
+        state.Head(side: HorizontalDirection.Right);
     }
 
     /// <summary>Runs right until the 32-pixel solid lookahead arms the airborne wall-jump state.</summary>
@@ -349,12 +348,12 @@ internal sealed class EtecoonBehavior : IEnemySpecies, IEnemyEntityFactory
             if (state.HeadsRightOrCountsHops)
             {
                 InstallEtecoonInstruction(slot, state, EtecoonProgram.WallJumpLeftEligible);
-                state.Head(right: false);
+                state.Head(side: HorizontalDirection.Left);
             }
             else
             {
                 InstallEtecoonInstruction(slot, state, EtecoonProgram.WallJumpRightEligible);
-                state.Head(right: true);
+                state.Head(side: HorizontalDirection.Right);
             }
             state.Function = EtecoonAiFunction.WallPause;
             state.FunctionTimer = NativeCountdown.Start(8);
@@ -751,32 +750,15 @@ internal sealed class EtecoonBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.InstructionTimer = NativeCountdown.Start(1);
     }
 
-    /// <summary>Finds initialized state for a live Etecoon or rejects an unrelated slot callback.</summary>
-    internal static EtecoonEnemyState RequireEtecoonState(RoomEnemySlot slot) =>
-        slot.SpeciesState<EtecoonEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Etecoon state.");
-
     /// <summary>Advances Etecoon's typed animation.</summary>
-    internal static void AdvanceEtecoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireEtecoonState(slot);
-        AnimationProgramCursor<EtecoonProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, EtecoonAnimations.Programs, ref cursor, EtecoonFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Etecoon's initialization AI.</summary>
-    internal static void RunEtecoonInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeEtecoon(slot);
-    }
+    internal static void AdvanceEtecoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, EtecoonAnimations.Programs, EtecoonFrameDefinitions.ShownFrames.Of,
+            static (EtecoonEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports Etecoon's main AI.</summary>
     internal void RunEtecoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunEtecoonMain(slot, RequireEtecoonState(slot), frame.Samus, frame.Level);
+        RunEtecoonMain(slot, slot.RequireSpeciesState<EtecoonEnemyState>(), frame.Samus, frame.Level);
     }
 
     /// <inheritdoc/>

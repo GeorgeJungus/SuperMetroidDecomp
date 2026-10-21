@@ -1,9 +1,6 @@
-using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Poses;
 
 namespace SuperMetroid.Core.Rooms.Plms;
 
@@ -19,19 +16,22 @@ internal sealed class StationPlms : IPlmFamilySource
             TryStepStation(context.Level, slot) ? PlmStepOutcome.Consumed : PlmStepOutcome.Shared);
     }
 
-    /// <summary>Provides the live Samus and persistent area state used by station activation.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>The room's system and event state.</summary>
+    private readonly Bank80SystemState? _system;
+    /// <summary>Samus as the room reads and changes her.</summary>
+    private readonly IRoomSamusAccess? _samus;
     /// <summary>Applies the station and access-arm draw lists to the room tilemap.</summary>
-    private readonly PlmBlockDrawing _drawing;
+    private readonly IPlmDrawing _drawing;
     /// <summary>Locates resident station PLMs when collision or frontend confirmation arrives.</summary>
     private readonly PlmSlotTable _slotTable;
     /// <summary>Queues extension, retraction, and save-animation sounds.</summary>
     private readonly PlmSoundQueue _sounds;
 
     /// <summary>Connects station activation to room state, PLM drawing, resident slots, and sound requests.</summary>
-    internal StationPlms(PlmRoomBindings bindings, PlmBlockDrawing drawing, PlmSlotTable slotTable, PlmSoundQueue sounds)
+    internal StationPlms(Bank80SystemState? system, IRoomSamusAccess? samus, IPlmDrawing drawing, PlmSlotTable slotTable, PlmSoundQueue sounds)
     {
-        _bindings = bindings;
+        _system = system;
+        _samus = samus;
         _drawing = drawing;
         _slotTable = slotTable;
         _sounds = sounds;
@@ -54,12 +54,12 @@ internal sealed class StationPlms : IPlmFamilySource
     /// acceptance runs at the message-close boundary, which completes no gameplay audio publication, so the sound
     /// cannot ride the PLM sound list: the next PLM pass would clear it unheard.
     /// </summary>
-    private PlmSoundRequest? _pendingSavingSound;
+    private SoundRequest? _pendingSavingSound;
 
     /// <summary>Returns and clears the saving sound an accepted save queued, once.</summary>
-    internal PlmSoundRequest? ConsumeSavingSoundRequest()
+    internal SoundRequest? ConsumeSavingSoundRequest()
     {
-        PlmSoundRequest? request = _pendingSavingSound;
+        SoundRequest? request = _pendingSavingSound;
         _pendingSavingSound = null;
         return request;
     }
@@ -120,11 +120,11 @@ internal sealed class StationPlms : IPlmFamilySource
             return false;
         }
 
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException("Confirmed save station has no live Samus owner.");
         // Rounds Samus to the nearest block boundary.
         samus.Position = samus.Position.WithWholeX(unchecked((ushort)(((samus.Position.X.Whole + 8) >> 4) << 4)));
-        samus.PoseMetadata.ApplyForwardFacingPoseSetup();
+        samus.FaceForward();
         samus.Control.LockHandlers();
 
         station.SavePhase = SaveStationPhase.Animating;
@@ -148,7 +148,7 @@ internal sealed class StationPlms : IPlmFamilySource
                 $"message $18 while in {station.SavePhase}.");
         }
 
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException("Completed save station has no live Samus owner.");
         samus.Control.Unlock();
         station.SavePhase = SaveStationPhase.Idle;
@@ -609,28 +609,28 @@ internal sealed class StationPlms : IPlmFamilySource
     public bool TryNotifyStationCollision(
         int accessBlockIndex,
         RoomBlockBehavior behavior,
-        SamusPoseId collisionPose,
-        bool horizontal,
+        SamusCollisionPose collisionPose,
+        Axis axis,
         bool movingPositive,
         int roomWidthInBlocks)
         => TryNotifyStationCollision(
             accessBlockIndex,
             behavior,
             collisionPose,
-            horizontal,
+            axis,
             movingPositive,
             roomWidthInBlocks,
-            bypassSetupGate: false);
+            StationSetupGate.Checked);
 
     /// <summary>Checks the entry pose and direction, then arms a matching resident station's PLM sequence.</summary>
     internal bool TryNotifyStationCollision(
         int accessBlockIndex,
         RoomBlockBehavior behavior,
-        SamusPoseId collisionPose,
-        bool horizontal,
+        SamusCollisionPose collisionPose,
+        Axis axis,
         bool movingPositive,
         int roomWidthInBlocks,
-        bool bypassSetupGate)
+        StationSetupGate setupGate)
     {
         if (!behavior.TryGetStationAccess(out StationAccessBehavior access))
             return false;
@@ -652,7 +652,7 @@ internal sealed class StationPlms : IPlmFamilySource
             if (!slot.Active || slot.BlockIndex != parentBlockIndex || slot.Family is not StationPlmState station)
                 continue;
 
-            bool setupAccepted = bypassSetupGate || access switch
+            bool setupAccepted = setupGate == StationSetupGate.Bypassed || access switch
             {
                 // Right-side access is entered while moving left in pose $8A; left-side
                 // access is the mirror in pose $89. These are the exact B1C8/B1F0 and
@@ -660,18 +660,17 @@ internal sealed class StationPlms : IPlmFamilySource
                 StationAccessBehavior.MapRight or
                     StationAccessBehavior.EnergyRight or
                     StationAccessBehavior.MissileRight =>
-                    horizontal && !movingPositive &&
-                    collisionPose == SamusPoseId.RanIntoWallLeftPose,
+                    axis == Axis.Horizontal && !movingPositive &&
+                    collisionPose == SamusCollisionPose.RanIntoWallLeft,
                 StationAccessBehavior.MapLeft or
                     StationAccessBehavior.EnergyLeft or
                     StationAccessBehavior.MissileLeft =>
-                    horizontal && movingPositive &&
-                    collisionPose == SamusPoseId.RanIntoWallRightPose,
+                    axis == Axis.Horizontal && movingPositive &&
+                    collisionPose == SamusCollisionPose.RanIntoWallRight,
                 // A foot can touch the floor trigger before the body's biased center
                 // reaches its column. Native accepts only the latter, narrower range.
-                StationAccessBehavior.SaveFloor => !horizontal && movingPositive &&
-                    (collisionPose is SamusPoseId.FacingRightNormalPose or
-                        SamusPoseId.FacingLeftNormalPose) &&
+                StationAccessBehavior.SaveFloor => axis == Axis.Vertical && movingPositive &&
+                    collisionPose == SamusCollisionPose.StandingNormal &&
                     IsSaveStationTriggerCentered(slot.BlockIndex, roomWidthInBlocks),
                 _ => throw new InvalidOperationException($"Undefined station access {access}."),
             };
@@ -684,7 +683,7 @@ internal sealed class StationPlms : IPlmFamilySource
                 // animation running to release her. Collision itself remains solid.
                 if (station.Kind is StationKind.Energy or StationKind.Missile)
                 {
-                    SamusState samus = _bindings.Samus?.Current
+                    IRoomSamus samus = _samus?.Current
                         ?? throw new InvalidOperationException("Recharge setup has no live Samus owner.");
                     if (station.Kind == StationKind.Energy
                         ? samus.Health == samus.MaxHealth
@@ -705,7 +704,7 @@ internal sealed class StationPlms : IPlmFamilySource
                 // resident list and does not execute command six at this setup seam.
                 if (station.Kind != StationKind.Save)
                 {
-                    SamusState samus = _bindings.Samus?.Current
+                    IRoomSamus samus = _samus?.Current
                         ?? throw new InvalidOperationException(
                             $"{station.Kind} station setup has no live Samus owner.");
                     samus.Control.LockIntoRefillStation();
@@ -720,7 +719,7 @@ internal sealed class StationPlms : IPlmFamilySource
     private bool IsSaveStationTriggerCentered(int blockIndex, int roomWidthInBlocks)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomWidthInBlocks);
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException("Save-station collision requires the room's Samus owner.");
         ushort probeX = unchecked((ushort)(samus.Position.X.Whole - SaveStationTriggerGeometry.HorizontalProbeOffset));
         return (probeX >> SaveStationTriggerGeometry.BlockCoordinateShift) == blockIndex % roomWidthInBlocks;
@@ -733,7 +732,7 @@ internal sealed class StationPlms : IPlmFamilySource
         if (station is null)
             return false;
 
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException(
                 $"{station.Kind} station has no live Samus owner.");
 
@@ -745,7 +744,7 @@ internal sealed class StationPlms : IPlmFamilySource
             station.Triggered = false;
             bool canActivate = station.Kind switch
             {
-                StationKind.Map => !(_bindings.System ?? throw new InvalidOperationException(
+                StationKind.Map => !(_system ?? throw new InvalidOperationException(
                     "Map station has no bank-$80 state owner.")).HasAreaMap(station.AreaIndex),
                 StationKind.Energy => samus.Health != samus.MaxHealth,
                 StationKind.Missile => samus.Missiles != samus.MaxMissiles,
@@ -775,7 +774,7 @@ internal sealed class StationPlms : IPlmFamilySource
                 station.OperationTimer = NativeCountdown.Start(StationAccessMovementFrames);
                 operationStartedThisPass = true;
                 _sounds.Queue(RoomPlmSounds.StationExtension, MaximumQueued: 6);
-                DrawStationAccess(level, station, extended: false);
+                DrawStationAccess(level, station, pose: StationAccessPose.Retracted);
             }
         }
 
@@ -793,7 +792,7 @@ internal sealed class StationPlms : IPlmFamilySource
                 switch (station.OperationPhase)
                 {
                     case StationOperationPhase.Extending:
-                        DrawStationAccess(level, station, extended: true);
+                        DrawStationAccess(level, station, pose: StationAccessPose.Extended);
                         station.OperationPhase = StationOperationPhase.Extended;
                         station.OperationTimer = NativeCountdown.Start(StationAccessExtendedHoldFrames);
                         break;
@@ -813,7 +812,7 @@ internal sealed class StationPlms : IPlmFamilySource
                         station.OperationTimer = NativeCountdown.Start(StationAccessMovementFrames);
                         break;
                     case StationOperationPhase.Retracting:
-                        DrawStationAccess(level, station, extended: false);
+                        DrawStationAccess(level, station, pose: StationAccessPose.Retracted);
                         station.OperationPhase = StationOperationPhase.FinalRetractionHold;
                         station.OperationTimer = NativeCountdown.Start(StationAccessMovementFrames);
                         break;
@@ -924,7 +923,7 @@ internal sealed class StationPlms : IPlmFamilySource
     private void PublishStationActivation(
         StationPlmState station,
         PlmSlot slot,
-        SamusState samus)
+        IRoomSamus samus)
     {
         GameplayMessageId message = station.Kind switch
         {
@@ -938,7 +937,7 @@ internal sealed class StationPlms : IPlmFamilySource
         switch (station.Kind)
         {
             case StationKind.Map:
-                (_bindings.System ?? throw new InvalidOperationException(
+                (_system ?? throw new InvalidOperationException(
                     "Map station has no bank-$80 state owner."))
                     .SetAreaMapAcquired(station.AreaIndex);
                 station.AnimationList = station.CompletedAnimationList;
@@ -968,13 +967,13 @@ internal sealed class StationPlms : IPlmFamilySource
     }
 
     /// <summary>Draws the station access arm at its captured collision block in the short or extended pose.</summary>
-    private void DrawStationAccess(RoomLevelData level, StationPlmState station, bool extended)
+    private void DrawStationAccess(RoomLevelData level, StationPlmState station, StationAccessPose pose)
     {
         StationAccessBehavior accessBehavior = station.AccessBehavior
             ?? throw new InvalidDataException("Station access has no BTS owner.");
         StationAccessPlmDefinition definition =
             StationAccessPlmDefinitions.Resolve(accessBehavior);
-        ushort drawPointer = definition.DrawPointer(extended);
+        ushort drawPointer = definition.DrawPointer(pose == StationAccessPose.Extended);
         _drawing.DrawPlmInstruction(level, station.AccessBlockIndex, drawPointer);
     }
 

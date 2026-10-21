@@ -2,10 +2,10 @@ using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Menus;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Map.Artwork;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
@@ -158,7 +158,7 @@ public sealed class FileSelectAreaMapGraphics
         void DrawArea(ushort area)
         {
             Draw(MapSpriteDefinitions.WorldLabel((AreaId)area), labels.Get(area),
-                area == SelectedArea ? (ushort)0 : SnesObjPalettes.Index1.PaletteBits);
+                area == SelectedArea ? (ushort)0 : SnesObjPalettes.Palette(1).PaletteBits);
         }
 
         void Draw(MapSpriteId id, Position16<OamPixels> origin, ushort palette)
@@ -169,14 +169,14 @@ public sealed class FileSelectAreaMapGraphics
 
     /// <summary>Captures BG1/subscreen math followed by labels, preserving OBJ exclusion from color addition.</summary>
     [PpuLayoutBoundary("codec: file-select area-map render packet layers")]
-    public LayeredRenderSnapshot CaptureRenderSnapshot(ReadOnlySpan<ushort> usedStationMasks, bool includeBackdropInColorMath = true)
+    public LayeredRenderSnapshot CaptureRenderSnapshot(ReadOnlySpan<ushort> usedStationMasks, AreaMapColorMath colorMath = AreaMapColorMath.WithBackdrop)
     {
         PrepareLabels(usedStationMasks);
         var foreground = new Bg4BppRenderLayer(MenuVramLayout.Bg1TilemapWord, 0, new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(32, 32), null);
         return new(MenuScreenImage.Capture(screen), new RenderLayer[] {
             foreground,
             new BgSubscreenAddRenderLayer(FileSelectMapRomData.AreaBackgroundVram,
-                FileSelectMapRomData.AreaBackgroundCharacters, includeBackdropInColorMath ? null : foreground),
+                FileSelectMapRomData.AreaBackgroundCharacters, colorMath == AreaMapColorMath.WithBackdrop ? null : foreground),
             new ObjRenderLayer() }, FileSelectMapRomData.ObjectSelection, SnesPpuLayout.MaximumMasterBrightness);
     }
 }

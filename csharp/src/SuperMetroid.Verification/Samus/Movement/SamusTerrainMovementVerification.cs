@@ -1,10 +1,10 @@
+using SuperMetroid.Verification.Samus.Abilities;
+using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Enemies.Spike;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
@@ -15,6 +15,7 @@ namespace SuperMetroid.Verification.Samus.Movement;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Samus's block collision, grounded physics, reversal, Moonwalk and wall-contact routes.</summary>
 internal static class SamusTerrainMovementVerification
@@ -101,7 +102,7 @@ internal static void VerifySamusBlockCollision()
         Position = FixedPosition<RoomPixels>.FromWhole(new(24, 21)),
         Radius = new(5, 5),
     };
-    BlockMoveResult slopeMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, slopeBody, new HorizontalBlockMove { Displacement = 0x00010000 });
+    BlockMoveResult slopeMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, slopeBody, null, new HorizontalBlockMove { Displacement = 0x00010000 });
     AssertEqual(0x0000c000, slopeMove.AcceptedDisplacement, "horizontal scan applies BTS $12 multiplier");
     AssertEqual(24, slopeBody.Position.X.Whole, "subpixel slope move preserves whole X");
     AssertEqual(0xc000, slopeBody.Position.X.Fraction, "subpixel slope move updates X fraction");
@@ -115,7 +116,7 @@ internal static void VerifySamusBlockCollision()
         Position = FixedPosition<RoomPixels>.FromWhole(new(24, 19)),
         Radius = new(5, 5),
     };
-    BlockMoveResult groundProbe = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, groundedBody, new VerticalBlockMove { Displacement = 0x00010000, ScanLeftToRight = true });
+    BlockMoveResult groundProbe = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, groundedBody, null, new VerticalBlockMove { Displacement = 0x00010000, ScanLeftToRight = true });
     AssertTrue(groundProbe.Collided, "vertical non-square grounding probe collides");
     AssertEqual(0, groundProbe.AcceptedDisplacement, "vertical non-square grounding probe clips to zero");
     AssertEqual(19, groundedBody.Position.Y.Whole, "grounding collision preserves resting center Y");
@@ -130,7 +131,7 @@ internal static void VerifySamusBlockCollision()
         Radius = new(5, 5),
         HorizontalSlopeCollisionEnable = 0,
     };
-    BlockMoveResult wallMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, wallBody, new HorizontalBlockMove { Displacement = 0x00020000 });
+    BlockMoveResult wallMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, wallBody, null, new HorizontalBlockMove { Displacement = 0x00020000 });
     AssertTrue(wallMove.Collided, "horizontal type-8 solid collision flag");
     AssertEqual(0x00010000, wallMove.AcceptedDisplacement, "horizontal type-8 solid clipped amount");
     AssertEqual(27, wallBody.Position.X.Whole, "horizontal type-8 solid whole X");
@@ -143,7 +144,7 @@ internal static void VerifySamusBlockCollision()
         Position = new(new(56, 0), new(19, 0x4000)),
         Radius = new(5, 5),
     };
-    BlockMoveResult airMove = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, airBody, new VerticalBlockMove { Displacement = 0x00008000, ScanLeftToRight = false });
+    BlockMoveResult airMove = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, airBody, null, new VerticalBlockMove { Displacement = 0x00008000, ScanLeftToRight = false });
     AssertTrue(!airMove.Collided, "vertical type-0 air has no collision");
     AssertEqual(19, airBody.Position.Y.Whole, "vertical air fractional move whole Y");
     AssertEqual(0xc000, airBody.Position.Y.Fraction, "vertical air fractional move subposition");
@@ -165,7 +166,7 @@ internal static void VerifySamusBlockCollision()
         Radius = new(5, 5),
         HorizontalSlopeCollisionEnable = 0,
     };
-    BlockMoveResult squareWall = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = squareLevel }, squareWallBody, new HorizontalBlockMove { Displacement = 0x00020000 });
+    BlockMoveResult squareWall = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = squareLevel }, squareWallBody, null, new HorizontalBlockMove { Displacement = 0x00020000 });
     AssertTrue(squareWall.Collided, "horizontal fully-solid square slope collision");
     AssertEqual(0x00010000, squareWall.AcceptedDisplacement, "horizontal square-slope 8-pixel clipping");
     AssertEqual(0xffff, squareWallBody.Position.X.Fraction, "horizontal square slope writes right-wall fraction");
@@ -175,7 +176,7 @@ internal static void VerifySamusBlockCollision()
         Position = FixedPosition<RoomPixels>.FromWhole(new(16, 26)),
         Radius = new(5, 5),
     };
-    BlockMoveResult squareFloor = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = squareLevel }, squareFloorBody, new VerticalBlockMove { Displacement = 0x00020000, ScanLeftToRight = true });
+    BlockMoveResult squareFloor = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = squareLevel }, squareFloorBody, null, new VerticalBlockMove { Displacement = 0x00020000, ScanLeftToRight = true });
     AssertTrue(squareFloor.Collided, "vertical fully-solid square slope collision");
     AssertEqual(0x00010000, squareFloor.AcceptedDisplacement, "vertical square-slope 8-pixel clipping");
     AssertTrue(squareFloorBody.PositionAdjustedBySlope, "downward square slope sets adjusted flag");
@@ -198,7 +199,7 @@ internal static void VerifySamusBlockCollision()
         Radius = new(5, 5),
         HorizontalSlopeCollisionEnable = 0,
     };
-    BlockMoveResult normalDoorMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = doorLevel }, doorBody, new HorizontalBlockMove { Displacement = 0x00020000 });
+    BlockMoveResult normalDoorMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = doorLevel }, doorBody, null, new HorizontalBlockMove { Displacement = 0x00020000 });
     AssertTrue(!normalDoorMove.Collided, "normal type-$9 door returns carry clear");
     AssertEqual(0x00020000, normalDoorMove.AcceptedDisplacement,
         "normal type-$9 door accepts full horizontal displacement");
@@ -214,7 +215,7 @@ internal static void VerifySamusBlockCollision()
     doorBehavior[1 * width + 2] = 2;
     RoomLevelData elevatorDoorLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(doorForeground, doorBehavior, new ushort[doorForeground.Length]), new byte[8], doors: RoomDoorListDefinitions.ForListPointer(doorListPointer));
     doorBody.Position = doorBody.Position.WithWholeX(26).WithFractionX(0);
-    BlockMoveResult elevatorDoorMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = elevatorDoorLevel }, doorBody, new HorizontalBlockMove { Displacement = 0x00020000 });
+    BlockMoveResult elevatorDoorMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = elevatorDoorLevel }, doorBody, null, new HorizontalBlockMove { Displacement = 0x00020000 });
     AssertTrue(elevatorDoorMove.Collided, "elevator pseudo-door remains solid");
     AssertEqual(0x00010000, elevatorDoorMove.AcceptedDisplacement,
         "elevator pseudo-door uses ordinary solid clipping");
@@ -230,7 +231,7 @@ internal static void VerifySamusBlockCollision()
         Radius = new(5, 5),
         HorizontalSlopeCollisionEnable = 0,
     };
-    BlockMoveResult rightEdgeMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, rightEdgeBody, new HorizontalBlockMove { Displacement = 0x00020000 });
+    BlockMoveResult rightEdgeMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, rightEdgeBody, null, new HorizontalBlockMove { Displacement = 0x00020000 });
     AssertTrue(rightEdgeMove.Collided, "prefilled right room edge is solid");
     AssertEqual(0x00010000, rightEdgeMove.AcceptedDisplacement,
         "prefilled right room edge clips at logical boundary");
@@ -242,7 +243,7 @@ internal static void VerifySamusBlockCollision()
         Position = FixedPosition<RoomPixels>.FromWhole(new(56, 58)),
         Radius = new(5, 5),
     };
-    BlockMoveResult bottomEdgeMove = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, bottomEdgeBody, new VerticalBlockMove { Displacement = 0x00020000, ScanLeftToRight = true });
+    BlockMoveResult bottomEdgeMove = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, bottomEdgeBody, null, new VerticalBlockMove { Displacement = 0x00020000, ScanLeftToRight = true });
     AssertTrue(bottomEdgeMove.Collided, "prefilled bottom room edge is solid");
     AssertEqual(0x00010000, bottomEdgeMove.AcceptedDisplacement,
         "prefilled bottom room edge clips at logical boundary");
@@ -270,13 +271,13 @@ internal static void VerifySamusBlockCollision()
     // kinematics-only fixture.
     foreach ((ushort collisionWord, bool expectedCollision) in new[]
     {
-        ((ushort)0x2000, false),
-        ((ushort)0x3000, false),
-        ((ushort)0x4000, false),
-        ((ushort)0x6000, false),
-        ((ushort)0x7000, false),
-        ((ushort)0xa000, true),
-        ((ushort)0xb000, true),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0x2000, false),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0x3000, false),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0x4000, false),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0x6000, false),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0x7000, false),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0xa000, true),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase2(0xb000, true),
     })
     {
         var dispatcherWords = new ushort[width * height];
@@ -290,7 +291,7 @@ internal static void VerifySamusBlockCollision()
             Radius = new(5, 5),
             HorizontalSlopeCollisionEnable = 0,
         };
-        BlockMoveResult dispatcherMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = dispatcherLevel }, dispatcherBody, new HorizontalBlockMove { Displacement = 0x00020000 });
+        BlockMoveResult dispatcherMove = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = dispatcherLevel }, dispatcherBody, null, new HorizontalBlockMove { Displacement = 0x00020000 });
 
         AssertEqual(expectedCollision, dispatcherMove.Collided,
             $"body dispatcher type ${(collisionWord >> 12):X1} collision topology");
@@ -303,15 +304,15 @@ internal static void VerifySamusBlockCollision()
     // must publish the exact `$94:8E83/$8ECF/$8F0A` spike damage before clipping. Exercise
     // every damaging table entry plus the harmless entry two with an identical floor hit.
     WritePoseDefinitionByte(bus, (int)SamusPoseId.FacingRightNormalPose, 0, (byte)SamusFacingDirection.Right);
-    foreach ((byte spikeBehavior, ushort expectedDamage) in new (byte, ushort)[]
+    foreach ((byte spikeBehavior, ushort expectedDamage) in new SamusTerrainMovementVerifySamusBlockCollisionCase[]
     {
-        ((byte)SpikeBlockBehavior.Heavy,
+        new SamusTerrainMovementVerifySamusBlockCollisionCase((byte)SpikeBlockBehavior.Heavy,
             SamusTerrainHazardRomData.HeavySpikeDamage),
-        ((byte)SpikeBlockBehavior.Light,
+        new SamusTerrainMovementVerifySamusBlockCollisionCase((byte)SpikeBlockBehavior.Light,
             SamusTerrainHazardRomData.LightSpikeDamage),
-        ((byte)SpikeBlockBehavior.AlternateLight,
+        new SamusTerrainMovementVerifySamusBlockCollisionCase((byte)SpikeBlockBehavior.AlternateLight,
             SamusTerrainHazardRomData.LightSpikeDamage),
-        (2, 0),
+        new SamusTerrainMovementVerifySamusBlockCollisionCase(2, 0),
     })
     {
         var spikeWords = new ushort[width * height];
@@ -331,7 +332,7 @@ internal static void VerifySamusBlockCollision()
             AreaId.Norfair,
             areaBossDefeated: false);
 
-        BlockMoveResult spikeFloor = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = spikeLevel }, spikeSamus.Kinematics, new VerticalBlockMove { Displacement = 2 << 16, ScanLeftToRight = true });
+        BlockMoveResult spikeFloor = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = spikeLevel }, spikeSamus.Kinematics, spikeSamus, new VerticalBlockMove { Displacement = 2 << 16, ScanLeftToRight = true });
         AssertTrue(spikeFloor.Collided,
             $"spike-block BTS ${spikeBehavior:X2} retains solid collision");
         AssertEqual(expectedDamage, spikeSamus.LiquidPhysics.PeriodicDamage,
@@ -350,8 +351,8 @@ internal static void VerifySamusBlockCollision()
     // harmless before the area boss bit and become 60-damage spikes after it is set.
     foreach ((bool bossDefeated, ushort expectedDamage) in new[]
     {
-        (false, (ushort)0),
-        (true, SamusTerrainHazardRomData.HeavySpikeDamage),
+        new VerifySamusBlockCollisionCase(false, 0),
+        new VerifySamusBlockCollisionCase(true, SamusTerrainHazardRomData.HeavySpikeDamage),
     })
     {
         var spikeWords = new ushort[width * height];
@@ -370,7 +371,7 @@ internal static void VerifySamusBlockCollision()
             spikeSamus,
             AreaId.WreckedShip,
             bossDefeated);
-        _ = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = wreckedShipSpikes }, spikeSamus.Kinematics, new VerticalBlockMove { Displacement = 2 << 16, ScanLeftToRight = true });
+        _ = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = wreckedShipSpikes }, spikeSamus.Kinematics, spikeSamus, new VerticalBlockMove { Displacement = 2 << 16, ScanLeftToRight = true });
         AssertEqual(expectedDamage, spikeSamus.LiquidPhysics.PeriodicDamage,
             $"Wrecked Ship BTS-zero spike boss gate {bossDefeated}");
     }
@@ -452,7 +453,7 @@ internal static void VerifySamusGroundedMovement()
     var running = new SamusState { Pose = SamusPoseId.MovingRightNormalPose };
     running.Kinematics.Position = running.Kinematics.Position.WithWhole(new(24, 19));
     running.Kinematics.Radius = new(5, 5);
-    GroundedMovementResult first = SamusGroundedMovement.StepRunningRight(
+    GroundedMovementResult first = SamusGroundedMovement.StepRunning(
 
         level,
         running,
@@ -467,7 +468,7 @@ internal static void VerifySamusGroundedMovement()
 
     // A second frame proves that acceleration state persists and that odd-NMI scan order
     // produces the same single-surface result in this deliberately symmetric fixture.
-    GroundedMovementResult second = SamusGroundedMovement.StepRunningRight(
+    GroundedMovementResult second = SamusGroundedMovement.StepRunning(
 
         level,
         running,
@@ -480,15 +481,15 @@ internal static void VerifySamusGroundedMovement()
     // Momentum routine one selects acceleration mode two after Right is released. The next
     // $90:9A7E pass subtracts $0000.8000; from $0000.6000 this underflows the signed high
     // word and therefore clears both base halves and restores mode zero.
-    running.HorizontalSpeed.AccelerationMode = 2;
-    GroundedMovementResult decelerated = SamusGroundedMovement.StepRunningRight(
+    running.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
+    GroundedMovementResult decelerated = SamusGroundedMovement.StepRunning(
 
         level,
         running,
         nmiFrameCounter: 0);
     AssertEqual(0, running.HorizontalSpeed.BaseSpeed.Whole, "running deceleration underflow clears whole speed");
     AssertEqual(0, running.HorizontalSpeed.BaseSpeed.Fraction, "running deceleration underflow clears fraction");
-    AssertEqual(0, running.HorizontalSpeed.AccelerationMode, "running deceleration underflow restores acceleration mode");
+    AssertEqual(SamusAccelerationMode.Accelerating, running.HorizontalSpeed.AccelerationMode, "running deceleration underflow restores acceleration mode");
     AssertEqual(0, decelerated.Horizontal.AcceptedDisplacement, "cleared deceleration frame has no X displacement");
 
     // Standing executes its zero-base MoveX/grounding calls before clearing momentum. Base
@@ -497,7 +498,7 @@ internal static void VerifySamusGroundedMovement()
     standing.Kinematics.Position = standing.Kinematics.Position.WithWhole(new(24, 19));
     standing.Kinematics.Radius = new(5, 5);
     standing.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(2, 0xc000);
-    GroundedMovementResult idle = SamusGroundedMovement.StepStandingRight(
+    GroundedMovementResult idle = SamusGroundedMovement.StepStanding(
 
         level,
         standing,
@@ -543,11 +544,10 @@ internal static void VerifySamusGroundedMovement()
     forward.Kinematics.InteractiveEnemies =
     [
         new SolidEnemyCollisionBody(
-            Index: 0x01c0,
+            Slot: 7, Index: 0x01c0,
             Position: new(100, 116),
             Radius: new(5, 5),
-            Frozen: false,
-            Properties: EnemyPropertyWord.FromNativeWord(0x8000)),
+            Solid: true),
     ];
     forward.SolidVerticalCollisionResult = SamusVerticalCollisionResult.HitCeiling;
     BlockMoveResult? elevatorMove = SamusGroundedMovement.StepFacingForward(
@@ -615,7 +615,7 @@ internal static void VerifySamusGroundedReversal()
     var movingLeft = new SamusState { Pose = SamusPoseId.MovingLeftNormalPose };
     movingLeft.Kinematics.Position = movingLeft.Kinematics.Position.WithWhole(new(64, 11));
     movingLeft.Kinematics.Radius = new(5, 5);
-    GroundedMovementResult leftFrame = SamusGroundedMovement.StepRunningLeft(
+    GroundedMovementResult leftFrame = SamusGroundedMovement.StepRunning(
 
         level,
         movingLeft,
@@ -633,8 +633,8 @@ internal static void VerifySamusGroundedReversal()
     reversedRunningRight.Kinematics.Position = reversedRunningRight.Kinematics.Position.WithWhole(new(64, 11));
     reversedRunningRight.Kinematics.Radius = new(5, 5);
     reversedRunningRight.HorizontalSpeed.BaseSpeed = reversedRunningRight.HorizontalSpeed.BaseSpeed.WithWhole(1);
-    reversedRunningRight.HorizontalSpeed.AccelerationMode = 1;
-    GroundedMovementResult reversedRightFrame = SamusGroundedMovement.StepRunningRight(
+    reversedRunningRight.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
+    GroundedMovementResult reversedRightFrame = SamusGroundedMovement.StepRunning(
 
         level,
         reversedRunningRight,
@@ -646,8 +646,8 @@ internal static void VerifySamusGroundedReversal()
     reversedRunningLeft.Kinematics.Position = reversedRunningLeft.Kinematics.Position.WithWhole(new(64, 11));
     reversedRunningLeft.Kinematics.Radius = new(5, 5);
     reversedRunningLeft.HorizontalSpeed.BaseSpeed = reversedRunningLeft.HorizontalSpeed.BaseSpeed.WithWhole(1);
-    reversedRunningLeft.HorizontalSpeed.AccelerationMode = 1;
-    GroundedMovementResult reversedLeftFrame = SamusGroundedMovement.StepRunningLeft(
+    reversedRunningLeft.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
+    GroundedMovementResult reversedLeftFrame = SamusGroundedMovement.StepRunning(
 
         level,
         reversedRunningLeft,
@@ -666,7 +666,7 @@ internal static void VerifySamusGroundedReversal()
     turnTowardLeft.Kinematics.Position = turnTowardLeft.Kinematics.Position.WithWhole(new(64, 11));
     turnTowardLeft.Kinematics.Radius = new(5, 5);
     turnTowardLeft.HorizontalSpeed.BaseSpeed = turnTowardLeft.HorizontalSpeed.BaseSpeed.WithWhole(1);
-    turnTowardLeft.HorizontalSpeed.AccelerationMode = 1;
+    turnTowardLeft.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
     GroundedMovementResult carriedRight = SamusGroundedMovement.StepTurningOnGround(
 
         level,
@@ -681,7 +681,7 @@ internal static void VerifySamusGroundedReversal()
     turnTowardRight.Kinematics.Position = turnTowardRight.Kinematics.Position.WithWhole(new(64, 11));
     turnTowardRight.Kinematics.Radius = new(5, 5);
     turnTowardRight.HorizontalSpeed.BaseSpeed = turnTowardRight.HorizontalSpeed.BaseSpeed.WithWhole(1);
-    turnTowardRight.HorizontalSpeed.AccelerationMode = 1;
+    turnTowardRight.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
     GroundedMovementResult carriedLeft = SamusGroundedMovement.StepTurningOnGround(
 
         level,
@@ -695,14 +695,14 @@ internal static void VerifySamusGroundedReversal()
     exhaustedTurn.Kinematics.Position = exhaustedTurn.Kinematics.Position.WithWhole(new(64, 11));
     exhaustedTurn.Kinematics.Radius = new(5, 5);
     exhaustedTurn.HorizontalSpeed.BaseSpeed = exhaustedTurn.HorizontalSpeed.BaseSpeed.WithFraction(0x2000);
-    exhaustedTurn.HorizontalSpeed.AccelerationMode = 1;
+    exhaustedTurn.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
     GroundedMovementResult stopped = SamusGroundedMovement.StepTurningOnGround(
 
         level,
         exhaustedTurn,
         nmiFrameCounter: 0);
     AssertEqual(0, exhaustedTurn.HorizontalSpeed.BaseSpeed.Fraction, "turn underflow clears speed");
-    AssertEqual(0, exhaustedTurn.HorizontalSpeed.AccelerationMode, "turn underflow clears mode one");
+    AssertEqual(SamusAccelerationMode.Accelerating, exhaustedTurn.HorizontalSpeed.AccelerationMode, "turn underflow clears mode one");
     AssertEqual(0, stopped.Horizontal.AcceptedDisplacement, "turn underflow does not reverse early");
 
     // Seed the exact retail pose metadata and delay bytecode needed by $09->$25->$02.
@@ -727,43 +727,43 @@ internal static void VerifySamusGroundedReversal()
     var forwardToLeft = new SamusState { Pose = SamusPoseId.ForwardFacingPowerSuitPose };
     forwardToLeft.HorizontalSpeed.BaseSpeed = forwardToLeft.HorizontalSpeed.BaseSpeed.WithFraction(0x8000);
     forwardToLeft.HorizontalSpeed.ExtraRunSpeed = forwardToLeft.HorizontalSpeed.ExtraRunSpeed.WithFraction(0x4000);
-    forwardToLeft.PoseTransitions.ApplyGroundedTurn(SamusPoseId.TurningRightToLeftPose);
+    SamusGroundedPoseTransitions.ApplyGroundedTurn(forwardToLeft, SamusPoseId.TurningRightToLeftPose);
     AssertEqual(SamusPoseId.TurningRightToLeftPose, forwardToLeft.Pose,
         "power-suit forward view retains generic left-turn target");
     AssertEqual(0xc000, forwardToLeft.HorizontalSpeed.BaseSpeed.Fraction,
         "forward left turn still folds extra run speed");
-    AssertEqual(1, forwardToLeft.HorizontalSpeed.AccelerationMode,
+    AssertEqual(SamusAccelerationMode.Turning, forwardToLeft.HorizontalSpeed.AccelerationMode,
         "forward left turn selects mode one");
 
     var forwardToRight = new SamusState { Pose = SamusPoseId.ForwardFacingSuitedPose };
-    forwardToRight.PoseTransitions.ApplyGroundedTurn(SamusPoseId.TurningLeftToRightPose);
+    SamusGroundedPoseTransitions.ApplyGroundedTurn(forwardToRight, SamusPoseId.TurningLeftToRightPose);
     AssertEqual(SamusPoseId.TurningLeftToRightPose, forwardToRight.Pose,
         "suited forward view retains generic right-turn target");
-    AssertEqual(1, forwardToRight.HorizontalSpeed.AccelerationMode,
+    AssertEqual(SamusAccelerationMode.Turning, forwardToRight.HorizontalSpeed.AccelerationMode,
         "forward right turn selects mode one");
 
     var animatedTurn = new SamusState { Pose = SamusPoseId.MovingRightNormalPose };
     animatedTurn.HorizontalSpeed.BaseSpeed = animatedTurn.HorizontalSpeed.BaseSpeed.WithFraction(0x8000);
     animatedTurn.HorizontalSpeed.ExtraRunSpeed = animatedTurn.HorizontalSpeed.ExtraRunSpeed.WithFraction(0x4000);
-    animatedTurn.PoseTransitions.ApplyGroundedTurn(SamusPoseId.TurningRightToLeftPose);
+    SamusGroundedPoseTransitions.ApplyGroundedTurn(animatedTurn, SamusPoseId.TurningRightToLeftPose);
     AssertEqual(SamusPoseId.TurningRightToLeftPose, animatedTurn.Pose, "input reversal installs pose $25");
     AssertEqual(0xc000, animatedTurn.HorizontalSpeed.BaseSpeed.Fraction, "turn setup folds extra into base speed");
     AssertEqual(0, animatedTurn.HorizontalSpeed.ExtraRunSpeed.Fraction, "turn setup consumes extra speed");
-    AssertEqual(1, animatedTurn.HorizontalSpeed.AccelerationMode, "turn setup selects mode one");
+    AssertEqual(SamusAccelerationMode.Turning, animatedTurn.HorizontalSpeed.AccelerationMode, "turn setup selects mode one");
 
     // Three two-tick art frames lead to byte index three, command $F8. Its operand $02 is
     // pending until the transition seam; applying it initializes pose $02 frame zero.
     for (int tick = 0; tick < 6; tick++)
-        animatedTurn.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(animatedTurn, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(SamusPoseId.FacingLeftNormalPose, (animatedTurn.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires animatedTurn.PendingTransitionalPose.")), "turn $F8 publishes left-standing pose");
-    AssertTrue(animatedTurn.PoseTransitions.ApplyPendingVerifiedAnimationTransition(), "turn animation transition applies");
+    AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(animatedTurn), "turn animation transition applies");
     AssertEqual(SamusPoseId.FacingLeftNormalPose, animatedTurn.Pose, "turn animation ends facing left");
     AssertEqual(0, animatedTurn.AnimationFrame, "turn completion resets animation frame");
     AssertEqual(10, animatedTurn.AnimationFrameTimer.RawValue, "left-standing delay initializes from ROM stream");
 
-    animatedTurn.PoseTransitions.ApplyStandingLeftToRunningLeft();
+    SamusGroundedPoseTransitions.ApplyStandingLeftToRunningLeft(animatedTurn);
     AssertEqual(SamusPoseId.MovingLeftNormalPose, animatedTurn.Pose, "held left starts ordinary left run");
-    animatedTurn.PoseTransitions.ApplyRunningLeftToStandingLeft();
+    SamusGroundedPoseTransitions.ApplyRunningLeftToStandingLeft(animatedTurn);
     AssertEqual(SamusPoseId.FacingLeftNormalPose, animatedTurn.Pose, "left run no-button fallback stands left");
 
     // The retail initializer does not blindly accept the generic `$25/$26` produced by
@@ -771,14 +771,14 @@ internal static void VerifySamusGroundedReversal()
     // indexes `$91:F9C2`, preserving straight-up, diagonal-up, or diagonal-down aim. Seed
     // the six source definitions literally so this test will fail if either their native
     // metadata or the selector mapping is accidentally changed.
-    (SamusPoseId SourcePose, byte[] Definition)[] aimedSources =
+    AimedSource[] aimedSources =
     [
-        (SamusPoseId.StandingAimUpRightPose, [0x08, 0x00, 0x01, 0x00, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimUpLeftPose, [0x04, 0x00, 0x02, 0x09, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalUpRightPose, [0x08, 0x00, 0x01, 0x01, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalUpLeftPose, [0x04, 0x00, 0x02, 0x08, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalDownRightPose, [0x08, 0x00, 0x01, 0x03, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalDownLeftPose, [0x04, 0x00, 0x02, 0x06, 0x06, 0x00, 0x15, 0x00]),
+        new AimedSource(SamusPoseId.StandingAimUpRightPose, [0x08, 0x00, 0x01, 0x00, 0x06, 0x00, 0x15, 0x00]),
+        new AimedSource(SamusPoseId.StandingAimUpLeftPose, [0x04, 0x00, 0x02, 0x09, 0x06, 0x00, 0x15, 0x00]),
+        new AimedSource(SamusPoseId.StandingAimDiagonalUpRightPose, [0x08, 0x00, 0x01, 0x01, 0x06, 0x00, 0x15, 0x00]),
+        new AimedSource(SamusPoseId.StandingAimDiagonalUpLeftPose, [0x04, 0x00, 0x02, 0x08, 0x06, 0x00, 0x15, 0x00]),
+        new AimedSource(SamusPoseId.StandingAimDiagonalDownRightPose, [0x08, 0x00, 0x01, 0x03, 0x06, 0x00, 0x15, 0x00]),
+        new AimedSource(SamusPoseId.StandingAimDiagonalDownLeftPose, [0x04, 0x00, 0x02, 0x06, 0x06, 0x00, 0x15, 0x00]),
     ];
     foreach ((SamusPoseId sourcePose, byte[] definition) in aimedSources)
     {
@@ -792,14 +792,14 @@ internal static void VerifySamusGroundedReversal()
     // Each turn definition also comes directly from bank $91. `$FA` and `$FC` are the
     // aimed-turn shot-direction markers; they are intentionally preserved here rather
     // than normalized to ordinary direction bytes.
-    (SamusPoseId TurnPose, byte[] Definition)[] aimedTurns =
+    AimedTurn[] aimedTurns =
     [
-        (SamusPoseId.TurningRightToLeftAimUpPose, [0x04, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.TurningLeftToRightAimUpPose, [0x08, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.TurningRightToLeftAimDiagonalDownPose, [0x04, 0x0e, 0xff, 0xfc, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.TurningLeftToRightAimDiagonalDownPose, [0x08, 0x0e, 0xff, 0xfc, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.TurningRightToLeftAimDiagonalUpPose, [0x04, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.TurningLeftToRightAimDiagonalUpPose, [0x08, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftAimUpPose, [0x04, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightAimUpPose, [0x08, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftAimDiagonalDownPose, [0x04, 0x0e, 0xff, 0xfc, 0x06, 0x00, 0x15, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightAimDiagonalDownPose, [0x08, 0x0e, 0xff, 0xfc, 0x06, 0x00, 0x15, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftAimDiagonalUpPose, [0x04, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightAimDiagonalUpPose, [0x08, 0x0e, 0xff, 0xfa, 0x06, 0x00, 0x15, 0x00]),
     ];
     foreach ((SamusPoseId turnPose, byte[] definition) in aimedTurns)
         WritePoseDefinition(bus, (int)turnPose, definition);
@@ -808,20 +808,19 @@ internal static void VerifySamusGroundedReversal()
     // installs the corresponding opposite-facing standing-aim pose shown in this table.
     // The pinned cartridge gives straight-up poses a $02 frame-zero delay at
     // $91:B222 and diagonal poses a $10 delay at $91:B2B4.
-    (SamusPoseId SourcePose, SamusPoseId GenericTurn, SamusPoseId SelectedTurn, SamusPoseId Destination,
-        byte DestinationDelay)[] aimedTurnCases =
+    AimedTurnCase[] aimedTurnCases =
     [
-        (SamusPoseId.StandingAimUpRightPose, SamusPoseId.TurningRightToLeftPose,
+        new AimedTurnCase(SamusPoseId.StandingAimUpRightPose, SamusPoseId.TurningRightToLeftPose,
             SamusPoseId.TurningRightToLeftAimUpPose, SamusPoseId.StandingAimUpLeftPose, 2),
-        (SamusPoseId.StandingAimUpLeftPose, SamusPoseId.TurningLeftToRightPose,
+        new AimedTurnCase(SamusPoseId.StandingAimUpLeftPose, SamusPoseId.TurningLeftToRightPose,
             SamusPoseId.TurningLeftToRightAimUpPose, SamusPoseId.StandingAimUpRightPose, 2),
-        (SamusPoseId.StandingAimDiagonalUpRightPose, SamusPoseId.TurningRightToLeftPose,
+        new AimedTurnCase(SamusPoseId.StandingAimDiagonalUpRightPose, SamusPoseId.TurningRightToLeftPose,
             SamusPoseId.TurningRightToLeftAimDiagonalUpPose, SamusPoseId.StandingAimDiagonalUpLeftPose, 16),
-        (SamusPoseId.StandingAimDiagonalUpLeftPose, SamusPoseId.TurningLeftToRightPose,
+        new AimedTurnCase(SamusPoseId.StandingAimDiagonalUpLeftPose, SamusPoseId.TurningLeftToRightPose,
             SamusPoseId.TurningLeftToRightAimDiagonalUpPose, SamusPoseId.StandingAimDiagonalUpRightPose, 16),
-        (SamusPoseId.StandingAimDiagonalDownRightPose, SamusPoseId.TurningRightToLeftPose,
+        new AimedTurnCase(SamusPoseId.StandingAimDiagonalDownRightPose, SamusPoseId.TurningRightToLeftPose,
             SamusPoseId.TurningRightToLeftAimDiagonalDownPose, SamusPoseId.StandingAimDiagonalDownLeftPose, 16),
-        (SamusPoseId.StandingAimDiagonalDownLeftPose, SamusPoseId.TurningLeftToRightPose,
+        new AimedTurnCase(SamusPoseId.StandingAimDiagonalDownLeftPose, SamusPoseId.TurningLeftToRightPose,
             SamusPoseId.TurningLeftToRightAimDiagonalDownPose, SamusPoseId.StandingAimDiagonalDownRightPose, 16),
     ];
 
@@ -851,12 +850,12 @@ internal static void VerifySamusGroundedReversal()
         // carry, proving that the extra run component is folded before it is cleared.
         aimedTurn.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 0xd000);
         aimedTurn.HorizontalSpeed.ExtraRunSpeed = aimedTurn.HorizontalSpeed.ExtraRunSpeed.WithFraction(0x5000);
-        aimedTurn.PoseTransitions.ApplyGroundedTurn(testCase.GenericTurn);
+        SamusGroundedPoseTransitions.ApplyGroundedTurn(aimedTurn, testCase.GenericTurn);
         AssertEqual(testCase.SelectedTurn, aimedTurn.Pose, $"aimed turn selector case {caseIndex}");
         AssertEqual(2, aimedTurn.HorizontalSpeed.BaseSpeed.Whole, $"aimed turn speed carry case {caseIndex}");
         AssertEqual(0x2000, aimedTurn.HorizontalSpeed.BaseSpeed.Fraction, $"aimed turn folded fraction case {caseIndex}");
         AssertEqual(0, aimedTurn.HorizontalSpeed.ExtraRunSpeed.Fraction, $"aimed turn consumes extra fraction case {caseIndex}");
-        AssertEqual(1, aimedTurn.HorizontalSpeed.AccelerationMode, $"aimed turn mode one case {caseIndex}");
+        AssertEqual(SamusAccelerationMode.Turning, aimedTurn.HorizontalSpeed.AccelerationMode, $"aimed turn mode one case {caseIndex}");
 
         GroundedMovementResult carriedMomentum = SamusGroundedMovement.StepTurningOnGround(
 
@@ -871,9 +870,9 @@ internal static void VerifySamusGroundedReversal()
             $"aimed turn preserves old momentum direction case {caseIndex}");
 
         for (int tick = 0; tick < 6; tick++)
-            aimedTurn.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+            SamusPresentation.AnimateNoFx(aimedTurn, new SamusAnimationStep { Random = new CartridgeRandom() });
         AssertEqual(testCase.Destination, (aimedTurn.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires aimedTurn.PendingTransitionalPose.")), $"aimed turn publishes destination case {caseIndex}");
-        AssertTrue(aimedTurn.PoseTransitions.ApplyPendingVerifiedAnimationTransition(), $"aimed turn transition applies case {caseIndex}");
+        AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(aimedTurn), $"aimed turn transition applies case {caseIndex}");
         AssertEqual(testCase.Destination, aimedTurn.Pose, $"aimed turn destination case {caseIndex}");
         AssertEqual(0, aimedTurn.AnimationFrame, $"aimed turn target frame zero case {caseIndex}");
         AssertEqual(testCase.DestinationDelay, aimedTurn.AnimationFrameTimer.RawValue,
@@ -882,16 +881,16 @@ internal static void VerifySamusGroundedReversal()
 
     SeedCrouchedAimTurnSpeedRecord(bus);
 
-    (SamusPoseId SourcePose, byte[] Definition)[] crouchedSources =
+    AimedSource[] crouchedSources =
     [
-        (SamusPoseId.CrouchingRightPose, [0x08, 0x05, 0x27, 0x02, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingLeftPose, [0x04, 0x05, 0x28, 0x07, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingAimUpRightPose, [0x08, 0x05, 0x27, 0x00, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingAimUpLeftPose, [0x04, 0x05, 0x28, 0x09, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingAimDiagonalUpRightPose, [0x08, 0x05, 0x27, 0x01, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingAimDiagonalUpLeftPose, [0x04, 0x05, 0x28, 0x08, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingAimDiagonalDownRightPose, [0x08, 0x05, 0x27, 0x03, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.CrouchingAimDiagonalDownLeftPose, [0x04, 0x05, 0x28, 0x06, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingRightPose, [0x08, 0x05, 0x27, 0x02, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingLeftPose, [0x04, 0x05, 0x28, 0x07, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingAimUpRightPose, [0x08, 0x05, 0x27, 0x00, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingAimUpLeftPose, [0x04, 0x05, 0x28, 0x09, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingAimDiagonalUpRightPose, [0x08, 0x05, 0x27, 0x01, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingAimDiagonalUpLeftPose, [0x04, 0x05, 0x28, 0x08, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingAimDiagonalDownRightPose, [0x08, 0x05, 0x27, 0x03, 0x00, 0x00, 0x10, 0x00]),
+        new AimedSource(SamusPoseId.CrouchingAimDiagonalDownLeftPose, [0x04, 0x05, 0x28, 0x06, 0x00, 0x00, 0x10, 0x00]),
     ];
     foreach ((SamusPoseId sourcePose, byte[] definition) in crouchedSources)
     {
@@ -902,37 +901,37 @@ internal static void VerifySamusGroundedReversal()
     // `$43/$44` really are movement type `$0E`; the six aimed records really are `$17`.
     // Keeping those literal bytes in the fixture protects the strange native dispatcher
     // split from a future cleanup that might look attractive but be historically wrong.
-    (SamusPoseId TurnPose, byte[] Definition)[] crouchedTurns =
+    AimedTurn[] crouchedTurns =
     [
-        (SamusPoseId.TurningRightToLeftCrouchingPose, [0x04, 0x0e, 0xff, 0xfb, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningLeftToRightCrouchingPose, [0x08, 0x0e, 0xff, 0xfb, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningRightToLeftCrouchingAimUpPose, [0x04, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningLeftToRightCrouchingAimUpPose, [0x08, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningRightToLeftCrouchingAimDiagonalDownPose, [0x04, 0x17, 0x28, 0xfc, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningLeftToRightCrouchingAimDiagonalDownPose, [0x08, 0x17, 0x28, 0xfc, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningRightToLeftCrouchingAimDiagonalUpPose, [0x04, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
-        (SamusPoseId.TurningLeftToRightCrouchingAimDiagonalUpPose, [0x08, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftCrouchingPose, [0x04, 0x0e, 0xff, 0xfb, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightCrouchingPose, [0x08, 0x0e, 0xff, 0xfb, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftCrouchingAimUpPose, [0x04, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightCrouchingAimUpPose, [0x08, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftCrouchingAimDiagonalDownPose, [0x04, 0x17, 0x28, 0xfc, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightCrouchingAimDiagonalDownPose, [0x08, 0x17, 0x28, 0xfc, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningRightToLeftCrouchingAimDiagonalUpPose, [0x04, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
+        new AimedTurn(SamusPoseId.TurningLeftToRightCrouchingAimDiagonalUpPose, [0x08, 0x17, 0x28, 0xfa, 0x00, 0x00, 0x10, 0x00]),
     ];
     foreach ((SamusPoseId turnPose, byte[] definition) in crouchedTurns)
         WritePoseDefinition(bus, (int)turnPose, definition);
 
-    (SamusPoseId SourcePose, SamusPoseId GenericTurn, SamusPoseId SelectedTurn, SamusPoseId Destination)[] crouchedTurnCases =
+    CrouchedTurnCase[] crouchedTurnCases =
     [
-        (SamusPoseId.CrouchingRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
             SamusPoseId.TurningRightToLeftCrouchingPose, SamusPoseId.CrouchingLeftPose),
-        (SamusPoseId.CrouchingLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
             SamusPoseId.TurningLeftToRightCrouchingPose, SamusPoseId.CrouchingRightPose),
-        (SamusPoseId.CrouchingAimUpRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingAimUpRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
             SamusPoseId.TurningRightToLeftCrouchingAimUpPose, SamusPoseId.CrouchingAimUpLeftPose),
-        (SamusPoseId.CrouchingAimUpLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingAimUpLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
             SamusPoseId.TurningLeftToRightCrouchingAimUpPose, SamusPoseId.CrouchingAimUpRightPose),
-        (SamusPoseId.CrouchingAimDiagonalUpRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingAimDiagonalUpRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
             SamusPoseId.TurningRightToLeftCrouchingAimDiagonalUpPose, SamusPoseId.CrouchingAimDiagonalUpLeftPose),
-        (SamusPoseId.CrouchingAimDiagonalUpLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingAimDiagonalUpLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
             SamusPoseId.TurningLeftToRightCrouchingAimDiagonalUpPose, SamusPoseId.CrouchingAimDiagonalUpRightPose),
-        (SamusPoseId.CrouchingAimDiagonalDownRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingAimDiagonalDownRightPose, SamusPoseId.TurningRightToLeftCrouchingPose,
             SamusPoseId.TurningRightToLeftCrouchingAimDiagonalDownPose, SamusPoseId.CrouchingAimDiagonalDownLeftPose),
-        (SamusPoseId.CrouchingAimDiagonalDownLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
+        new CrouchedTurnCase(SamusPoseId.CrouchingAimDiagonalDownLeftPose, SamusPoseId.TurningLeftToRightCrouchingPose,
             SamusPoseId.TurningLeftToRightCrouchingAimDiagonalDownPose, SamusPoseId.CrouchingAimDiagonalDownRightPose),
     ];
     for (int caseIndex = 0; caseIndex < crouchedTurnCases.Length; caseIndex++)
@@ -947,10 +946,10 @@ internal static void VerifySamusGroundedReversal()
         crouchedTurn.Kinematics.Radius = new(5, 16);
         crouchedTurn.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 0xd000);
         crouchedTurn.HorizontalSpeed.ExtraRunSpeed = crouchedTurn.HorizontalSpeed.ExtraRunSpeed.WithFraction(0x5000);
-        crouchedTurn.PoseTransitions.ApplyGroundedTurn(testCase.GenericTurn);
+        SamusGroundedPoseTransitions.ApplyGroundedTurn(crouchedTurn, testCase.GenericTurn);
         AssertEqual(testCase.SelectedTurn, crouchedTurn.Pose, $"crouched turn selector case {caseIndex}");
         AssertEqual(16, crouchedTurn.Kinematics.Radius.Y, $"crouched turn radius case {caseIndex}");
-        AssertEqual(1, crouchedTurn.HorizontalSpeed.AccelerationMode, $"crouched turn mode one case {caseIndex}");
+        AssertEqual(SamusAccelerationMode.Turning, crouchedTurn.HorizontalSpeed.AccelerationMode, $"crouched turn mode one case {caseIndex}");
 
         GroundedMovementResult crouchedMomentum = SamusGroundedMovement.StepTurningOnGround(
 
@@ -986,9 +985,9 @@ internal static void VerifySamusGroundedReversal()
         }
 
         for (int tick = 0; tick < 6; tick++)
-            crouchedTurn.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+            SamusPresentation.AnimateNoFx(crouchedTurn, new SamusAnimationStep { Random = new CartridgeRandom() });
         AssertEqual(testCase.Destination, (crouchedTurn.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires crouchedTurn.PendingTransitionalPose.")), $"crouched turn publishes destination case {caseIndex}");
-        AssertTrue(crouchedTurn.PoseTransitions.ApplyPendingVerifiedAnimationTransition(), $"crouched turn transition applies case {caseIndex}");
+        AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(crouchedTurn), $"crouched turn transition applies case {caseIndex}");
         AssertEqual(testCase.Destination, crouchedTurn.Pose, $"crouched turn destination case {caseIndex}");
     }
 
@@ -1008,19 +1007,19 @@ internal static void VerifySamusMoonwalking()
     // Moonwalk's native row accelerates at 0.C000 and caps at 0.8000; it must not
     // borrow running's faster cap. Turn-art poses still dispatch their own native row.
 
-    (SamusPoseId Pose, byte[] Definition, SamusPoseId Fallback, int Direction)[] stable =
+    Stable[] stable =
     [
-        (SamusPoseId.MoonwalkFacingLeftPose,
+        new Stable(SamusPoseId.MoonwalkFacingLeftPose,
             [0x08, 0x10, 0x02, 0x07, 0x06, 0x00, 0x15, 0x00], SamusPoseId.FacingLeftNormalPose, 1),
-        (SamusPoseId.MoonwalkFacingRightPose,
+        new Stable(SamusPoseId.MoonwalkFacingRightPose,
             [0x04, 0x10, 0x01, 0x02, 0x06, 0x00, 0x15, 0x00], SamusPoseId.FacingRightNormalPose, -1),
-        (SamusPoseId.MoonwalkAimUpLeftPose,
+        new Stable(SamusPoseId.MoonwalkAimUpLeftPose,
             [0x08, 0x10, 0x06, 0x08, 0x06, 0x00, 0x15, 0x00], SamusPoseId.StandingAimDiagonalUpLeftPose, 1),
-        (SamusPoseId.MoonwalkAimUpRightPose,
+        new Stable(SamusPoseId.MoonwalkAimUpRightPose,
             [0x04, 0x10, 0x05, 0x01, 0x06, 0x00, 0x15, 0x00], SamusPoseId.StandingAimDiagonalUpRightPose, -1),
-        (SamusPoseId.MoonwalkAimDownLeftPose,
+        new Stable(SamusPoseId.MoonwalkAimDownLeftPose,
             [0x08, 0x10, 0x08, 0x06, 0x06, 0x00, 0x15, 0x00], SamusPoseId.StandingAimDiagonalDownLeftPose, 1),
-        (SamusPoseId.MoonwalkAimDownRightPose,
+        new Stable(SamusPoseId.MoonwalkAimDownRightPose,
             [0x04, 0x10, 0x07, 0x03, 0x06, 0x00, 0x15, 0x00], SamusPoseId.StandingAimDiagonalDownRightPose, -1),
     ];
     foreach ((SamusPoseId pose, byte[] definition, _, _) in stable)
@@ -1029,14 +1028,14 @@ internal static void VerifySamusMoonwalking()
     // The standing definitions are the actual sources and no-button destinations for the
     // six records above. Their one-byte streams are enough because these focused checks do
     // not advance standing animation.
-    (SamusPoseId Pose, byte[] Definition)[] standing =
+    SamusSpecialStatesPose[] standing =
     [
-        (SamusPoseId.FacingRightNormalPose, [0x08, 0x00, 0x01, 0x02, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.FacingLeftNormalPose, [0x04, 0x00, 0x02, 0x07, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalUpRightPose, [0x08, 0x00, 0x01, 0x01, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalUpLeftPose, [0x04, 0x00, 0x02, 0x08, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalDownRightPose, [0x08, 0x00, 0x01, 0x03, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.StandingAimDiagonalDownLeftPose, [0x04, 0x00, 0x02, 0x06, 0x06, 0x00, 0x15, 0x00]),
+        new SamusSpecialStatesPose(SamusPoseId.FacingRightNormalPose, [0x08, 0x00, 0x01, 0x02, 0x06, 0x00, 0x15, 0x00]),
+        new SamusSpecialStatesPose(SamusPoseId.FacingLeftNormalPose, [0x04, 0x00, 0x02, 0x07, 0x06, 0x00, 0x15, 0x00]),
+        new SamusSpecialStatesPose(SamusPoseId.StandingAimDiagonalUpRightPose, [0x08, 0x00, 0x01, 0x01, 0x06, 0x00, 0x15, 0x00]),
+        new SamusSpecialStatesPose(SamusPoseId.StandingAimDiagonalUpLeftPose, [0x04, 0x00, 0x02, 0x08, 0x06, 0x00, 0x15, 0x00]),
+        new SamusSpecialStatesPose(SamusPoseId.StandingAimDiagonalDownRightPose, [0x08, 0x00, 0x01, 0x03, 0x06, 0x00, 0x15, 0x00]),
+        new SamusSpecialStatesPose(SamusPoseId.StandingAimDiagonalDownLeftPose, [0x04, 0x00, 0x02, 0x06, 0x06, 0x00, 0x15, 0x00]),
     ];
     foreach ((SamusPoseId pose, byte[] definition) in standing)
     {
@@ -1052,12 +1051,12 @@ internal static void VerifySamusMoonwalking()
     var disabled = new SamusState { Pose = SamusPoseId.FacingRightNormalPose };
     disabled.HorizontalSpeed.BaseSpeed = disabled.HorizontalSpeed.BaseSpeed.WithFraction(0x4000);
     disabled.HorizontalSpeed.ExtraRunSpeed = disabled.HorizontalSpeed.ExtraRunSpeed.WithFraction(0x2000);
-    disabled.PoseTransitions.ApplyMoonwalkPoseChange(SamusPoseId.MoonwalkFacingRightPose, moonwalkEnabled: false);
+    SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(disabled, SamusPoseId.MoonwalkFacingRightPose, moonwalkEnabled: false);
     AssertEqual(SamusPoseId.TurningRightToLeftPose, disabled.Pose,
         "disabled Moonwalk option substitutes ordinary turn");
     AssertEqual(0x6000, disabled.HorizontalSpeed.BaseSpeed.Fraction,
         "disabled Moonwalk substitution folds extra momentum");
-    AssertEqual(1, disabled.HorizontalSpeed.AccelerationMode,
+    AssertEqual(SamusAccelerationMode.Turning, disabled.HorizontalSpeed.AccelerationMode,
         "disabled Moonwalk substitution starts mode one");
 
     // `$A4-$A7/$E0-$E7` all use the ordinary standing input records. A backward direction
@@ -1079,7 +1078,7 @@ internal static void VerifySamusMoonwalking()
         WritePoseDefinition(bus, (int)landingPose,
             [0x08, 0x00, 0x01, 0x02, 0x00, 0x00, 0x15, 0x00]);
         var landingMoonwalk = new SamusState { Pose = landingPose };
-        landingMoonwalk.PoseTransitions.ApplyMoonwalkPoseChange(
+        SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(landingMoonwalk, 
             SamusPoseId.MoonwalkFacingRightPose,
             moonwalkEnabled: false);
         SamusPoseId expectedTurn = landingPose switch
@@ -1360,7 +1359,7 @@ internal static void VerifySamusMoonwalking()
         WritePoseDefinition(bus, (int)landingPose,
             [0x04, 0x00, 0x02, 0x07, 0x00, 0x00, 0x15, 0x00]);
         var landingMoonwalk = new SamusState { Pose = landingPose };
-        landingMoonwalk.PoseTransitions.ApplyMoonwalkPoseChange(
+        SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(landingMoonwalk, 
             SamusPoseId.MoonwalkFacingLeftPose,
             moonwalkEnabled: false);
         SamusPoseId expectedTurn = landingPose switch
@@ -1633,10 +1632,10 @@ internal static void VerifySamusMoonwalking()
     AssertEqual(0, disabled.PoseTransitionShotDirection,
         "ordinary standing turn does not publish moonwalk shot bridge");
     var moonwalkBridge = new SamusState { Pose = SamusPoseId.MoonwalkFacingRightPose };
-    moonwalkBridge.PoseTransitions.ApplyGroundedTurn(SamusPoseId.TurningRightToLeftPose);
+    SamusGroundedPoseTransitions.ApplyGroundedTurn(moonwalkBridge, SamusPoseId.TurningRightToLeftPose);
     AssertEqual(0x0102, moonwalkBridge.PoseTransitionShotDirection,
         "moonwalk turn publishes tagged source shot direction");
-    moonwalkBridge.PoseTransitions.ClearPoseTransitionShotDirection();
+    SamusAerialPoseTransitions.ClearPoseTransitionShotDirection(moonwalkBridge);
     AssertEqual(0, moonwalkBridge.PoseTransitionShotDirection,
         "moonwalk shot bridge is one-current-handler state");
 
@@ -1645,13 +1644,13 @@ internal static void VerifySamusMoonwalking()
     {
         var candidate = new SamusState { Pose = fallback };
         WritePoseAnimationDelays(bus, target, (ushort)(0xc200 + (int)target), [2]);
-        candidate.PoseTransitions.ApplyMoonwalkPoseChange(target, moonwalkEnabled: true);
+        SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(candidate, target, moonwalkEnabled: true);
         AssertEqual(target, candidate.Pose, $"enabled Moonwalk retains candidate ${(int)target:X2}");
 
         // Command two's zero-controller fallback is immediate for movement type `$10` and
         // uses the target record's byte two. This helper applies that already-read byte at
         // the normal end-of-frame transition seam.
-        candidate.PoseTransitions.ApplyMoonwalkPoseChange(fallback, moonwalkEnabled: true);
+        SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(candidate, fallback, moonwalkEnabled: true);
         AssertEqual(fallback, candidate.Pose, $"moonwalk ${(int)target:X2} fallback byte");
     }
 
@@ -1710,14 +1709,14 @@ floor, walker, nmiFrameCounter: 0);
 
     // Seed the six literal turn/jump records and delay streams. Each stream contains three
     // two-tick frames followed by `$F8,$1A/$19`, exactly `$91:B45B-$B478` for NTSC.
-    (SamusPoseId Source, SamusPoseId Target, byte[] Definition, SamusPoseId SpinTarget)[] turns =
+    SamusTerrainMovementTurn[] turns =
     [
-        (SamusPoseId.MoonwalkFacingRightPose, SamusPoseId.MoonwalkTurnJumpLeftPose, [0x04, 0x0e, 0xff, 0xfb, 0x06, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpLeftPose),
-        (SamusPoseId.MoonwalkFacingLeftPose, SamusPoseId.MoonwalkTurnJumpRightPose, [0x08, 0x0e, 0xff, 0xfb, 0x06, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpRightPose),
-        (SamusPoseId.MoonwalkAimUpRightPose, SamusPoseId.MoonwalkTurnJumpAimUpLeftPose, [0x04, 0x0e, 0xff, 0xfa, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpLeftPose),
-        (SamusPoseId.MoonwalkAimUpLeftPose, SamusPoseId.MoonwalkTurnJumpAimUpRightPose, [0x08, 0x0e, 0xff, 0xfa, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpRightPose),
-        (SamusPoseId.MoonwalkAimDownRightPose, SamusPoseId.MoonwalkTurnJumpAimDownLeftPose, [0x04, 0x0e, 0xff, 0xfc, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpLeftPose),
-        (SamusPoseId.MoonwalkAimDownLeftPose, SamusPoseId.MoonwalkTurnJumpAimDownRightPose, [0x08, 0x0e, 0xff, 0xfc, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpRightPose),
+        new SamusTerrainMovementTurn(SamusPoseId.MoonwalkFacingRightPose, SamusPoseId.MoonwalkTurnJumpLeftPose, [0x04, 0x0e, 0xff, 0xfb, 0x06, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpLeftPose),
+        new SamusTerrainMovementTurn(SamusPoseId.MoonwalkFacingLeftPose, SamusPoseId.MoonwalkTurnJumpRightPose, [0x08, 0x0e, 0xff, 0xfb, 0x06, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpRightPose),
+        new SamusTerrainMovementTurn(SamusPoseId.MoonwalkAimUpRightPose, SamusPoseId.MoonwalkTurnJumpAimUpLeftPose, [0x04, 0x0e, 0xff, 0xfa, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpLeftPose),
+        new SamusTerrainMovementTurn(SamusPoseId.MoonwalkAimUpLeftPose, SamusPoseId.MoonwalkTurnJumpAimUpRightPose, [0x08, 0x0e, 0xff, 0xfa, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpRightPose),
+        new SamusTerrainMovementTurn(SamusPoseId.MoonwalkAimDownRightPose, SamusPoseId.MoonwalkTurnJumpAimDownLeftPose, [0x04, 0x0e, 0xff, 0xfc, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpLeftPose),
+        new SamusTerrainMovementTurn(SamusPoseId.MoonwalkAimDownLeftPose, SamusPoseId.MoonwalkTurnJumpAimDownRightPose, [0x08, 0x0e, 0xff, 0xfc, 0x08, 0x00, 0x15, 0x00], SamusPoseId.SpinJumpRightPose),
     ];
     foreach ((_, SamusPoseId target, byte[] definition, SamusPoseId spinTarget) in turns)
     {
@@ -1736,15 +1735,15 @@ floor, walker, nmiFrameCounter: 0);
     foreach ((SamusPoseId source, SamusPoseId target, _, _) in turns)
     {
         var turn = new SamusState { Pose = source, Position = FixedPosition<RoomPixels>.FromWhole(new(80, 27)) };
-        turn.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(turn);
         turn.HorizontalSpeed.BaseSpeed = turn.HorizontalSpeed.BaseSpeed.WithWhole(1);
         turn.HorizontalSpeed.ExtraRunSpeed = turn.HorizontalSpeed.ExtraRunSpeed.WithFraction(0x4000);
-        byte sourceMuzzleDirection = turn.PoseMetadata.ReadShotDirection();
-        turn.PoseTransitions.ApplyMoonwalkTurnJump(target);
+        byte sourceMuzzleDirection = SamusPoseMetadata.ReadShotDirection(turn);
+        SamusGroundedPoseTransitions.ApplyMoonwalkTurnJump(turn, target);
         AssertEqual((ushort)(SamusProjectileRomData.MoonwalkPoseHandoffTag | sourceMuzzleDirection),
             turn.PoseTransitionShotDirection, "all six Moonwalk jump routes publish their original muzzle direction");
         AssertEqual(target, turn.Pose, $"moonwalk ${(int)source:X2} selects exact turn ${(int)target:X2}");
-        AssertEqual(1, turn.HorizontalSpeed.AccelerationMode,
+        AssertEqual(SamusAccelerationMode.Turning, turn.HorizontalSpeed.AccelerationMode,
             $"moonwalk turn ${(int)target:X2} preserves reversal mode");
         AssertEqual(SamusVerticalDirection.None, turn.Kinematics.YDirection,
             $"moonwalk turn ${(int)target:X2} remains grounded before completion");
@@ -1753,12 +1752,12 @@ floor, walker, nmiFrameCounter: 0);
     // Exercise the terminal command on one mirrored route. Six decrements consume three
     // two-tick art frames; applying `$F8,$1A` then creates the real 4.E000 upward launch.
     var animated = new SamusState { Pose = SamusPoseId.MoonwalkFacingRightPose };
-    animated.PoseTransitions.ApplyMoonwalkTurnJump(SamusPoseId.MoonwalkTurnJumpLeftPose);
+    SamusGroundedPoseTransitions.ApplyMoonwalkTurnJump(animated, SamusPoseId.MoonwalkTurnJumpLeftPose);
     for (int tick = 0; tick < 6; tick++)
-        animated.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(animated, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(SamusPoseId.SpinJumpLeftPose, (animated.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires animated.PendingTransitionalPose.")),
         "moonwalk turn publishes literal spin-left operand");
-    AssertTrue(animated.PoseTransitions.ApplyPendingVerifiedAnimationTransition(),
+    AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(animated),
         "moonwalk terminal spin transition applies");
     AssertEqual(SamusPoseId.SpinJumpLeftPose, animated.Pose,
         "moonwalk terminal command enters spin jump");
@@ -1780,19 +1779,19 @@ internal static void VerifySamusRanIntoWall()
 {
     var bus = new TestAddressSpace();
 
-    (SamusPoseId Pose, byte[] Definition)[] wallPoses =
+    SamusSpecialStatesPose[] wallPoses =
     [
-        (SamusPoseId.RanIntoWallRightPose,
+        new SamusSpecialStatesPose(SamusPoseId.RanIntoWallRightPose,
             [0x08, 0x15, 0xff, 0x02, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.RanIntoWallLeftPose,
+        new SamusSpecialStatesPose(SamusPoseId.RanIntoWallLeftPose,
             [0x04, 0x15, 0xff, 0x07, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.RanIntoWallAimUpRightPose,
+        new SamusSpecialStatesPose(SamusPoseId.RanIntoWallAimUpRightPose,
             [0x08, 0x15, 0x89, 0x01, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.RanIntoWallAimUpLeftPose,
+        new SamusSpecialStatesPose(SamusPoseId.RanIntoWallAimUpLeftPose,
             [0x04, 0x15, 0x8a, 0x08, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.RanIntoWallAimDownRightPose,
+        new SamusSpecialStatesPose(SamusPoseId.RanIntoWallAimDownRightPose,
             [0x08, 0x15, 0x89, 0x03, 0x06, 0x00, 0x15, 0x00]),
-        (SamusPoseId.RanIntoWallAimDownLeftPose,
+        new SamusSpecialStatesPose(SamusPoseId.RanIntoWallAimDownLeftPose,
             [0x04, 0x15, 0x8a, 0x06, 0x06, 0x00, 0x15, 0x00]),
     ];
     foreach ((SamusPoseId pose, byte[] definition) in wallPoses)
@@ -1842,7 +1841,7 @@ internal static void VerifySamusRanIntoWall()
             $"ran-into-wall fixture pose ${(int)sourcePose:X2} aim");
         AssertEqual(
             selectedByShotDirection[direction],
-            SamusPoseTransitions.SelectRanIntoWallPose(sourcePose),
+            SamusGroundedPoseTransitions.SelectRanIntoWallPose(sourcePose),
             $"ran-into-wall shot selector {direction}");
     }
     WritePoseDefinitionByte(bus, (int)SamusPoseId.MovingRightNormalPose, 3, 2);
@@ -1860,7 +1859,7 @@ internal static void VerifySamusRanIntoWall()
         Position = FixedPosition<RoomPixels>.FromWhole(new(80, 27)),
     };
     armPump.Kinematics.Radius = new(5, 5);
-    SamusPoseId? clearResult = armPump.PoseTransitions.CheckProspectiveRunningPoseForWall(
+    SamusPoseId? clearResult = SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(armPump, 
 
         openFloor,
         SamusPoseId.MovingRightNormalPose,
@@ -1882,7 +1881,7 @@ internal static void VerifySamusRanIntoWall()
         Position = FixedPosition<RoomPixels>.FromWhole(new(91, 27)),
     };
     blocked.Kinematics.Radius = new(5, 5);
-    SamusPoseId? blockedResult = blocked.PoseTransitions.CheckProspectiveRunningPoseForWall(
+    SamusPoseId? blockedResult = SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(blocked, 
 
         blockedFloor,
         SamusPoseId.MovingRightNormalPose,
@@ -1904,10 +1903,10 @@ internal static void VerifySamusRanIntoWall()
     enemyAhead.Kinematics.Radius = new(5, 5);
     enemyAhead.Kinematics.InteractiveEnemies =
     [
-        new SolidEnemyCollisionBody(Index: 0x40, Position: new(89, 27), Radius: new(4, 8),
-            Frozen: false, Properties: new EnemyPropertyWord(EnemyProperties.SolidToSamus)),
+        new SolidEnemyCollisionBody(Slot: 1, Index: 0x40, Position: new(89, 27), Radius: new(4, 8),
+            Solid: true),
     ];
-    SamusPoseId? enemyResult = enemyAhead.PoseTransitions.CheckProspectiveRunningPoseForWall(
+    SamusPoseId? enemyResult = SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(enemyAhead, 
 
         openFloor,
         SamusPoseId.MovingRightNormalPose,
@@ -1920,7 +1919,7 @@ internal static void VerifySamusRanIntoWall()
 
     // A killed type-one move uses the CURRENT shot direction and performs no second probe.
     var killed = new SamusState { Pose = SamusPoseId.MovingRightNormalPose };
-    SamusPoseId? killedResult = killed.PoseTransitions.CheckProspectiveRunningPoseForWall(
+    SamusPoseId? killedResult = SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(killed, 
 
         openFloor,
         prospectivePose: null,
@@ -1945,11 +1944,11 @@ internal static void VerifySamusRanIntoWall()
         AssertTrue(movement.Vertical.Collided, $"wall pose ${(int)pose:X2} remains grounded");
         AssertEqual(0u, stopped.HorizontalSpeed.BaseFixed,
             $"wall pose ${(int)pose:X2} clears base speed");
-        AssertEqual(0, stopped.HorizontalSpeed.AccelerationMode,
+        AssertEqual(SamusAccelerationMode.Accelerating, stopped.HorizontalSpeed.AccelerationMode,
             $"wall pose ${(int)pose:X2} clears acceleration mode");
-        stopped.Presentation.InitializeAnimation();
-        stopped.Presentation.SetAnimationFrameFromSpecialHandler(0, 9);
-        stopped.PoseTransitions.ApplyRanIntoWallPoseChange(pose);
+        SamusPresentation.InitializeAnimation(stopped);
+        SamusPresentation.SetAnimationFrameFromSpecialHandler(stopped, 0, 9);
+        SamusGroundedPoseTransitions.ApplyRanIntoWallPoseChange(stopped, pose);
         AssertEqual(9, stopped.AnimationFrameTimer.RawValue,
             $"same wall pose ${(int)pose:X2} preserves the running animation timer");
     }

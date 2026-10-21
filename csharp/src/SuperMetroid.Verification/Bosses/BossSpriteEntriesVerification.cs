@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Assets;
@@ -12,11 +14,14 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 
 namespace SuperMetroid.Verification.Bosses;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Fx.Artwork;
+using SuperMetroid.Core.Escape;
 
 /// <summary>
 /// Checks #1344: boss and scripted-actor sprite parts publish whole-frame entries over the gameplay OBJ page, and their
@@ -67,16 +72,16 @@ internal static class BossSpriteEntriesVerification
     /// <summary>Stage 2: Draygon's opening Evir sheet and Torizo's instruction-time copies name their installed tiles.</summary>
     internal static void VerifyBossSpriteEntriesStage2()
     {
-        EnemyTileArtworkCatalog artwork = InstalledFixtures.EnemyTiles;
+        InstalledEnemyArtwork artwork = InstalledFixtures.EnemyArtwork;
         var resolver = new EnemyTileTransfers(artwork);
         RoomEnemyDefinition evir = RoomEnemyDefinitionCatalog.Get(EnemyDefinitionId.Evir);
-        AssertTrue(artwork.TryResolve(evir.TileDataAddress, evir.TileDataSize & short.MaxValue, out ReadOnlyMemory<byte> evirTiles) &&
+        AssertTrue(artwork.Enemies.TryResolve(evir.TileDataAddress, evir.TileDataSize & short.MaxValue, out ReadOnlyMemory<byte> evirTiles) &&
             new EnemyTileCharacters(EnemyDefinitionId.Evir).Resolve(resolver).Span.SequenceEqual(evirTiles.Span),
             "Evir's tiles resolve to its installed sheet");
         var uploads = new ObjCharacterUploads();
-        uploads.RecordUpload(EnemyVram.DraygonEvirTilesDma, evirTiles.Length, new EnemyTileCharacters(EnemyDefinitionId.Evir));
+        uploads.RecordUpload(BossVram.DraygonEvirTilesDma, evirTiles.Length, new EnemyTileCharacters(EnemyDefinitionId.Evir));
         SpriteArtwork page = new ObjCharacterTablePage().Page(uploads, resolver);
-        int evirByte = (EnemyVram.DraygonEvirTilesDma.Word - GameplayVramLayout.ObjectCharacters.Offset) * 2;
+        int evirByte = (BossVram.DraygonEvirTilesDma.Word - GameplayVramLayout.ObjectCharacters.Offset) * 2;
         AssertTrue(page.Characters.Slice(evirByte, evirTiles.Length).SequenceEqual(evirTiles.Span),
             "The page shows Evir's sheet where Draygon's opening upload lands");
         Console.WriteLine("Boss sprite entries stage 2: Draygon's Evir sheet binds Evir's installed tiles.");
@@ -88,8 +93,8 @@ internal static class BossSpriteEntriesVerification
     /// </summary>
     internal static void VerifyBossSpriteEntriesStage3()
     {
-        EnemyTileArtworkCatalog artwork = InstalledFixtures.EnemyTiles;
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        InstalledEnemyArtwork artwork = InstalledFixtures.EnemyArtwork;
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.RidleyCeres, slot.Definition);
         slot.Position = slot.Position.WithWhole(new(200, 100));
@@ -97,7 +102,7 @@ internal static class BossSpriteEntriesVerification
         {
             MovementAnimationEnabled = true,
             FacingDirection = SuperMetroid.Core.Bosses.Ridley.RidleyFacing.Left,
-            SpritemapPaletteIndex = SnesObjPalettes.Index1,
+            SpritemapPaletteIndex = SnesObjPalettes.Palette(1),
             TailSegments = [.. Enumerable.Range(0, 7).Select(index => new SuperMetroid.Core.Bosses.Ridley.RidleyTailSegment
             {
                 Position = new Position16<RoomPixels>(unchecked((ushort)(80 + index * 10)), unchecked((ushort)(120 + index * 3))),
@@ -105,7 +110,7 @@ internal static class BossSpriteEntriesVerification
         };
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        enemies.CeresRidleyBehavior.DrawRidleySupplementalSprites(sprites, EnemyFormatDrawAccess.BlankObjectPage, slot, Position16<RoomPixels>.Zero);
+        enemies.CeresRidleyBehavior.BabyScene.DrawRidleySupplementalSprites(sprites, EnemyFormatDrawAccess.BlankObjectPage, slot, Position16<RoomPixels>.Zero);
         sprites.FinalizeFrame();
         SpriteSource[] expected = [.. new[] { 6, 5, 4, 3, 2, 1, 0 }.Select(segment => new SpriteSource(SpriteSourceKind.RidleyTail, segment)),
             new SpriteSource(SpriteSourceKind.RidleyWings)];
@@ -113,12 +118,12 @@ internal static class BossSpriteEntriesVerification
             "Ridley publishes the tail tip, then segments five to the base, then the wings");
         AssertEqual(new Position16<ScreenPixels>(140, 138), sprites.Draws[0].Origin, "The tail tip sits at its segment's screen point");
 
-        CeresEscapeTileSheetDefinition warning = CeresEscapeTileArtworkDefinitions.WarningText;
+        TileSheetDefinition warning = CeresEscapeTileArtworkDefinitions.WarningText;
         CeresEscapeTileCharacters characters = CeresEscapeTileCharacters.ForTransfer(warning.SourceAddress + 64, 128)
             ?? throw new InvalidOperationException("The warning page holds the transfer.");
         AssertEqual(new CeresEscapeTileCharacters(0, 64, 128), characters, "A warning-text transfer names its page range");
         AssertTrue(CeresEscapeTileCharacters.ForTransfer(0x7e9000, 64) is null, "A transfer outside both pages names no page");
-        AssertTrue((artwork.CeresEscapeTiles ?? throw new InvalidOperationException("The installation has no Ceres escape pages."))
+        AssertTrue((artwork.Areas.CeresEscapeTiles ?? throw new InvalidOperationException("The installation has no Ceres escape pages."))
                 .TryResolve(warning.SourceAddress + 64, 128, out ReadOnlyMemory<byte> installed) &&
             characters.Resolve(new EnemyTileTransfers(artwork)).Span.SequenceEqual(installed.Span),
             "The page range resolves to the installed warning characters");
@@ -128,8 +133,8 @@ internal static class BossSpriteEntriesVerification
     /// <summary>Stage 4: Mother Brain's tile transfers show installed pages, and its WRAM corpse buffer the bytes it held.</summary>
     internal static void VerifyBossSpriteEntriesStage4()
     {
-        EnemyTileArtworkCatalog artwork = InstalledFixtures.EnemyTiles;
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        InstalledEnemyArtwork artwork = InstalledFixtures.EnemyArtwork;
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         ObjCharacterUploads uploads = enemies.Room.Session.ObjCharacters;
         int corpseBytes = MotherBrainCorpseArtworkDefinitions.VramPageByteCount;
         enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(new MotherBrainSpriteTileTransferRequest(0, corpseBytes,
@@ -139,7 +144,7 @@ internal static class BossSpriteEntriesVerification
         AssertEqual((MotherBrainCorpseArtworkDefinitions.VramPageDestination(1) - GameplayVramLayout.ObjectCharacters.Offset) * 2,
             uploads.Uploads.Single().FirstByte, "The corpse page lands at its native OBJ position");
         var resolver = new EnemyTileTransfers(artwork);
-        AssertTrue((artwork.MotherBrainCorpse ?? throw new InvalidOperationException("The installation has no Mother Brain corpse tiles."))
+        AssertTrue((artwork.Bosses.MotherBrainCorpse ?? throw new InvalidOperationException("The installation has no Mother Brain corpse tiles."))
                 .Transfer.Span.Slice(checked((int)MotherBrainCorpseArtworkDefinitions.VramPageSource(1)) - MotherBrainCorpseArtworkDefinitions.SourceAddress, corpseBytes)
                 .SequenceEqual(new MotherBrainCorpseCharacters(1).Resolve(resolver).Span),
             "The corpse page resolves to the installed corpse tiles");

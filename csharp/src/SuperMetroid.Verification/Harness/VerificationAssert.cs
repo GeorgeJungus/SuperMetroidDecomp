@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+﻿using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Enemies.Alcoon;
 using SuperMetroid.Verification.Enemies.Powamp;
 using SuperMetroid.Verification.Enemies.Metroids;
@@ -322,6 +322,10 @@ internal static class VerificationAssert
         if (!condition)
             throw new InvalidOperationException($"Verification failed: {context}.");
     }
+
+    /// <summary>Asserts that <paramref name="value"/> is a <typeparamref name="T"/> and returns it as one.</summary>
+    internal static T AssertIs<T>(object? value, string context) =>
+        value is T typed ? typed : throw new InvalidOperationException($"Verification failed: {context} (found {value}).");
 
     /// <summary>Compares arbitrary values with the default equality comparer and reports both values on failure.</summary>
     internal static void AssertEqual<T>(T expected, T actual, string context)
@@ -1346,9 +1350,9 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(1, IntroCaretSpriteDefinitions.Frames.Count, "Caret registration count");
         VerifyIntroCaretNativePartCount(rom);
-        AssertEqual(new IntroCaretFrameDefinition(0x8d68, "caret-visible", 1), IntroCaretSpriteDefinitions.Frames.Single(), "Caret identity and enumeration");
+        AssertEqual(new IntroSpriteFrameDefinition(0x8d68, "caret-visible", 1), IntroCaretSpriteDefinitions.Frames.Single(), "Caret identity and enumeration");
         foreach (int invalid in new[] { -1, 1, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = IntroCaretSpriteDefinitions.Frames[invalid], "Caret index bounds");
+            AssertThrows<IndexOutOfRangeException>(() => _ = IntroCaretSpriteDefinitions.Frames[invalid], "Caret index bounds");
         Console.WriteLine("Caret registration: native part count, identity, enumeration and bounds pass.");
         return 0;
     }

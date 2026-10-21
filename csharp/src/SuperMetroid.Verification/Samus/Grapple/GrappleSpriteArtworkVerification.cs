@@ -43,11 +43,11 @@ internal static class GrappleSpriteArtworkVerification
             for (int tick = 0; tick < 25; tick++)
             {
                 var originalOamFrame = new SpriteFrameBuffer(); var stockOamFrame = new SpriteFrameBuffer(); var editedOamFrame = new SpriteFrameBuffer();
-                SamusGrappleMovement.DrawConnectedBeam(originalState, originalOamFrame, new(0, 0), SpriteFrameTestArtwork.BlankGrapple, standardObjects: SpriteFrameTestArtwork.StandardObjects);
+                SamusGrappleBeamDrawing.DrawConnectedBeam(originalState, originalOamFrame, new(0, 0), SpriteFrameTestArtwork.BlankGrapple, standardObjects: SpriteFrameTestArtwork.StandardObjects);
                 OamBuffer originalOam = originalOamFrame.FinalizeAsOam();
-                SamusGrappleMovement.DrawConnectedBeam(stockState, stockOamFrame, new(0, 0), stock, standardObjects: SpriteFrameTestArtwork.StandardObjects);
+                SamusGrappleBeamDrawing.DrawConnectedBeam(stockState, stockOamFrame, new(0, 0), stock, standardObjects: SpriteFrameTestArtwork.StandardObjects);
                 OamBuffer stockOam = stockOamFrame.FinalizeAsOam();
-                SamusGrappleMovement.DrawConnectedBeam(editedState, editedOamFrame, new(0, 0), changed, standardObjects: SpriteFrameTestArtwork.StandardObjects);
+                SamusGrappleBeamDrawing.DrawConnectedBeam(editedState, editedOamFrame, new(0, 0), changed, standardObjects: SpriteFrameTestArtwork.StandardObjects);
                 OamBuffer editedOam = editedOamFrame.FinalizeAsOam();
                 AssertTrue(originalOam.ImageEquals(stockOam), "Stock JSON preserves entire native OAM");
                 AssertEqual((stockOam.LastFinalizedSpriteCount * 4), (editedOam.LastFinalizedSpriteCount * 4), "Visual edit preserves segment count");
@@ -82,7 +82,7 @@ internal static class GrappleSpriteArtworkVerification
         var mechanic = RequiredJson.Parse(json); mechanic.Required("segments").Required(0)["duration"] = 1;
         AssertThrows<InvalidDataException>(() => GrappleSpriteCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(mechanic.ToJsonString()))), "Editable timing field rejected");
         AssertThrows<InvalidDataException>(() => catalog.Segment(4), "Out-of-range visual selector rejected");
-        foreach (var (field, value) in new (string, int)[] { ("tileColumn", -1), ("tileColumn", 16), ("tileRow", -1), ("tileRow", 32), ("palette", -1), ("priority", 4) })
+        foreach (var (field, value) in new VerifyGrappleSpriteArtworkCase[] { new VerifyGrappleSpriteArtworkCase("tileColumn", -1), new VerifyGrappleSpriteArtworkCase("tileColumn", 16), new VerifyGrappleSpriteArtworkCase("tileRow", -1), new VerifyGrappleSpriteArtworkCase("tileRow", 32), new VerifyGrappleSpriteArtworkCase("palette", -1), new VerifyGrappleSpriteArtworkCase("priority", 4) })
         {
             var invalid = RequiredJson.Parse(json); invalid.Required("endpoint")[field] = value;
             AssertThrows<InvalidDataException>(() => GrappleSpriteCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(invalid.ToJsonString()))), "Invalid Grapple style field: " + field);

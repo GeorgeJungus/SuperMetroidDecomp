@@ -51,6 +51,9 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Harness;
 
 using SuperMetroid.Verification.Enemies;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Escape;
+using SuperMetroid.Core.Escape.Artwork;
 
 /// <summary>Cartridge-oracle checks for the first group of compiled gameplay and presentation catalogs.</summary>
 internal static class LookupStream1Verification
@@ -292,7 +295,7 @@ internal static class LookupStream1Verification
             initialize(body);
             body.Position = body.Position.WithWholeY(100);
             var slot = isBody ? body : balloon;
-            PowampEnemyState slotState = PowampBehavior.RequirePowampState(slot);
+            PowampEnemyState slotState = slot.RequireSpeciesState<PowampEnemyState>();
             slotState.Program = AnimationProgramCursor<PowampProgram>.Start(root switch
             {
                 0xc163 => PowampProgram.BodyFast,
@@ -300,7 +303,7 @@ internal static class LookupStream1Verification
                 0xc183 => PowampProgram.BalloonInflate0,
                 _ => PowampProgram.BalloonStartSinking,
             });
-            var pair = new PowampBalloon(balloon, PowampBehavior.RequirePowampState(balloon));
+            var pair = new PowampBalloon(balloon, balloon.RequireSpeciesState<PowampEnemyState>());
             slot.InstructionTimer = NativeCountdown.Start(1);
             object?[] arguments = [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
             int calls = 0;
@@ -425,7 +428,7 @@ internal static class LookupStream1Verification
         foreach (ushort frame in new ushort[] { 124, 125 })
         {
             var timer = new EscapeTimer();
-            timer.SelectStatus(EscapeTimerState.RunningInPlace, active: true);
+            timer.SelectRunningStatus(EscapeTimerState.RunningInPlace);
             timer.SetTime(PackedBcd.FromDecimal(0), PackedBcd.FromDecimal(1), PackedBcd.FromDecimal(50));
             byte correction = LookupStream1TimerCadenceRomByte(rom, 0x809eec + frame);
             byte expected = correction == 2 ? (byte)0x48 : (byte)0x49;
@@ -444,7 +447,7 @@ internal static class LookupStream1Verification
             AssertEqual(expected, EscapeTimerCadenceDefinitions.Centiseconds((ushort)(index + 128)), "Native128-frame wrap");
             AssertEqual(expected, EscapeTimerCadenceDefinitions.Centiseconds((ushort)(index + 0xff80)), "Native ignores high NMI bits");
             var timer = new EscapeTimer();
-            timer.SelectStatus(EscapeTimerState.RunningInPlace, active: true);
+            timer.SelectRunningStatus(EscapeTimerState.RunningInPlace);
             timer.SetTime(PackedBcd.FromDecimal(0), PackedBcd.FromDecimal(1), PackedBcd.FromDecimal(50));
             AssertTrue(!timer.Process((ushort)index), "Calculated cadence stays non-expiring");
             AssertEqual(expected == 2 ? (byte)0x48 : (byte)0x49, timer.Centiseconds.Raw, "Actual Process consumes each native correction");
@@ -453,7 +456,7 @@ internal static class LookupStream1Verification
         foreach (ushort frame in new ushort[] { 124, 125 })
         {
             var timer = new EscapeTimer();
-            timer.SelectStatus(EscapeTimerState.RunningInPlace, active: true);
+            timer.SelectRunningStatus(EscapeTimerState.RunningInPlace);
             timer.SetTime(PackedBcd.FromDecimal(0), PackedBcd.FromDecimal(0), PackedBcd.FromDecimal(2));
             bool expired = timer.Process(frame);
             AssertEqual(frame == 124, expired, "Corrected native expiration phase");
@@ -930,8 +933,8 @@ internal static class LookupStream1Verification
                 content.Append("top set", frame.TopSet); content.Append("top position", frame.TopPosition);
                 content.Append("bottom set", frame.BottomSet); content.Append("bottom position", frame.BottomPosition);
             }
-            var definitions = upper.SelectMany((pointer, set) => upperGroups[set].Select((definition, position) => (Address: 0x920000 | (pointer + position * 7), Definition: definition)))
-                .Concat(lower.SelectMany((pointer, set) => lowerGroups[set].Select((definition, position) => (Address: 0x920000 | (pointer + position * 7), Definition: definition))));
+            var definitions = upper.SelectMany((pointer, set) => upperGroups[set].Select((definition, position) => new LookupStream1Definition(Address:0x920000 | (pointer + position * 7), Definition:definition)))
+                .Concat(lower.SelectMany((pointer, set) => lowerGroups[set].Select((definition, position) => new LookupStream1Definition(Address:0x920000 | (pointer + position * 7), Definition:definition))));
             foreach (var item in definitions.OrderBy(item => item.Address))
             {
                 content.Append("definition address", item.Address); content.Append("source address", item.Definition.SourceAddress);
@@ -951,8 +954,8 @@ internal static class LookupStream1Verification
         ushort Word(int address) => SnesLittleEndian.Word(LookupStream1BodySetPointersRomByte(rom, address), LookupStream1BodySetPointersRomByte(rom, address + 1));
         ushort[] top = Enumerable.Range(0, 13).Select(set => Word(0x92d91e + set * 2)).ToArray();
         ushort[] bottom = Enumerable.Range(0, 11).Select(set => Word(0x92d938 + set * 2)).ToArray();
-        var physical = top.Select((pointer, set) => (Upper: true, Set: set, Pointer: pointer))
-            .Concat(bottom.Select((pointer, set) => (Upper: false, Set: set, Pointer: pointer))).OrderBy(value => value.Pointer).ToArray();
+        var physical = top.Select((pointer, set) => new Physical(Upper:true, Set:set, Pointer:pointer))
+            .Concat(bottom.Select((pointer, set) => new Physical(Upper:false, Set:set, Pointer:pointer))).OrderBy(value => value.Pointer).ToArray();
         SamusBodyArtworkCatalog template = CreateSamusIdentityFixture();
         SamusBodyTileDefinition sample = template.TopSet(0)[0];
         var topGroups = new SamusBodyTileDefinition[13][]; var bottomGroups = new SamusBodyTileDefinition[11][];
@@ -986,7 +989,7 @@ internal static class LookupStream1Verification
             SamusBodyArtworkCatalog changed = Create(upper, lower, upperGroups, lowerGroups);
             AssertEqual(1, changed.topPointers.Count + changed.bottomPointers.Count, "Exactly one valid independent pointer override");
             AssertTrue(changed.TopSetPointers.SequenceEqual(upper) && changed.BottomSetPointers.SequenceEqual(lower), "Independent selected allocation identities preserved");
-            AssertEqual(0x920000 | (item.Pointer + 7), changed.DefinitionAddress(item.Upper, (byte)item.Set, 0), "Runtime definition selection honors arbitrary valid edited pointer");
+            AssertEqual(0x920000 | (item.Pointer + 7), changed.DefinitionAddress(item.Upper ? SamusBodyHalf.Top : SamusBodyHalf.Bottom, (byte)item.Set, 0), "Runtime definition selection honors arbitrary valid edited pointer");
             AssertEqual(Canonical(upper, lower, upperGroups, lowerGroups), changed.ContentIdentity, "Exact pre-conversion canonical edited hash");
             AssertTrue(changed.ContentIdentity != stock.ContentIdentity, "Each allocation edit changes identity");
         }
@@ -1072,7 +1075,7 @@ internal static class LookupStream1Verification
             if (frame is 12 or 13 or 17 or 18 or 24 or 25 or 27 or 28 or 30 or 31) continue;
             var samus = new SamusState { Pose = SamusPoseId.DrainedCrouchingLeftPose, AnimationFrame = frame, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
             samus.Presentation.TileTransfers.BindArtwork(stock);
-            samus.Presentation.Draw(new SpriteFrameBuffer(), new(0, 0));
+            samus.Presentation.Draw(samus, new SpriteFrameBuffer(), new(0, 0));
             AssertEqual(unchecked((ushort)(128 + native[frame])), samus.Presentation.SpritemapPosition.Y,
                 "Actual drained drawing uses exact signed native correction");
             AssertEqual((ushort)128, samus.Position.Y.Whole, "Drawing preserves physical center");
@@ -1143,7 +1146,7 @@ internal static class LookupStream1Verification
             {
                 var samus = new SamusState { Pose = pose, AnimationFrame = frame, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
                 samus.Presentation.TileTransfers.BindArtwork(stock);
-                samus.Presentation.Draw(new SpriteFrameBuffer(), new(0, 0));
+                samus.Presentation.Draw(samus, new SpriteFrameBuffer(), new(0, 0));
                 AssertEqual(unchecked((ushort)(128 + native[((int)pose - 0x35) * 2 + frame])), samus.Presentation.SpritemapPosition.Y,
                     "Actual transition rendering preserves native support correction");
                 AssertEqual((ushort)128, samus.Position.Y.Whole, "Posture art never mutates physical center");
@@ -1224,7 +1227,7 @@ internal static class LookupStream1Verification
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
             };
             samus.Presentation.TileTransfers.BindArtwork(stock);
-            samus.Presentation.Draw(new SpriteFrameBuffer(), layer1: new(0, 0));
+            samus.Presentation.Draw(samus, new SpriteFrameBuffer(), layer1: new(0, 0));
             ushort nativeWord = SnesLittleEndian.Word(unchecked((byte)landing[index]), unchecked((byte)landing[index + 1]));
             AssertEqual(unchecked((ushort)(128 - nativeWord)), samus.Presentation.SpritemapPosition.Y, "Actual rendering preserves every bounded native landing word");
             AssertEqual((ushort)128, samus.Position.Y.Whole, "Visual landing correction does not change physical position");
@@ -1458,11 +1461,11 @@ internal static class LookupStream1Verification
             ushort expectedPointer = bus.ReadCartridgeWord(source);
             ushort pointer = SamusAnimationDelayDefinitions.PointerForPose((SamusPoseId)pose);
             AssertEqual(expectedPointer, pointer, $"animation alias ${pose:X2} reads its running-delay source");
-            var residue = new SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue();
+            var residue = new SuperMetroid.Core.Hardware.Mode7TransferQueueResidue();
             for (int change = 0; change < 2; change++)
             {
                 byte expected = (byte)(pose - 0xFD + change * 16);
-                residue.Write((0x7E0000 | pointer) - SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueLayout.QueueStart, expected);
+                residue.Write((0x7E0000 | pointer) - SuperMetroid.Core.Hardware.Mode7TransferQueueLayout.QueueStart, expected);
                 AssertEqual(expected, SamusAnimationDelayDefinitions.ReadAnimationByte(residue, pointer, 0),
                     $"animation alias ${pose:X2} observes queue residue mutation {change}");
             }
@@ -1506,10 +1509,10 @@ internal static class LookupStream1Verification
         AssertEqual(0, stock.frames.Count, "Timer stock stores no calculated frame fallbacks");
         AssertEqual(0, stock.anchors.Count, "Timer stock stores no calculated anchor fallbacks");
         int parts = 0;
-        foreach (string name in document.Frames.Keys)
+        foreach (EscapeTimerGlyph glyph in EscapeTimerPresentationDefinitions.Glyphs)
         {
-            int address = name == "Label" ? 0x80a060 : 0x800000 | Word(0x809fd4 + int.Parse(name.AsSpan(6)) * 2);
-            var calculated = EscapeTimerPresentationDefinitions.DefaultParts(name);
+            int address = glyph == EscapeTimerGlyph.Label ? 0x80a060 : 0x800000 | Word(0x809fd4 + EscapeTimerPresentationDefinitions.DigitValue(glyph) * 2);
+            var calculated = EscapeTimerPresentationDefinitions.DefaultParts(glyph);
             AssertEqual(Word(address), calculated.Count, "Timer part count matches native sprite record");
             for (int index = 0; index < calculated.Count; index++)
             {
@@ -1525,8 +1528,9 @@ internal static class LookupStream1Verification
             AssertThrows<ArgumentOutOfRangeException>(() => _ = calculated[calculated.Count], "Timer part upper index rejects");
         }
         AssertEqual(25, parts, "All twenty-five native timer parts are calculated");
-        foreach ((string name, int address) in new[] { ("Label", 0x809f73), ("Minutes", 0x809f7c), ("Seconds", 0x809f85), ("Centiseconds", 0x809f8e) })
-            AssertEqual(new Offset16<OamPixels>(unchecked((short)Word(address)), 0), EscapeTimerPresentationDefinitions.DefaultAnchor(name), "Timer centered anchor matches native renderer immediate");
+        int[] anchorImmediates = [0x809f73, 0x809f7c, 0x809f85, 0x809f8e];
+        foreach (EscapeTimerAnchor anchor in EscapeTimerPresentationDefinitions.Anchors)
+            AssertEqual(new Offset16<OamPixels>(unchecked((short)Word(anchorImmediates[(int)anchor])), 0), EscapeTimerPresentationDefinitions.DefaultAnchor(anchor), "Timer centered anchor matches native renderer immediate");
         var timer = new EscapeTimer(); timer.Clear();
         for (int digit = 0; digit < 10; digit++)
         {
@@ -1536,8 +1540,9 @@ internal static class LookupStream1Verification
             EscapeTimerDrawChecks.AssertSameSprites(native, EscapeTimerDrawChecks.Draw(timer, stock),
                 "Every calculated decimal glyph draws the native OAM sprites");
         }
-        foreach (string name in document.Frames.Keys)
+        foreach (EscapeTimerGlyph glyph in EscapeTimerPresentationDefinitions.Glyphs)
         {
+            string name = EscapeTimerPresentationDefinitions.FrameName(glyph);
             var edited = Read();
             // A 16-pixel part reads four characters; $1E1 keeps all of them inside the timer's own artwork.
             edited.Frames[name][0] = edited.Frames[name][0] with { OffsetX = edited.Frames[name][0].OffsetX + 3,
@@ -1546,7 +1551,7 @@ internal static class LookupStream1Verification
             var compiled = Load(edited);
             AssertEqual(1, compiled.frames.Count, "One timer frame edit stores exactly one independent frame");
             AssertEqual(0, compiled.anchors.Count, "Frame edits do not store unchanged timer anchors");
-            int digit = name == "Label" ? 0 : int.Parse(name.AsSpan(6));
+            int digit = glyph == EscapeTimerGlyph.Label ? 0 : EscapeTimerPresentationDefinitions.DigitValue(glyph);
             timer.SetTime(PackedBcd.FromDecimal(digit * 11), PackedBcd.Zero, PackedBcd.FromDecimal(digit * 11));
             EscapeTimerDrawChecks.AssertSameSprites(DrawDocument(edited), EscapeTimerDrawChecks.Draw(timer, compiled),
                 "Edited timer geometry, size, tile, priority, palette and flips remain exact");
@@ -1565,7 +1570,7 @@ internal static class LookupStream1Verification
         foreach (int tile in new[] { EscapeTimerPresentationDefinitions.FirstCharacter - 1, EscapeTimerPresentationDefinitions.FirstCharacter + EscapeTimerTileAtlasFormat.TileCount })
         {
             var outside = Read();
-            outside.Frames["Label"][0] = outside.Frames["Label"][0] with { TileNumber = tile };
+            outside.Frames[EscapeTimerPresentationDefinitions.LabelFrame][0] = outside.Frames[EscapeTimerPresentationDefinitions.LabelFrame][0] with { TileNumber = tile };
             AssertThrows<InvalidDataException>(() => Load(outside), $"Timer part reading OBJ character ${tile:X3} outside the timer artwork is rejected");
         }
         Console.WriteLine("Escape timer layout:25 native parts,4 native anchors, zero stock dictionaries,10 decimal draw fixtures, independent frame/anchor/spacing/palette edits and out-of-artwork rejection pass.");
@@ -1731,7 +1736,7 @@ internal static class LookupStream1Verification
         {
             for (int variant = 0; variant < 4; variant++)
             {
-                var actual = SamusVerticalMotionDefinitions.Launch(medium, (variant & 1) != 0, (variant & 2) != 0);
+                var actual = SamusVerticalMotionDefinitions.Launch(medium, (variant & 1) != 0, ((variant & 2) != 0) ? SamusLaunchKind.WallJump : SamusLaunchKind.Jump);
                 int address = 0x909eb9 + 12 * variant + 2 * (int)medium;
                 AssertEqual(Word(address), actual.Whole, "stream1 native jump whole speed");
                 AssertEqual(Word(address + 6), actual.Fraction, "stream1 native jump fractional speed");
@@ -1749,7 +1754,7 @@ internal static class LookupStream1Verification
         foreach (SamusLiquidMedium invalid in new[] { (SamusLiquidMedium)3, (SamusLiquidMedium)ushort.MaxValue })
         {
             for (int variant = 0; variant < 4; variant++)
-                AssertThrows<InvalidOperationException>(() => SamusVerticalMotionDefinitions.Launch(invalid, (variant & 1) != 0, (variant & 2) != 0), "stream1 invalid launch medium");
+                AssertThrows<InvalidOperationException>(() => SamusVerticalMotionDefinitions.Launch(invalid, (variant & 1) != 0, ((variant & 2) != 0) ? SamusLaunchKind.WallJump : SamusLaunchKind.Jump), "stream1 invalid launch medium");
             AssertThrows<InvalidOperationException>(() => SamusVerticalMotionDefinitions.Knockback(invalid), "stream1 invalid hurt medium");
             AssertThrows<InvalidOperationException>(() => SamusVerticalMotionDefinitions.BombJump(invalid), "stream1 invalid bomb medium");
             AssertThrows<InvalidOperationException>(() => SamusVerticalMotionDefinitions.Gravity(invalid), "stream1 invalid gravity medium");
@@ -2127,7 +2132,7 @@ internal static class LookupStream1Verification
             AssertThrows<InvalidDataException>(() => SamusAtmosphericEffectDefinitions.IsRunningFootContact(invalid), "foot-contact exact frame domain");
         foreach (byte invalid in new byte[] { 16, byte.MaxValue })
             AssertThrows<InvalidDataException>(() => SamusAtmosphericEffectDefinitions.ForCrateriaRoom(invalid), "atmospheric room exact domain");
-        foreach (var (header, room) in new[] { (0x91f8, 0), (0x93fe, 5), (0x948c, 7), (0x94fd, 9), (0x9552, 10), (0x957d, 11), (0x95a8, 12), (0x95ff, 14) })
+        foreach (var (header, room) in new[] { new VerifyLookupStream1SamusPolicyDomainsCase(0x91f8, 0), new VerifyLookupStream1SamusPolicyDomainsCase(0x93fe, 5), new VerifyLookupStream1SamusPolicyDomainsCase(0x948c, 7), new VerifyLookupStream1SamusPolicyDomainsCase(0x94fd, 9), new VerifyLookupStream1SamusPolicyDomainsCase(0x9552, 10), new VerifyLookupStream1SamusPolicyDomainsCase(0x957d, 11), new VerifyLookupStream1SamusPolicyDomainsCase(0x95a8, 12), new VerifyLookupStream1SamusPolicyDomainsCase(0x95ff, 14) })
             AssertEqual((byte)room, LookupStream1SamusPolicyDomainsRomByte(rom, 0x8f0000 | header), "native atmospheric room header identity");
     }
 
@@ -2319,13 +2324,13 @@ internal static class LookupStream1Verification
                 }
             }
         }
-        foreach ((int earlierPose, int laterPose) in new (int, int)[]
+        foreach ((int earlierPose, int laterPose) in new VerifyLookupStream1SamusPolicyDomainsCase[]
         {
-            (0x01,0x02), (0x07,0x08), (0x0F,0x10), (0x11,0x12),
-            (0x13,0x14), (0x17,0x18), (0x51,0x52), (0x69,0x6A),
-            (0x6B,0x6C), (0x67,0x68), (0x2D,0x2E), (0x6D,0x6E),
-            (0x6F,0x70), (0x27,0x28), (0x73,0x74), (0x49,0x4A),
-            (0x75,0x76), (0x77,0x78), (0x55,0x56),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x01,0x02), new VerifyLookupStream1SamusPolicyDomainsCase(0x07,0x08), new VerifyLookupStream1SamusPolicyDomainsCase(0x0F,0x10), new VerifyLookupStream1SamusPolicyDomainsCase(0x11,0x12),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x13,0x14), new VerifyLookupStream1SamusPolicyDomainsCase(0x17,0x18), new VerifyLookupStream1SamusPolicyDomainsCase(0x51,0x52), new VerifyLookupStream1SamusPolicyDomainsCase(0x69,0x6A),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x6B,0x6C), new VerifyLookupStream1SamusPolicyDomainsCase(0x67,0x68), new VerifyLookupStream1SamusPolicyDomainsCase(0x2D,0x2E), new VerifyLookupStream1SamusPolicyDomainsCase(0x6D,0x6E),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x6F,0x70), new VerifyLookupStream1SamusPolicyDomainsCase(0x27,0x28), new VerifyLookupStream1SamusPolicyDomainsCase(0x73,0x74), new VerifyLookupStream1SamusPolicyDomainsCase(0x49,0x4A),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x75,0x76), new VerifyLookupStream1SamusPolicyDomainsCase(0x77,0x78), new VerifyLookupStream1SamusPolicyDomainsCase(0x55,0x56),
         })
         {
             int earlier = Word(0x90C7DF + earlierPose * 2), later = Word(0x90C7DF + laterPose * 2);
@@ -2337,7 +2342,7 @@ internal static class LookupStream1Verification
                 if (!aliases.ContainsKey(later + offset)) aliases.Add(later + offset, earlier + offset);
             }
         }
-        foreach ((int earlierPose, int laterPose) in new (int, int)[] { (0x03,0x04), (0x15,0x16), (0x85,0x86) })
+        foreach ((int earlierPose, int laterPose) in new VerifyLookupStream1SamusPolicyDomainsCase[] { new VerifyLookupStream1SamusPolicyDomainsCase(0x03,0x04), new VerifyLookupStream1SamusPolicyDomainsCase(0x15,0x16), new VerifyLookupStream1SamusPolicyDomainsCase(0x85,0x86) })
         {
             int earlierY = Word(0x90C7DF + earlierPose * 2) + 7, laterY = Word(0x90C7DF + laterPose * 2) + 7;
             AssertEqual(LookupStream1CannonDrawingControlsRomByte(rom, 0x900000 | earlierY), LookupStream1CannonDrawingControlsRomByte(rom, 0x900000 | laterY), "native fully upward secondary pose shares Y");
@@ -2346,14 +2351,14 @@ internal static class LookupStream1Verification
         var reflections = new Dictionary<int, int>();
         // Native pose identities independently select the paired descriptors; no
         // production reflection selector participates in this expected mapping.
-        foreach ((int earlierPose, int laterPose) in new (int, int)[]
+        foreach ((int earlierPose, int laterPose) in new VerifyLookupStream1SamusPolicyDomainsCase[]
         {
-            (0x01,0x02), (0x03,0x04), (0x05,0x06), (0x07,0x08),
-            (0x0B,0x0C), (0x0F,0x10), (0x11,0x12), (0x13,0x14),
-            (0x15,0x16), (0x51,0x52), (0x69,0x6A), (0x6B,0x6C),
-            (0x67,0x68), (0x2B,0x2C), (0x6D,0x6E), (0x6F,0x70),
-            (0x27,0x28), (0x71,0x72), (0x73,0x74), (0x85,0x86),
-            (0x49,0x4A), (0x75,0x76), (0x77,0x78), (0x55,0x56),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x01,0x02), new VerifyLookupStream1SamusPolicyDomainsCase(0x03,0x04), new VerifyLookupStream1SamusPolicyDomainsCase(0x05,0x06), new VerifyLookupStream1SamusPolicyDomainsCase(0x07,0x08),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x0B,0x0C), new VerifyLookupStream1SamusPolicyDomainsCase(0x0F,0x10), new VerifyLookupStream1SamusPolicyDomainsCase(0x11,0x12), new VerifyLookupStream1SamusPolicyDomainsCase(0x13,0x14),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x15,0x16), new VerifyLookupStream1SamusPolicyDomainsCase(0x51,0x52), new VerifyLookupStream1SamusPolicyDomainsCase(0x69,0x6A), new VerifyLookupStream1SamusPolicyDomainsCase(0x6B,0x6C),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x67,0x68), new VerifyLookupStream1SamusPolicyDomainsCase(0x2B,0x2C), new VerifyLookupStream1SamusPolicyDomainsCase(0x6D,0x6E), new VerifyLookupStream1SamusPolicyDomainsCase(0x6F,0x70),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x27,0x28), new VerifyLookupStream1SamusPolicyDomainsCase(0x71,0x72), new VerifyLookupStream1SamusPolicyDomainsCase(0x73,0x74), new VerifyLookupStream1SamusPolicyDomainsCase(0x85,0x86),
+            new VerifyLookupStream1SamusPolicyDomainsCase(0x49,0x4A), new VerifyLookupStream1SamusPolicyDomainsCase(0x75,0x76), new VerifyLookupStream1SamusPolicyDomainsCase(0x77,0x78), new VerifyLookupStream1SamusPolicyDomainsCase(0x55,0x56),
         })
         {
             int earlier = Word(0x90C7DF + earlierPose * 2), later = Word(0x90C7DF + laterPose * 2);
@@ -2781,7 +2786,7 @@ internal static class LookupStream1Verification
     internal static void VerifyLookupStream1ProjectilePrograms(ISnesAddressSpace rom)
     {
         ushort Word(int address) => SnesLittleEndian.Word(LookupStream1ProjectileProgramsRomByte(rom, address), LookupStream1ProjectileProgramsRomByte(rom, address + 1));
-        var programs = new List<(ushort Start, int Ticks)>();
+        var programs = new List<LookupStream1Program>();
         var records = new List<ushort>();
         var mechanics = new HashSet<int>();
         int programStart = 0x9386db, ticks = 1;
@@ -2802,7 +2807,7 @@ internal static class LookupStream1Verification
             {
                 if (word == 0x8239) { mechanics.Add(address + 2); address += 4; }
                 else { AssertEqual((ushort)0x822f, word, "Native terminal deletion opcode"); address += 2; }
-                programs.Add((unchecked((ushort)programStart), ticks));
+                programs.Add(new LookupStream1Program(unchecked((ushort)programStart), ticks));
                 programStart = address; ticks = 1;
             }
         }
@@ -2858,11 +2863,11 @@ internal static class LookupStream1Verification
                     AssertEqual(0, bomb.Type, "Bomb deletion clears occupancy");
                     deletions++; finished = true; break;
                 }
-                AssertEqual((timer, pointer, sprite, x, y, trail),
-                    (slot.InstructionTimer.RawValue, slot.InstructionPointer, slot.SpritemapPointer, slot.Radius.X, slot.Radius.Y, slot.AnimationFrame),
+                AssertEqual(new VerifyLookupStream1ProjectileProgramsCase(timer, pointer, sprite, x, y, trail),
+                    new VerifyLookupStream1ProjectileProgramsCase(slot.InstructionTimer.RawValue, slot.InstructionPointer, slot.SpritemapPointer, slot.Radius.X, slot.Radius.Y, slot.AnimationFrame),
                     "Every scheduled projectile exposure/physical envelope/trail phase matches native");
-                AssertEqual((timer, pointer, sprite, x, y),
-                    (bomb.InstructionTimer.RawValue, bomb.InstructionPointer, bomb.SpritemapPointer, bomb.Radius.X, bomb.Radius.Y),
+                AssertEqual(new LookupStream1VerifyLookupStream1ProjectileProgramsCase(timer, pointer, sprite, x, y),
+                    new LookupStream1VerifyLookupStream1ProjectileProgramsCase(bomb.InstructionTimer.RawValue, bomb.InstructionPointer, bomb.SpritemapPointer, bomb.Radius.X, bomb.Radius.Y),
                     "Every scheduled bomb exposure/physical envelope matches native");
                 slot.AnimationFrame = 0xbeef;
                 AssertEqual(trail, ProjectileTrails.GetTrailAnimationFrame(slot), "Actual trail consumer reads prior record, not next phase or cached frame");
@@ -3117,7 +3122,7 @@ internal static class LookupStream1Verification
         File.WriteAllLines("csharp/test-temp/samus-body-pixel-basis.csv", basisRows);
         SamusBodyArtworkCatalog Create(SamusBodyTileDefinition[][] upper, SamusBodyTileDefinition[][]? lower = null) => new(new SamusBodyArtworkParts { TopPointers = body.TopSetPointers.ToArray(), BottomPointers = body.BottomSetPointers.ToArray(), PosePointers = body.PosePointers.ToArray(), GraphicsYOffsets = body.GraphicsYOffsets.ToArray(), Frames = body.Frames.ToArray(), Top = upper, Bottom = lower ?? bottom, Spritemaps = body.Spritemaps, Atmosphere = body.Atmosphere, DeathPalettes = body.DeathPalettes, DeathTiles = body.DeathTiles, ArmCannon = body.ArmCannon, LandingYOffsets = body.LandingYOffsets.ToArray(), PostureYOffsets = body.PostureYOffsets.ToArray(), DrainedYOffsets = body.DrainedYOffsets.ToArray() });
         AssertEqual(CanonicalBodyHash(body, body.TopSetPointers.ToArray(), body.BottomSetPointers.ToArray(), body.PosePointers.ToArray(), body.Frames.ToArray(), top, bottom), body.ContentIdentity, "Original native body hash");
-        foreach (var change in new (int Set, int Position, int Byte)[] { (0, 2, 128), (4, 2, 0), (4, 3, 0), (6, 13, 32), (6, 14, 32), (3, 4, 64), (10, 0, 0), (10, 4, 128), (1, 4, 0) })
+        foreach (var change in new VerifyLookupStream1BodyPixelsCase[] { new VerifyLookupStream1BodyPixelsCase(0, 2, 128), new VerifyLookupStream1BodyPixelsCase(4, 2, 0), new VerifyLookupStream1BodyPixelsCase(4, 3, 0), new VerifyLookupStream1BodyPixelsCase(6, 13, 32), new VerifyLookupStream1BodyPixelsCase(6, 14, 32), new VerifyLookupStream1BodyPixelsCase(3, 4, 64), new VerifyLookupStream1BodyPixelsCase(10, 0, 0), new VerifyLookupStream1BodyPixelsCase(10, 4, 128), new VerifyLookupStream1BodyPixelsCase(1, 4, 0) })
         {
             var supplied = top.Select(group => group.ToArray()).ToArray();
             var original = supplied[change.Set][change.Position];
@@ -3229,7 +3234,7 @@ internal static class LookupStream1Verification
         // These exact native selectors include the known physical cross-group windows.
         var guard = NewFrontendCartridgeReadGuard(rom);
         int transfers = 0;
-        foreach (var selected in new (SamusPoseId Pose, ushort Phase)[] { (SamusPoseId.FacingRightNormalPose, 0), (SamusPoseId.UnusedPose65, 6), (SamusPoseId.UnusedPose65, 7), (SamusPoseId.UnusedPose66, 8), (SamusPoseId.DeathSequenceLeftPose, 0) })
+        foreach (var selected in new VerifyLookupStream1BodyTransfersCase[] { new VerifyLookupStream1BodyTransfersCase(SamusPoseId.FacingRightNormalPose, 0), new VerifyLookupStream1BodyTransfersCase(SamusPoseId.UnusedPose65, 6), new VerifyLookupStream1BodyTransfersCase(SamusPoseId.UnusedPose65, 7), new VerifyLookupStream1BodyTransfersCase(SamusPoseId.UnusedPose66, 8), new VerifyLookupStream1BodyTransfersCase(SamusPoseId.DeathSequenceLeftPose, 0) })
         {
             var state = new SamusTileTransferState(); state.BindArtwork(body);
             state.SelectForPoseFrame(selected.Pose, selected.Phase);

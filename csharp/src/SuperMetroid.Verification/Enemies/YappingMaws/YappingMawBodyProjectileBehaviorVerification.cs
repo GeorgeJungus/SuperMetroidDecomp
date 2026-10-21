@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies.YappingMaws;
 using SuperMetroid.Core.Enemies.YappingMaws.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.YappingMaws;
 
@@ -16,8 +17,8 @@ internal static class YappingMawBodyProjectileBehaviorVerification
     {
         IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
         var guard = NativeEnemyProjectileListGuard.Forbidding(rom, YappingMawBodyProjectileNativeListAddresses.Extent, "Yapping Maw body");
-        foreach ((ushort facing, YappingMawBodyProjectileProgram program) in new (ushort, YappingMawBodyProjectileProgram)[]
-                 { (0, YappingMawBodyProjectileProgram.FacingDown), (1, YappingMawBodyProjectileProgram.FacingUp) })
+        foreach ((ushort facing, YappingMawBodyProjectileProgram program) in new VerifyYappingMawBodyProjectileBehaviorCase[]
+                 { new VerifyYappingMawBodyProjectileBehaviorCase(0, YappingMawBodyProjectileProgram.FacingDown), new VerifyYappingMawBodyProjectileBehaviorCase(1, YappingMawBodyProjectileProgram.FacingUp) })
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemySlot owner = enemies.SlotTable.Slots[0];

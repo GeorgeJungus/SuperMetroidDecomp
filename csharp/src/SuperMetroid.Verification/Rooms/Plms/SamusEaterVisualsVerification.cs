@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
@@ -14,6 +15,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Samus Eater PLM draw geometry, editable visual blocks and physical collision isolation against retail data.</summary>
 internal static class SamusEaterVisualsVerification
@@ -96,9 +98,9 @@ internal static class SamusEaterVisualsVerification
     private static void VerifySamusEaterStockVisualMapping(SuperMetroidAddressSpace rom,
         RoomPlmSamusEaterVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9e0d,"floor-idle"), (0x9e45,"floor-chew-1"),
-            (0x9e61,"floor-chew-2"), (0x9e7d,"floor-chew-3"), (0x9e99,"ceiling-idle"),
-            (0x9ed1,"ceiling-chew-1"), (0x9eed,"ceiling-chew-2"), (0x9f09,"ceiling-chew-3")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9e0d,"floor-idle"), new LookupEscapeGateStockFrame(0x9e45,"floor-chew-1"),
+            new LookupEscapeGateStockFrame(0x9e61,"floor-chew-2"), new LookupEscapeGateStockFrame(0x9e7d,"floor-chew-3"), new LookupEscapeGateStockFrame(0x9e99,"ceiling-idle"),
+            new LookupEscapeGateStockFrame(0x9ed1,"ceiling-chew-1"), new LookupEscapeGateStockFrame(0x9eed,"ceiling-chew-2"), new LookupEscapeGateStockFrame(0x9f09,"ceiling-chew-3")];
         var native = new Dictionary<ushort, ushort[]>();
         var counts = new Dictionary<ushort, int[]>();
         foreach (var frame in frames)
@@ -120,7 +122,7 @@ internal static class SamusEaterVisualsVerification
             native.Add(frame.Pointer, words.ToArray());
             counts.Add(frame.Pointer, runs.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmSamusEaterVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
         var stock = RoomPlmSamusEaterVisualCatalog.Stock();
         var imported = new RoomPlmSamusEaterVisualCatalog(entries.Reverse());
         string Hash(Dictionary<ushort, ushort[]> words) => SuperMetroid.Core.Assets.SelectedPresentationHash.FromWordFrames(

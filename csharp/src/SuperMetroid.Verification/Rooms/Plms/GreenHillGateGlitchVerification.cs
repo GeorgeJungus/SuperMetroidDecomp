@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Globalization;
 using SuperMetroid.Core.Hardware;
@@ -13,7 +14,9 @@ using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Rooms.Plms;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Compares Green Hill Grapple and Speed Booster gate triggers with native success and control records.</summary>
 internal static class GreenHillGateGlitchVerification
@@ -107,8 +110,8 @@ internal static class GreenHillGateGlitchVerification
         samus.HorizontalSpeed.SpeedBoostCounter = new SamusSpeedBoostCounter(
             SamusSpeedBoostCounterFixtures.ActiveStageWord);
         samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.SpeedBooster;
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
 
         int openFrame = -1;
         for (int frame = 0; frame < 21; frame++)

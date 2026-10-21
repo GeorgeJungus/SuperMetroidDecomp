@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
@@ -8,14 +9,17 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 /// <param name="species">The Draygon species owner.</param>
 /// <param name="slot">The slot the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class DraygonEntity(DraygonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
+/// <param name="bossArtwork">The session's installed boss artwork.</param>
+internal sealed class DraygonEntity(DraygonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
     : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyBg2Frames, IEnemyPrivateShotCallback
 {
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
     /// <inheritdoc/>
     public EnemyInitializationAiHandler? FindInitialization() => DraygonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
-        DraygonPart.Body => species.RunDraygonBodyInitializationAi,
-        DraygonPart.Eye or DraygonPart.Tail or DraygonPart.Arms => species.RunDraygonEyeInitializationAi,
+        DraygonPart.Body => species.Parts.InitializeDraygonBody,
+        DraygonPart.Eye or DraygonPart.Tail or DraygonPart.Arms => species.Parts.InitializeDraygonPart,
         _ => throw new InvalidOperationException($"Draygon entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
@@ -35,7 +39,7 @@ internal sealed class DraygonEntity(DraygonBehavior species, RoomEnemySlot slot,
     public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
     {
         callback = null;
-        return DraygonBehavior.FindDraygonHitboxCallback(Slot, probe, out callback);
+        return DraygonCombat.FindDraygonHitboxCallback(Slot, probe, out callback);
     }
 
     /// <summary>The Draygon body's dud shot ($A5:8046 CreateDudShot) after the no-op check, ahead of the shared ones.</summary>
@@ -50,7 +54,7 @@ internal sealed class DraygonEntity(DraygonBehavior species, RoomEnemySlot slot,
         if (Slot.Definition.Bank != DraygonBg2FrameDefinitions.Bank || !DraygonBg2FrameDefinitions.IsFrame(selected))
             return null;
         ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = room.InstalledArtwork.DraygonBg2Frames?.TryGet(selected, out writes) == true;
+        bool found = _bossArtwork.Installed.DraygonBg2Frames?.TryGet(selected, out writes) == true;
         return new("Draygon", found, writes);
     }
 

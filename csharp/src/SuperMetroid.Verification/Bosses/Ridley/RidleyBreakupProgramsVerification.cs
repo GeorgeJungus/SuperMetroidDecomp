@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World.Artwork;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using static SuperMetroid.Verification.Enemies.Deaths.EnemyDeathProjectilePrograms;
@@ -19,6 +20,7 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.VerificationOracles;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Ridley's death breakup fragments, instruction programs, installed OAM, and expiry.</summary>
 internal static class RidleyBreakupProgramsVerification
@@ -30,19 +32,19 @@ internal static class RidleyBreakupProgramsVerification
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 1;
-        Action<RoomEnemySlot, RidleyEnemyState, SamusState?> death = enemies.RidleyBehavior.TickNorfairRidleyDeathExplosions;
+        Action<RoomEnemySlot, RidleyEnemyState, SamusState?> death = enemies.RidleyBehavior.Death.TickNorfairRidleyDeathExplosions;
         var process = new Action<RoomEnemySlot, SamusState?, RoomLevelData?, Position16<RoomPixels>, SnesButton>(EnemyInstructionInterpreter.ProcessInstructions);
         var body = enemies.SlotTable.Slots[0];
         body.Bind(EnemyDefinitionId.Ridley, body.Definition);
         var state = new RidleyEnemyState
         {
-            GrabState = 1, FunctionTimer = NativeCountdown.Start(0),
+            GrabState = RidleyGrabState.CarryingSamus, FunctionTimer = NativeCountdown.Start(0),
             TailSegments = Enumerable.Range(0, 7).Select(index => new RidleyTailSegment
                 { Angle = index == 6 ? (ushort)0x10 : (ushort)0, Position = new Position16<RoomPixels>(128, 128) }).ToArray(),
         };
         enemies.RidleyEncounter.Ridley = state;
         death(body, state, new SamusState());
-        AssertEqual(0, state.GrabState, "Ridley death releases Samus before breakup");
+        AssertEqual(RidleyGrabState.Released, state.GrabState, "Ridley death releases Samus before breakup");
         var fragments = enemies.SlotTable.Slots.Where(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.RidleyExplosion).ToArray();
         AssertEqual(12, fragments.Length, "Ridley death spawns all twelve body/tail fragments");
         AssertEqual(RidleyBreakupFrame.TailTip1, state.BreakupPrograms[fragments[0].SlotIndex].Program,
@@ -56,7 +58,7 @@ internal static class RidleyBreakupProgramsVerification
         }
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         byte[] stockBytes = EnemySpritemapFiles.Extract(rom);
-        var stock = EnemySpritemapCatalog.Load(new MemoryStream(stockBytes));
+        var stock = EnemySpritemapDocuments.Load(new MemoryStream(stockBytes));
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         var document = RequiredJson.Deserialize<EnemySpritemapDocument>(stockBytes, options);
         var previous = EnemySpritemapDefinitions.Frames.Take(EnemySpritemapDefinitions.PreRidleyBreakupFrameCount).ToArray();
@@ -69,10 +71,10 @@ internal static class RidleyBreakupProgramsVerification
         string edited = previous[0].Name;
         legacy.Frames[edited] = [legacy.Frames[edited][0] with { OffsetX = -11 }];
         byte[] legacyBytes = JsonSerializer.SerializeToUtf8Bytes(legacy, options);
-        var merged = EnemySpritemapCatalog.Load(new MemoryStream(legacyBytes), stock);
+        var merged = EnemySpritemapDocuments.Load(new MemoryStream(legacyBytes), stock);
         AssertTrue(merged.TryGetDisplay(previous[0].Bank, previous[0].Pointer, out var parts), "schema-68 override retains existing frame");
         AssertEqual(-11, parts[0].X.SignedOffset, "schema-68 edit survives stock refresh");
-        AssertThrows<InvalidDataException>(() => EnemySpritemapCatalog.Load(new MemoryStream(legacyBytes)), "schema-68 incomplete stock requires refresh");
+        AssertThrows<InvalidDataException>(() => EnemySpritemapDocuments.Load(new MemoryStream(legacyBytes)), "schema-68 incomplete stock requires refresh");
         enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), Spritemaps = merged });
         // VerifyRidleyAnimations matches each typed breakup program to its native list; this draws every pose.
         foreach (RidleyBreakupFrame frame in Enum.GetValues<RidleyBreakupFrame>())
@@ -101,7 +103,7 @@ internal static class RidleyBreakupProgramsVerification
         expiringState.Lifetime = NativeCountdown.Start(0);
         expiringState.Velocity = default;
         expiring.Position = expiring.Position.WithFractionX(0).WithFractionY(0);
-        enemies.RidleyBehavior.RunNorfairRidleyExplosionMain(expiring);
+        enemies.RidleyBehavior.Death.RunNorfairRidleyExplosionMain(expiring);
         AssertEqual(EnemyDefinitionId.None, expiring.EnemyDefinitionPointer, "native breakup expiry clears the actor immediately");
         var explosion = enemies.Projectiles.EnemyProjectiles.Single(p => p.Kind == RoomEnemyProjectileKind.EnemyDeathExplosion);
         AssertEqual(deathX, explosion.Position.X.Whole, "fragment death effect retains final X");

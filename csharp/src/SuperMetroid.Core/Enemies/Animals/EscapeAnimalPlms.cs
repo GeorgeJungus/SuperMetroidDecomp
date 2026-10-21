@@ -1,24 +1,23 @@
 ﻿using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>The critters-escape PLMs: the shootable rescue wall, its reaction list, and the Crateria passage that opens only when the animals escaped.</summary>
 [RoomLifetime]
-internal sealed class EscapeAnimalPlms
+internal sealed class EscapeAnimalPlms : ICrittersEscapeReaction
 {
-    /// <summary>Room event owner used to gate the Crateria escape passage.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>The game's event flags.</summary>
+    private readonly IGlobalEventFlags? _events;
     /// <summary>Native PLM slot pool searched from the final slot toward the first.</summary>
     private readonly PlmSlotTable _slotTable;
 
     /// <summary>Binds the animal-rescue PLM behaviors to room events and the shared slot table.</summary>
-    internal EscapeAnimalPlms(PlmRoomBindings bindings, PlmSlotTable slotTable)
+    internal EscapeAnimalPlms(IGlobalEventFlags? events, PlmSlotTable slotTable)
     {
-        _bindings = bindings;
+        _events = events;
         _slotTable = slotTable;
     }
     /// <summary>Runs $84:B9C5: make the three-block rescue wall shootable, preserving artwork.</summary>
@@ -27,9 +26,9 @@ internal sealed class EscapeAnimalPlms
         // Hardcoded spawn cannot execute setup when every native PLM slot is occupied.
         if (_slotTable.IsFull)
             throw new InvalidOperationException("Animal rescue wall setup has no free PLM slot.");
-        RoomPlmSystem.WritePlmCollisionTypeAndBts(level, blockIndex, EscapeAnimalPlmRomData.OriginCollision);
+        PlmLevelWrites.WritePlmCollisionTypeAndBts(level, blockIndex, EscapeAnimalPlmRomData.OriginCollision);
         for (int row = 1; row <= 2; row++)
-            RoomPlmSystem.WritePlmCollisionTypeAndBts(level, blockIndex + row * level.Size.X,
+            PlmLevelWrites.WritePlmCollisionTypeAndBts(level, blockIndex + row * level.Size.X,
                 EscapeAnimalPlmRomData.ExtensionCollision);
     }
 
@@ -42,7 +41,7 @@ internal sealed class EscapeAnimalPlms
     public bool TrySpawnCrateriaMainstreetEscapePassage(RoomLevelData level)
     {
         Ensure.NotNull(level);
-        IGlobalEventFlags events = _bindings.Events ?? throw new InvalidOperationException(
+        IGlobalEventFlags events = _events ?? throw new InvalidOperationException(
             "Crateria mainstreet escape passage requires the room event owner.");
         if (_slotTable.IsFull)
             return false;
@@ -62,7 +61,7 @@ internal sealed class EscapeAnimalPlms
     }
 
     /// <summary>Runs $84:B978 and schedules its ROM animation/event list in native slot order.</summary>
-    internal bool TrySpawnCrittersEscapeReaction(RoomLevelData level, int blockIndex,
+    public bool TrySpawnCrittersEscapeReaction(RoomLevelData level, int blockIndex,
         SamusProjectileTypeWord projectileType)
     {
         // The native branch tests the complete projectile word, not its family. A zero

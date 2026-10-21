@@ -1,8 +1,6 @@
 ﻿using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Rooms.Doors;
 
@@ -17,15 +15,21 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
         table.Register(PlmFamily.EyeDoor, static (_, _) => PlmStepOutcome.Shared);
     }
 
-    /// <summary>Supplies Samus, persistence bits, and enemy projectile spawning to eye-door bytecode.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>The room's system and event state.</summary>
+    private readonly Bank80SystemState? _system;
+    /// <summary>Samus as the room reads and changes her.</summary>
+    private readonly IRoomSamusAccess? _samus;
+    /// <summary>The enemy effects room objects trigger.</summary>
+    private readonly IRoomPlmEnemyEffects? _enemies;
     /// <summary>Queues rejected-shot and launched-projectile sounds.</summary>
     private readonly PlmSoundQueue _sounds;
 
     /// <summary>Binds eye-door PLM handling to room services and sound requests.</summary>
-    internal EyeDoorPlms(PlmRoomBindings bindings, PlmSoundQueue sounds)
+    internal EyeDoorPlms(Bank80SystemState? system, IRoomSamusAccess? samus, IRoomPlmEnemyEffects? enemies, PlmSoundQueue sounds)
     {
-        _bindings = bindings;
+        _system = system;
+        _samus = samus;
+        _enemies = enemies;
         _sounds = sounds;
     }
 
@@ -46,17 +50,17 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
         (EyeDoorComponent component, EyeDoorOrientation orientation) = slot.HeaderPointer switch
         {
             PlmHeaderId.EyeDoorEyeFacingRight =>
-                (EyeDoorComponent.Eye, EyeDoorOrientation.Right),
+                new EyeDoorPart(EyeDoorComponent.Eye, EyeDoorOrientation.Right),
             PlmHeaderId.EyeDoorFacingRight =>
-                (EyeDoorComponent.Door, EyeDoorOrientation.Right),
+                new EyeDoorPart(EyeDoorComponent.Door, EyeDoorOrientation.Right),
             PlmHeaderId.EyeDoorBottomFacingRight =>
-                (EyeDoorComponent.Bottom, EyeDoorOrientation.Right),
+                new EyeDoorPart(EyeDoorComponent.Bottom, EyeDoorOrientation.Right),
             PlmHeaderId.EyeDoorEyeFacingLeft =>
-                (EyeDoorComponent.Eye, EyeDoorOrientation.Left),
+                new EyeDoorPart(EyeDoorComponent.Eye, EyeDoorOrientation.Left),
             PlmHeaderId.EyeDoorFacingLeft =>
-                (EyeDoorComponent.Door, EyeDoorOrientation.Left),
+                new EyeDoorPart(EyeDoorComponent.Door, EyeDoorOrientation.Left),
             PlmHeaderId.EyeDoorBottomFacingLeft =>
-                (EyeDoorComponent.Bottom, EyeDoorOrientation.Left),
+                new EyeDoorPart(EyeDoorComponent.Bottom, EyeDoorOrientation.Left),
             PlmHeaderId.None or
                 PlmHeaderId.Nothing or
                 PlmHeaderId.CollisionReactionClearCarry or
@@ -339,7 +343,7 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
         slot.StartAnimation(new EyeDoorPlmAnimation(orientation, component,
             component == EyeDoorComponent.Eye ? EyeDoorPlmProgram.EyeStart : EyeDoorPlmProgram.ComponentStart));
 
-        Bank80SystemState system = _bindings.System ??
+        Bank80SystemState system = _system ??
             throw new InvalidOperationException("Eye-door setup has no persistence owner.");
         if (unchecked((short)slot.RoomArgument) >= 0 &&
             system.HasOpenedDoorBit(slot.RoomArgument))
@@ -352,15 +356,15 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
 
         if (component == EyeDoorComponent.Eye)
         {
-            RoomPlmSystem.WritePlmCollisionTypeAndBts(level, slot.BlockIndex, EyeDoorPlmRomData.EyeCollisionWord);
-            RoomPlmSystem.WritePlmCollisionTypeAndBts(
+            PlmLevelWrites.WritePlmCollisionTypeAndBts(level, slot.BlockIndex, EyeDoorPlmRomData.EyeCollisionWord);
+            PlmLevelWrites.WritePlmCollisionTypeAndBts(
                 level,
                 checked(slot.BlockIndex + level.Size.X),
                 EyeDoorPlmRomData.EyeExtensionWord);
             return;
         }
 
-        RoomPlmSystem.WritePlmCollisionTypeAndBts(level, slot.BlockIndex, EyeDoorPlmRomData.ClosedComponentWord);
+        PlmLevelWrites.WritePlmCollisionTypeAndBts(level, slot.BlockIndex, EyeDoorPlmRomData.ClosedComponentWord);
     }
 
     /// <summary>Wakes opened components or consumes a pending missile hit before instruction dispatch.</summary>
@@ -368,7 +372,7 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
     {
         EyeDoorPlmState eyeDoor = slot.Family as EyeDoorPlmState
             ?? throw new InvalidOperationException("An eye door's wake ran without its component state.");
-        Bank80SystemState system = _bindings.System ??
+        Bank80SystemState system = _system ??
             throw new InvalidOperationException("A live eye door has no persistence owner.");
         switch (preInstruction)
         {
@@ -414,7 +418,7 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
     /// <summary><c>$84:8D41</c>: whether Samus stands within <paramref name="reach"/> blocks across and up or down of the PLM.</summary>
     internal bool IsSamusNear(RoomLevelData level, PlmSlot slot, Extent16<RoomBlocks> reach)
     {
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException("Eye-door proximity requires Samus.");
         int plmX = slot.BlockIndex % level.Size.X;
         int plmY = slot.BlockIndex / level.Size.X;
@@ -472,14 +476,14 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
             _ => throw new InvalidOperationException($"Undefined {nameof(EyeDoorOrientation)} {orientation}."),
         };
         slot.BlockIndex = checked(slot.BlockIndex - level.Size.X);
-        RoomPlmSystem.WritePlmCollisionTypeAndBts(
+        PlmLevelWrites.WritePlmCollisionTypeAndBts(
             level,
             slot.BlockIndex,
             RoomCollisionType.ShootableBlock,
             facing.Value);
         for (int row = 1; row <= EyeDoorPlmRomData.BlueDoorExtensionCount; row++)
         {
-            RoomPlmSystem.WritePlmCollisionTypeAndBts(
+            PlmLevelWrites.WritePlmCollisionTypeAndBts(
                 level,
                 checked(slot.BlockIndex + row * level.Size.X),
                 RoomCollisionType.VerticalExtension,
@@ -493,7 +497,7 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
         EyeDoorProjectileDefinition definitionPointer,
         ushort parameter)
     {
-        IEyeDoorProjectileSpawner enemies = _bindings.Enemies ??
+        IEyeDoorProjectileSpawner enemies = _enemies ??
             throw new InvalidOperationException("Eye-door bytecode has no bank-$86 spawn owner.");
         enemies.SpawnEyeDoorProjectile(new EyeDoorProjectileRequest(
             definitionPointer,
@@ -503,8 +507,15 @@ internal sealed class EyeDoorPlms : IPlmFamilySource
     }
 
     /// <summary>Per-component hit state retained across eye-door instruction frames.</summary>
-    internal sealed class EyeDoorPlmState(EyeDoorComponent component) : PlmFamilyState
+    internal sealed class EyeDoorPlmState(EyeDoorComponent component) : PlmFamilyState, IShotTriggeredPlm
     {
+        /// <summary>Only the eye takes the shot; the middle and bottom components ignore it.</summary>
+        public void RecordShot()
+        {
+            if (Component == EyeDoorComponent.Eye)
+                HasPendingHit = true;
+        }
+
         /// <inheritdoc/>
         internal override PlmFamily Family => PlmFamily.EyeDoor;
 

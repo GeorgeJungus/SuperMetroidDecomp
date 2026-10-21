@@ -50,28 +50,14 @@ internal sealed class EnemyBg2FrameCatalog
     {
         Ensure.NotNull(json);
         EnemyBg2FrameDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            EnemySpritemapCatalog.RejectDuplicateProperties(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<EnemyBg2FrameDocument>(
-                new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-                }) ?? throw new InvalidDataException($"{family} BG2 frames are null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException($"Invalid {family} BG2 frame JSON.", error);
-        }
+        document = JsonAssetDocument.Read<EnemyBg2FrameDocument>(json, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, }, $"{family} BG2 frame");
         if (document.Version != version || document.Frames is null ||
             document.Frames.Count != definitions.Length)
             throw new InvalidDataException(
                 $"{family} BG2 frames require the current version and every named frame.");
 
         var frames = new Dictionary<ushort, EnemyBg2TilemapWrite[]>();
-        foreach (EnemyBg2FrameDefinition frame in definitions)
+        foreach (SpritemapFrameDefinition frame in definitions)
         {
             if (!document.Frames.TryGetValue(frame.Name, out EnemyBg2WriteDocument[]? source) ||
                 source is null || source.Length is < 1 or >

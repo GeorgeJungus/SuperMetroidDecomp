@@ -1,6 +1,5 @@
-using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
@@ -10,6 +9,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Samus.Hud;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus;
 
@@ -30,17 +30,14 @@ public sealed class SamusState
     /// <summary>The installed frame-handler pair and the Samus commands that replace it.</summary>
     internal SamusControl Control { get; } = new();
 
+    /// <summary>Samus as room objects read and change her.</summary>
+    internal IRoomSamus RoomView => field ??= new SamusRoomView(this);
+
     /// <summary>The <see cref="SamusInputSnapshot"/> owner of this SamusState.</summary>
     internal SamusInputSnapshot InputSnapshot { get; }
 
     /// <summary>The <see cref="SamusPresentation"/> owner of this SamusState.</summary>
     internal SamusPresentation Presentation { get; }
-
-    /// <summary>The <see cref="SamusPoseMetadata"/> owner of this SamusState.</summary>
-    internal SamusPoseMetadata PoseMetadata { get; }
-
-    /// <summary>The <see cref="SamusPoseTransitions"/> owner of this SamusState.</summary>
-    internal SamusPoseTransitions PoseTransitions { get; }
 
     /// <summary>Current one-byte pose index, corresponding to WRAM <c>$0A1C</c>.</summary>
     /// <remarks>
@@ -100,6 +97,7 @@ public sealed class SamusState
     }
 
     /// <summary>Current animation-frame index, corresponding to WRAM <c>$0A96</c>.</summary>
+    [IntegerQuantity("frame index within the current pose animation")]
     public int AnimationFrame
     {
         get;
@@ -183,6 +181,7 @@ public sealed class SamusState
     /// the one stored value is both a movement-speed divisor and the no-FX animation delay buffer, and its setter
     /// rejects values outside that range.
     /// </summary>
+    [IntegerQuantity("right-shift applied to horizontal speed, zero when undivided")]
     public int XSpeedDivisor
     {
         get => HorizontalSpeed.SpeedDivisor;
@@ -333,6 +332,7 @@ public sealed class SamusState
     /// fresh-shot normal-jump transition and `$0100` marks a moonwalk turn. Keeping the raw
     /// word visible makes both native producers and the single consumer debugger-auditable.
     /// </remarks>
+    [NativeWord("packed transition word: the low byte is the shot direction and the high byte records which native producer wrote it")]
     public int PoseTransitionShotDirection
     {
         get;
@@ -380,6 +380,7 @@ public sealed class SamusState
     /// WRAM `$0A56`: low byte 1/2/3 is left/straight/right; bit `$0800` marks the bank-$91
     /// special prospective command as accepted and prevents the same explosion rearming it.
     /// </summary>
+    [NativeWord("WRAM $0A56: low byte left, straight or right, plus the $0800 accepted-command bit; zero means no bomb jump")]
     public int BombJumpDirection
     {
         get;
@@ -513,7 +514,7 @@ public sealed class SamusState
     /// The session's Mode 7 transfer queue residue, which her bank-$91 low-half delay reads alias. The room loader, attract
     /// driver and intro bind it when they create her; a detached Samus that reaches such a read fails loudly.
     /// </summary>
-    public SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue? Mode7QueueResidue { get; set; }
+    public SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? Mode7QueueResidue { get; set; }
 
     /// <summary>
     /// Room-dependent admission for spike-block BTS zero, populated by the alpha-phase
@@ -525,12 +526,10 @@ public sealed class SamusState
     /// <remarks>Construction performs no cartridge reads and does not initialize room position, pose-dependent radii, animation data, or installed artwork; gameplay setup supplies those separately.</remarks>
     public SamusState()
     {
-        HudSelection = new SamusHudSelection(this);
-        InputSnapshot = new SamusInputSnapshot(this);
-        Presentation = new SamusPresentation(this);
-        PoseMetadata = new SamusPoseMetadata(this);
-        PoseTransitions = new SamusPoseTransitions(this);
-        Kinematics = new SamusKinematicsState(this);
+        HudSelection = new SamusHudSelection();
+        InputSnapshot = new SamusInputSnapshot();
+        Presentation = new SamusPresentation();
+        Kinematics = new SamusKinematicsState();
         // The backing field supplies the retail standing-right default without invoking
         // the setter before property initializers have constructed Kinematics.
         Kinematics.CollisionPose = Pose;
@@ -573,7 +572,7 @@ public sealed class SamusState
         RoomLevelData level,
         SamusPoseId targetPose,
         int nmiFrameCounter,
-        RoomPlmSystem? plms,
+        ISamusRoomPlms? plms,
         out int centerAdjustment)
     {
         ushort targetRadius = SamusPoseMetadata.ReadPoseYRadius(targetPose);
@@ -723,7 +722,7 @@ level,
         int displacement,
         bool scanLeftToRight,
         SamusPoseId targetPose,
-        RoomPlmSystem? plms)
+        ISamusRoomPlms? plms)
     {
         short wholePixels = unchecked((short)(SnesSixteenSixteen.WholeOf(displacement)));
         if ((Math.Abs(wholePixels) & ~7) != 0)
@@ -744,7 +743,7 @@ level,
             SamusKinematicsState probe = Kinematics.CreateCollisionProbe();
             probe.CollisionPose = targetPose;
             BlockMoveResult result = SamusBlockCollision.ProbeChangedPoseVertical(
-level, probe, amount, scanLeftToRight, plms);
+level, probe, this, amount, scanLeftToRight, plms);
             // Submerging sand clears native speed/gravity even during an observation.
             // Preserve these reaction writes without committing the probe's position.
             Kinematics.YSpeed = probe.YSpeed;
@@ -765,7 +764,7 @@ level, probe, amount, scanLeftToRight, plms);
     internal void ApplyPoseChangeCollisionCrouchFallback(SamusPoseId sourcePose)
     {
         ushort oldRadius = Kinematics.Radius.Y;
-        SamusPoseId fallbackPose = PoseMetadata.IsFacingLeft()
+        SamusPoseId fallbackPose = SamusPoseMetadata.IsFacing(this, SamusFacingDirection.Left)
             ? SamusPoseId.CrouchingLeftPose
             : SamusPoseId.CrouchingRightPose;
         if (sourcePose == fallbackPose)
@@ -784,7 +783,7 @@ level, probe, amount, scanLeftToRight, plms);
                 Kinematics.Position.Y.Whole - (fallbackRadius - oldRadius))));
             WritePreviousYPosition(Kinematics.Position.Y.Whole);
         }
-        Presentation.InitializeAnimation(initialFrame: 0);
+        SamusPresentation.InitializeAnimation(this, initialFrame: 0);
     }
 
     /// <summary>
@@ -850,8 +849,7 @@ level, probe, amount, scanLeftToRight, plms);
     /// The live SamusPreviousXPosition/SamusPreviousYPosition words ($0B10/$0B14): the
     /// frame-start checkpoint with this frame's writes so far, without consuming them.
     /// </summary>
-    internal (ushort X, ushort Y) PeekPreviousPositionWords(FixedPosition<RoomPixels> previous) => (
-        checked((ushort)(_previousXPositionWrite ?? previous.X.Whole)),
+    internal Position16<RoomPixels> PeekPreviousPositionWords(FixedPosition<RoomPixels> previous) => new Position16<RoomPixels>(        checked((ushort)(_previousXPositionWrite ?? previous.X.Whole)),
         unchecked((ushort)((_poseCollisionPreviousYPosition ?? previous.Y.Whole) + _poseAlignmentPreviousYDelta)));
 
     /// <summary>
@@ -929,7 +927,7 @@ level, probe, amount, scanLeftToRight, plms);
     public void ReconcilePauseBallEquipment()
     {
         bool springEquipped = EquippedItems.HasAny(SamusEquipmentFlags.SpringBall);
-        SamusMovementType movement = PoseMetadata.ReadMovementType();
+        SamusMovementType movement = SamusPoseMetadata.ReadMovementType(this);
         bool enable = springEquipped && movement is
             SamusMovementType.MorphBallGround or SamusMovementType.MorphBallFalling;
         bool disable = !springEquipped && movement is
@@ -939,14 +937,14 @@ level, probe, amount, scanLeftToRight, plms);
 
         // The native handlers select the stationary pose even while airborne. Keeping
         // ascent intact here permits the equipment-toggle mid-air Spring Ball jump.
-        bool left = PoseMetadata.IsFacingLeft();
+        bool left = SamusPoseMetadata.IsFacing(this, SamusFacingDirection.Left);
         Pose = enable
             ? left ? SamusPoseId.SpringBallGroundLeftPose : SamusPoseId.SpringBallGroundRightPose
             : left ? SamusPoseId.MorphBallGroundLeftPose : SamusPoseId.MorphBallGroundRightPose;
-        PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(this);
         // $91:F9F4/FA56 preserve animation only within the same ball family. Crossing
         // families through the equipment menu therefore runs the normal frame-zero setup.
-        Presentation.InitializeAnimation();
+        SamusPresentation.InitializeAnimation(this);
     }
 
     /// <summary>
@@ -964,7 +962,7 @@ level, probe, amount, scanLeftToRight, plms);
     /// </summary>
     internal void CommitPoseHistory()
     {
-        ushort metadata = SnesLittleEndian.Word(PoseMetadata.ReadPoseXDirection(), (byte)PoseMetadata.ReadMovementType());
+        ushort metadata = SnesLittleEndian.Word(SamusPoseMetadata.ReadPoseXDirection(this), (byte)SamusPoseMetadata.ReadMovementType(this));
         PoseHistory.CommitTransition(Pose, metadata);
     }
 }

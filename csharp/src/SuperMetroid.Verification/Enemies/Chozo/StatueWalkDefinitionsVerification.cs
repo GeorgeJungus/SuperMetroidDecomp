@@ -6,6 +6,7 @@ using SuperMetroid.Core.Enemies.Chozo;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.Chozo;
 
@@ -19,7 +20,7 @@ internal static class StatueWalkDefinitionsVerification
         for (ushort offset = 0; offset <= 38; offset++)
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xaad59a + offset)), GoldenTorizoWalkDefinitions.Velocity(offset), "Torizo all complete native byte windows");
         var enemies = new RoomEnemySystem(new EnemySession());
-        Func<RoomEnemySlot, TorizoEnemyState, SamusState?, RoomLevelData, int, AnimationProgramCursor<TorizoBodyProgram>?> walk = enemies.BombTorizoBehavior.ProcessGoldenTorizoWalkInstruction;
+        Func<RoomEnemySlot, TorizoEnemyState, SamusState?, RoomLevelData, int, AnimationProgramCursor<TorizoBodyProgram>?> walk = enemies.BombTorizoBehavior.Choices.ProcessGoldenTorizoWalkInstruction;
         Action<RoomEnemySlot, ChozoStatueState, SamusState, RoomLevelData, int> carry = enemies.ChozoStatueBehavior.ProcessChozoStatueMovement;
         var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32), new RoomLevelPlanes(new ushort[1024], new byte[1024], new ushort[1024]), new byte[8]);
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
@@ -44,8 +45,8 @@ internal static class StatueWalkDefinitionsVerification
             short xOffset = unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0xaae670 + offset)));
             short yOffset = unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0xaae6b0 + offset)));
             AssertEqual(velocity, data.Velocity, "Chozo native movement velocity");
-            AssertEqual(xOffset, data.SamusX, "Chozo native hand X");
-            AssertEqual(yOffset, data.SamusY, "Chozo native hand Y");
+            AssertEqual(xOffset, data.SamusOffset.X, "Chozo native hand X");
+            AssertEqual(yOffset, data.SamusOffset.Y, "Chozo native hand Y");
             slot.Position = new(new(256, 0x8123), new(256, 0x8123));
             uint start = 0x01008123;
             carry(slot, statue, samus, level, record);

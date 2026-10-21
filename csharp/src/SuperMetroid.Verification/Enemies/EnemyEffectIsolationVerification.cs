@@ -13,6 +13,8 @@ namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Escape;
 
 /// <summary>Checks that replacement effect artwork changes pixels without changing Crocomire or Mother Brain timing.</summary>
 internal static class EnemyEffectIsolationVerification
@@ -33,7 +35,7 @@ internal static class EnemyEffectIsolationVerification
             AssertTrue(!baseline.Vram.ImageEquals(edited.Vram), "authored melt map reaches VRAM");
 
             byte[] tail = baseline.Effect.MeltingGraphics[CrocomireMeltingArtwork.UsedByteCount(pass)..].ToArray();
-            baseline.Call(c => c.InitializeCrocomireMeltingGraphics); edited.Call(c => c.InitializeCrocomireMeltingGraphics);
+            baseline.Call(c => c.Melting.InitializeCrocomireMeltingGraphics); edited.Call(c => c.Melting.InitializeCrocomireMeltingGraphics);
             AssertCrocomireEffectMechanics(baseline, edited, "melt graphics replacement");
             AssertTrue(!baseline.Effect.MeltingGraphics.SequenceEqual(edited.Effect.MeltingGraphics), "authored melt pixels reach scratch");
             AssertTrue(tail.SequenceEqual(baseline.Effect.MeltingGraphics[CrocomireMeltingArtwork.UsedByteCount(pass)..]),
@@ -41,7 +43,7 @@ internal static class EnemyEffectIsolationVerification
             CrocomireDeathPhase phase = baseline.Actor.DeathSequenceIndex;
             for (int record = 0; record <= pass.Uploads.Length; record++)
             {
-                baseline.Call(c => c.UploadNextCrocomireMeltingGraphicsSlice); edited.Call(c => c.UploadNextCrocomireMeltingGraphicsSlice);
+                baseline.Call(c => c.Melting.UploadNextCrocomireMeltingGraphicsSlice); edited.Call(c => c.Melting.UploadNextCrocomireMeltingGraphicsSlice);
                 AssertCrocomireEffectMechanics(baseline, edited, "melt upload " + record);
                 AssertEqual(record == pass.Uploads.Length ? phase.Next() : phase, baseline.Actor.DeathSequenceIndex,
                     "only the native transfer terminator advances the phase");
@@ -54,7 +56,7 @@ internal static class EnemyEffectIsolationVerification
                 }
             }
 
-            baseline.Call(c => c.BeginCrocomireMelting); edited.Call(c => c.BeginCrocomireMelting);
+            baseline.Call(c => c.Melting.BeginCrocomireMelting); edited.Call(c => c.Melting.BeginCrocomireMelting);
             phase = baseline.Actor.DeathSequenceIndex;
             // The compiled slope starts at 256, grows by 384 to 20480, then completes on
             // the following call. This explicit bound comes from the source, not a probe.
@@ -75,7 +77,7 @@ internal static class EnemyEffectIsolationVerification
                         baseline.Effect.MeltingColumnHeights[CrocomireMeltingDefinitions.SelectColumn(column)], "exact erased-column height");
             }
             AssertEqual(pass.NextHeaderOffset, baseline.Effect.MeltingTableOffset, "exact next-pass header");
-            baseline.Call(c => c.FinishCrocomireMeltingPass); edited.Call(c => c.FinishCrocomireMeltingPass);
+            baseline.Call(c => c.Melting.FinishCrocomireMeltingPass); edited.Call(c => c.Melting.FinishCrocomireMeltingPass);
             AssertCrocomireEffectMechanics(baseline, edited, "finished melt pass");
             AssertTrue(baseline.Effect.Bg2WorkingTilemap.SequenceEqual(edited.Effect.Bg2WorkingTilemap), "both visual variants clear the completed melt tilemap");
             AssertTrue(baseline.Vram.Bytes.Slice(EnemyBg2FrameLayout.VramBase * 2, 2048)
@@ -124,8 +126,10 @@ internal static class EnemyEffectIsolationVerification
                         (!expected.StillRotting && index == MotherBrainCorpseRottingState.EntryCount - 1)))
                 .ToArray();
             AssertEqual(finishedRows.Length, expected.DustRequests.Count, "one dust request per completed corpse row");
-            foreach ((MotherBrainCorpseDustRequest dust, int index) in expected.DustRequests.Zip(finishedRows))
+            for (int request = 0; request < finishedRows.Length; request++)
             {
+                MotherBrainCorpseDustRequest dust = expected.DustRequests[request];
+                int index = finishedRows[request];
                 AssertEqual(2 * index + Math.Max(1, (index + 1) / 2), call, "exact per-row completion call");
                 AssertEqual(unchecked((ushort)(100 + (seed & 31) - 16)), dust.Position.X, "native dust X and sampled RNG");
                 AssertEqual((ushort)136, dust.Position.Y, "native dust Y");
@@ -140,7 +144,7 @@ internal static class EnemyEffectIsolationVerification
                 baseline.Bg2.Bytes.SequenceEqual(edited.Bg2.Bytes), "corpse art changes only its graphics buffer");
             foreach (var request in expected.VramTransfers) baselineTransfer(request);
             foreach (var request in actual.VramTransfers) editedTransfer(request);
-            SnesVram shown = ObjCharacterVramImage.Of(baselineEnemies.Room.Session.ObjCharacters, new EnemyTileTransfers(InstalledFixtures.EnemyTiles));
+            SnesVram shown = ObjCharacterVramImage.Of(baselineEnemies.Room.Session.ObjCharacters, new EnemyTileTransfers(InstalledFixtures.EnemyArtwork));
             foreach (var request in expected.VramTransfers)
             {
                 int source = checked((int)request.SourceAddress) - MotherBrainCorpseRottingState.GraphicsBufferAddress;

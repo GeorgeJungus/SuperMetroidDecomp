@@ -3,6 +3,7 @@ using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 namespace SuperMetroid.Verification.Rooms.Plms;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Samus;
 
@@ -22,7 +23,7 @@ internal static class RefillStationLockVerification
         for (int frame = 0; frame < 8; frame++)
             runtime.StepFrame(0);
 
-        (int Frame, ushort Timer) Animation() => (samus.AnimationFrame, samus.AnimationFrameTimer.RawValue);
+        AnimationResult Animation() => new AnimationResult(samus.AnimationFrame, samus.AnimationFrameTimer.RawValue);
         var unlocked = Animation();
         runtime.StepFrame(0);
         AssertTrue(Animation() != unlocked, "the normal beta advances Samus's animation");

@@ -1,8 +1,10 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 
@@ -13,8 +15,8 @@ internal static class LookupCrocomireStockVerification
     internal static void VerifyCrocomireStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmCrocomireVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9b5b,"clear-bridge"), (0x9b73,"crumble-bridge-block"),
-            (0x9b79,"clear-bridge-block"), (0x9b7f,"clear-invisible-wall"), (0x9bbb,"create-invisible-wall")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9b5b,"clear-bridge"), new LookupEscapeGateStockFrame(0x9b73,"crumble-bridge-block"),
+            new LookupEscapeGateStockFrame(0x9b79,"clear-bridge-block"), new LookupEscapeGateStockFrame(0x9b7f,"clear-invisible-wall"), new LookupEscapeGateStockFrame(0x9bbb,"create-invisible-wall")];
         var native = new Dictionary<ushort, ushort[]>();
         var widths = new Dictionary<ushort, int>();
         foreach (var frame in frames)
@@ -33,7 +35,7 @@ internal static class LookupCrocomireStockVerification
             }
             native.Add(frame.Pointer, words.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmCrocomireVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
         var stock = RoomPlmCrocomireVisualCatalog.Stock();
         var imported = new RoomPlmCrocomireVisualCatalog(entries.Reverse());
         string Hash(Dictionary<ushort, ushort[]> words) => SuperMetroid.Core.Assets.SelectedPresentationHash.FromWordFrames(

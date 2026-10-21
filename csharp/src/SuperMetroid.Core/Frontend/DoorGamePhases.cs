@@ -1,12 +1,11 @@
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Gameplay;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -29,14 +28,14 @@ internal sealed class DoorGamePhases(FrontendSession session)
         // enemy/draw owners while sounds are still admitted, so an enemy instruction's
         // sound on this frame is queued before the door's cancels.
         session.doorTransition.Begin(session.GameplayRuntime);
-        session.GameplayRuntime.DoorTransition.DrawDoorTransitionActors(runEnemyProjectiles: false, session.GameplayRuntime.Room.LoadedScope);
+        session.GameplayRuntime.DoorTransition.DrawDoorTransitionActors(enemyProjectiles: DoorTransitionEnemyProjectiles.Held, session.GameplayRuntime.Room.LoadedScope);
         CollectDoorSoundWaitAudioRequests(session.GameplayRuntime);
         // $82:E26B calls $84:8250, which runs Samus code $1D, then $82:E272 queues
         // library-two $71 so movement/charge loops terminate rather than leaking
         // into the next room.
         SamusState doorSamus = session.GameplayRuntime.Player.Samus
             ?? throw new InvalidOperationException("Door transition requires live Samus state.");
-        SamusMovementType doorMovementType = doorSamus.PoseMetadata.ReadMovementType();
+        SamusMovementType doorMovementType = SamusPoseMetadata.ReadMovementType(doorSamus);
         // A live power-bomb explosion drops all three requests inside the queue
         // routines, so neither ring holds anything for $E29E to wait on.
         bool doorSoundsSuppressed = session.GameplayRuntime.PowerBombExplosionSuppressesSounds;
@@ -73,7 +72,7 @@ internal sealed class DoorGamePhases(FrontendSession session)
         {
             // $82:E72F ORs $1F into $51 before the destination fade-in, so a door
             // taken mid-pause-fade still leaves the screen fully lit.
-            session.pauseBrightness = PauseFadeTiming.FullyLit;
+            session.RecordFullBrightness();
             session.audio.DoorTransitionSoundsDisabled = false;
             // The cartridge resumes spin audio only after sound admission is
             // restored at the final fade boundary, not on each fade frame.
@@ -99,13 +98,13 @@ internal sealed class DoorGamePhases(FrontendSession session)
     {
         // This coroutine completes no ordinary gameplay publication. Only the
         // owners run by its enemy/draw pass may refill the rings before the test.
-        foreach (EnemySoundRequest request in source.Room.LoadedScope.Enemies.Audio.SoundRequests)
+        foreach (SoundRequest request in source.Room.LoadedScope.Enemies.Audio.SoundRequests)
             session.audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
                 soundSuppressed: request.SoundSuppressed);
-        foreach (EnemyMusicRequest request in source.Room.LoadedScope.Enemies.Audio.MusicRequests)
+        foreach (DelayedMusicRequest request in source.Room.LoadedScope.Enemies.Audio.MusicRequests)
             session.audio.QueueMusicDelayed(request.Command, request.Delay);
         if (source.Player.Samus is { } samus)
-            foreach (SamusSoundRequest request in samus.LiquidPhysics.SoundRequests)
+            foreach (SoundRequest request in samus.LiquidPhysics.SoundRequests)
                 session.audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
                     soundSuppressed: request.SoundSuppressed);
     }
@@ -116,7 +115,7 @@ internal sealed class DoorGamePhases(FrontendSession session)
     /// </summary>
     private bool StepHitDoorBlockFunction(SnesButton controllerInput)
     {
-        if (!session.waitingForDownwardsElevator)
+        if (!session.DownwardsElevator.Waiting)
         {
             // $82:E17D: an ordinary door finishes at once.
             if (session.GameplayRuntime.Room.LoadedScope.Enemies.Elevator.ElevatorFlags == ElevatorJourneyFlag.None)
@@ -125,16 +124,12 @@ internal sealed class DoorGamePhases(FrontendSession session)
             session.GameplayRuntime.Player.IntroducedSamus.Control.LockHandlers();
             if (session.GameplayRuntime.Room.LoadedScope.Enemies.Elevator.ElevatorTravelsUpward)
                 return true;
-            session.downwardsElevatorDelayTimer = ElevatorDoorDefinitions.DownwardsElevatorDelayFrames;
-            session.waitingForDownwardsElevator = true;
+            session.DownwardsElevator.Begin();
         }
 
         // $82:E19F. The elevator gate is still clear, so the ride continues behind it.
-        if (--session.downwardsElevatorDelayTimer < 0)
-        {
-            session.waitingForDownwardsElevator = false;
+        if (session.DownwardsElevator.CountFrame())
             return true;
-        }
         session.GameplayRuntime.DoorTransition.RunDoorSoundWaitFrame(controllerInput, session.GameplayRuntime.Room.LoadedScope);
         session.display.PublishGameplay(session.GameplayRuntime);
         return false;

@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -51,10 +50,10 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
             case FakeKraidCueKind.Move:
                 // Walk opcode: advance one four-pixel step unless its random reversal
                 // clock expires, then refresh the live facing marker from Samus.
-                ProcessFakeKraidWalkInstruction(slot, RequireFakeKraidState(slot), samus, level);
+                ProcessFakeKraidWalkInstruction(slot, slot.RequireSpeciesState<FakeKraidEnemyState>(), samus, level);
                 return null;
             case FakeKraidCueKind.ChooseAction:
-                return SelectFakeKraidAction(RequireFakeKraidState(slot));
+                return SelectFakeKraidAction(slot.RequireSpeciesState<FakeKraidEnemyState>());
             case FakeKraidCueKind.PlayCrySound:
                 // `$A6:9BB2` queues sound $16 only while the actor origin is inside the
                 // inclusive 256x256 native screen rectangle.
@@ -62,10 +61,10 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
                     LastFakeKraidSoundEffect = KraidSoundDefinitions.MiniKraidCry;
                 return null;
             case FakeKraidCueKind.SpitLeft:
-                SpawnFakeKraidSpitPair(slot, RequireFakeKraidState(slot), movingRight: false);
+                SpawnFakeKraidSpitPair(slot, slot.RequireSpeciesState<FakeKraidEnemyState>(), direction: HorizontalDirection.Left);
                 return null;
             case FakeKraidCueKind.SpitRight:
-                SpawnFakeKraidSpitPair(slot, RequireFakeKraidState(slot), movingRight: true);
+                SpawnFakeKraidSpitPair(slot, slot.RequireSpeciesState<FakeKraidEnemyState>(), direction: HorizontalDirection.Right);
                 return null;
             default:
                 throw new InvalidOperationException($"Mini-Kraid's animations have no {cue.Kind} cue.");
@@ -226,13 +225,13 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
     internal void SpawnFakeKraidSpitPair(
         RoomEnemySlot slot,
         FakeKraidEnemyState state,
-        bool movingRight)
+        HorizontalDirection direction)
     {
-        short xOffset = movingRight ? (short)4 : (short)-4;
+        short xOffset = direction == HorizontalDirection.Right ? (short)4 : (short)-4;
         for (int projectile = 0; projectile < 2; projectile++)
         {
             EightEightVector<RoomPixels> launch =
-                FakeKraidProjectileDefinitions.SpitLaunch(movingRight, projectile);
+                FakeKraidProjectileDefinitions.SpitLaunch(direction == HorizontalDirection.Right, projectile);
             if (SpawnFakeKraidSpit(
                     slot,
                     xOffset,
@@ -300,8 +299,8 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemyProjectileSlot projectile,
         RoomLevelData level)
     {
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true) ||
-            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal) ||
+            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
             projectile.Clear();
             return;
@@ -319,7 +318,7 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemyProjectileSlot projectile,
         RoomLevelData level)
     {
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
             projectile.Clear();
     }
 
@@ -335,11 +334,6 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
         unchecked((short)(camera.X + 256 - slot.Position.X.Whole)) >= 0 &&
         unchecked((short)(slot.Position.Y.Whole - camera.Y)) >= 0 &&
         unchecked((short)(camera.Y + 256 - slot.Position.Y.Whole)) >= 0;
-
-    /// <summary>Rejects a callback for a Mini-Kraid slot whose species state has not initialized.</summary>
-    internal static FakeKraidEnemyState RequireFakeKraidState(RoomEnemySlot slot) =>
-        slot.SpeciesState<FakeKraidEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Fake Kraid state.");
 
     /// <summary>
     /// Ports <c>Reaction_MiniKraid_Common</c> ($A6:9C50): <c>EnemyDeath</c> spawns death
@@ -394,9 +388,9 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Ports FakeKraid's initialization AI.</summary>
-    internal void RunFakeKraidInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? samus, SnesButton _1, ushort _2)
+    internal void RunFakeKraidInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeFakeKraid(slot, samus);
+        InitializeFakeKraid(slot, surroundings.Samus);
     }
 
     /// <summary>Ports FakeKraid's main AI.</summary>
@@ -404,21 +398,15 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         RunFakeKraidMain(
             slot,
-            RequireFakeKraidState(slot),
+            slot.RequireSpeciesState<FakeKraidEnemyState>(),
             frame.Camera);
     }
 
     /// <summary>Advances FakeKraid's typed animation.</summary>
-    internal void AdvanceFakeKraidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireFakeKraidState(slot);
-        AnimationProgramCursor<FakeKraidProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, FakeKraidAnimations.Programs, ref cursor, FakeKraidFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyFakeKraidCue(slot, cue, context.Samus, context.Level, context.Camera));
-        state.Program = cursor;
-    }
+    internal void AdvanceFakeKraidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
+        EnemyProgramAnimation.Advance(slot, FakeKraidAnimations.Programs, FakeKraidFrameDefinitions.ShownFrames.Of,
+            static (FakeKraidEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyFakeKraidCue(slot, cue, context.Samus, context.Level, context.Camera));
 
     /// <summary>Spawns Mini-Kraid's own explosion and four drops after a lethal power bomb.</summary>
     internal void RegisterFakeKraidPowerBombReactions(EnemySharedReactions table)
@@ -443,9 +431,9 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
                 KillFakeKraid(c.Enemy);
                 return true;
             },
-            AfterCommon = (c, froze) =>
+            AfterCommon = c =>
             {
-                if (!froze && c.Enemy.EnemyDefinitionPointer != 0 && c.HealthBefore != 0 && c.Enemy.Health == 0)
+                if (!c.Froze && c.Enemy.EnemyDefinitionPointer != 0 && c.HealthBefore != 0 && c.Enemy.Health == 0)
                     SpawnFakeKraidDeathDrops(c.Enemy.Position.Whole);
             },
         });
@@ -459,7 +447,7 @@ internal sealed class FakeKraidBehavior : IEnemySpecies, IEnemyEntityFactory
             context =>
             {
                 int healthBefore = context.Slot.Health;
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, skipDeathAnimation: true);
+                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
                 if (healthBefore != 0 && context.Slot.Health == 0)
                     KillFakeKraid(context.Slot);
             });

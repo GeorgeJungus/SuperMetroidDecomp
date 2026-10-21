@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Rios.Artwork;
 using System.Diagnostics.CodeAnalysis;
@@ -217,7 +216,7 @@ internal sealed class LowerNorfairRioBehavior : IEnemySpecies, IEnemyEntityFacto
         }
         ValidateLowerNorfairRioParent(follower);
 
-        LowerNorfairRioEnemyState parentState = RequireLowerNorfairRioState(parent);
+        LowerNorfairRioEnemyState parentState = parent.RequireSpeciesState<LowerNorfairRioEnemyState>();
         follower.FrozenTimer = parent.FrozenTimer;
         if (!parent.FrozenTimer.IsZero || !parentState.FollowerVisible)
         {
@@ -274,15 +273,12 @@ internal sealed class LowerNorfairRioBehavior : IEnemySpecies, IEnemyEntityFacto
     private static void InstallLowerNorfairRioInstructionList(
         RoomEnemySlot slot,
         LowerNorfairRioEnemyState state,
-        LowerNorfairRioProgram instructionList)
-    {
-        if (state.InstalledProgram == instructionList)
-            return;
-        state.InstalledProgram = instructionList;
-        state.Program = AnimationProgramCursor<LowerNorfairRioProgram>.Start(instructionList);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
+        LowerNorfairRioProgram instructionList) =>
+        EnemyProgramAnimation.InstallOnce(slot, state.InstalledProgram, instructionList, installed =>
+        {
+            state.InstalledProgram = installed;
+            state.Program = AnimationProgramCursor<LowerNorfairRioProgram>.Start(installed);
+        });
 
     /// <summary>Finds the parent slot immediately before a flame follower, rejecting slot zero.</summary>
     private RoomEnemySlot GetPrecedingLowerNorfairRioSlot(RoomEnemySlot follower)
@@ -315,38 +311,21 @@ internal sealed class LowerNorfairRioBehavior : IEnemySpecies, IEnemyEntityFacto
             throw new InvalidOperationException("Lower Norfair Rio movement requires room level data.");
     }
 
-    /// <summary>Rejects a Holtz dispatch before species initialization populated its slot.</summary>
-    internal static LowerNorfairRioEnemyState RequireLowerNorfairRioState(RoomEnemySlot slot) =>
-        slot.SpeciesState<LowerNorfairRioEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Lower Norfair Rio state.");
-
-    /// <summary>Ports LowerNorfairRio's initialization AI.</summary>
-    internal void RunLowerNorfairRioInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeLowerNorfairRio(slot);
-    }
-
     /// <summary>Ports LowerNorfairRio's main AI.</summary>
     internal void RunLowerNorfairRioMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
         RunLowerNorfairRioMain(
             slot,
-            RequireLowerNorfairRioState(slot),
+            slot.RequireSpeciesState<LowerNorfairRioEnemyState>(),
             frame.Samus,
             frame.Level);
     }
 
     /// <summary>Advances LowerNorfairRio's typed animation.</summary>
-    internal static void AdvanceLowerNorfairRioTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireLowerNorfairRioState(slot);
-        AnimationProgramCursor<LowerNorfairRioProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, LowerNorfairRioAnimations.Programs, ref cursor, LowerNorfairRioFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyLowerNorfairRioCue(state, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceLowerNorfairRioTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, LowerNorfairRioAnimations.Programs, LowerNorfairRioFrameDefinitions.ShownFrames.Of,
+            static (LowerNorfairRioEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyLowerNorfairRioCue(state, cue));
 
     /// <inheritdoc/>
     public void BeginEnemyFrame(RoomEnemyFrame frame)

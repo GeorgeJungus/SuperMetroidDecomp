@@ -7,6 +7,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Bomb Torizo's drool velocity against native sine indexes for both facing modes and all random bytes.</summary>
 internal static class BombTorizoDroolSineVerification
@@ -15,7 +16,7 @@ internal static class BombTorizoDroolSineVerification
     internal static void VerifyBombTorizoDroolSine(SuperMetroidAddressSpace rom)
     {
         Action<RoomEnemySystem, RoomEnemySlot> spawn =
-            (enemies, torizo) => enemies.BombTorizoBehavior.SpawnBombTorizoLowHealthDrool(torizo);
+            (enemies, torizo) => enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoLowHealthDrool(torizo);
 
         for (int random = byte.MinValue; random <= byte.MaxValue; random++)
         {

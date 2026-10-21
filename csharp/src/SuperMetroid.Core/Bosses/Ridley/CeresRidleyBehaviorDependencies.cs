@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Areas;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms;
@@ -9,7 +10,7 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 internal sealed record CeresRidleyBehaviorDependencies
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required EnemyFrameResultBuilder FrameResults { get; init; }
+    public required BossFrameResultBuilder FrameResults { get; init; }
 
     /// <summary>Dispatch.</summary>
     public required IEnemyDispatch Dispatch { get; init; }
@@ -26,8 +27,8 @@ internal sealed record CeresRidleyBehaviorDependencies
     /// <summary>Slot table.</summary>
     public required EnemySlotTable SlotTable { get; init; }
 
-    /// <summary>Presentation.</summary>
-    public required EnemyPresentation Presentation { get; init; }
+    /// <summary>What the boss draws with: the room\'s presentation surfaces and the installed boss artwork.</summary>
+    public required BossPresentation Presentation { get; init; }
 
     /// <summary>Collision.</summary>
     public required EnemyCollision Collision { get; init; }
@@ -40,4 +41,8 @@ internal sealed record CeresRidleyBehaviorDependencies
 
     /// <summary>Room status.</summary>
     public required EnemyRoomStatus RoomStatus { get; init; }
+
+    /// <summary>The session's installed area artwork.</summary>
+    public required AreaArtworkBinding AreaArtwork { get; init; }
+
 }

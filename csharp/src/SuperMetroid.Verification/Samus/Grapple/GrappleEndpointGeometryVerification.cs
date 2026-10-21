@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -5,6 +6,7 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Grapple;
 
 /// <summary>Checks grapple endpoint clipping, wrapped subtraction, and OAM across poses and cameras.</summary>
@@ -37,7 +39,7 @@ internal static class GrappleEndpointGeometryVerification
             };
             grapple.SegmentAnimationTimers[15] = NativeCountdown.Start(1);
             var oamFrame = new SpriteFrameBuffer();
-            SamusGrappleMovement.DrawConnectedBeam(grapple, oamFrame, new(camera, camera), SpriteFrameTestArtwork.BlankGrapple, samusPose: pose, standardObjects: SpriteFrameTestArtwork.StandardObjects);
+            SamusGrappleBeamDrawing.DrawConnectedBeam(grapple, oamFrame, new(camera, camera), SpriteFrameTestArtwork.BlankGrapple, samusPose: pose, standardObjects: SpriteFrameTestArtwork.StandardObjects);
             OamBuffer oam = oamFrame.FinalizeAsOam();
             bool swinging = pose is SamusPoseId.GrappleSwingRightPose or SamusPoseId.GrappleSwingLeftPose;
             ushort relativeY = unchecked((ushort)(endpointY - camera));
@@ -72,7 +74,7 @@ internal static class GrappleEndpointGeometryVerification
         {
             samus.Pose = pose;
             samus.Position = samus.Position.WithWhole(new((ushort)(runtime.Room.LoadedCamera.PixelPosition.X + 100), (ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 100)));
-            samus.Presentation.InitializeAnimation(); samus.Presentation.PrimeGraphics();
+            SamusPresentation.InitializeAnimation(samus); samus.Presentation.PrimeGraphics(samus);
             samus.Grapple.Phase = GrapplePhase.ConnectedLocked;
             samus.Grapple.RopeLength = 8;
             samus.Grapple.Anchor = samus.Grapple.Anchor.WithX(samus.Position.X.Whole);
@@ -81,7 +83,7 @@ internal static class GrappleEndpointGeometryVerification
             samus.Grapple.BeamStart = samus.Grapple.BeamStart.WithY(samus.Position.Y.Whole);
             samus.Grapple.SegmentAnimationTimers[15] = NativeCountdown.Start(1);
             runtime.Sprites.BeginFrame();
-            runtime.ActorDrawing.DrawGameplayActors(runtime.Room.LoadedScope, false, false);
+            runtime.ActorDrawing.DrawGameplayActors(runtime.Room.LoadedScope, SamusDrawOwner.Gameplay, SamusPaletteEffects.Hold);
             runtime.Sprites.FinalizeFrame();
             int endpoints = runtime.Sprites.Draws.Count(draw => draw.Source.Kind == SpriteSourceKind.SamusGrappleEndpoint);
             AssertEqual((int)pose == 1 ? 0 : 1, endpoints, $"Actual gameplay actor passes endpoint pose {(int)pose:X2}");

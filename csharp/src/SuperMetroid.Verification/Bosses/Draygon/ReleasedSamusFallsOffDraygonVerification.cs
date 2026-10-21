@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Runtime;
@@ -8,8 +9,10 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Bosses.Draygon;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks Samus's same-frame fall after a dead Draygon releases her during enemy AI.</summary>
 internal static class ReleasedSamusFallsOffDraygonVerification
@@ -28,7 +31,7 @@ internal static class ReleasedSamusFallsOffDraygonVerification
         runtime.RoomLoader.InitializeStartingCeresRoom();
         runtime.RoomLoader.InitializeCeresStartSamus();
         runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Draygon, camera: new Position16<RoomPixels>(256, 288));
-        DraygonEnemyState draygon = (runtime.Enemies.DraygonBehavior.Draygon ?? throw new InvalidOperationException("Verification requires runtime.Enemies.DraygonBehavior.Draygon."));
+        DraygonEnemyState draygon = (runtime.Enemies.DraygonBehavior.Parts.Draygon ?? throw new InvalidOperationException("Verification requires runtime.Enemies.DraygonBehavior.Draygon."));
         // Stage the end of the intro rather than replaying the dance; the fight's hitboxes
         // carry Draygon's own touch routine.
         draygon.FunctionTimer = NativeCountdown.Start(0x100);
@@ -49,8 +52,8 @@ internal static class ReleasedSamusFallsOffDraygonVerification
         samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.ScrewAttack;
         // Inside the upper body's touch boxes, in thin water with no floor below.
         samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(draygon.Body.Position.X.Whole - 8)), unchecked((ushort)(draygon.Body.Position.Y.Whole - 64))));
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         // EnemyMain processes only on-screen enemies; frame the swooping body.
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, 0x0100));
         runtime.StepFrame(0);

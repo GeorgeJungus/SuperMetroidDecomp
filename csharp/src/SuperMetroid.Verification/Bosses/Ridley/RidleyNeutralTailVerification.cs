@@ -9,7 +9,7 @@ internal static class RidleyNeutralTailVerification
     /// <summary>Confirms an armed Power Bomb resets tail function and angle delta, preserves animated foot displacement, and leaves inactive or death modes unchanged.</summary>
     internal static void VerifyRidleyPowerBombNeutralTail()
     {
-        Action<RidleyEnemyState, SamusBombProjectileSystem> prepare = RidleyBehavior.PrepareNorfairRidleyCombatFrame;
+        Action<RidleyEnemyState, SamusBombProjectileSystem> prepare = NorfairRidleyCombat.PrepareNorfairRidleyCombatFrame;
         var armed = new SamusBombProjectileSystem();
         armed.PowerBombExplosion.Arm();
         var unarmed = new SamusBombProjectileSystem();
@@ -17,7 +17,7 @@ internal static class RidleyNeutralTailVerification
         {
             var state = new RidleyEnemyState
             {
-                FightMode = RidleyFightMode.Fighting, GrabState = 0,
+                FightMode = RidleyFightMode.Fighting, GrabState = RidleyGrabState.Released,
                 TailFunctionIndex = RidleyTailFunction.Pogo, TailAngleDelta = (ushort)raw,
                 FeetDistanceIndex = raw % 3,
             };
@@ -28,10 +28,10 @@ internal static class RidleyNeutralTailVerification
             AssertEqual(RidleyAiFunction.NorfairGrabApproach, state.Function, "Power Bomb lunge handoff");
         }
         foreach (RidleyFightMode fight in Enum.GetValues<RidleyFightMode>())
-        foreach (ushort grab in new ushort[] { 0, 1 })
+        foreach (RidleyGrabState grab in Enum.GetValues<RidleyGrabState>())
         foreach (bool flag in new[] { false, true })
         {
-            if (fight == RidleyFightMode.Fighting && grab == 0 && flag) continue;
+            if (fight == RidleyFightMode.Fighting && grab == RidleyGrabState.Released && flag) continue;
             var state = new RidleyEnemyState
             {
                 FightMode = fight, GrabState = grab,

@@ -45,30 +45,30 @@ public sealed class ManagedSpcAudioBackend
         int ticks = 0;
         foreach (AudioEvent audioEvent in events)
         {
-            switch (audioEvent.Kind)
+            switch (audioEvent)
             {
-                case AudioEventKind.LoadAudioBank:
+                case AudioEvent.LoadAudioBank loadAudioBank:
                     RequireBeforeTicks(ticks, audioEvent);
-                    LoadBank(audioEvent.Bank);
+                    LoadBank(loadAudioBank.Bank);
                     break;
-                case AudioEventKind.WriteMusicPort:
+                case AudioEvent.WriteMusicPort writeMusicPort:
                     RequireBeforeTicks(ticks, audioEvent);
-                    Player.WriteMusicPort(unchecked((byte)audioEvent.Music.RawValue));
+                    Player.WriteMusicPort(unchecked((byte)writeMusicPort.Music.RawValue));
                     break;
-                case AudioEventKind.DriverTick:
+                case AudioEvent.DriverTick driverTick:
                     if (ticks == schedule.Length)
                         throw new InvalidDataException($"An update holds more than {schedule.Length} driver ticks.");
-                    schedule[ticks++] = new SpcDriverTick(audioEvent.DspCycleOffset, audioEvent.Ticks,
-                        audioEvent.SoundEffectsPolled, default, default, default);
+                    schedule[ticks++] = new SpcDriverTick(driverTick.DspCycleOffset, driverTick.Ticks,
+                        driverTick.SoundEffectsPolled, default);
                     break;
-                case AudioEventKind.StartSoundEffect:
+                case AudioEvent.StartSoundEffect startSoundEffect:
                     if (ticks == 0 || !schedule[ticks - 1].SoundEffectsPolled ||
-                        schedule[ticks - 1].DspCycleOffset != audioEvent.DspCycleOffset)
+                        schedule[ticks - 1].DspCycleOffset != startSoundEffect.DspCycleOffset)
                         throw new InvalidDataException($"{audioEvent} does not follow its polling driver tick.");
-                    schedule[ticks - 1] = StartAt(schedule[ticks - 1], audioEvent.SoundEffect);
+                    schedule[ticks - 1] = StartAt(schedule[ticks - 1], startSoundEffect.SoundEffect);
                     break;
                 default:
-                    throw new InvalidDataException($"Unknown audio event {audioEvent.Kind}.");
+                    throw new InvalidDataException($"Unknown audio event {audioEvent}.");
             }
         }
         return schedule.AsSpan(0, ticks);
@@ -77,10 +77,10 @@ public sealed class ManagedSpcAudioBackend
     /// <summary>Installs one bank's upload and its decoded definitions, as the cartridge upload does.</summary>
     private void LoadBank(AudioBank bank)
     {
-        Player.Upload(assets.GetUpload(bank).Span);
-        Player.ApplyInstrumentDefinitions(assets.GetInstrumentBank(bank));
-        Player.ApplyMusicDefinitions(assets.GetMusicBank(bank));
-        Player.ApplySoundEffectDefinitions(assets.SoundPrograms, assets.SoundLibraries);
+        Player.Uploads.Upload(assets.GetUpload(bank).Span);
+        Player.Uploads.ApplyInstrumentDefinitions(assets.GetInstrumentBank(bank));
+        Player.Uploads.ApplyMusicDefinitions(assets.GetMusicBank(bank));
+        Player.Uploads.ApplySoundEffectDefinitions(assets.SoundPrograms, assets.SoundLibraries);
         Player.SetSampleBank(assets.GetSampleBank(bank));
     }
 
@@ -95,11 +95,8 @@ public sealed class ManagedSpcAudioBackend
     private static SpcDriverTick StartAt(SpcDriverTick tick, SoundEffectId soundEffect)
     {
         var start = new SpcSoundEffectPoll(soundEffect.Value, Changed: true);
-        return SoundEffectLibraries.ToQueueIndex(soundEffect.Library) switch
-        {
-            0 => tick with { Library1 = start },
-            1 => tick with { Library2 = start },
-            _ => tick with { Library3 = start },
-        };
+        SoundLibraryPolls polls = tick.LibraryPolls;
+        polls[SoundEffectLibraries.ToQueueIndex(soundEffect.Library)] = start;
+        return tick with { LibraryPolls = polls };
     }
 }

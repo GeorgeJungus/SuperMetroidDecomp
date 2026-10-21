@@ -18,12 +18,12 @@ internal static class GameOverMenuIndexesVerification
     {
         var audio = new CartridgeAudioState();
         var menu = new GameOverMenuState(audio, presentation);
-        (GameOverMenuPhase Phase, bool Resumes)[] expected =
+        GameOverMenuIndexesExpected[] expected =
         [
-            (GameOverMenuPhase.ConfigureGraphics, true),
-            (GameOverMenuPhase.Initialize, false),
-            (GameOverMenuPhase.Initialize, true),
-            (GameOverMenuPhase.WaitForInitialMusic, false),
+            new GameOverMenuIndexesExpected(GameOverMenuPhase.ConfigureGraphics, true),
+            new GameOverMenuIndexesExpected(GameOverMenuPhase.Initialize, false),
+            new GameOverMenuIndexesExpected(GameOverMenuPhase.Initialize, true),
+            new GameOverMenuIndexesExpected(GameOverMenuPhase.WaitForInitialMusic, false),
         ];
         AssertEqual(GameOverMenuPhase.ConfigureGraphics, menu.Phase, "game-over menu starts at index zero");
         for (int update = 0; update < expected.Length; update++)
@@ -39,13 +39,13 @@ internal static class GameOverMenuIndexesVerification
         AssertEqual(SoundEffectLibrary3Sounds.CancelAll.Value, audio.SoundQueues[library3, read],
             "game-over index zero queues library-three cancel");
         int? babyStep = menu.BabyStep;
-        int babyTimer = menu.babyInstructionTimer.RawValue;
-        int missileTimer = menu.missileTimer;
+        int babyTimer = menu.BabyInstructionTimer.RawValue;
+        int missileTimer = menu.missile.Timer;
         menu.Step(0);
         AssertEqual(GameOverMenuPhase.WaitForInitialMusic, menu.Phase, "music wait holds while the queue is occupied");
         AssertEqual(babyStep, menu.BabyStep, "music wait does not animate the Baby");
-        AssertEqual(babyTimer, (int)menu.babyInstructionTimer.RawValue, "music wait keeps the Baby timer");
-        AssertEqual(missileTimer, menu.missileTimer, "music wait does not draw the missile");
+        AssertEqual(babyTimer, (int)menu.BabyInstructionTimer.RawValue, "music wait keeps the Baby timer");
+        AssertEqual(missileTimer, menu.missile.Timer, "music wait does not draw the missile");
 
         foreach (bool ceres in new[] { true, false })
         {

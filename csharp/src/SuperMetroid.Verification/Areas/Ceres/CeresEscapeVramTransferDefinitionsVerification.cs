@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Areas;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Hardware;
@@ -6,7 +7,6 @@ using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Areas.Escape.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Ceres;
 using SuperMetroid.AssetExtraction.Areas.Escape;
@@ -16,6 +16,8 @@ namespace SuperMetroid.Verification.Areas.Ceres;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Escape.Artwork;
 
 /// <summary>Checks Ceres escape VRAM descriptors and installed timer and Japanese overlay transfers.</summary>
 internal static class CeresEscapeVramTransferDefinitionsVerification
@@ -63,14 +65,14 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
         var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance,
             services: japaneseOverlay.Services())
         {
-            TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresEscapeTiles = new CeresEscapeTileArtwork(escapePages), CeresEscapeOverlayTilemaps = overlay }),
-            Presentation = { EscapeTimerArtwork = EscapeTimerTileAtlas.Load(timerPng) },
+            TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresEscapeTiles = new CeresEscapeTileArtwork(escapePages), CeresEscapeOverlayTilemaps = overlay },
+            BossArtworkBinding = { EscapeTimerArtwork = EscapeTimerTileAtlas.Load(timerPng) },
         };
         // Each typed list must queue exactly the ROM-checked records from its native list start to its terminator.
         foreach ((ushort start, CeresEscapeTransferCursor cursor) in new[]
                  {
-                     (CeresEscapeVramTransferDefinitions.TimerSprites, CeresEscapeTransferCursor.TimerSprites),
-                     (CeresEscapeVramTransferDefinitions.TimerBackgrounds, CeresEscapeTransferCursor.TimerBackgrounds),
+                     new VerifyCeresEscapeVramTransferDefinitionsCase(CeresEscapeVramTransferDefinitions.TimerSprites, CeresEscapeTransferCursor.TimerSprites),
+                     new VerifyCeresEscapeVramTransferDefinitionsCase(CeresEscapeVramTransferDefinitions.TimerBackgrounds, CeresEscapeTransferCursor.TimerBackgrounds),
                  })
         {
             var state = new RidleyEnemyState { CeresEscapeTransfers = cursor };
@@ -83,7 +85,7 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
             AssertTrue(list.Length is 7 or 8, "Ceres installed transfer list length");
             for (int index = 0; index < list.Length; index++)
             {
-                bool finished = system.CeresRidleyBehavior.QueueNextCeresEscapeTransfer(state, queue);
+                bool finished = system.CeresRidleyBehavior.Getaway.QueueNextCeresEscapeTransfer(state, queue);
                 CeresEscapeVramTransferDefinition expected = list[index];
                 AssertEqual(index == list.Length - 1, finished,
                     $"Ceres transfer ${expected.Pointer:X4} list completion");
@@ -112,7 +114,7 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
         }
 
         // The Japanese subtitle rows are written over BG1 at exactly the four compiled records' destinations.
-        system.CeresRidleyBehavior.DrawCeresJapaneseOverlay(CeresEscapeVramTransferDefinitions.JapaneseOverlay);
+        system.CeresRidleyBehavior.Getaway.DrawCeresJapaneseOverlay(CeresEscapeVramTransferDefinitions.JapaneseOverlay);
         var written = new bool[RoomTilemapOverlay.WordCount];
         for (int index = 0; index < 4; index++)
         {
@@ -124,10 +126,10 @@ internal static class CeresEscapeVramTransferDefinitionsVerification
         for (int word = 0; word < written.Length; word++)
             AssertEqual(written[word], japaneseOverlay.Overlay.Words[word] != RoomTilemapOverlay.Unwritten,
                 $"Ceres Japanese overlay writes BG1 word {word} only inside its compiled records");
-        system.Presentation.EscapeTimerArtwork = null;
+        system.BossArtworkBinding.EscapeTimerArtwork = null;
         try
         {
-            system.CeresRidleyBehavior.QueueNextCeresEscapeTransfer(new RidleyEnemyState
+            system.CeresRidleyBehavior.Getaway.QueueNextCeresEscapeTransfer(new RidleyEnemyState
                     {
                         CeresEscapeTransfers = CeresEscapeTransferCursor.TimerSprites,
                     }, new VramWriteQueue());

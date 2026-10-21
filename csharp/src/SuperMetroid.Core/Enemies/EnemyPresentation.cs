@@ -1,9 +1,5 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Areas.Escape.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Bosses.Ridley.Artwork;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Enemies.Artwork;
 
@@ -15,15 +11,11 @@ namespace SuperMetroid.Core.Enemies;
 /// </summary>
 internal sealed class EnemyPresentation
 {
-    /// <summary>Current host-owned escape-warning text, rebound after debugger restoration.</summary>
-    internal EscapeTypewriterPresentation? EscapeTypewriterPresentation
-    {
-        get => _room.Session.EscapeTypewriterPresentation;
-        set => _room.Session.EscapeTypewriterPresentation = value;
-    }
-
     /// <summary>Room artwork binding used to resolve enemy display compositions.</summary>
     private readonly EnemyRoomBinding _room;
+
+    /// <summary>The installed word each enemy frame identity shows.</summary>
+    internal IEnemyFrameWords Frames => _room.Frames;
 
     /// <summary>Binds enemy presentation to its room's installed artwork catalog.</summary>
     internal EnemyPresentation(EnemyRoomBinding room)
@@ -31,28 +23,8 @@ internal sealed class EnemyPresentation
         _room = room;
     }
 
-    /// <summary>Host-owned authored damage colors, rebound after debugger-state restoration.</summary>
-    public MotherBrainHealthPalettePresentation? MotherBrainHealthColors
-    {
-        get => _room.Session.MotherBrainHealthColors;
-        set => _room.Session.MotherBrainHealthColors = value;
-    }
-
-    /// <summary>Host-owned rainbow, drain and revival colors, rebound after debugger-state restoration.</summary>
-    public MotherBrainRainbowPalettePresentation? MotherBrainRainbowColors
-    {
-        get => _room.Session.MotherBrainRainbowColors;
-        set => _room.Session.MotherBrainRainbowColors = value;
-    }
-
-    /// <summary>Host-owned fake-death room flash and phase-two setup colors.</summary>
-    public MotherBrainRoomColorPresentation? MotherBrainRoomColors
-    {
-        get => _room.Session.MotherBrainRoomColors;
-        set => _room.Session.MotherBrainRoomColors = value;
-    }
     /// <summary>The bound CGRAM's enemy and boss ranges.</summary>
-    internal EnemyPalettes BossPalettes => new(Cgram);
+    internal EnemyPalettes Palettes => new(Cgram);
 
     /// <summary>The bound CGRAM's hardware banks and rows, for actors whose palette row is selected at run time.</summary>
     internal CgramPalettes CgramRows => new(Cgram);
@@ -111,34 +83,6 @@ internal sealed class EnemyPresentation
     /// </summary>
     public GradualColorChangeCounter GradualColorChange => _room.Session.GradualColorChange;
 
-    /// <summary>Current host-owned timer artwork; rebound after debugger-state restoration.</summary>
-    public EscapeTimerTileAtlas? EscapeTimerArtwork
-    {
-        get => _room.Session.EscapeTimerArtwork;
-        set => _room.Session.EscapeTimerArtwork = value;
-    }
-
-    /// <summary>Host-bound Ceres Ridley fade and retreat colors; rebound after state restore.</summary>
-    public CeresRidleyColorCatalog? CeresRidleyColors
-    {
-        get => _room.Session.CeresRidleyColors;
-        set => _room.Session.CeresRidleyColors = value;
-    }
-
-    /// <summary>Host-bound Ceres Mode-7 zoom colors; rebound after state restore.</summary>
-    public CeresRidleyMode7ColorCatalog? CeresRidleyMode7Colors
-    {
-        get => _room.Session.CeresRidleyMode7Colors;
-        set => _room.Session.CeresRidleyMode7Colors = value;
-    }
-
-    /// <summary>Installed standard BG3 characters shared with Kraid's death restoration.</summary>
-    public HudTileAtlas? HudTileArtwork
-    {
-        get => _room.Session.HudTileArtwork;
-        set => _room.Session.HudTileArtwork = value;
-    }
-
     /// <summary>Publishes an installed enemy composition over the OBJ page, or accepts the compiled common empty frame.</summary>
     /// <remarks>A nonempty frame without installed display art is an asset error rather than a cartridge fallback.</remarks>
     /// <param name="sprites">The frame's sprite description.</param>
@@ -150,7 +94,7 @@ internal sealed class EnemyPresentation
         // The common empty frame is compiled definition data, not missing artwork.
         if (draw.Frame == EnemyFrameId.Empty)
             return;
-        if (_room.Artwork?.Spritemaps?.TryGetDisplay(EnemyFrames.Bank(draw.Frame), EnemyFrames.Spritemap(draw.Frame),
+        if (_room.Artwork?.Spritemaps?.TryGetDisplay(_room.Frames.Bank(draw.Frame), _room.Frames.Spritemap(draw.Frame),
                 out EnemySpritemapParts installed) == true)
         {
             ushort paletteBits = checked((ushort)draw.PaletteBits);

@@ -6,6 +6,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Compares Ridley's Ceres and Norfair inertia tables with production acceleration.</summary>
 internal static class RidleyInertiaVerification
@@ -14,8 +15,8 @@ internal static class RidleyInertiaVerification
     [CpuBusBoundary("exact bus test: retail ROM oracle for Ridley inertia")]
     internal static void VerifyCompiledRidleyInertia(SuperMetroidAddressSpace rom)
     {
-        Action<RoomEnemySlot, RidleyEnemyState, Position16<RoomPixels>, int> ceres = CeresRidleyBehavior.AccelerateRidleyToward;
-        Action<RoomEnemySlot, RidleyEnemyState, Position16<RoomPixels>, int, ushort> norfair = RidleyBehavior.MoveNorfairRidleyToward;
+        Action<RoomEnemySlot, RidleyEnemyState, Position16<RoomPixels>, int> ceres = CeresRidleyFlight.AccelerateRidleyToward;
+        Action<RoomEnemySlot, RidleyEnemyState, Position16<RoomPixels>, int, ushort> norfair = NorfairRidleyMovement.MoveNorfairRidleyToward;
         var slot = new RoomEnemySystem(new EnemySession()).SlotTable.Slots[0];
         var state = new RidleyEnemyState();
         for (int index = 0; index < 16; index++)

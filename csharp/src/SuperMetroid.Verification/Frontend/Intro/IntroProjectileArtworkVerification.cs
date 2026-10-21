@@ -11,9 +11,9 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Frontend.Intro;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks projectile and trail artwork binding in the Mother Brain flashback cinematic.</summary>
 internal static class IntroProjectileArtworkVerification
@@ -27,7 +27,7 @@ internal static class IntroProjectileArtworkVerification
         intro.SetupMotherBrainFlashback();
         var projectiles = intro.flashbackProjectiles;
         var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore());
-        game.Session.intro = intro;
+        game.Session.Show(intro);
         game.GameState = SuperMetroidGameState.IntroCinematic;
         byte[] Draw(IntroCinematicState scene) => scene.PrepareMotherBrainSprites().FinalizedAsOam().LowTable.ToArray();
         foreach (ushort family in new ushort[] { 0x10, 0x700 })
@@ -93,7 +93,7 @@ internal static class IntroProjectileArtworkVerification
         AssertTrue(without.WrittenBytes().SequenceEqual(with.WrittenBytes()), "Intro snapshot excludes host appearance catalogs");
         with.Position = 0;
         var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Deserialize<SuperMetroidGame>(with);
-        var restoredIntro = restored.Session.intro;
+        var restoredIntro = restored.Session.ScreenAs<IntroCinematicState>();
         AssertTrue((restoredIntro ?? throw new InvalidOperationException("Verification requires restoredIntro.")).TrailArtwork is null && restoredIntro.ProjectileCompositions is null, "Restored intro requires host content rebind");
         BindRestoredIntroDrawFixture(restoredIntro);
         restored.BindArtwork(restored.Artwork with
@@ -146,17 +146,17 @@ internal static class IntroProjectileArtworkVerification
         SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(saved, game);
         saved.Position = 0;
         var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Deserialize<SuperMetroidGame>(saved);
-        var restoredIntro = restored.Session.intro;
+        var restoredIntro = restored.Session.ScreenAs<IntroCinematicState>();
         BindRestoredIntroDrawFixture((restoredIntro ?? throw new InvalidOperationException("Verification requires restoredIntro.")));
-        foreach (var pair in new[] { (game, intro), (restored, restoredIntro) })
+        foreach (var pair in new[] { new VerifyIntroTrailPngCase(game, intro), new VerifyIntroTrailPngCase(restored, restoredIntro) })
         {
-            pair.Item1.BindArtwork(pair.Item1.Artwork with
+            pair.First.BindArtwork(pair.First.Artwork with
             {
                 TrailArtwork = edited,
             });
-            AssertTrue(native.SequenceEqual(pair.Item2.Image()), "Intro PNG rebind does not change the shown image before preparation");
-            SpriteArtwork page = DrawnProjectilePage(pair.Item2);
-            AssertTrue(native.SequenceEqual(pair.Item2.Image()), "Intro trail PNG is a page binding, not a shown-image write");
+            AssertTrue(native.SequenceEqual(pair.Second.Image()), "Intro PNG rebind does not change the shown image before preparation");
+            SpriteArtwork page = DrawnProjectilePage(pair.Second);
+            AssertTrue(native.SequenceEqual(pair.Second.Image()), "Intro trail PNG is a page binding, not a shown-image write");
             AssertTrue(page.Characters.Slice(ProjectileObjectPageDefinitions.IceWaveTrailFirstCharacter * SpriteArtwork.CharacterByteCount,
                     editedTiles.IceAndWave.Length).SequenceEqual(editedTiles.IceAndWave.Span) &&
                 page.Characters.Slice(ProjectileObjectPageDefinitions.MissileTrailFirstCharacter * SpriteArtwork.CharacterByteCount,
@@ -164,11 +164,11 @@ internal static class IntroProjectileArtworkVerification
                 "Intro and restored intro bind the edited trail characters");
             // Binding no replacement retains native/debug behavior without inventing
             // a ROM-backed restore on every draw. Explicitly restore stock for callers.
-            pair.Item1.BindArtwork(pair.Item1.Artwork with
+            pair.First.BindArtwork(pair.First.Artwork with
             {
                 TrailArtwork = stock,
             });
-            draw(pair.Item2);
+            draw(pair.Second);
         }
         game.BindArtwork(game.Artwork with
         {

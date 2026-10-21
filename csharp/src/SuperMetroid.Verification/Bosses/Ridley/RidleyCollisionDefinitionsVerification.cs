@@ -2,12 +2,13 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.Artwork;
 
 /// <summary>Retail oracle checks for Ceres and Norfair Ridley body hitboxes and both production collision walkers.</summary>
 internal static class RidleyCollisionDefinitionsVerification
@@ -32,8 +33,8 @@ internal static class RidleyCollisionDefinitionsVerification
 
         // Each native list pointer a component names must map to exactly one compiled list, and each compiled list to
         // exactly one native pointer, so the components share lists exactly where the cartridge's do.
-        var listByNativePointer = new Dictionary<ushort, RidleyCollisionHitbox[]>();
-        var nativePointerByList = new Dictionary<RidleyCollisionHitbox[], ushort>(ReferenceEqualityComparer.Instance);
+        var listByNativePointer = new Dictionary<ushort, EnemyHitboxRectangle[]>();
+        var nativePointerByList = new Dictionary<EnemyHitboxRectangle[], ushort>(ReferenceEqualityComparer.Instance);
         int componentsChecked = 0;
         int boxesChecked = 0;
         int probes = 0;
@@ -57,8 +58,8 @@ internal static class RidleyCollisionDefinitionsVerification
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 2))), component.Offset.Y,
                     "Ridley native component Y");
                 ushort nativeList = rom.ReadCartridgeWord((record + 6));
-                RidleyCollisionHitbox[] compiledList = component.Hitboxes;
-                if (listByNativePointer.TryGetValue(nativeList, out RidleyCollisionHitbox[]? sharedList))
+                EnemyHitboxRectangle[] compiledList = component.Hitboxes;
+                if (listByNativePointer.TryGetValue(nativeList, out EnemyHitboxRectangle[]? sharedList))
                     AssertTrue(ReferenceEquals(sharedList, compiledList),
                         $"Ridley $A6:{frame:X4} component {componentIndex} shares the list of native $A6:{nativeList:X4}");
                 else
@@ -73,14 +74,14 @@ internal static class RidleyCollisionDefinitionsVerification
 
             compiledSlot.SpritemapPointer = frame;
             foreach ((ushort originX, ushort originY) in
-                     new (ushort, ushort)[]
+                     new VerifyRidleyCollisionDefinitionsCase[]
                      {
-                         (0x0100, 0x0100), (0x0004, 0x0006), (0xfffc, 0xfffa),
+                         new VerifyRidleyCollisionDefinitionsCase(0x0100, 0x0100), new VerifyRidleyCollisionDefinitionsCase(0x0004, 0x0006), new VerifyRidleyCollisionDefinitionsCase(0xfffc, 0xfffa),
                      })
             {
                 compiledSlot.Position = compiledSlot.Position.WithWhole(new(originX, originY));
                 foreach (RidleyCollisionComponent component in components)
-                foreach (RidleyCollisionHitbox hitbox in component.Hitboxes)
+                foreach (EnemyHitboxRectangle hitbox in component.Hitboxes)
                 {
                     ushort componentX = unchecked((ushort)(originX + component.Offset.X));
                     ushort componentY = unchecked((ushort)(originY + component.Offset.Y));
@@ -125,8 +126,8 @@ internal static class RidleyCollisionDefinitionsVerification
                             // component/list data without invoking an unrelated callback.
                             bool expectedCeres = NativeCeresOverlap(frame, new Position16<RoomPixels>(originX, originY),
                                 new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY));
-                            bool actualCeres = CeresRidleyBehavior.ExtendedSpritemapOverlapsRectangle(
-                                compiledSlot, new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY));
+                            bool actualCeres = CeresRidleyHits.ExtendedSpritemapOverlapsRectangle(
+                                EnemyFrames.Installed, compiledSlot, new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY));
                             AssertEqual(expectedCeres, actualCeres,
                                 $"Ceres private Ridley projectile overlap $A6:{frame:X4}");
                         }
@@ -139,13 +140,13 @@ internal static class RidleyCollisionDefinitionsVerification
             "every compiled Ridley hitbox list belongs to a selected body frame");
         AssertEqual(listByNativePointer.Count, nativePointerByList.Count,
             "Ridley components select one compiled list per native list");
-        foreach ((ushort list, RidleyCollisionHitbox[] hitboxes) in listByNativePointer)
+        foreach ((ushort list, EnemyHitboxRectangle[] hitboxes) in listByNativePointer)
         {
             AssertEqual(rom.ReadCartridgeWord((0xa60000 | list)), (ushort)hitboxes.Length,
                 $"Ridley $A6:{list:X4} native hitbox count");
             for (int index = 0; index < hitboxes.Length; index++)
             {
-                RidleyCollisionHitbox box = hitboxes[index];
+                EnemyHitboxRectangle box = hitboxes[index];
                 int record = 0xa60000 | unchecked((ushort)(list + 2 + index * 12));
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord(record)), box.Left,
                     "Ridley native left bound");

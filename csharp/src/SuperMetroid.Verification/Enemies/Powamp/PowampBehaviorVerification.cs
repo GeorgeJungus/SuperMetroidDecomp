@@ -7,6 +7,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Powamp;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Powamp's initial animations and the balloon phase its AI derives from the typed cursor.</summary>
 internal static class PowampBehaviorVerification
@@ -28,9 +29,9 @@ internal static class PowampBehaviorVerification
         body.Bind(EnemyDefinitionId.Powamp, body.Definition);
         body.Bind(body.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = PowampFrameToolingDefinitions.Bank });
         enemies.PowampBehavior.InitializePowamp(body);
-        AssertEqual(AnimationProgramCursor<PowampProgram>.Start(PowampProgram.BalloonDeflated), PowampBehavior.RequirePowampState(balloon).Program,
+        AssertEqual(AnimationProgramCursor<PowampProgram>.Start(PowampProgram.BalloonDeflated), balloon.RequireSpeciesState<PowampEnemyState>().Program,
             "the balloon starts deflated");
-        AssertEqual(AnimationProgramCursor<PowampProgram>.Start(PowampProgram.BodySlow), PowampBehavior.RequirePowampState(body).Program,
+        AssertEqual(AnimationProgramCursor<PowampProgram>.Start(PowampProgram.BodySlow), body.RequireSpeciesState<PowampEnemyState>().Program,
             "the body starts on its slow pulse");
 
         Dictionary<PowampProgram, ushort[]> steps = NativeEnemyProgramOracle.StepAddresses(CartridgeImportSource.Require(rom), PowampNativeListAddresses.Bank,

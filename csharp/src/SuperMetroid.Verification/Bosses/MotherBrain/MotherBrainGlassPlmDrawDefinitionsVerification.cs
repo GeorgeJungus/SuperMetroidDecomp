@@ -2,7 +2,6 @@ using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Bosses.MotherBrain.LookupGlassLayoutsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.LookupMotherBrainGlassStockVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassPlmProgramVerification;
@@ -21,6 +20,8 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 /// <summary>Checks compiled Mother Brain glass draw layouts through the guarded production PLM path.</summary>
 internal static class MotherBrainGlassPlmDrawDefinitionsVerification
@@ -37,11 +38,11 @@ internal static class MotherBrainGlassPlmDrawDefinitionsVerification
 
         RoomPlmShotBlockDrawDefinitions.DrawList[] lists =
             MotherBrainGlassPlmDrawDefinitions.All.OrderBy(list => list.Pointer).ToArray();
-        RoomPlmMotherBrainGlassVisualEntry[] entries = lists.Select(draw =>
-            new RoomPlmMotherBrainGlassVisualEntry(
+        RoomPlmVisualEntry[] entries = lists.Select(draw =>
+            new RoomPlmVisualEntry(
                 MotherBrainGlassPlmDrawDefinitions.VisualId(draw.Pointer),
                 draw.VisualWords())).ToArray();
-        RoomPlmMotherBrainGlassVisualEntry shatter = entries.Single(entry =>
+        RoomPlmVisualEntry shatter = entries.Single(entry =>
             entry.Id == "shatter-1");
         ushort originalWord = shatter.Blocks[6];
         shatter.Blocks[6] = 0x0057;

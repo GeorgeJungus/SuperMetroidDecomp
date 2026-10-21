@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
 
@@ -29,14 +29,14 @@ public static class SamusKnockbackMovement
     /// or suppresses that request according to the current movement type. Keeping this as
     /// a shared handoff prevents spike blocks and spike-air from inventing bespoke motion.
     /// </remarks>
-    public static bool TryStartPendingHitInterruption(
+    internal static bool TryStartPendingHitInterruption(
 
         SamusState samus,
         SnesButton controllerInput,
         bool timeIsFrozen,
         RoomLevelData? level = null,
         int nmiFrameCounter = 0,
-        RoomPlmSystem? plms = null)
+        ISamusRoomPlms? plms = null)
     {
 
         Ensure.NotNull(samus);
@@ -69,7 +69,7 @@ public static class SamusKnockbackMovement
     /// True when the movement-type table installs the special knockback handler. False for
     /// native interrupt-suppression entries such as turning, grapple, and shinespark.
     /// </returns>
-    public static bool Start(SamusState samus, SnesButton controllerInput, KnockbackLaunch launch, RoomLevelData? level = null, int nmiFrameCounter = 0, RoomPlmSystem? plms = null)
+    internal static bool Start(SamusState samus, SnesButton controllerInput, KnockbackLaunch launch, RoomLevelData? level = null, int nmiFrameCounter = 0, ISamusRoomPlms? plms = null)
     {
 
         Ensure.NotNull(samus);
@@ -81,7 +81,7 @@ public static class SamusKnockbackMovement
         if (samus.KnockbackActive || samus.KnockbackDirection != SamusKnockbackDirection.None)
             throw new InvalidOperationException("Normal knockback is already active or pending.");
 
-        SamusMovementType sourceMovementType = samus.PoseMetadata.ReadMovementType();
+        SamusMovementType sourceMovementType = SamusPoseMetadata.ReadMovementType(samus);
         bool morphed = sourceMovementType is
             SamusMovementType.MorphBallGround or
             SamusMovementType.MorphBallFalling or
@@ -141,7 +141,7 @@ public static class SamusKnockbackMovement
             // Native interrupted poses pass through the same expansion check as ordinary
             // input poses before command one initializes knockback. Scripted cinematic
             // callers without room terrain retain their explicitly positioned behavior.
-            if (level is not null && !samus.PoseTransitions.TryResolveKnockbackPoseCollision(
+            if (level is not null && !SamusGroundedPoseTransitions.TryResolveKnockbackPoseCollision(samus, 
 level, targetPose, nmiFrameCounter, plms))
                 return false;
             samus.Pose = targetPose;
@@ -157,7 +157,7 @@ level, targetPose, nmiFrameCounter, plms))
             samus.Pose = facingLeft
                 ? SamusPoseId.UnusedKnockbackLeftPose
                 : SamusPoseId.UnusedKnockbackRightPose;
-            samus.PoseMetadata.RefreshCollisionRadii();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
             humanoid = true;
         }
 
@@ -210,17 +210,17 @@ level, targetPose, nmiFrameCounter, plms))
         samus.Kinematics.YDirection = SamusVerticalDirection.Up;
         SamusAerialMovement.ConfigureEnvironmentGravity(samus);
         if (humanoid)
-            samus.Presentation.InitializeAnimation(initialFrame: 0);
+            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
         return true;
     }
 
     /// <summary>Executes one `$90:DF38` special movement-handler frame.</summary>
-    public static KnockbackMovementResult Step(
+    internal static KnockbackMovementResult Step(
 
         RoomLevelData level,
         SamusState samus,
         int nmiFrameCounter,
-        RoomPlmSystem? plms = null)
+        ISamusRoomPlms? plms = null)
     {
 
         Ensure.NotNull(level);
@@ -237,14 +237,14 @@ level, targetPose, nmiFrameCounter, plms))
         speed.SelectEnvironmentSpeedTable(samus.LiquidPhysics.DetermineMovementMedium(samus));
         // The special handler does not replace the pose's speed-table index.
         // Morphed bodies retain their own movement type throughout hurt movement.
-        uint baseSpeed = speed.CalculateBaseSpeed(samus.PoseMetadata.ReadMovementType());
+        uint baseSpeed = speed.CalculateBaseSpeed(SamusPoseMetadata.ReadMovementType(samus));
         var requestedX = SamusHorizontalDisplacement.Toward(samus.KnockbackXDirection == KnockbackHorizontalDirection.Left, samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new HorizontalBlockMove { Displacement = requestedX.Displacement, CollisionMovementDirection = requestedX.CollisionDirection });
+        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedX.Displacement, CollisionMovementDirection = requestedX.CollisionDirection });
         // Knockback uses the ordinary left/right wrapper, whose collision branch
         // cancels X momentum before the vertical pass. Retaining the clipped move's
         // base speed incorrectly accelerates the next frame away from the obstacle.
         if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(samus.PoseMetadata.ReadFacingDirection());
+            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
 
         BlockMoveResult vertical = samus.KnockbackDirection is SamusKnockbackDirection.UpLeft or SamusKnockbackDirection.UpRight
             ? MoveWithSharedVerticalSpeedCalculation(level, samus, nmiFrameCounter, plms)
@@ -260,7 +260,7 @@ level, targetPose, nmiFrameCounter, plms))
             // `$90:DF6E` is reached only after the vertical helper, so horizontal wall
             // contact alone does not clear these vertical words. Bottom alignment is already
             // represented by bank-$94's accepted displacement against the current radius.
-            speed.AccelerationMode = 0;
+            speed.AccelerationMode = SamusAccelerationMode.Accelerating;
             speed.BaseSpeed = default;
             samus.Kinematics.YSpeed = default;
             samus.Kinematics.YDirection = SamusVerticalDirection.None;
@@ -282,7 +282,7 @@ level, targetPose, nmiFrameCounter, plms))
         Ensure.NotNull(samus);
         // Alpha selects a prospective pose; it does not mutate the live movement type.
         // The owning transition dispatcher must resolve higher-priority expiry first.
-        bool valid = (sourcePose, targetPose) is
+        bool valid = new SamusPoseChange(sourcePose, targetPose) is
             (SamusPoseId.KnockbackRightPose, SamusPoseId.DamageBoostRightPose) or
             (SamusPoseId.KnockbackLeftPose, SamusPoseId.DamageBoostLeftPose);
         if (!valid)
@@ -295,9 +295,9 @@ level, targetPose, nmiFrameCounter, plms))
         // reset in `$91:8113` does not run for a merely prospective type change.
         // Preserve velocity and hurt words until the common expiry handoff consumes them.
         samus.Pose = targetPose;
-        samus.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
         samus.KnockbackActive = false;
-        samus.Presentation.InitializeAnimation(initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
     }
 
     /// <summary>Installs a same-family target selected by the two `$91:A3F6/A40A` tables.</summary>
@@ -310,7 +310,7 @@ level, targetPose, nmiFrameCounter, plms))
         SnesButton controllerNewInput)
     {
         Ensure.NotNull(samus);
-        bool valid = (samus.Pose, targetPose) is
+        bool valid = new SamusPoseChange(samus.Pose, targetPose) is
             (SamusPoseId.DamageBoostLeftPose,
                 SamusPoseId.NeutralJumpLeftPose or SamusPoseId.NormalJumpForwardLeftPose) or
             (SamusPoseId.DamageBoostRightPose,
@@ -326,9 +326,9 @@ level, targetPose, nmiFrameCounter, plms))
         // reselects the acceleration mode from extra run speed, and can start a spark from
         // stored shine. The selected target's delay stream starts at frame zero.
         samus.Pose = targetPose;
-        samus.PoseMetadata.RefreshCollisionRadii();
-        if (!samus.PoseTransitions.InitializeInstalledNormalJumpPose(SamusMovementType.DamageBoost, controllerNewInput))
-            samus.Presentation.InitializeAnimation(initialFrame: 0);
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        if (!SamusAerialPoseTransitions.InitializeInstalledNormalJumpPose(samus, SamusMovementType.DamageBoost, controllerNewInput))
+            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
     }
 
     /// <summary>
@@ -418,7 +418,7 @@ level, targetPose, nmiFrameCounter, plms))
         RoomLevelData level,
         SamusState samus,
         int nmiFrameCounter,
-        RoomPlmSystem? plms)
+        ISamusRoomPlms? plms)
     {
         // `$90:DF53` calls the exact same `$90:90E2` vertical routine as ordinary aerial
         // movement, so reuse that translated owner instead of maintaining a subtly narrower
@@ -435,14 +435,14 @@ level, targetPose, nmiFrameCounter, plms))
         RoomLevelData level,
         SamusState samus,
         int nmiFrameCounter,
-        RoomPlmSystem? plms)
+        ISamusRoomPlms? plms)
     {
         // `$90:923F` gives nonzero external Y priority over its normal total-X-plus-one
         // slope-following probe. This down-knockback path consumes the exact same helper.
         int requested = SamusExtraDisplacement.CalculateNoSpeedVerticalDisplacement(
             samus.Kinematics,
             samus.HorizontalSpeed);
-        return SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new VerticalBlockMove { Displacement = requested, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
+        return SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = requested, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
     }
 
 }

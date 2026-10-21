@@ -1,12 +1,13 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Hoppers;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Enemies.Hoppers;
 
 /// <summary>Checks the hoppers' animation selection and the side effects of their typed programs.</summary>
@@ -19,7 +20,7 @@ internal static class HopperAnimationDefinitionsVerification
     /// shows its four timed poses and then lets main AI hop again.
     /// </summary>
     internal static void VerifyHopperAnimationDefinitions(
-        SuperMetroidAddressSpace rom, EnemyTileArtworkCatalog? artwork = null)
+        SuperMetroidAddressSpace rom, InstalledEnemyArtwork? artwork = null)
     {
         int[] tables = [0xa3aac2, 0xa3aaca, 0xa3aad2, 0xa3aada];
         for (ushort variant = 0; variant < 4; variant++)
@@ -29,7 +30,7 @@ internal static class HopperAnimationDefinitionsVerification
             bool jumping = (selector & 2) != 0;
             AssertEqual(ReadHopperAnimationWord(rom, tables[selector] + variant * 2),
                 NativeEnemyProgramOracle.EntryOf(HopperNativeListAddresses.Entries,
-                    HopperAnimationDefinitions.Program(variant, upsideDown, jumping)),
+                    HopperAnimationDefinitions.Program(variant, upsideDown ? HopperSurface.Ceiling : HopperSurface.Floor, jumping ? HopperPhase.Jumping : HopperPhase.Landed)),
                 $"hopper animation variant {variant}, selector {selector}");
         }
 
@@ -45,7 +46,7 @@ internal static class HopperAnimationDefinitionsVerification
         {
             bool upsideDown = orientation != 0;
             string context = $"{variant}/{orientation}";
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
+            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork?.Enemies, BossArtwork = artwork?.Bosses, AreaArtwork = artwork?.Areas };
             enemies.VerificationServices().SeedRandom = _ => { };
             enemies.VerificationServices().NextRandom = () => 0;
 
@@ -55,12 +56,12 @@ internal static class HopperAnimationDefinitionsVerification
             slot.SetSpawnParameter1(upsideDown ? (ushort)1 : (ushort)0);
             enemies.HoppersBehavior.InitializeHopper(slot);
             HopperEnemyState state = enemies.HopperStates[0] ?? throw new InvalidOperationException("Verification requires enemies.HopperStates[0].");
-            HopperProgram landed = HopperAnimationDefinitions.Program(variant, upsideDown, jumping: false);
-            HopperProgram jumping = HopperAnimationDefinitions.Program(variant, upsideDown, jumping: true);
+            HopperProgram landed = HopperAnimationDefinitions.Program(variant, upsideDown ? HopperSurface.Ceiling : HopperSurface.Floor, HopperPhase.Landed);
+            HopperProgram jumping = HopperAnimationDefinitions.Program(variant, upsideDown ? HopperSurface.Ceiling : HopperSurface.Floor, HopperPhase.Jumping);
             AssertEqual(AnimationProgramCursor<HopperProgram>.Start(landed), state.Program, $"hopper initial landed program {context}");
 
             state.XVelocity = 3;
-            HoppersBehavior.StartHopperJump(slot, state, upsideDown, false);
+            HoppersBehavior.StartHopperJump(slot, state, upsideDown ? HopperSurface.Ceiling : HopperSurface.Floor, HopperHopDirection.Forward);
             AssertEqual(AnimationProgramCursor<HopperProgram>.Start(jumping), state.Program, $"hopper jumping program {context}");
             ushort airborne = HopperAnimationsConstants.Spritemaps(jumping).Single();
             AssertEqual(EnemyInstructionRunner.ExpectedFrames([airborne, airborne], [1, 1]),
@@ -86,10 +87,10 @@ internal static class HopperAnimationDefinitionsVerification
 
         Suite(nameof(VerifyTourianSidehopperInstructionAlias), () => VerifyTourianSidehopperInstructionAlias(artwork));
         AssertThrows<InvalidDataException>(
-            () => HopperAnimationDefinitions.Program(4, false, false),
+            () => HopperAnimationDefinitions.Program(4, HopperSurface.Floor, HopperPhase.Landed),
             "hopper animation variant beyond authored table");
         AssertThrows<InvalidDataException>(
-            () => HopperAnimationDefinitions.Program(ushort.MaxValue, true, true),
+            () => HopperAnimationDefinitions.Program(ushort.MaxValue, HopperSurface.Ceiling, HopperPhase.Jumping),
             "restored hopper animation variant does not wrap into authored table");
         Console.WriteLine(artwork is null
             ? "Hopper animations: the native selector tables, five production definitions and their sound, processing and readiness cues pass."
@@ -101,9 +102,9 @@ internal static class HopperAnimationDefinitionsVerification
 
     /// <summary>Checks the Tourian Sidehopper uses the large-Sidehopper landed program and sound.</summary>
     private static void VerifyTourianSidehopperInstructionAlias(
-        EnemyTileArtworkCatalog? artwork)
+        InstalledEnemyArtwork? artwork)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork?.Enemies, BossArtwork = artwork?.Bosses, AreaArtwork = artwork?.Areas };
         enemies.VerificationServices().SeedRandom = _ => { };
         enemies.VerificationServices().NextRandom = () => 0;
 

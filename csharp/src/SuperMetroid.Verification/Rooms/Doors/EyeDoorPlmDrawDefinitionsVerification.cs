@@ -2,7 +2,6 @@ using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.Doors.EyeDoorPlmsVerification;
 using static SuperMetroid.Verification.Rooms.Doors.LookupEyeDoorLayoutsVerification;
 using SuperMetroid.Verification.Rooms.Plms;
@@ -15,7 +14,6 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
@@ -24,6 +22,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks eye-door PLM programs, mirrored physical draws, and installed visual edits.</summary>
 internal static class EyeDoorPlmDrawDefinitionsVerification
@@ -38,12 +37,12 @@ internal static class EyeDoorPlmDrawDefinitionsVerification
         Suite(nameof(VerifyEyeDoorLayoutVisuals), () => VerifyEyeDoorLayoutVisuals(rom));
         RoomPlmShotBlockDrawDefinitions.DrawList[] lists =
             EyeDoorPlmDrawDefinitions.All.OrderBy(list => list.Pointer).ToArray();
-        RoomPlmEyeDoorVisualEntry[] entries = EyeDoorPlmDrawDefinitions.Editable.Select(draw =>
-            new RoomPlmEyeDoorVisualEntry(
+        RoomPlmVisualEntry[] entries = EyeDoorPlmDrawDefinitions.Editable.Select(draw =>
+            new RoomPlmVisualEntry(
                 EyeDoorPlmDrawDefinitions.VisualId(draw.Pointer),
                 draw.Runs.Span[0].LevelWords.Span
                     .SelectToArray(word => new RoomLevelWord(word).VisualWord))).ToArray();
-        RoomPlmEyeDoorVisualEntry rightEye = entries.Single(entry =>
+        RoomPlmVisualEntry rightEye = entries.Single(entry =>
             entry.Id == "right-eye-frame-0");
         ushort stockWord = rightEye.Blocks[0];
         rightEye.Blocks[0] = 0x0055;

@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
@@ -32,7 +32,7 @@ public sealed class HudState
     /// <summary>The three mutable HUD rows the frame shows, row-major (#1348).</summary>
     public ReadOnlySpan<ushort> MutableRows => Tiles;
     /// <summary>Previous item selection used to update both icon palettes and sound edges.</summary>
-    internal HudItem PreviousSelectedItem;
+    internal HudItem PreviousSelectedItem { get; set; }
     /// <summary>Current artwork binding, omitted from serialized gameplay state.</summary>
     [NonSerialized] private GameplayHudPresentation? presentation;
 
@@ -154,6 +154,7 @@ public sealed class HudState
     /// of the energy digits. Keeping this update beside <see cref="QueueUpload"/> prevents
     /// enemy damage from changing physics state while the visible HUD remains frozen at 99.
     /// </summary>
+    [IndependentFlag("Time freeze and sound suppression are separate runtime states supplied by the frame.")]
     public void UpdateGameplayCounters(
         SamusState samus,
         bool timeIsFrozen = false,
@@ -204,7 +205,7 @@ public sealed class HudState
                 presentation?.DeselectedPalette ?? GameplayHudDefinitions.DeselectedPalette);
             PreviousSelectedItem = samus.SelectedHudItem;
 
-            SamusMovementType movementType = samus.PoseMetadata.ReadMovementType();
+            SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
             SelectionSoundRequestedThisFrame =
                 movementType is not (SamusMovementType.SpinJumping or SamusMovementType.WallJumping) &&
                 samus.Grapple.Phase == GrapplePhase.Inactive &&
@@ -313,7 +314,7 @@ public sealed class HudState
         Ensure.NotNull(queue);
         if (!IsInitialized)
             throw new InvalidOperationException("Initialize the HUD before queueing its tilemap.");
-        queue.EnqueueWords(MutableByteCount, GameplayHudDefinitions.MutableTilemapNativeAddress, Tiles, RoomFxVram.HudMutableRowsDma);
+        queue.EnqueueWords(MutableByteCount, GameplayHudDefinitions.MutableTilemapNativeAddress, Tiles, HudVram.HudMutableRowsDma);
     }
 
     /// <summary>Updates energy digits and tanks through the installed HUD artwork.</summary>

@@ -2,6 +2,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Stoke;
 namespace SuperMetroid.Verification.Enemies.Stoke;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the Stoke state the species owns: its 16.16 walking speeds and the cleared record.</summary>
 internal static class StokeOwnedStateVerification
@@ -26,7 +27,8 @@ internal static class StokeOwnedStateVerification
             SnesSignedSixteenSixteen left = EnemyLinearSpeedDefinitions.Read(record * EnemyLinearSpeedDefinitions.RecordSize + 4);
             AssertEqual(right, state.RightVelocity, $"record {record} rightward speed");
             AssertEqual(left, state.LeftVelocity, $"record {record} leftward speed");
-            AssertEqual(StokeAiFunction.MovingRight, state.Function, $"record {record} walks right");
+            AssertEqual(StokeAiFunction.Moving, state.Function, $"record {record} walks");
+            AssertEqual(StokeDirection.Right, state.Direction, $"record {record} walks right");
         }
 
         slot.Clear();

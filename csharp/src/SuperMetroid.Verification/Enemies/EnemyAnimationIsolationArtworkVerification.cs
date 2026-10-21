@@ -1,3 +1,5 @@
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.EnemyAnimationIsolationFixtureVerification;
@@ -13,7 +15,7 @@ namespace SuperMetroid.Verification.Enemies;
 internal static class EnemyAnimationIsolationArtworkVerification
 {
     /// <summary>Changes Boyon, Torizo, projectile, death, and pickup artwork while remapping selected display frames.</summary>
-    internal static EnemyTileArtworkCatalog CreateEditedEnemyAnimationArtwork()
+    internal static InstalledEnemyArtwork CreateEditedEnemyAnimationArtwork()
     {
         var fixture = new EnemyIdentityFixture();
         EnemySpritemapDocument ordinary = fixture.OamDocument();
@@ -49,8 +51,8 @@ internal static class EnemyAnimationIsolationArtworkVerification
             projectile.Frames[name] = EditedAnimationParts(5);
         foreach (string name in (projectile.ProgramFrames ?? throw new InvalidOperationException("Verification requires projectile.ProgramFrames.")).Keys.ToArray())
             projectile.ProgramFrames[name] = EditedAnimationParts(7);
-        return fixture.Build(EnemySpritemapCatalog.Load(fixture.Json(ordinary)),
-            EnemyExtendedFrameCatalog.Load(fixture.Json(extended)),
+        return fixture.Build(EnemySpritemapDocuments.Load(fixture.Json(ordinary)),
+            EnemyExtendedFrameDocuments.Load(fixture.Json(extended)),
             EnemyProjectileSpritemapCatalog.Load(fixture.Json(projectile)));
     }
 

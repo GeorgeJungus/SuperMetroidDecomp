@@ -1,3 +1,6 @@
+using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using System.Collections.Immutable;
@@ -8,21 +11,19 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Areas.Escape;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Backgrounds;
-using SuperMetroid.Core.Rooms.Doors;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Runtime.Attract;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Escape;
+using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.Runtime;
 
@@ -102,7 +103,7 @@ internal sealed class SuperMetroidRuntime
     internal Bg2TilemapStaging Bg2TilemapStaging { get; }
 
     /// <summary>The session's Mode 7 transfer queue residue, bound into the enemies and every Samus this runtime creates.</summary>
-    internal SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue Mode7QueueResidue { get; }
+    internal SuperMetroid.Core.Hardware.Mode7TransferQueueResidue Mode7QueueResidue { get; }
 
     /// <summary>The <see cref="XrayReveal"/> owner of this SuperMetroidRuntime.</summary>
     internal XrayReveal Xray { get; }
@@ -135,7 +136,7 @@ internal sealed class SuperMetroidRuntime
     /// <param name="mode7QueueResidue">The session's Mode 7 transfer queue residue, which outlives each runtime as WRAM does.</param>
     /// <param name="random">The session's random-number word, which outlives each runtime and is never copied.</param>
     internal SuperMetroidRuntime(HostGameplayOverrides overrides, IGameplayArtwork artwork,
-        FrameClock clock, SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue mode7QueueResidue, CartridgeRandom random)
+        FrameClock clock, SuperMetroid.Core.Hardware.Mode7TransferQueueResidue mode7QueueResidue, CartridgeRandom random)
     {
         Ensure.NotNull(artwork);
         System = new Bank80SystemState(random);
@@ -152,7 +153,7 @@ internal sealed class SuperMetroidRuntime
         Freeze = new GameplayTimeFreeze(Player);
         Tester = new TesterTools(Cgram, Player, System);
         TourianStatueDependencies = new TourianStatueSequenceDependencies { Cgram = Cgram, Player = Player, Room = Room, System = System, Tester = Tester, Freeze = Freeze, VramWrites = VramWrites };
-        Artwork = new RuntimeArtwork(new RuntimeArtworkDependencies { EnemySession = EnemySession, Room = Room, RoomFx = RoomFx, Cgram = Cgram, Display = Display, Hud = Hud, MessageBox = MessageBox, Player = Player, Vram = Vram, VramWrites = VramWrites });
+        Artwork = new RuntimeArtwork(new RuntimeArtworkDependencies { EnemySession = EnemySession, BossArtwork = BossArtwork, AreaArtwork = AreaArtwork, Room = Room, RoomFx = RoomFx, Cgram = Cgram, Display = Display, Hud = Hud, MessageBox = MessageBox, Player = Player, Vram = Vram, VramWrites = VramWrites });
         HudSetup = new GameplayHudSetup(new GameplayHudSetupDependencies { Artwork = Artwork, Display = Display, Room = Room, Hud = Hud, Player = Player, VramWrites = VramWrites});
         GameplayWindows = new GameplayWindowRegisters(Room);
         Bg2TilemapStaging = new Bg2TilemapStaging();
@@ -166,7 +167,7 @@ internal sealed class SuperMetroidRuntime
         DoorTransition = new DoorTransitionRunner(new DoorTransitionRunnerDependencies { ActorDrawing = ActorDrawing, BackgroundScroll = BackgroundScroll, Display = Display, EnemyPhase = EnemyPhase, HdmaPhase = HdmaPhase, Clock = Clock, FrameBoundary = FrameBoundary, Sprites = Sprites, Player = Player, Room = Room, System = System});
         EscapeEffects = new EscapeRoomEffects(Freeze, Clock, Room, System);
         ShotBlockVisuals = new PlmShotBlockVisuals();
-        RoomLoader = new RoomLoader(new RoomLoaderDependencies { EnemySession = EnemySession, RoomFx = RoomFx, PaletteFxSession = PaletteFxSession, TourianStatueDependencies = TourianStatueDependencies, GameplayWindows = GameplayWindows, ShotBlockVisuals = ShotBlockVisuals, BeamCharge = BeamCharge, Bg2TilemapStaging = Bg2TilemapStaging, Artwork = Artwork, BackgroundScroll = BackgroundScroll, Cgram = Cgram, Controller1 = Controller1, Display = Display, DoorTransition = DoorTransition, EnemyRoomEffects = EnemyRoomEffects, EscapeEffects = EscapeEffects, GameTime = GameTime, Hud = Hud, HudSetup = HudSetup, Clock = Clock, Options = Options, Player = Player, Room = Room, System = System, Tester = Tester, Vram = Vram, Backgrounds = BgArtwork, VramWrites = VramWrites});
+        RoomLoader = new RoomLoader(new RoomLoaderDependencies { EnemySession = EnemySession, BossArtwork = BossArtwork, AreaArtwork = AreaArtwork, RoomFx = RoomFx, PaletteFxSession = PaletteFxSession, TourianStatueDependencies = TourianStatueDependencies, GameplayWindows = GameplayWindows, ShotBlockVisuals = ShotBlockVisuals, BeamCharge = BeamCharge, Bg2TilemapStaging = Bg2TilemapStaging, Artwork = Artwork, BackgroundScroll = BackgroundScroll, Cgram = Cgram, Controller1 = Controller1, Display = Display, DoorTransition = DoorTransition, EnemyRoomEffects = EnemyRoomEffects, EscapeEffects = EscapeEffects, GameTime = GameTime, Hud = Hud, HudSetup = HudSetup, Clock = Clock, Options = Options, Player = Player, Room = Room, System = System, Tester = Tester, Vram = Vram, Backgrounds = BgArtwork, VramWrites = VramWrites});
         AttractDemo = new AttractDemoDriver(new AttractDemoDriverDependencies { EnemySession = EnemySession, Artwork = Artwork, AttractSession = AttractSession, Cgram = Cgram, Controller1 = Controller1, HudSetup = HudSetup, FrameBoundary = FrameBoundary, Player = Player, Room = Room, RoomLoader = RoomLoader, System = System});
         DeathSequence = new DeathSequenceRunner(new DeathSequenceRunnerDependencies { Artwork = Artwork, Cgram = Cgram, Display = Display, FrameBoundary = FrameBoundary, Sprites = Sprites, Player = Player, Room = Room});
         MessageBoxes = new MessageBoxFlow(new MessageBoxFlowDependencies { Freeze = Freeze, Hud = Hud, MessageBox = MessageBox, Player = Player, Room = Room, SuitPickup = SuitPickup, System = System, VramWrites = VramWrites});
@@ -259,6 +260,8 @@ internal sealed class SuperMetroidRuntime
         Bind(a => a.ChargeFlareCompositions, value => Artwork.ChargeFlareCompositions = value);
         Bind(a => a.GrappleArtwork, value => Artwork.GrappleArtwork = value);
         Bind(a => a.BeamArtwork, value => Artwork.BeamArtwork = value);
+        Bind(a => a.BossArtwork, value => BossArtwork.Artwork = value);
+        Bind(a => a.AreaArtwork, value => AreaArtwork.Artwork = value);
         Bind(a => a.EnemyTileArtwork, value =>
         {
             EnemySession.TileArtwork = value;
@@ -344,6 +347,12 @@ internal sealed class SuperMetroidRuntime
     /// <summary>Active room's fixed 32-slot bank-$A0 enemy system.</summary>
     public EnemySession EnemySession { get; } = new();
 
+    /// <summary>The installed boss artwork every room's bosses read.</summary>
+    public BossArtworkBinding BossArtwork { get; } = new();
+
+    /// <summary>The installed area artwork every room's area actors read.</summary>
+    public AreaArtworkBinding AreaArtwork { get; } = new();
+
     /// <summary>The last enemy pass's results, for readers after the frame.</summary>
     internal IEnemyFrameResults EnemyFrameResults => Room.LoadedScope.Enemies;
 
@@ -353,7 +362,7 @@ internal sealed class SuperMetroidRuntime
     /// $90:F4A2 test it from inside the outer frame; runtime-only hosts run state eight.
     /// </summary>
     [field: NonSerialized]
-    public SuperMetroid.Core.Gameplay.SuperMetroidGameState DispatchGameState { get; set; } = SuperMetroid.Core.Gameplay.SuperMetroidGameState.MainGameplay;
+    public SuperMetroid.Core.Progression.SuperMetroidGameState DispatchGameState { get; set; } = SuperMetroid.Core.Progression.SuperMetroidGameState.MainGameplay;
 
     /// <summary>
     /// Native power-bomb explosion status at WRAM <c>$0CE2</c>, 0 through 65535. X-ray setup rejects every
@@ -361,6 +370,7 @@ internal sealed class SuperMetroidRuntime
     /// debugger seam for forcing preconditions without constructing an explosion.
     /// </summary>
     /// <remarks>Before the first room exists there is no explosion, so its status is the cleared one.</remarks>
+    [NativeWord("HDMA explosion status word: zero is no explosion and the top bit set is the active state")]
     public int PowerBombExplosionStatus
     {
         get => Room.BombProjectiles?.PowerBombExplosion.Status ?? 0;
@@ -477,7 +487,7 @@ internal sealed class SuperMetroidRuntime
         }
         if (SuspendTailForMessageBox(context))
             return Snapshot(infiniteAmmoGuard);
-        return FinishGameplayFrame(context.Tail, frameRequest.Policy, infiniteAmmoGuard, resumedAfterMessageBox: false);
+        return FinishGameplayFrame(context.Tail, frameRequest.Policy, infiniteAmmoGuard, entry: GameplayFrameEntry.Fresh);
     }
 
     /// <summary>Reattaches the routing references that are deliberately not serialized, then applies pending Chozo statue PLMs.</summary>
@@ -489,8 +499,8 @@ internal sealed class SuperMetroidRuntime
         GameplayWindows.BindGameplayWindowRegisters(Room.LoadedScope.Projectiles);
         RoomScope scope = Room.LoadedScope;
         Artwork.BindProjectiles(scope.Projectiles, scope.BombProjectiles);
-        scope.Projectiles.Earthquakes.BindRoomEarthquakeOwner(scope.Enemies);
-        scope.Plms.Sounds.BindPowerBombAudio(scope.BombProjectiles.PowerBombExplosion);
+        scope.Projectiles.Earthquakes.BindRoomEarthquake(scope.Enemies.Earthquake);
+        scope.Plms.Sounds.BindPowerBombAudio(scope.BombProjectiles.PowerBombExplosion.Activity);
         Player.Samus?.Shinespark.BindProjectileOwners(BeamCharge, scope.BombProjectiles.PowerBombExplosion);
         EnemyRoomEffects.ApplyPendingChozoStatuePlms(scope.Plms, scope.Layer3Fx, Room.LoadedScope.Enemies);
     }
@@ -498,7 +508,7 @@ internal sealed class SuperMetroidRuntime
     /// <summary>Opens the frame's impact-audio window, runs the accepted-frame boundary and the host's post-boundary work, and prepares the window registers.</summary>
     private void BeginAcceptedGameplayFrame(SnesButton controller1Input, RuntimeFrameRequest frameRequest)
     {
-        Room.LoadedScope.Projectiles.ImpactAudio.BeginImpactAudioFrame(cinematicActive: false);
+        Room.LoadedScope.Projectiles.ImpactAudio.BeginImpactAudioFrame(context: ImpactAudioContext.Gameplay);
         FrameBoundary.BeginAcceptedFrame(controller1Input);
         frameRequest.AfterAcceptedNmi();
         GameplayWindows.PrepareGameplayWindowRegisters(Room.LoadedScope);
@@ -570,7 +580,7 @@ internal sealed class SuperMetroidRuntime
         }
         if (Room.Camera is not null)
         {
-            Room.LoadedScope.Layer3Fx.Step(BgArtwork, new RoomLayer3FxFrame { Camera = Room.Camera.PixelPosition, TimeIsFrozen = Freeze.TimeIsFrozen, MainGameLoopCarry = System.MainGameLoopCarry, RandomNumber = System.RandomNumber, FirefleaDarknessLevel = Room.LoadedScope.Enemies.RoomStatus.FirefleaDarknessLevel, PowerBomb = Room.LoadedScope.BombProjectiles.PowerBombExplosion, LiquidMotionAlreadyAdvanced = Room.LoadedScope.Layer3Fx.MovesLiquidInHdmaPass });
+            Room.LoadedScope.Layer3Fx.Step(BgArtwork, new RoomLayer3FxFrame { Camera = Room.Camera.PixelPosition, TimeIsFrozen = Freeze.TimeIsFrozen, MainGameLoopCarry = System.MainGameLoopCarry, RandomNumber = System.RandomNumber, FirefleaDarknessLevel = Room.LoadedScope.Enemies.RoomStatus.FirefleaDarknessLevel, PowerBomb = Room.LoadedScope.BombProjectiles.PowerBombExplosion.Activity, LiquidMotionAlreadyAdvanced = Room.LoadedScope.Layer3Fx.MovesLiquidInHdmaPass });
             if (Room.LoadedScope.Layer3Fx.EarthquakeRequest is { } roomFxEarthquake)
             {
                 // Lava/acid rise pre-instructions use TSB on the shared timer after writing
@@ -581,7 +591,7 @@ internal sealed class SuperMetroidRuntime
             }
             if (Player.Samus is not null && Room.LoadedScope.Layer3Fx.Type is
                     RoomFxType.Water or RoomFxType.TourianEntranceStatue or RoomFxType.Lava or RoomFxType.Acid)
-                Room.LoadedScope.Layer3Fx.ApplyToSamusLiquidPhysics(Player.Samus.LiquidPhysics);
+                Player.Samus.LiquidPhysics.ConfigureFor(Room.LoadedScope.Layer3Fx);
         }
     }
 
@@ -627,7 +637,7 @@ internal sealed class SuperMetroidRuntime
         {
             Room.LoadedScope.PaletteFx.Step(Cgram, Artwork.MapPresentation?.RoomPaletteFx ?? throw new InvalidOperationException(
                     "Gameplay palette FX requires installed map presentation colors."), new PaletteFxConditions { SamusY = Player.Samus?.Position.Y.Whole ?? 0, EquippedItems = Player.Samus?.EquippedItems ?? 0, EnemyZeroIsDead = Room.LoadedScope.Enemies.SlotTable.Slots.Count == 0 || Room.LoadedScope.Enemies.SlotTable.Slots[0].Health == 0, AreaMiniBossDefeated = Room.ActiveRoom is { } paletteRoom &&
-                    System.HasAnyBossBits(paletteRoom.AreaIndex, BossBits.AreaMiniBoss), Samus = Player.Samus, NmiFrameCounter = Clock.Counter }, Room.LoadedScope.BombProjectiles.PowerBombExplosion);
+                    System.HasAnyBossBits(paletteRoom.AreaIndex, BossBits.AreaMiniBoss), Samus = Player.Samus?.RoomView, NmiFrameCounter = Clock.Counter }, Room.LoadedScope.BombProjectiles.PowerBombExplosion.Activity);
         }
         // Hyper Beam's palette object lives in the same native pool and handler.
         if (Room.LoadedScope.PaletteFx.HandlerEnabled)
@@ -654,16 +664,16 @@ internal sealed class SuperMetroidRuntime
         // Host-disabled Samus movement has no alpha phase to wait for. Otherwise
         // defer actors until projectile production/update, immediately before beta.
         SamusHandlerFrame frame = context.Samus;
-        frame.EnemyMainAlreadyRan = Player.Samus is null || Room.Camera is null || !Player.GroundedSamusMovementEnabled;
+        frame.RecordHoistedEnemyMain(Player.Samus is null || Room.Camera is null || !Player.GroundedSamusMovementEnabled);
         // Native EnemyMain follows SamusCurrentStateHandler. An actor that restores the
         // normal handler pair there (gunship $A2:A987) affects this frame's beta only:
         // the locked alpha has already run, so it still sees the lock below.
         if (frame.EnemyMainAlreadyRan)
         {
             bool lockedBeforeEnemyMain = Player.Samus?.Control.AlphaLocked == true;
-            EnemyPhase.RunEnemyMainPhase(processingListPrepared: true,
+            EnemyPhase.RunEnemyMainPhase(processingList: EnemyProcessingList.Prepared,
                 Room.Camera?.PreviousSamusPoint ?? context.SamusCameraPointAtFrameStart, Room.LoadedScope);
-            frame.EnemyMainReleasedAlphaLock = lockedBeforeEnemyMain && Player.Samus?.Control.AlphaLocked == false;
+            frame.RecordEnemyMainReleasedAlphaLock(lockedBeforeEnemyMain && Player.Samus?.Control.AlphaLocked == false);
         }
     }
 
@@ -673,7 +683,7 @@ internal sealed class SuperMetroidRuntime
         SamusHandlerFrame frame = context.Samus;
         SamusPhases.RunAlpha(frame, DispatchGameState, samus, camera, context.SamusCameraPointAtFrameStart, Room.LoadedScope);
         if (frame.MovementEnabled && !frame.EnemyMainAlreadyRan)
-            EnemyPhase.RunEnemyMainPhase(processingListPrepared: true, frame.PreviousCameraPoint, Room.LoadedScope);
+            EnemyPhase.RunEnemyMainPhase(processingList: EnemyProcessingList.Prepared, frame.PreviousCameraPoint, Room.LoadedScope);
         SamusPhases.RunPostEnemyMainResample(frame, samus, Room.LoadedScope.BombProjectiles, Room.LoadedScope.Projectiles, Room.LoadedScope);
         SamusPhases.RunBeta(frame, samus, camera, audio, Room.LoadedScope);
     }
@@ -720,7 +730,7 @@ internal sealed class SuperMetroidRuntime
         SuspendedGameplayFrameTail? frameTail,
         RuntimeFramePolicy policy,
         HostInfiniteAmmoFrameGuard infiniteAmmoGuard,
-        bool resumedAfterMessageBox)
+        GameplayFrameEntry entry)
     {
         if (frameTail is { } tail && Player.Samus is not null && Room.Camera is not null)
         {
@@ -751,7 +761,7 @@ internal sealed class SuperMetroidRuntime
         DecrementHurtTimers();
 
         // A resumed tail's frame already published its audio when it suspended.
-        if (!resumedAfterMessageBox)
+        if (entry != GameplayFrameEntry.ResumedAfterMessageBox)
             FrameBoundary.CompletedGameplayAudioPublication++;
         return Snapshot(infiniteAmmoGuard);
     }
@@ -824,7 +834,7 @@ internal sealed class SuperMetroidRuntime
             {
                 // $90:94F2: a fast grapple swing takes the slow branch, which leaves
                 // the camera speed words from the last normal frame in place.
-                camera.TrackGrappleSlowScrolling(currentCameraPoint.Whole);
+                camera.TrackGrappleSlowScrolling(currentCameraPoint.Whole, Freeze.TimeIsFrozen);
             }
             else
             {
@@ -833,17 +843,19 @@ internal sealed class SuperMetroidRuntime
                     currentCameraPoint,
                     new HorizontalCameraContext(
                         KnockedBack: samus.KnockbackDirection != Samus.Movement.SamusKnockbackDirection.None,
-                        MovementType: samus.PoseMetadata.ReadMovementType(),
+                        MovementType: SamusPoseMetadata.ReadMovementType(samus),
                         XAccelerationMode: samus.HorizontalSpeed.AccelerationMode,
-                        PoseXDirection: samus.PoseMetadata.ReadPoseXDirection(),
-                        CameraDistanceIndex: Room.LoadedScope.Enemies.RoomMainHooks.ZebetiteCameraDistanceIndex));
+                        PoseXDirection: SamusPoseMetadata.ReadPoseXDirection(samus),
+                        CameraDistanceIndex: Room.LoadedScope.Enemies.RoomMainHooks.ZebetiteCameraDistanceIndex),
+                    Freeze.TimeIsFrozen);
                 camera.TrackMovedSamusVertically(
                     previousCameraPoint,
                     currentCameraPoint,
                     new VerticalCameraContext(
                         YDirection: samus.Kinematics.YDirection,
                         UpScroller: roomGeometry.UpScroller,
-                        DownScroller: roomGeometry.DownScroller));
+                        DownScroller: roomGeometry.DownScroller),
+                    Freeze.TimeIsFrozen);
             }
             // $90:96C0 writes the same distance-plus-one words consumed by Yard
             // kick setup. Publish the camera calculation itself, including its
@@ -861,7 +873,7 @@ internal sealed class SuperMetroidRuntime
 
             // The scroll registers follow the camera in the same main-loop pass, so the
             // following frame shows the room from level data at the new position.
-            BackgroundPhase.UpdateBackgroundScrollingFromCamera();
+            BackgroundPhase.UpdateBackgroundScrollingFromCamera(Freeze.TimeIsFrozen);
 
             // UpdateMinimap belongs to Samus's normal frame-handler beta; it uses world
             // position, not camera position. Fresh debug sessions begin without an area
@@ -876,11 +888,11 @@ internal sealed class SuperMetroidRuntime
         AttractDemo.RestoreAttractPlayerInput();
 
         RoomScope scope = Room.LoadedScope;
-        ActorDrawing.DrawGameplayActors(scope, deathOwnsSamus,
+        ActorDrawing.DrawGameplayActors(scope, deathOwnsSamus ? SamusDrawOwner.DeathSequence : SamusDrawOwner.Gameplay,
             // Command zero's `$90:E8DC` beta handler does not dispatch bank-$91
             // palette effects. In particular, automatic Reserve recovery freezes a
             // stored shine instead of consuming it while Samus is stationary.
-            advanceSamusPalette: tail.Mode.Beta is not (SamusBetaHandler.SuitPickup or SamusBetaHandler.ScriptLocked));
+            tail.Mode.Beta is SamusBetaHandler.SuitPickup or SamusBetaHandler.ScriptLocked ? SamusPaletteEffects.Hold : SamusPaletteEffects.Advance);
     }
 
     /// <summary>Runs the escape-timer handler unless the gunship's beta handler owns the frame.</summary>
@@ -1067,7 +1079,7 @@ internal sealed class SuperMetroidRuntime
             throw new ArgumentOutOfRangeException(nameof(options), "Unknown map reveal mode.");
         Options.PlayerInvincibilityEnabled = options.PlayerInvincibilityEnabled;
         Options.InfiniteAmmoEnabled = options.InfiniteAmmoEnabled;
-        if (!Tester.GrantAllEquipmentEnabled && options.GrantAllEquipment) Tester.testerInventoryRecipient = null;
+        if (!Tester.GrantAllEquipmentEnabled && options.GrantAllEquipment) Tester.ForgetInventoryGrant();
         Tester.GrantAllEquipmentEnabled = options.GrantAllEquipment;
         bool openingTourian = !Tester.UnlockTourianEnabled && options.UnlockTourian;
         Tester.UnlockTourianEnabled = options.UnlockTourian;
@@ -1111,7 +1123,7 @@ internal sealed class SuperMetroidRuntime
         if (!MessageBox.IsActive && _suspendedFrameTail is { } tail)
         {
             _suspendedFrameTail = null;
-            return FinishGameplayFrame(tail, policy, infiniteAmmoGuard, resumedAfterMessageBox: true);
+            return FinishGameplayFrame(tail, policy, infiniteAmmoGuard, entry: GameplayFrameEntry.ResumedAfterMessageBox);
         }
         return Snapshot(infiniteAmmoGuard);
     }

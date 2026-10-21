@@ -13,6 +13,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks compiled ninja Space Pirate programs, frame selectors, and attack callbacks.</summary>
 internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
@@ -120,7 +121,7 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
             state.Speed = new SnesSignedEightEight(64);
             var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32),
                 new RoomLevelPlanes(new ushort[1024], new byte[1024], new ushort[1024]), new byte[8]);
-            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(slot, state, level, movingRight);
+            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(slot, state, level, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
             AssertEqual(movingRight ? NinjaSpacePirateFunction.DivekickRightWalkToPost : NinjaSpacePirateFunction.DivekickLeftWalkToPost,
                 state.Function, $"ninja Pirate dive {(movingRight ? "right" : "left")} lands");
             AssertEqual(state.SpawnPosition.Y, slot.Position.Y.Whole, "the landing restores the spawn row");
@@ -182,7 +183,7 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
             var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32),
                 new RoomLevelPlanes(new ushort[1024], new byte[1024], new ushort[1024]), new byte[8]);
             ushort nativeSpeed = unchecked((ushort)(0 - 64));
-            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(slot, state, level, movingRight);
+            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(slot, state, level, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
             AssertEqual(nativeSpeed, state.Speed.RawValue, "the dive's speed word wraps from zero to its negative raw value");
             AssertEqual((short)-64, state.Speed.SignedRawValue, "the wrapped dive speed reads as minus 64");
             AssertEqual(movingRight ? NinjaSpacePirateFunction.DivekickRightWalkToPost : NinjaSpacePirateFunction.DivekickLeftWalkToPost,
@@ -224,7 +225,7 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
         }
 
         // Initializes a ninja Pirate actor with the installed shared palette.
-        (RoomEnemySystem Enemies, RoomEnemySlot Slot, SamusState Samus) CreateSystem()
+        NinjaSpacePirateInstructionProgramDefinitionsCreateSystemResult CreateSystem()
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
             enemies.Presentation.BindCgram(new SnesCgram());
@@ -236,7 +237,7 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
             slot.Radius = new(8, 16);
             slot.SetSpawnParameter2(0x0080);
             enemies.NinjaSpacePirateBehavior.InitializeNinjaSpacePirate(slot);
-            return (enemies, slot, new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0100)) });
+            return new NinjaSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, slot, new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0100)) });
         }
 
         // Advances production enemy instructions for the requested number of updates.

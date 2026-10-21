@@ -1,7 +1,4 @@
-﻿using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Bosses.Ridley;
-using SuperMetroid.Core.Enemies;
+﻿using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Programs;
@@ -36,18 +33,22 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Spawns smoke or explosion effects around the shaking door.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Supplies Ridley's escape status and receives the completed-escape marker.</summary>
-    private readonly RidleyEncounter _ridleyEncounter;
+    private readonly ICeresEscapeStatus _ridleyEncounter;
+    /// <summary>The session's installed area artwork.</summary>
+    private readonly AreaArtworkBinding _areaArtwork;
+
 
     /// <summary>Captures the room systems used by the Ceres door's variants and escape sequence.</summary>
-    internal CeresDoorBehavior(EnemyRoomBinding room, RoomEarthquake earthquake, EnemyAudioQueue audio, EnemySlotTable slotTable, EnemyPresentation presentation, EnemyProjectileEngine projectiles, RidleyEncounter ridleyEncounter)
+    internal CeresDoorBehavior(CeresDoorBehaviorDependencies dependencies)
     {
-        _room = room;
-        _earthquake = earthquake;
-        _audio = audio;
-        _slotTable = slotTable;
-        _presentation = presentation;
-        _projectiles = projectiles;
-        _ridleyEncounter = ridleyEncounter;
+        _room = dependencies.Room;
+        _earthquake = dependencies.Earthquake;
+        _audio = dependencies.Audio;
+        _slotTable = dependencies.SlotTable;
+        _presentation = dependencies.Presentation;
+        _projectiles = dependencies.Projectiles;
+        _ridleyEncounter = dependencies.CeresEscape;
+        _areaArtwork = dependencies.AreaArtwork;
     }
 
     /// <summary>Each door slot's typed program cursor in the loaded room.</summary>
@@ -102,13 +103,13 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
                 slot.Properties = slot.Properties.Without(EnemyProperties.IgnoreSamusCollision);
                 return null;
             case CeresDoorCueKind.HandDrawingToRidley:
-                RequireCeresDoorState(slot).HandsDrawingToRidley = true;
+                slot.RequireSpeciesState<CeresDoorEnemyState>().HandsDrawingToRidley = true;
                 return null;
             case CeresDoorCueKind.MakeInvisible:
                 slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
                 return null;
             case CeresDoorCueKind.MakeVisibleAndTakeDrawingBack:
-                RequireCeresDoorState(slot).HandsDrawingToRidley = false;
+                slot.RequireSpeciesState<CeresDoorEnemyState>().HandsDrawingToRidley = false;
                 slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
                 return null;
             case CeresDoorCueKind.MakeVisible:
@@ -140,7 +141,7 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Gets the installed Ceres door artwork required by initialization and animation.</summary>
     private CeresDoorVisualCatalog SelectedCeresDoorVisual =>
-        _room.Artwork?.CeresDoorVisual ?? throw new InvalidOperationException(
+        _areaArtwork.Artwork?.CeresDoorVisual ?? throw new InvalidOperationException(
             "Ceres door requires installed visual artwork.");
 
     /// <summary>Ports <c>CeresDoor_Init</c> at $A6:F6C5 for every retail population variant.</summary>
@@ -190,9 +191,9 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Dispatches the door's main-AI function.</summary>
-    private void RunCeresDoorMain(RoomEnemySlot slot)
+    internal void RunCeresDoorMain(RoomEnemySlot slot)
     {
-        CeresDoorEnemyState state = RequireCeresDoorState(slot);
+        CeresDoorEnemyState state = slot.RequireSpeciesState<CeresDoorEnemyState>();
         CeresDoorFunction function = state.Function
             ?? throw new InvalidDataException("A Ceres door has no main function.");
         switch (function)
@@ -269,7 +270,7 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Ports the 49-call destruction state at $A6:F7DC exactly.</summary>
     internal void RunCeresDoorRumbleAndExplosions(RoomEnemySlot slot)
     {
-        CeresDoorEnemyState state = RequireCeresDoorState(slot);
+        CeresDoorEnemyState state = slot.RequireSpeciesState<CeresDoorEnemyState>();
         NativeWordCounterStep rumble = NativeWordCounter.Decrement(checked((ushort)state.RumbleCallsLeft));
         state.RumbleCallsLeft = rumble.Value;
         if (rumble.IsNegative)
@@ -332,18 +333,6 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
         SelectedCeresDoorVisual.LoadAnimationColors(_presentation.Cgram, colorRow);
     }
 
-    /// <summary>Ports CeresDoor's initialization AI.</summary>
-    internal void RunCeresDoorInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeCeresDoor(slot);
-    }
-
-    /// <summary>Ports CeresDoor's main AI.</summary>
-    internal void RunCeresDoorMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
-    {
-        RunCeresDoorMain(slot);
-    }
-
     /// <summary>Advances CeresDoor's typed animation.</summary>
     internal void AdvanceCeresDoorTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
     {
@@ -356,7 +345,4 @@ internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
         LastCeresDoorSoundEffect = null;
     }
 
-    /// <summary>The door's state, failing if the door never initialized.</summary>
-    internal static CeresDoorEnemyState RequireCeresDoorState(RoomEnemySlot slot) =>
-        slot.SpeciesState<CeresDoorEnemyState>() ?? throw new InvalidOperationException("A Ceres door has no state.");
 }

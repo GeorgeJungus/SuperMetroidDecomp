@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
 /// <summary>
@@ -47,7 +48,7 @@ internal sealed class RidleyNativeInstructionPointers
     /// </summary>
     internal ushort Enemy(RoomEnemySystem enemies, RoomEnemySlot actor)
     {
-        if (RidleyBehavior.IsRidleyDefinition(actor.EnemyDefinitionPointer))
+        if (RidleyInteractions.IsRidleyDefinition(actor.EnemyDefinitionPointer))
             return Body(RequireRidley(enemies));
         if (actor.EnemyDefinitionPointer == EnemyDefinitionId.RidleyExplosion)
         {
@@ -79,9 +80,9 @@ internal sealed class RidleyNativeInstructionPointers
     {
         if (RidleyNativeListAddresses.BodyProgramAt(address) is { } entry)
             return AnimationProgramCursor<RidleyBodyProgram>.Start(entry);
-        var matches = body.SelectMany(program => program.Value.Select((step, position) => (program.Key, step, position)))
-            .Where(item => item.step == address)
-            .Select(item => new AnimationProgramCursor<RidleyBodyProgram>(item.Key, item.position))
+        var matches = body.SelectMany(program => program.Value.Select((step, position) => new RidleyNativeInstructionPointersMatch(program.Key, step, position)))
+            .Where(item => item.Step == address)
+            .Select(item => new AnimationProgramCursor<RidleyBodyProgram>(item.Key, item.Position))
             .ToList();
         return matches.Count == 1
             ? matches[0]

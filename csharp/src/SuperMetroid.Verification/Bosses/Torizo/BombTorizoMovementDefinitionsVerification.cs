@@ -7,6 +7,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Bomb Torizo's compiled posture offsets and walk velocities against native tables and their consumers.</summary>
 internal static class BombTorizoMovementDefinitionsVerification
@@ -75,7 +76,7 @@ internal static class BombTorizoMovementDefinitionsVerification
                 Position = FixedPosition<RoomPixels>.FromWhole(new(1000, 500)),
             };
 
-            BombTorizoBehavior.ApplyBombTorizoMapOffset(slot, tableOffset, subtract);
+            BombTorizoBehavior.ApplyBombTorizoMapOffset(slot, tableOffset, subtract ? BombTorizoPostureMove.SitDown : BombTorizoPostureMove.StandUp);
             int sign = subtract ? -1 : 1;
             AssertEqual(unchecked((ushort)(1000 + sign * expected.X)), slot.Position.X.Whole,
                 $"Bomb Torizo posture X ${tableOffset:X2} subtract {subtract}");
@@ -95,7 +96,7 @@ internal static class BombTorizoMovementDefinitionsVerification
                 Radius = new(8, 8),
             };
             var state = new TorizoEnemyState(slot, isGolden: false);
-            var next = enemies.BombTorizoBehavior.ProcessBombTorizoWalkInstruction(slot, state, null, level, new TorizoWalkStep { TableOffset = tableOffset, CollisionFacingRight = TorizoBodyProgram.FacingLeftTurningLeft, CollisionFacingLeft = TorizoBodyProgram.FacingRightTurningRight });
+            var next = enemies.BombTorizoBehavior.Choices.ProcessBombTorizoWalkInstruction(slot, state, null, level, new TorizoWalkStep { TableOffset = tableOffset, CollisionFacingRight = TorizoBodyProgram.FacingLeftTurningLeft, CollisionFacingLeft = TorizoBodyProgram.FacingRightTurningRight });
 
             AssertEqual(BombTorizoMovementDefinitions.WalkVelocity(tableOffset),
                 state.Velocity.X.RawValue,

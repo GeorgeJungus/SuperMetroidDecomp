@@ -1,13 +1,15 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Samus.Movement;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks how an input-free wall jump exits to spin art with and without Space Jump.</summary>
 internal static class WallJumpSpinExitVerification
@@ -42,12 +44,12 @@ internal static class WallJumpSpinExitVerification
             samus.EquippedItems = (SamusEquipmentFlags)((ushort)items);
             samus.Pose = SamusPoseId.WallJumpRightPose;
             samus.Position = samus.Position.WithWhole(new(512, 400));
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             samus.Kinematics.YDirection = SamusVerticalDirection.Up;
             samus.Kinematics.YSpeed = samus.Kinematics.YSpeed.WithWhole(3);
             samus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 0x6000);
-            samus.HorizontalSpeed.AccelerationMode = 2;
+            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
 
             runtime.StepFrame(0);
             string label = speedKept ? "Space Jump promotion" : "plain spin jump";
@@ -57,7 +59,7 @@ internal static class WallJumpSpinExitVerification
                 $"{label}: input-free wall jump falls back to the expected spin art");
             AssertEqual(speedKept ? (ushort)1 : (ushort)0, samus.HorizontalSpeed.BaseSpeed.Whole, $"{label}: base speed");
             AssertEqual(speedKept ? (ushort)0x6000 : (ushort)0, samus.HorizontalSpeed.BaseSpeed.Fraction, $"{label}: base subspeed");
-            AssertEqual(speedKept ? (ushort)2 : (ushort)0, samus.HorizontalSpeed.AccelerationMode, $"{label}: acceleration mode");
+            AssertEqual(speedKept ? SamusAccelerationMode.Decelerating : SamusAccelerationMode.Accelerating, samus.HorizontalSpeed.AccelerationMode, $"{label}: acceleration mode");
         }
     }
 

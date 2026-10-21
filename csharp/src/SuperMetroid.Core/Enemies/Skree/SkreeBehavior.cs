@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Skree.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -34,26 +33,6 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
         _projectiles = projectiles;
     }
 
-    /// <summary>Carries out one cue of Skree's animations: the wind-up's attack-ready flag and the dive's off-screen processing.</summary>
-    private static SkreeMetareeProgram? ApplySkreeCue(RoomEnemySlot slot, SkreeEnemyState state, SkreeMetareeCue cue)
-    {
-        switch (cue.Kind)
-        {
-            case SkreeMetareeCueKind.SetAttackReady:
-                state.AttackReady = true;
-                break;
-            case SkreeMetareeCueKind.ProcessOffScreen:
-                slot.Properties = slot.Properties.With(EnemyProperties.ProcessOffScreen);
-                break;
-            case SkreeMetareeCueKind.StopProcessingOffScreen:
-                slot.Properties = slot.Properties.Without(EnemyProperties.ProcessOffScreen);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(SkreeMetareeCueKind)} {cue.Kind}.");
-        }
-        return null;
-    }
-
     /// <summary>Starts a Skree in its idle function and initial shared instruction list.</summary>
     internal static void InitializeSkree(RoomEnemySlot slot)
     {
@@ -73,7 +52,7 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if (samus is null)
             throw new InvalidOperationException("Skree AI requires the active Samus actor.");
-        SkreeEnemyState state = RequireSkreeState(slot);
+        SkreeEnemyState state = slot.RequireSpeciesState<SkreeEnemyState>();
         switch (state.Function)
         {
             case SkreeEnemyFunction.Idling:
@@ -126,7 +105,7 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
         // burrow lifetime only on the frame whose six-pixel downward probe collides.
         state.BurrowTimer = NativeCountdown.Start(21);
         slot.Properties = slot.Properties.WithFamilyData((byte)(slot.Properties.FamilyData | 3));
-        if (EnemyTerrain.EnemyHasSolidHighBitAhead(level, slot, 6 << 16, movingDown: true))
+        if (EnemyTerrain.EnemyHasSolidHighBitBelow(level, slot, 6 << 16))
         {
             slot.InstructionTimer = NativeCountdown.Start(1);
             slot.Timer = NativeCountdown.Start(0);
@@ -173,17 +152,6 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Rejects Skree AI dispatch for a slot lacking room-load initialization.</summary>
-    internal static SkreeEnemyState RequireSkreeState(RoomEnemySlot slot) =>
-        slot.SpeciesState<SkreeEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Skree state.");
-
-    /// <summary>Ports Skree's initialization AI.</summary>
-    internal static void RunSkreeInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeSkree(slot);
-    }
-
     /// <summary>Ports Skree's main AI.</summary>
     internal void RunSkreeMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
@@ -191,16 +159,10 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Advances Skree's typed animation.</summary>
-    internal static void AdvanceSkreeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireSkreeState(slot);
-        AnimationProgramCursor<SkreeMetareeProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, SkreeMetareeAnimations.Programs, ref cursor, SkreeMetareeFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplySkreeCue(slot, state, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceSkreeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, SkreeMetareeAnimations.Programs, SkreeMetareeFrameDefinitions.ShownFrames.Of,
+            static (SkreeEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => SkreeMetareeCues.Apply(slot, cue, () => state.AttackReady = true));
 
 
     /// <summary>Spawns Skree's four debris actors before generic death processing of a lethal shot.</summary>

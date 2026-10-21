@@ -1,23 +1,24 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.Artwork.ExtendedCollisionReferenceVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Crocomire tongue's nine visual frames and empty collision lists against bank A4.</summary>
 internal static class CrocomireTongueCollisionDefinitionsVerification
 {
     /// <summary>Checks that every typed tongue frame has installed art, with all cartridge reads denied.</summary>
-    internal static void VerifyInstalledCrocomireTongueVisualSelectors(EnemyTileArtworkCatalog stock)
+    internal static void VerifyInstalledCrocomireTongueVisualSelectors(InstalledEnemyArtwork stock)
     {
         var denied = NewCrocomireTongueNoReadBus();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = stock };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = stock.Enemies, BossArtwork = stock.Bosses, AreaArtwork = stock.Areas };
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.CrocomireTongue, slot.Definition);
         slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
@@ -26,7 +27,7 @@ internal static class CrocomireTongueCollisionDefinitionsVerification
         foreach (CrocomireTongueFrame frame in Enum.GetValues<CrocomireTongueFrame>())
         {
             ushort selected = (ushort)frame;
-            AssertTrue((stock.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.ExtendedFrames.")).TryGetDisplay(
+            AssertTrue((stock.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.ExtendedFrames.")).TryGetDisplay(
                     CrocomireTongueCollisionDefinitions.Bank, selected, out _),
                 $"Crocomire tongue frame {frame} has installed art");
             seen.Add(selected);
@@ -106,10 +107,10 @@ internal static class CrocomireTongueCollisionDefinitionsVerification
                 CrocomireTongueCollisionDefinitions.ComponentAt(frame);
             seenLists.Add((ushort)component.HitboxPointer);
             nativeSlot.SpritemapPointer = compiledSlot.SpritemapPointer = frame;
-            foreach ((ushort x, ushort y) in new (ushort, ushort)[]
+            foreach ((ushort x, ushort y) in new VerifyCrocomireTongueCollisionDefinitionsCase[]
                      {
-                         (0x0100, 0x0100), (0x0004, 0x0006),
-                         (0xfffc, 0xfffa),
+                         new VerifyCrocomireTongueCollisionDefinitionsCase(0x0100, 0x0100), new VerifyCrocomireTongueCollisionDefinitionsCase(0x0004, 0x0006),
+                         new VerifyCrocomireTongueCollisionDefinitionsCase(0xfffc, 0xfffa),
                      })
             for (int shot = 0; shot <= 1; shot++)
             {

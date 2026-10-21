@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Areas.Ceres;
@@ -11,10 +10,10 @@ internal sealed class CeresDoorEntity(CeresDoorBehavior species, RoomEnemySlot s
     : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IDrawnByCeresRidleyScene
 {
     /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.RunCeresDoorInitializationAi;
+    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeCeresDoor;
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunCeresDoorMainAi;
+    public EnemyMainAiHandler? FindMain() => (enemy, _) => species.RunCeresDoorMain(enemy);
 
     /// <inheritdoc/>
     public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceCeresDoorTypedAnimation;
@@ -23,5 +22,5 @@ internal sealed class CeresDoorEntity(CeresDoorBehavior species, RoomEnemySlot s
     /// Whether the door's program has handed its drawing to Ridley's scene (<see cref="CeresDoorCueKind.HandDrawingToRidley"/>)
     /// and not yet taken it back (<see cref="CeresDoorCueKind.MakeVisibleAndTakeDrawingBack"/>).
     /// </summary>
-    public bool HandsDrawingToRidley => CeresDoorBehavior.RequireCeresDoorState(Slot).HandsDrawingToRidley;
+    public bool HandsDrawingToRidley => Slot.RequireSpeciesState<CeresDoorEnemyState>().HandsDrawingToRidley;
 }

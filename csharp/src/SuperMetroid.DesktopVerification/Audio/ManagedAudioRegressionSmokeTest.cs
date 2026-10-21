@@ -65,22 +65,22 @@ public static class ManagedAudioRegressionSmokeTest
 
         RunSoundScenario(
             "library-1-power-beam",
-            [(ApuPort.SoundLibrary1, checked((byte)SoundEffectLibrary1Sounds.PowerBeam.Value))],
+            [new ApuPortCommand(ApuPort.SoundLibrary1, checked((byte)SoundEffectLibrary1Sounds.PowerBeam.Value))],
             tally);
         RunSoundScenario(
             "library-2-door",
-            [(ApuPort.SoundLibrary2, checked((byte)SoundEffectLibrary2Sounds.DoorOpening.Value))],
+            [new ApuPortCommand(ApuPort.SoundLibrary2, checked((byte)SoundEffectLibrary2Sounds.DoorOpening.Value))],
             tally);
         RunSoundScenario(
             "library-3-cinematic",
-            [(ApuPort.SoundLibrary3, 0x23)],
+            [new ApuPortCommand(ApuPort.SoundLibrary3, 0x23)],
             tally);
         RunSoundScenario(
             "three-library-overlap-and-cancel",
             [
-                (ApuPort.SoundLibrary1, checked((byte)SoundEffectLibrary1Sounds.PowerBeam.Value)),
-                (ApuPort.SoundLibrary2, checked((byte)SoundEffectLibrary2Sounds.DoorOpening.Value)),
-                (ApuPort.SoundLibrary3, 0x23),
+                new ApuPortCommand(ApuPort.SoundLibrary1, checked((byte)SoundEffectLibrary1Sounds.PowerBeam.Value)),
+                new ApuPortCommand(ApuPort.SoundLibrary2, checked((byte)SoundEffectLibrary2Sounds.DoorOpening.Value)),
+                new ApuPortCommand(ApuPort.SoundLibrary3, 0x23),
             ],
             tally,
             cancelHalfway: true);
@@ -121,9 +121,9 @@ public static class ManagedAudioRegressionSmokeTest
             IReadOnlyList<CartridgeAudioCommand> commands = frame == 0
                 ?
                 [
-                    CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank),
-                    CartridgeAudioCommand.Upload(bank.Bank),
-                    CartridgeAudioCommand.WritePort(ApuPort.Music, 1),
+                    new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank),
+                    new CartridgeAudioCommand.Upload(bank.Bank),
+                    new CartridgeAudioCommand.WritePort(ApuPort.Music, 1),
                 ]
                 : Array.Empty<CartridgeAudioCommand>();
             HashFrame(name, engine, commands, tally);
@@ -134,7 +134,7 @@ public static class ManagedAudioRegressionSmokeTest
     /// <summary>Hashes a common-bank sound sequence, optionally issuing cancel commands to all three libraries halfway through.</summary>
     private static void RunSoundScenario(
         string name,
-        IReadOnlyList<(ApuPort Port, byte Command)> startCommands,
+        IReadOnlyList<ApuPortCommand> startCommands,
         AudioCorpusTally tally,
         bool cancelHalfway = false)
     {
@@ -144,17 +144,17 @@ public static class ManagedAudioRegressionSmokeTest
             List<CartridgeAudioCommand> commands = [];
             if (frame == 0)
             {
-                commands.Add(CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank));
+                commands.Add(new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank));
                 commands.AddRange(startCommands.Select(command =>
-                    CartridgeAudioCommand.WritePort(command.Port, command.Command)));
+                    new CartridgeAudioCommand.WritePort(command.Port, command.Command)));
             }
             if (cancelHalfway && frame == ShortScenarioFrames / 2)
             {
-                commands.Add(CartridgeAudioCommand.WritePort(
+                commands.Add(new CartridgeAudioCommand.WritePort(
                     ApuPort.SoundLibrary1, SoundEffectLibrary1Sounds.CancelAll.Value));
-                commands.Add(CartridgeAudioCommand.WritePort(
+                commands.Add(new CartridgeAudioCommand.WritePort(
                     ApuPort.SoundLibrary2, SoundEffectLibrary2Sounds.CancelAll.Value));
-                commands.Add(CartridgeAudioCommand.WritePort(
+                commands.Add(new CartridgeAudioCommand.WritePort(
                     ApuPort.SoundLibrary3, SoundEffectLibrary3Sounds.CancelAll.Value));
             }
             HashFrame(name, engine, commands, tally);
@@ -174,36 +174,36 @@ public static class ManagedAudioRegressionSmokeTest
             List<CartridgeAudioCommand> commands = [];
             if (frame == 0)
             {
-                commands.Add(CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank));
-                commands.Add(CartridgeAudioCommand.Upload(first.Bank));
-                commands.Add(CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
+                commands.Add(new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank));
+                commands.Add(new CartridgeAudioCommand.Upload(first.Bank));
+                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
             }
             else if (frame == 120)
             {
-                commands.Add(CartridgeAudioCommand.WritePort(ApuPort.Music, 0));
+                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 0));
             }
             else if (frame == 150)
             {
-                commands.Add(CartridgeAudioCommand.Upload(second.Bank));
-                commands.Add(CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
+                commands.Add(new CartridgeAudioCommand.Upload(second.Bank));
+                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
             }
             else if (frame == 270)
             {
-                commands.Add(CartridgeAudioCommand.WritePort(
+                commands.Add(new CartridgeAudioCommand.WritePort(
                     ApuPort.Music, (byte)MusicPortCommand.Pause));
             }
             else if (frame == 330)
             {
-                commands.Add(CartridgeAudioCommand.WritePort(
+                commands.Add(new CartridgeAudioCommand.WritePort(
                     ApuPort.Music, (byte)MusicPortCommand.Resume));
             }
             else if (frame == 390)
             {
-                commands.Add(CartridgeAudioCommand.WritePort(ApuPort.Music, 2));
+                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 2));
             }
             else if (frame == 510)
             {
-                commands.Add(CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
+                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
             }
             HashFrame(
                 "music-lifecycle", engine, commands, tally);
@@ -228,7 +228,7 @@ public static class ManagedAudioRegressionSmokeTest
         foreach (ApuPort port in Enum.GetValues<ApuPort>())
             ports[(int)port] = checked((byte)acknowledgements[port]);
         // The corpus pinned port zero as the sequencer's music echo, which the session never publishes.
-        ports[(int)ApuPort.Music] = checked((byte)engine.PlayerForVerification.musicPortToSnes);
+        ports[(int)ApuPort.Music] = checked((byte)engine.PlayerForVerification.Music.musicPortToSnes);
         tally.Acknowledgements.AppendData(ports);
         tally.Frames++;
         tally.Samples += pcm.Length;

@@ -1,9 +1,9 @@
+using SuperMetroid.Core.Frontend.Options;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Security.Cryptography;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Areas.Escape.Artwork;
 using SuperMetroid.Core.Frontend.FileSelect.Artwork;
 using SuperMetroid.Core.Frontend.GameOver.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
@@ -18,7 +18,9 @@ using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Map.Artwork;
 namespace SuperMetroid.Verification.Frontend.Map;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Escape.Artwork;
 
 /// <summary>Verifies that installed map and projectile overrides survive import, loading, and host startup.</summary>
 internal static class MapInstallationVerification
@@ -181,7 +183,7 @@ internal static class MapInstallationVerification
         File.WriteAllText(arrowOverride, arrows.ToJsonString());
         string screenOverride = Path.Combine(installation.MapOverrideDirectory, MapScreenDefinitions.FileName);
         var screens = RequiredJson.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, MapScreenDefinitions.FileName)));
-        screens.Required("pages").Required(MapScreenDefinitions.WorldForeground).Required(0)["flipX"] = true;
+        screens.Required("pages").Required(MapScreenDefinitions.WorldForeground.Name).Required(0)["flipX"] = true;
         File.WriteAllText(screenOverride, screens.ToJsonString());
         string backdropOverride = Path.Combine(installation.MapOverrideDirectory, PauseBackdropDefinitions.FileName);
         var backdrops = RequiredJson.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, PauseBackdropDefinitions.FileName)));
@@ -238,7 +240,7 @@ internal static class MapInstallationVerification
         File.WriteAllText(gameOverOverride, gameOver.ToJsonString());
         string gameOptionsOverride = Path.Combine(installation.MapOverrideDirectory, GameOptionsPresentationDefinitions.FileName);
         var gameOptions = RequiredJson.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, GameOptionsPresentationDefinitions.FileName)));
-        gameOptions.Required("cursorAnchors").Required(GameOptionsPresentationDefinitions.PrimaryMenu).Required(0)["x"] = 32;
+        gameOptions.Required("cursorAnchors").Required(GameOptionsPresentationDefinitions.MenuName(GameOptionsPage.Primary)).Required(0)["x"] = 32;
         File.WriteAllText(gameOptionsOverride, gameOptions.ToJsonString());
         string fileSelectOverride = Path.Combine(installation.MapOverrideDirectory, FileSelectPresentationDefinitions.FileName);
         var fileSelect = RequiredJson.Parse(File.ReadAllText(Path.Combine(installation.MapDirectory, FileSelectPresentationDefinitions.FileName)));
@@ -249,22 +251,22 @@ internal static class MapInstallationVerification
         sprites.Required("frames").Required("Marker.Boss").Required(0)["offsetX"] = 12;
         File.WriteAllText(spriteOverride, sprites.ToJsonString());
         var artworkOverrides = new List<string> { escapeTimerTileOverride };
-        foreach (var atlas in new[] { (WorldMapArtworkFormat.ForegroundFile, WorldMapArtworkFormat.ForegroundHeight, 16, WorldMapArtworkFormat.Width),
-            (WorldMapArtworkFormat.BackgroundFile, WorldMapArtworkFormat.BackgroundHeight, 4, WorldMapArtworkFormat.Width),
-            (MapSpriteFormat.PngFile, MapSpriteFormat.Height, 16, MapSpriteFormat.Width),
-            (PauseTileAtlasFormat.FileName, MapTileAtlasFormat.Height, 16, MapTileAtlasFormat.Width) })
+        foreach (var atlas in new[] { new VerifyMapInstallationCase(WorldMapArtworkFormat.ForegroundFile, WorldMapArtworkFormat.ForegroundHeight, 16, WorldMapArtworkFormat.Width),
+            new VerifyMapInstallationCase(WorldMapArtworkFormat.BackgroundFile, WorldMapArtworkFormat.BackgroundHeight, 4, WorldMapArtworkFormat.Width),
+            new VerifyMapInstallationCase(MapSpriteFormat.PngFile, MapSpriteFormat.Height, 16, MapSpriteFormat.Width),
+            new VerifyMapInstallationCase(PauseTileAtlasFormat.FileName, MapTileAtlasFormat.Height, 16, MapTileAtlasFormat.Width) })
         {
             IndexedPngImage image;
-            using (var input = File.OpenRead(Path.Combine(installation.MapDirectory, atlas.Item1)))
-                image = IndexedPng.Read(input, new(checked((ushort)atlas.Item4), checked((ushort)atlas.Item2)));
-            image.Pixels[0] = (byte)((image.Pixels[0] + 1) % atlas.Item3);
-            string path = Path.Combine(installation.MapOverrideDirectory, atlas.Item1);
+            using (var input = File.OpenRead(Path.Combine(installation.MapDirectory, atlas.First)))
+                image = IndexedPng.Read(input, new(checked((ushort)atlas.Width), checked((ushort)atlas.Second)));
+            image.Pixels[0] = (byte)((image.Pixels[0] + 1) % atlas.Third);
+            string path = Path.Combine(installation.MapOverrideDirectory, atlas.First);
             using (var output = File.Create(path)) IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
             artworkOverrides.Add(path);
         }
         var edited = installation.LoadMaps();
         AssertEqual(24, edited.Arrows.Get(SuperMetroid.Core.Frontend.Map.MapScrollDirection.Left).Position.X, "full installation consumes arrow override");
-        AssertEqual(104, edited.SaveMarkers.Get(SuperMetroid.Core.Rooms.AreaId.Maridia, 0).X, "full installation consumes save-marker override");
+        AssertEqual(104, edited.SaveMarkers.Get(SuperMetroid.Core.Progression.AreaId.Maridia, 0).X, "full installation consumes save-marker override");
         AssertEqual(160, edited.Landmarks.Get("Boss.Phantoon").X, "full installation consumes landmark override");
         AssertEqual(80, edited.Stations.Get("Brinstar.Missile.0").X, "full installation consumes station position override");
         AssertTrue(stock.GameOptions.ContentIdentity != edited.GameOptions.ContentIdentity,

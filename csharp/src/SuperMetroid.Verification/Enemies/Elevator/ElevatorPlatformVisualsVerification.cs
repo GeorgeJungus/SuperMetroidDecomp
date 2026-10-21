@@ -2,7 +2,6 @@ using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Enemies.Elevator.LookupElevatorPlatformStockVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.SyntheticRoomCartridgeFixturesVerification;
@@ -18,6 +17,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Enemies.Elevator;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks editable elevator PLM art while retaining platform collision and stock installation rules.</summary>
 internal static class ElevatorPlatformVisualsVerification
@@ -27,15 +27,15 @@ internal static class ElevatorPlatformVisualsVerification
     {
         RoomPlmElevatorPlatformVisualCatalog stock =
             RoomPlmElevatorPlatformVisualCatalog.Stock();
-        RoomPlmElevatorPlatformVisualEntry[] entries =
+        RoomPlmVisualRunEntry[] entries =
             ElevatorPlatformPlmDefinitions.DrawLists.Select(list =>
-                new RoomPlmElevatorPlatformVisualEntry(
+                new RoomPlmVisualRunEntry(
                     ElevatorPlatformPlmDefinitions.VisualId(list.Pointer),
                     list.Runs.Span.SelectToArray(run =>
                         run.LevelWords.Span.SelectToArray(word =>
                             new RoomLevelWord(word).VisualWord))))
                 .ToArray();
-        RoomPlmElevatorPlatformVisualEntry first = entries.Single(entry =>
+        RoomPlmVisualRunEntry first = entries.Single(entry =>
             entry.Id == "first-frame");
         first.Runs[0][0] = 0x0053;
         var edited = new RoomPlmElevatorPlatformVisualCatalog(entries);
@@ -43,7 +43,7 @@ internal static class ElevatorPlatformVisualsVerification
         AssertEqual((ushort)0x0053,
             edited.GetWord((ushort)ElevatorPlatformDraw.First, 0, 0),
             "elevator visual catalog copies author data");
-        (ushort physical, ushort rendered) Render(RoomPlmElevatorPlatformVisualCatalog visuals)
+        RenderResult Render(RoomPlmElevatorPlatformVisualCatalog visuals)
         {
             const ushort population = 0x9400;
             var bus = new TestAddressSpace();
@@ -62,19 +62,19 @@ internal static class ElevatorPlatformVisualsVerification
             plms.Step(level);
             int index = Enumerable.Range(0, 32 * 16).Single(block =>
                 level.GetCollisionBlockByIndex(block).PackedWord.Raw == 0x8085);
-            return (level.GetCollisionBlockByIndex(index).PackedWord.Raw,
+            return new RenderResult(level.GetCollisionBlockByIndex(index).PackedWord.Raw,
                 level.DisplayedBlockTiles(index).TopLeft.Raw);
         }
 
         var native = Render(stock);
         var changed = Render(edited);
-        AssertEqual((ushort)0x8085, native.physical,
+        AssertEqual((ushort)0x8085, native.Physical,
             "stock elevator keeps cartridge physical block");
-        AssertEqual(native.physical, changed.physical,
+        AssertEqual(native.Physical, changed.Physical,
             "edited elevator art cannot change platform collision");
-        AssertEqual((ushort)0x0015, native.rendered,
+        AssertEqual((ushort)0x0015, native.Rendered,
             "stock elevator streams its native tile");
-        AssertEqual((ushort)0x0053, changed.rendered,
+        AssertEqual((ushort)0x0053, changed.Rendered,
             "edited elevator art survives camera streaming");
 
         Suite(nameof(VerifyElevatorPlatformVisualInstallation), () => VerifyElevatorPlatformVisualInstallation());

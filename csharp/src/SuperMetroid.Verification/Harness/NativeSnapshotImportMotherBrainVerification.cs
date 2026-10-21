@@ -56,18 +56,12 @@ internal static class NativeSnapshotImportMotherBrainVerification
         state.DeleteTurretsAndRinkas = W(MotherBrainMemory.DeleteTurretsAndRinkas) != 0;
         state.RainbowPaletteCursor = W(MotherBrainMemory.RainbowPaletteIndex);
         state.DrawNeck = state.BrainFunction == MotherBrainBrainFunction.SetupBrainAndNeckToBeDrawn;
-        state.NeckSegment0Distance = W(MotherBrainMemory.NeckSegments + 4);
-        state.NeckSegment1Distance = W(MotherBrainMemory.NeckSegments + 10);
-        state.NeckSegment2Distance = W(MotherBrainMemory.NeckSegments + 16);
-        state.NeckSegment3Distance = W(MotherBrainMemory.NeckSegments + 22);
-        state.NeckSegment4Distance = W(MotherBrainMemory.NeckSegments + 28);
-        Position16<RoomPixels> Segment(int index) => new(
-            W(MotherBrainMemory.NeckSegments + index * 6), W(MotherBrainMemory.NeckSegments + index * 6 + 2));
-        state.NeckSegment0 = Segment(0);
-        state.NeckSegment1 = Segment(1);
-        state.NeckSegment2 = Segment(2);
-        state.NeckSegment3 = Segment(3);
-        state.NeckSegment4 = Segment(4);
+        for (int joint = 0; joint < MotherBrainNeckJointDefinitions.Count; joint++)
+        {
+            int record = MotherBrainMemory.NeckSegments + joint * 6;
+            state.NeckJoints[joint] = new(W(record), W(record + 2));
+            state.NeckJointDistances[joint] = W(record + 4);
+        }
         state.LowerNeckAngle = SnesAngle.FromRaw(W(MotherBrainMemory.LowerNeckAngle));
         state.UpperNeckAngle = SnesAngle.FromRaw(W(MotherBrainMemory.UpperNeckAngle));
         state.NeckAngleDelta = W(MotherBrainMemory.NeckAngleDelta);
@@ -98,21 +92,83 @@ internal static class NativeSnapshotImportMotherBrainVerification
         state.HandBeamNextAngle = W(MotherBrainMemory.DeathBeamNext + 12);
         state.OnionRingsTargetAngle = W(MotherBrainMemory.OnionRingsTargetAngle);
         state.RainbowBeamAngularWidth = W(MotherBrainMemory.RainbowBeamAngularWidth);
-        if (RainbowPhaseOfFunction.Value.TryGetValue(state.Function, out MotherBrainRainbowBeamAttackPhase phase))
-            ImportNativeMotherBrainRainbowSequence(runtime, state, phase, W);
+        if (RainbowSequenceFunctions.Contains(state.Function))
+            ImportNativeMotherBrainRainbowSequence(runtime, state, state.Function, W);
     }
 
-    /// <summary>
-    /// The live rainbow sequence's phase for each body function it publishes, inverted from
-    /// the room adapter's own map. Only <see cref="MotherBrainRainbowBeamAttackPhase.Inactive"/>
-    /// publishes no function.
-    /// </summary>
-    private static readonly Lazy<Dictionary<MotherBrainBodyFunction, MotherBrainRainbowBeamAttackPhase>> RainbowPhaseOfFunction =
-        new(() => Enum.GetValues<MotherBrainRainbowBeamAttackPhase>()
-            .Where(phase => phase != MotherBrainRainbowBeamAttackPhase.Inactive)
-            .ToDictionary(
-                phase => MotherBrainBehavior.MapLiveMotherBrainRainbowFunction(phase),
-                phase => phase));
+    /// <summary>The body functions the live rainbow sequence runs, which a recorded function in this set resumes.</summary>
+    private static readonly HashSet<MotherBrainBodyFunction> RainbowSequenceFunctions =
+    [
+        MotherBrainBodyFunction.SecondPhaseRainbowExtendNeck,
+        MotherBrainBodyFunction.SecondPhaseRainbowStartCharging,
+        MotherBrainBodyFunction.SecondPhaseRainbowRetractNeck,
+        MotherBrainBodyFunction.SecondPhaseRainbowWaitForCharge,
+        MotherBrainBodyFunction.SecondPhaseRainbowExtendNeckDown,
+        MotherBrainBodyFunction.SecondPhaseRainbowStartFiring,
+        MotherBrainBodyFunction.SecondPhaseRainbowMoveSamusTowardWall,
+        MotherBrainBodyFunction.SecondPhaseRainbowOneFrameDelay,
+        MotherBrainBodyFunction.SecondPhaseRainbowStartDrainingSamus,
+        MotherBrainBodyFunction.SecondPhaseRainbowDrainingSamus,
+        MotherBrainBodyFunction.SecondPhaseRainbowFinishFiring,
+        MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall,
+        MotherBrainBodyFunction.SecondPhaseRainbowWaitForSamusToLand,
+        MotherBrainBodyFunction.SecondPhaseRainbowLowerHead,
+        MotherBrainBodyFunction.SecondPhaseRainbowDecideNextAction,
+        MotherBrainBodyFunction.SecondPhaseFinishSamusOff,
+        MotherBrainBodyFunction.SecondPhaseFinishSamusOffStandUp,
+        MotherBrainBodyFunction.SecondPhaseFinishSamusOffAdmire,
+        MotherBrainBodyFunction.SecondPhaseFinishSamusOffChargeFinalBeam,
+        MotherBrainBodyFunction.SecondPhaseFinishSamusOffLoadBabyTiles,
+        MotherBrainBodyFunction.SecondPhaseFinishSamusOffFireFinalBeam,
+        MotherBrainBodyFunction.SecondPhaseFinalRainbowBeamHolding,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyTakenAback,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyRegainBalance,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyFiringRainbowBeam,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyRainbowBeamRunOut,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyMoveToBackOfRoom,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyGoIntoLowPowerMode,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyPrepareTransitionToGrey,
+        MotherBrainBodyFunction.SecondPhaseDrainedByBabyTransitionToGrey,
+        MotherBrainBodyFunction.SecondPhaseReviveInanimateGrey,
+        MotherBrainBodyFunction.SecondPhaseReviveShowSignsOfLife,
+        MotherBrainBodyFunction.SecondPhaseReviveTransitionFromGrey,
+        MotherBrainBodyFunction.SecondPhaseReviveWakeUp,
+        MotherBrainBodyFunction.SecondPhaseReviveWakeUpStretch,
+        MotherBrainBodyFunction.SecondPhaseReviveWalkUpToBaby,
+        MotherBrainBodyFunction.SecondPhaseRevivePrepareNeckForBabyDeath,
+        MotherBrainBodyFunction.SecondPhaseReviveFinishPreparingForBabyDeath,
+        MotherBrainBodyFunction.SecondPhaseMurderBabyAttack,
+        MotherBrainBodyFunction.SecondPhaseMurderBabyAttackCooldown,
+        MotherBrainBodyFunction.SecondPhasePrepareForFinalBabyAttack,
+        MotherBrainBodyFunction.SecondPhaseExecuteFinalBabyAttack,
+        MotherBrainBodyFunction.SecondPhaseFinalBabyAttackHolding,
+        MotherBrainBodyFunction.ThirdPhaseRecoverMakeSomeDistance,
+        MotherBrainBodyFunction.ThirdPhaseRecoverSetupForFighting,
+        MotherBrainBodyFunction.ThirdPhaseFightingMain,
+        MotherBrainBodyFunction.ThirdPhaseFightingAttackCooldown,
+        MotherBrainBodyFunction.ThirdPhaseDeathMoveToBackOfRoom,
+        MotherBrainBodyFunction.ThirdPhaseDeathIdleWhilstExploding,
+        MotherBrainBodyFunction.ThirdPhaseDeathStumbleToMiddleOfRoom,
+        MotherBrainBodyFunction.ThirdPhaseDeathDisableBrainEffects,
+        MotherBrainBodyFunction.ThirdPhaseDeathSetupBodyFadeOut,
+        MotherBrainBodyFunction.ThirdPhaseDeathFadeOutBody,
+        MotherBrainBodyFunction.ThirdPhaseDeathFinalFewExplosions,
+        MotherBrainBodyFunction.ThirdPhaseDeathRealizeDecapitation,
+        MotherBrainBodyFunction.ThirdPhaseDeathBrainFallsToGround,
+        MotherBrainBodyFunction.ThirdPhaseDeathLoadCorpseTiles,
+        MotherBrainBodyFunction.ThirdPhaseDeathSetupFadeToGrey,
+        MotherBrainBodyFunction.ThirdPhaseDeathFadeToGrey,
+        MotherBrainBodyFunction.ThirdPhaseDeathCorpseTipsOver,
+        MotherBrainBodyFunction.ThirdPhaseDeathCorpseRotsAway,
+        MotherBrainBodyFunction.ThirdPhaseDeath20FrameDelay,
+        MotherBrainBodyFunction.ThirdPhaseDeathLoadEscapeTimerTiles,
+        MotherBrainBodyFunction.ThirdPhaseDeathStartEscape,
+        MotherBrainBodyFunction.ThirdPhaseDeathSpawnTimeBombSetSubtitle,
+        MotherBrainBodyFunction.ThirdPhaseDeathTypeOutZebesEscapeText,
+        MotherBrainBodyFunction.ThirdPhaseDeathDoorExplodingStartTimer,
+        MotherBrainBodyFunction.ThirdPhaseDeathBlowUpEscapeDoor,
+        MotherBrainBodyFunction.ThirdPhaseDeathKeepEarthquakeGoing,
+    ];
 
     /// <summary>
     /// Rebuilds the rainbow-beam sequence that owns phase two from the beam onward. The
@@ -120,35 +176,35 @@ internal static class NativeSnapshotImportMotherBrainVerification
     /// before each step, so only the sequence-owned words are imported here.
     /// </summary>
     private static void ImportNativeMotherBrainRainbowSequence(SuperMetroidRuntime runtime, MotherBrainEnemyState state,
-        MotherBrainRainbowBeamAttackPhase phase, Func<int, ushort> W)
+        MotherBrainBodyFunction phase, Func<int, ushort> W)
     {
-        var artwork = runtime.Enemies.Room.MotherBrainCorpseArtwork;
+        var artwork = runtime.Enemies.BossArtworkBinding.MotherBrainCorpse;
         var sequence = new MotherBrainRainbowBeamAttackSequence(artwork);
-        sequence.Phase = phase;
-        sequence.FunctionTimer = NativeCountdown.FromRaw(W(MotherBrainMemory.BodyFunctionTimer));
-        sequence.AngularWidth = W(MotherBrainMemory.RainbowBeamAngularWidth);
-        sequence.SoundQueueCount = NativeCountdown.FromRaw(W(MotherBrainMemory.RainbowBeamSoundQueueCount));
-        sequence.RainbowBeamSoundPlaying = W(MotherBrainMemory.RainbowBeamSoundPlaying) != 0;
-        sequence.BrainMainShakeTimer = NativeCountdown.FromRaw(W(MotherBrainMemory.BrainMainShakeTimer));
-        sequence.BrainPaletteHandlingEnabled = W(MotherBrainMemory.BrainPaletteHandling) != 0;
-        sequence.HealthBasedPaletteHandlingEnabled = W(MotherBrainMemory.HealthBasedPaletteHandling) != 0;
-        sequence.DroolGenerationEnabled = W(MotherBrainMemory.DroolGeneration) != 0;
-        sequence.SmallPurpleBreathGenerationEnabled = W(MotherBrainMemory.SmallPurpleBreathGeneration) != 0;
-        sequence.GreyTransitionCounter = W(MotherBrainMemory.GreyTransitionCounter);
-        sequence.Phase2CorpseState = DecodePhase2CorpseState(W(MotherBrainMemory.Phase2CorpseState));
-        sequence.BabyMetroidAttackCounter = W(MotherBrainMemory.BabyMetroidAttackCounter);
-        sequence.BrainPalette = SnesObjAttributeWord.FromPaletteBits(W(MotherBrainMemory.BrainPaletteIndex));
-        sequence.MotherBrainUnpauseHookEnabled = W(MotherBrainMemory.EnableUnpauseHook) != 0;
-        sequence.RainbowBeamPaletteAnimationIndex = W(MotherBrainMemory.RainbowPaletteIndex);
-        sequence.DeathExplosionIntervalTimer = NativeCountdown.FromRaw(W(MotherBrainMemory.BrainSubFunction));
-        sequence.DeathAndEscapeExplosionIndex = NativeCountdown.FromRaw(W(MotherBrainMemory.BrainSubFunctionTimer));
+        sequence.State.Phase = phase;
+        sequence.State.FunctionTimer = NativeCountdown.FromRaw(W(MotherBrainMemory.BodyFunctionTimer));
+        sequence.RainbowAttack.AngularWidth = W(MotherBrainMemory.RainbowBeamAngularWidth);
+        sequence.RainbowAttack.SoundQueueCount = NativeCountdown.FromRaw(W(MotherBrainMemory.RainbowBeamSoundQueueCount));
+        sequence.State.RainbowBeamSoundPlaying = W(MotherBrainMemory.RainbowBeamSoundPlaying) != 0;
+        sequence.State.BrainMainShakeTimer = NativeCountdown.FromRaw(W(MotherBrainMemory.BrainMainShakeTimer));
+        sequence.State.BrainPaletteHandlingEnabled = W(MotherBrainMemory.BrainPaletteHandling) != 0;
+        sequence.State.HealthBasedPaletteHandlingEnabled = W(MotherBrainMemory.HealthBasedPaletteHandling) != 0;
+        sequence.State.DroolGenerationEnabled = W(MotherBrainMemory.DroolGeneration) != 0;
+        sequence.State.SmallPurpleBreathGenerationEnabled = W(MotherBrainMemory.SmallPurpleBreathGeneration) != 0;
+        sequence.State.GreyTransitionCounter = W(MotherBrainMemory.GreyTransitionCounter);
+        sequence.State.Phase2CorpseState = DecodePhase2CorpseState(W(MotherBrainMemory.Phase2CorpseState));
+        sequence.Revival.BabyMetroidAttackCounter = W(MotherBrainMemory.BabyMetroidAttackCounter);
+        sequence.ThirdPhaseDeath.BrainPalette = SnesObjAttributeWord.FromPaletteBits(W(MotherBrainMemory.BrainPaletteIndex));
+        sequence.ThirdPhaseDeath.MotherBrainUnpauseHookEnabled = W(MotherBrainMemory.EnableUnpauseHook) != 0;
+        sequence.FinishSamusOff.RainbowBeamPaletteAnimationIndex = W(MotherBrainMemory.RainbowPaletteIndex);
+        sequence.ThirdPhaseDeath.DeathExplosionIntervalTimer = NativeCountdown.FromRaw(W(MotherBrainMemory.BrainSubFunction));
+        sequence.ThirdPhaseDeath.DeathAndEscapeExplosionIndex = NativeCountdown.FromRaw(W(MotherBrainMemory.BrainSubFunctionTimer));
         sequence.LowerNeckAngle = SnesAngle.FromRaw(W(MotherBrainMemory.LowerNeckAngle));
         sequence.UpperNeckAngle = SnesAngle.FromRaw(W(MotherBrainMemory.UpperNeckAngle));
-        sequence.NeckAngleDelta = W(MotherBrainMemory.NeckAngleDelta);
-        sequence.NeckMovementEnabled = W(MotherBrainMemory.NeckMovementEnabled) != 0;
-        sequence.LowerNeckMovementIndex = ClosedNativeWords.Decode<MotherBrainNeckMovement>(
+        sequence.State.NeckAngleDelta = W(MotherBrainMemory.NeckAngleDelta);
+        sequence.State.NeckMovementEnabled = W(MotherBrainMemory.NeckMovementEnabled) != 0;
+        sequence.State.LowerNeckMovementIndex = ClosedNativeWords.Decode<MotherBrainNeckMovement>(
             W(MotherBrainMemory.LowerNeckMovementIndex), "Mother Brain lower neck movement index");
-        sequence.UpperNeckMovementIndex = ClosedNativeWords.Decode<MotherBrainNeckMovement>(
+        sequence.State.UpperNeckMovementIndex = ClosedNativeWords.Decode<MotherBrainNeckMovement>(
             W(MotherBrainMemory.UpperNeckMovementIndex), "Mother Brain upper neck movement index");
         state.RainbowBeamSequence = sequence;
     }

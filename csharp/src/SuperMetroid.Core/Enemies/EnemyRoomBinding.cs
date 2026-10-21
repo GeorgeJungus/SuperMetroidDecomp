@@ -1,5 +1,5 @@
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Core.Enemies;
 
@@ -14,8 +14,10 @@ internal sealed class EnemyRoomBinding
     /// <param name="session">The enemy words and installed artwork that outlive each room.</param>
     /// <param name="definitions">The room's enemy definition source, or null for an enemy system with no population.</param>
     /// <param name="services">The cartridge-state services the room's AI calls, or null when none is supplied.</param>
-    internal EnemyRoomBinding(EnemySession session, IRoomEnemyDefinitionSource? definitions, IRoomEnemyServices? services)
+    /// <param name="frames">The installed word each enemy frame identity shows.</param>
+    internal EnemyRoomBinding(EnemySession session, IRoomEnemyDefinitionSource? definitions, IRoomEnemyServices? services, IEnemyFrameWords frames)
     {
+        Frames = Ensure.NotNull(frames);
         Session = Ensure.NotNull(session);
         Definitions = definitions;
         InstalledServices = services;
@@ -23,6 +25,9 @@ internal sealed class EnemyRoomBinding
 
     /// <summary>The enemy words and installed artwork that outlive each room.</summary>
     internal EnemySession Session { get; }
+
+    /// <summary>The installed word each enemy frame identity shows.</summary>
+    internal IEnemyFrameWords Frames { get; }
 
     /// <summary>The room's enemy definition source; null for an enemy system built without one.</summary>
     internal IRoomEnemyDefinitionSource? Definitions { get; }
@@ -46,20 +51,11 @@ internal sealed class EnemyRoomBinding
     /// <summary>The session's installed enemy presentation; drawing and named artwork transfers require it.</summary>
     internal EnemyTileArtworkCatalog? Artwork => Session.TileArtwork;
 
-    /// <summary>The installed enemy presentation; drawing and named artwork transfers require it.</summary>
-    internal EnemyTileArtworkCatalog InstalledArtwork => Artwork ??
-        throw new InvalidDataException("Enemy artwork is not installed; the host installs it with the room.");
-
-    /// <summary>The installed Mother Brain corpse tiles; the bound artwork must provide them.</summary>
-    internal RoomCharacterAtlas MotherBrainCorpseArtwork =>
-        Artwork?.MotherBrainCorpse ?? throw new InvalidDataException(
-            "Installed enemy artwork is missing mother-brain-corpse-tiles.png.");
-
     /// <summary>The session's enemy staging surfaces; they outlive each room, as the cartridge's WRAM does.</summary>
     internal EnemyStagingSurfaces Staging => Session.Staging;
 
     /// <summary>The session's Mode 7 transfer queue residue, which Ceres Ridley's getaway writes.</summary>
-    internal SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue? Mode7QueueResidue => Session.Mode7QueueResidue;
+    internal SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? Mode7QueueResidue => Session.Mode7QueueResidue;
 
     /// <summary>The bound enemy definition source; enemy work requires a loaded room population.</summary>
     internal IRoomEnemyDefinitionSource LoadedDefinitions =>

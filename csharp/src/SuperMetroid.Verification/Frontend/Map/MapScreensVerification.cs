@@ -8,7 +8,6 @@ using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerifica
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -56,19 +55,26 @@ internal static class MapScreensVerification
         string jsonPath = Path.Combine(overrides, MapScreenDefinitions.FileName);
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
         var document = RequiredJson.Deserialize<MapScreenDocument>(File.ReadAllBytes(Path.Combine(stock, MapScreenDefinitions.FileName)), options);
-        foreach (var page in document.Pages)
+        foreach (MapScreenPage definition in MapScreenDefinitions.Pages())
         {
+            string name = definition.Id.Name;
             var isolated = new Dictionary<string, MapPresentationCell[]>(document.Pages);
-            isolated[page.Key] = page.Value.Select(cell => cell with { Palette = (cell.Palette + 1) % MapPresentationFormat.PaletteCount, FlipX = !cell.FlipX }).ToArray();
+            isolated[name] = document.Pages[name].Select(cell => cell with { Palette = (cell.Palette + 1) % MapPresentationFormat.PaletteCount, FlipX = !cell.FlipX }).ToArray();
             using (var output = File.Create(jsonPath)) MapScreenPresentation.Write(output, document with { Pages = isolated });
             var oneEdit = AreaMapPresentationCatalog.Load(stock, overrides);
-            bool room = page.Key.StartsWith("Room.", StringComparison.Ordinal);
-            var area = page.Key == MapScreenDefinitions.WorldForeground ? AreaId.Crateria : Enum.Parse<AreaId>(page.Key.Split('.')[1]);
+            bool room = definition.Id is MapScreenPageId.RoomFrame;
+            AreaId area = definition.Id switch
+            {
+                MapScreenPageId.WorldForeground => AreaId.Crateria,
+                MapScreenPageId.WorldBackground background => background.Area,
+                MapScreenPageId.RoomFrame frame => frame.Area,
+                _ => throw new InvalidOperationException($"Undefined map-screen page {name}."),
+            };
             Rgba32[] before = room ? new FileSelectRoomMapGraphics(system, area, mapPresentation: original).RenderFrameOnly()
                 : World(guard, original, (int)area).RenderBackgrounds();
             Rgba32[] after = room ? new FileSelectRoomMapGraphics(system, area, mapPresentation: oneEdit).RenderFrameOnly()
                 : World(guard, oneEdit, (int)area).RenderBackgrounds();
-            AssertTrue(!before.SequenceEqual(after), $"independent {page.Key} JSON edit reaches its composed pixels");
+            AssertTrue(!before.SequenceEqual(after), $"independent {name} JSON edit reaches its composed pixels");
         }
         var pages = document.Pages.ToDictionary(pair => pair.Key, pair => pair.Value.Select(cell => cell with
         { Palette = (cell.Palette + 1) % MapPresentationFormat.PaletteCount, FlipX = !cell.FlipX }).ToArray());
@@ -90,14 +96,14 @@ internal static class MapScreensVerification
         File.WriteAllBytes(jsonPath, File.ReadAllBytes(Path.Combine(stock, MapScreenDefinitions.FileName)));
         foreach (var atlas in new[]
         {
-            (WorldMapArtworkFormat.ForegroundFile, WorldMapArtworkFormat.ForegroundHeight, 16),
-            (WorldMapArtworkFormat.BackgroundFile, WorldMapArtworkFormat.BackgroundHeight, 4)
+            new VerifyMapScreensCase(WorldMapArtworkFormat.ForegroundFile, WorldMapArtworkFormat.ForegroundHeight, 16),
+            new VerifyMapScreensCase(WorldMapArtworkFormat.BackgroundFile, WorldMapArtworkFormat.BackgroundHeight, 4)
         })
         {
-            string path = Path.Combine(overrides, atlas.Item1);
+            string path = Path.Combine(overrides, atlas.First);
             IndexedPngImage image;
-            using (var input = File.OpenRead(Path.Combine(stock, atlas.Item1))) image = IndexedPng.Read(input, new(WorldMapArtworkFormat.Width, checked((ushort)atlas.Item2)));
-            for (int pixel = 0; pixel < image.Pixels.Length; pixel++) image.Pixels[pixel] = (byte)((image.Pixels[pixel] + 1) % atlas.Item3);
+            using (var input = File.OpenRead(Path.Combine(stock, atlas.First))) image = IndexedPng.Read(input, new(WorldMapArtworkFormat.Width, checked((ushort)atlas.Second)));
+            for (int pixel = 0; pixel < image.Pixels.Length; pixel++) image.Pixels[pixel] = (byte)((image.Pixels[pixel] + 1) % atlas.Third);
             using (var output = File.Create(path)) IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
             var artEdit = AreaMapPresentationCatalog.Load(stock, overrides);
             AssertTrue(artEdit.ContentIdentity != original.ContentIdentity, "each world PNG affects identity independently");
@@ -109,10 +115,10 @@ internal static class MapScreensVerification
             AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "corrupt world PNG override cannot silently select stock");
             using (var output = File.Create(path)) IndexedPng.Write(output, new(1, 1), [0], image.Palette);
             AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "wrong world PNG dimensions rejected");
-            image.Pixels[0] = (byte)atlas.Item3;
-            using (var output = File.Create(path)) IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, SnesGraphics.DiagnosticPalette(atlas.Item3 + 1));
+            image.Pixels[0] = (byte)atlas.Third;
+            using (var output = File.Create(path)) IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, SnesGraphics.DiagnosticPalette(atlas.Third + 1));
             AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "world PNG index outside native depth rejected");
-            File.WriteAllBytes(path, File.ReadAllBytes(Path.Combine(stock, atlas.Item1)));
+            File.WriteAllBytes(path, File.ReadAllBytes(Path.Combine(stock, atlas.First)));
         }
         // Preserve the original bytes around invalid-resource tests; all paths are
         // this fixture's isolated generated stock, never an installed player's files.
@@ -130,13 +136,13 @@ internal static class MapScreensVerification
             finally { File.WriteAllBytes(path, bytes); }
         }
         var invalidPages = new Dictionary<string, MapPresentationCell[]>(document.Pages);
-        invalidPages.Remove(MapScreenDefinitions.WorldForeground);
+        invalidPages.Remove(MapScreenDefinitions.WorldForeground.Name);
         AssertThrows<InvalidDataException>(() => MapScreenPresentation.Write(new MemoryStream(), document with { Pages = invalidPages }), "missing named screen page rejected");
         invalidPages = new(document.Pages);
-        invalidPages[MapScreenDefinitions.WorldForeground] = [];
+        invalidPages[MapScreenDefinitions.WorldForeground.Name] = [];
         AssertThrows<InvalidDataException>(() => MapScreenPresentation.Write(new MemoryStream(), document with { Pages = invalidPages }), "wrong page dimensions rejected");
-        invalidPages[MapScreenDefinitions.WorldForeground] = document.Pages[MapScreenDefinitions.WorldForeground].ToArray();
-        invalidPages[MapScreenDefinitions.WorldForeground][0] = invalidPages[MapScreenDefinitions.WorldForeground][0] with { TileRow = 999 };
+        invalidPages[MapScreenDefinitions.WorldForeground.Name] = document.Pages[MapScreenDefinitions.WorldForeground.Name].ToArray();
+        invalidPages[MapScreenDefinitions.WorldForeground.Name][0] = invalidPages[MapScreenDefinitions.WorldForeground.Name][0] with { TileRow = 999 };
         AssertThrows<InvalidDataException>(() => MapScreenPresentation.Write(new MemoryStream(), document with { Pages = invalidPages }), "out of atlas reference rejected");
         File.WriteAllText(jsonPath, "broken JSON");
         AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "corrupt screen override fails loudly");

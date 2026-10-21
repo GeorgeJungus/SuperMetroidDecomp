@@ -24,6 +24,9 @@ namespace SuperMetroid.Verification.Rooms.Plms;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Verification.Enemies;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Enemies.NoobTube;
 
 /// <summary>Exercises the Glass Tunnel PLM's two-stage trigger, break sequence, and reload state.</summary>
 internal static class NoobTubePlmVerification
@@ -56,7 +59,7 @@ internal static class NoobTubePlmVerification
         var samus = new SamusState();
         samus.Position = samus.Position.WithWholeY(0x0100);
         RoomLayer3FxState roomFx = CreateNoobTubeWaterFx();
-        roomFx.ApplyToSamusLiquidPhysics(samus.LiquidPhysics);
+        samus.LiquidPhysics.ConfigureFor(roomFx);
         var guarded = NewNoobTubeProgramReadGuard(bus);
         var projectiles = new List<NoobTubeProjectileRequest>();
         var earthquakes = new List<ushort>();
@@ -68,7 +71,7 @@ internal static class NoobTubePlmVerification
                 AssertEqual(NoobTubePlmRomData.BrokenEvent, eventNumber,
                     "n00b tube writes its cartridge event");
                 brokenEvent = true;
-            } }, RoomFx = roomFx, Earthquake = new FixtureRoomEarthquake { WriteTimer = earthquakes.Add, WriteType = earthquakes.Add }, Enemies = new FixturePlmEnemyEffects { NoobTubeProjectile = projectiles.Add } });
+            } }, RoomFx = new RoomPlmFx(roomFx, () => samus), Earthquake = new FixtureRoomEarthquake { WriteTimer = earthquakes.Add, WriteType = earthquakes.Add }, Enemies = new FixturePlmEnemyEffects { NoobTubeProjectile = projectiles.Add } });
 
         AssertEqual(1, parsed, "n00b-tube population record loads");
         AssertEqual(NoobTubePlmRomData.SolidProjectileTriggerLevelWord,
@@ -104,7 +107,7 @@ internal static class NoobTubePlmVerification
         StepNoobTube(plms, level);
         AssertEqual(0, plms.PopulationSlots.Single().LoopTimer, "resident consumes grapple notification once");
         AssertTrue(!brokenEvent && projectiles.Count == 0, "grapple must not shatter the power-bomb-only tube");
-        AssertTrue(plms.Sounds.SoundRequests.Contains(new PlmSoundRequest(
+        AssertTrue(plms.Sounds.SoundRequests.Contains(new SoundRequest(
             SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, NoobTubePlmRomData.IneffectiveShotSound), 6)),
             "resident emits its cartridge ineffective-shot response to grapple");
 
@@ -113,7 +116,7 @@ internal static class NoobTubePlmVerification
         AssertTrue(plms.ProjectileTriggers.TryNotifyResidentProjectileHit(blockIndex, 0x0100),
             "n00b-tube collision block locates its resident PLM");
         StepNoobTube(plms, level);
-        AssertTrue(plms.Sounds.SoundRequests.Contains(new PlmSoundRequest(
+        AssertTrue(plms.Sounds.SoundRequests.Contains(new SoundRequest(
                 SoundEffectId.FromCartridge(
                     SoundEffectLibrary.Library2,
                     NoobTubePlmRomData.IneffectiveShotSound),
@@ -206,7 +209,7 @@ internal static class NoobTubePlmVerification
         AssertEqual(RoomLiquidOptions.SmallTide,
             roomFx.LiquidOptions,
             "n00b-tube completion clears the disable bit on shared room FX");
-        roomFx.ApplyToSamusLiquidPhysics(samus.LiquidPhysics);
+        samus.LiquidPhysics.ConfigureFor(roomFx);
         AssertEqual(RoomLiquidOptions.SmallTide,
             samus.LiquidPhysics.LiquidOptions,
             "next room-FX publication preserves enabled water physics");
@@ -312,11 +315,11 @@ internal static class NoobTubePlmVerification
         var projectiles = new List<NoobTubeProjectileRequest>();
         samus.Control.Unlock();
         RoomLayer3FxState roomFx = CreateNoobTubeWaterFx();
-        roomFx.ApplyToSamusLiquidPhysics(samus.LiquidPhysics);
+        samus.LiquidPhysics.ConfigureFor(roomFx);
         var guarded = NewNoobTubeProgramReadGuard(bus);
         var plms = PlmFixtures.Unbound();
         PlmFixtures.LoadPopulation(ref plms, new PlmRoom(level, BgArtworkFixtures.For(new SnesVram()), new Bank80SystemState(), AreaId.Maridia), RoomPlmPopulationImporter.Read(guarded, populationPointer), new RoomPlmServices { Samus = new FixtureRoomSamus(() => samus), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false }, Events = new FixtureEventFlags { HasEvent = eventNumber => eventNumber == NoobTubePlmRomData.BrokenEvent, SetEvent = _ => throw new InvalidOperationException(
-                "Already-broken n00b tube must not set its event again.") }, RoomFx = roomFx, Earthquake = new FixtureRoomEarthquake { WriteTimer = _ => throw new InvalidOperationException(
+                "Already-broken n00b tube must not set its event again.") }, RoomFx = new RoomPlmFx(roomFx, () => samus), Earthquake = new FixtureRoomEarthquake { WriteTimer = _ => throw new InvalidOperationException(
                 "Already-broken n00b tube must not start an earthquake."), WriteType = _ => throw new InvalidOperationException(
                 "Already-broken n00b tube must not start an earthquake.") }, Enemies = new FixturePlmEnemyEffects { NoobTubeProjectile = projectiles.Add } });
 
@@ -326,7 +329,7 @@ internal static class NoobTubePlmVerification
         AssertEqual(RoomLiquidOptions.SmallTide,
             roomFx.LiquidOptions,
             "event-$0B room load clears the shared water-disable bit");
-        roomFx.ApplyToSamusLiquidPhysics(samus.LiquidPhysics);
+        samus.LiquidPhysics.ConfigureFor(roomFx);
         AssertEqual(SamusLiquidMedium.Water,
             samus.LiquidPhysics.DetermineMovementMedium(samus),
             "event-$0B reload keeps fully submerged movement underwater");

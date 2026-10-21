@@ -1,12 +1,14 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Enemies.Shutters;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Reports observed Samus/platform overlap in the Brinstar shutter room under repeated bombs.</summary>
 internal static class ShutterRepeatedBombsVerification
@@ -30,8 +32,8 @@ internal static class ShutterRepeatedBombsVerification
             samus.Control.Unlock();
             samus.Pose = SamusPoseId.MorphBallGroundRightPose;
             samus.EquippedItems |= SamusEquipmentFlags.Bombs;
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             samus.Position = samus.Position.WithWhole(new((ushort)(platform.Position.X.Whole + offset), (ushort)(platform.Position.Y.Whole - platform.Radius.Y - samus.Kinematics.Radius.Y)));
             runtime.StepFrame(0);
             for (int frame = 0; frame < 320; frame++)

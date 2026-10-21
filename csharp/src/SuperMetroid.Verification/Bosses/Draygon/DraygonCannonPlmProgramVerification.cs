@@ -2,7 +2,6 @@ using SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonCannonVisualsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.LookupCannonLayoutsVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
@@ -15,6 +14,8 @@ using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Bosses.Draygon;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Bosses.Draygon.Artwork;
 
 /// <summary>Checks Draygon cannon PLM controls, visual layouts, and compiled damage programs.</summary>
 internal static class DraygonCannonPlmProgramVerification
@@ -57,7 +58,7 @@ internal static class DraygonCannonPlmProgramVerification
         var disabled = new List<DraygonCannonControlWord>();
         var plms = PlmFixtures.Unbound();
         var entries = DraygonCannonPlmDrawDefinitions.All.Select(draw =>
-            new RoomPlmDraygonCannonVisualEntry(
+            new RoomPlmVisualEntry(
                 DraygonCannonPlmDrawDefinitions.VisualId(draw.Pointer),
                 draw.VisualWords())).ToArray();
         entries.Single(entry => entry.Id == "right-shield-a").Blocks[0] = 0x0053;

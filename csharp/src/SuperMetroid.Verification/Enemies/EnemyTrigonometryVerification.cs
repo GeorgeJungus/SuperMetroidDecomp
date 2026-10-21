@@ -281,12 +281,12 @@ using static SuperMetroid.Verification.Enemies.Zoa.ZoaSpeedDefinitionsVerificati
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Sbug;
 using SuperMetroid.Core.Frontend.Ending;
-using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Frontend.CeresCinematics;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Spatial;
 
 /// <summary>Registers compiled enemy math and instruction checks against pinned cartridge data.</summary>
 internal static class EnemyTrigonometryVerification
@@ -738,7 +738,7 @@ internal static class EnemyTrigonometryVerification
             return unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(address));
         }
         Func<byte, short>[] cinematicReaders =
-            [CeresDestructionCinematicState.ReadSine, EndingCreditsPresentation.ReadSine, IntroCeresFlightState.ReadSine];
+            [Mode7RotationMatrix.ReadSine, EndingCreditsPresentation.ReadSine];
         for (int index = 0; index < 320; index++)
         {
             short expected = Reference(index);
@@ -769,16 +769,16 @@ internal static class EnemyTrigonometryVerification
             tide.LiquidOptions = option;
             for (int phase = 0; phase <= ushort.MaxValue; phase++)
             {
-                tide.tidePhase = (ushort)phase;
-                tide.tideFixedOffset = 12345;
+                tide.TidePhase = (ushort)phase;
+                tide.TideFixedOffset = 12345;
                 step();
                 short sample = Reference(SnesAngle.FromRaw(unchecked((ushort)phase)).TableIndex);
                 bool small = (option & RoomLiquidOptions.SmallTide) != 0;
                 bool still = option == RoomLiquidOptions.None;
                 int scale = still ? 0 : small ? 8 : 32;
                 int delta = still ? 0 : small ? (sample >= 0 ? 288 : 192) : (sample >= 0 ? 224 : 128);
-                if (tide.tideFixedOffset != SnesSixteenSixteen.FromEightEight(sample * scale) ||
-                    tide.tidePhase != unchecked((ushort)(phase + delta)))
+                if (tide.TideFixedOffset != SnesSixteenSixteen.FromEightEight(sample * scale) ||
+                    tide.TidePhase != unchecked((ushort)(phase + delta)))
                     throw new InvalidDataException($"Native tide differs at options={option}, phase={phase:X4}.");
             }
         }

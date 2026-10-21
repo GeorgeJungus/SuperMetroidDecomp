@@ -8,6 +8,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 namespace SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Torizo palette instruction steps without extending the authored landing earthquake.</summary>
 internal static class TorizoPaletteShakeVerification
@@ -25,11 +26,11 @@ internal static class TorizoPaletteShakeVerification
         actor.Bind(actor.EnemyDefinitionPointer, RoomEnemyDefinitionCatalog.Get(actor.EnemyDefinitionPointer));
         // The initializer's function words; the build-pinned debugger state below rejects the undefined zero defaults.
         var state = new TorizoEnemyState(actor, false) { Function = TorizoFunction.Falling, PreInstruction = TorizoPreInstruction.Idle };
-        enemies.BombTorizoBehavior.TorizoState = state;
+        enemies.BombTorizoBehavior.Access.TorizoState = state;
         void Execute(TorizoCueKind kind) =>
             AssertTrue(enemies.BombTorizoBehavior.ApplyTorizoCue(
                     actor, state, new TorizoInstructionInputs { Samus = null, Level = null, ControllerInput = 0, FrameCounterLow = 0 },
-                    new TorizoCue(kind), AnimationProgramCursor<TorizoBodyProgram>.Start(TorizoBodyProgram.BombTorizoInitial1)) is null,
+                    new TorizoCue.Command(kind), AnimationProgramCursor<TorizoBodyProgram>.Start(TorizoBodyProgram.BombTorizoInitial1)) is null,
                 "Torizo palette cue runs on");
         enemies.Earthquake.EarthquakeType = 4;
         enemies.Earthquake.EarthquakeTimer = NativeCountdown.Start(32);
@@ -99,9 +100,9 @@ internal static class TorizoPaletteShakeVerification
             AssertEqual(native, TorizoPaletteDefinitions.Golden[i], "Shared Golden fade target matches cartridge");
             foreach ((int source, string name, Bgr555 catalog) in new[]
             {
-                (0xaa8687, "shared rows eleven/fifteen", TorizoPaletteDefinitions.SharedRows[i]),
-                (0xaa86c7, "Bomb Torizo initial body", TorizoPaletteDefinitions.BombInitial[i]),
-                (0xaa8747, "Golden Torizo initial body", TorizoPaletteDefinitions.GoldenInitial[i]),
+                new VerifyTorizoPaletteCatalogsAgainstRetailRomCase(0xaa8687, "shared rows eleven/fifteen", TorizoPaletteDefinitions.SharedRows[i]),
+                new VerifyTorizoPaletteCatalogsAgainstRetailRomCase(0xaa86c7, "Bomb Torizo initial body", TorizoPaletteDefinitions.BombInitial[i]),
+                new VerifyTorizoPaletteCatalogsAgainstRetailRomCase(0xaa8747, "Golden Torizo initial body", TorizoPaletteDefinitions.GoldenInitial[i]),
             })
             {
                 address = source + i * 2;

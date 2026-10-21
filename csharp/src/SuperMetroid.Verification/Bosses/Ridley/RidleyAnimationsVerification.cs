@@ -13,6 +13,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>
 /// #1287: Ridley's typed body, breakup-fragment and fireball programs against the retail cartridge. Each typed
@@ -29,7 +30,7 @@ internal static class RidleyAnimationsVerification
         AssertEqual(Enum.GetValues<RidleyBodyProgram>().Length, BodyEntries.Length, "every typed Ridley body program has a native entry");
         for (int index = 0; index < BodyEntries.Length; index++)
             AssertEqual((RidleyBodyProgram)index, BodyEntries[index].Program, "the Ridley body programs are declared in authored order");
-        AssertTrue(BodyEntries.Zip(BodyEntries.Skip(1)).All(pair => pair.First.Entry < pair.Second.Entry), "native Ridley body entries ascend");
+        AssertTrue(BodyEntries.Zip(BodyEntries.Skip(1), (first, second) => first.Entry < second.Entry).All(ascends => ascends), "native Ridley body entries ascend");
         AssertEqual(Enum.GetValues<RidleyFireballProgram>().Length, FireballEntries.Length, "every typed fireball program has a native entry");
 
         var body = BodyStepAddresses(cartridge);
@@ -62,8 +63,8 @@ internal static class RidleyAnimationsVerification
             var step = steps[index];
             if (cursor != entry && BodyProgramAt(cursor) is { } next)
             {
-                AssertEqual(AnimationProgramStepKind.FallInto, step.Kind, $"{at}: runs on into the next authored program");
-                AssertEqual(next, step.Target, $"{at}: fall-through target");
+                var fallInto = AssertIs<AnimationProgramStep<RidleyBodyProgram, RidleyCollisionDefinitions.BodyFrame, RidleyBodyCue>.FallIntoStep>(step, $"{at}: runs on into the next authored program");
+                AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
                 AssertEqual(steps.Count, index + 1, $"{at}: fall-through ends the program");
                 return addresses;
             }
@@ -73,48 +74,41 @@ internal static class RidleyAnimationsVerification
             switch (NativeEnemyListDefinitions.Classify(word))
             {
                 case NativeEnemyListDefinitions.WordKind.Frame:
-                    AssertEqual(AnimationProgramStepKind.Show, step.Kind, $"{at}: frame");
-                    AssertEqual(word, step.Duration, $"{at}: duration");
-                    AssertEqual(operand, (ushort)step.Frame, $"{at}: spritemap");
+                    var show = AssertIs<AnimationProgramStep<RidleyBodyProgram, RidleyCollisionDefinitions.BodyFrame, RidleyBodyCue>.ShowStep>(step, $"{at}: frame");
+                    AssertEqual(word, show.Duration, $"{at}: duration");
+                    AssertEqual(operand, (ushort)show.Frame, $"{at}: spritemap");
                     cursor = unchecked((ushort)(cursor + 4));
                     continue;
                 case NativeEnemyListDefinitions.WordKind.Sleep:
-                    AssertEqual(AnimationProgramStepKind.Hold, step.Kind, $"{at}: sleep");
+                    AssertTrue(step is AnimationProgramStep<RidleyBodyProgram, RidleyCollisionDefinitions.BodyFrame, RidleyBodyCue>.HoldStep, $"{at}: sleep");
                     AssertEqual(steps.Count, index + 1, $"{at}: sleep ends the program");
                     return addresses;
                 case NativeEnemyListDefinitions.WordKind.Callback:
                 {
                     AssertTrue(BodyInstructions.TryGetValue(word, out var instruction), $"{at}: native instruction ${word:X4} is known");
-                    AssertEqual(AnimationProgramStepKind.Cue, step.Kind, $"{at}: instruction");
-                    RidleyBodyCue cue = step.Cue;
-                    AssertEqual(instruction.Kind, cue.Kind, $"{at}: cue");
-                    switch (instruction.Kind)
+                    var cueStep = AssertIs<AnimationProgramStep<RidleyBodyProgram, RidleyCollisionDefinitions.BodyFrame, RidleyBodyCue>.CueStep>(step, $"{at}: instruction");
+                    RidleyBodyCue cue = cueStep.Cue;
+                    instruction.Cue.Check(cue, at);
+                    switch (cue)
                     {
-                        case RidleyBodyCueKind.GoToUnlessFacingLeft:
-                        case RidleyBodyCueKind.GoToIfCeresAndSamusLowEnergy:
-                            AssertEqual(BodyProgramAt(operand), cue.Target, $"{at}: goto target");
+                        case RidleyBodyCue.GoToUnlessFacingLeft goToUnlessFacingLeft:
+                            AssertEqual(BodyProgramAt(operand), goToUnlessFacingLeft.Target, $"{at}: goto target");
                             break;
-                        case RidleyBodyCueKind.SetFeetDistance:
+                        case RidleyBodyCue.GoToIfCeresAndSamusLowEnergy goToIfCeresAndSamusLowEnergy:
+                            AssertEqual(BodyProgramAt(operand), goToIfCeresAndSamusLowEnergy.Target, $"{at}: goto target");
+                            break;
+                        case RidleyBodyCue.SetFeetDistance setFeetDistance:
                             // The native operand is the pose's byte offset into the word-sized claw-height table.
-                            AssertEqual(operand, cue.FeetDistanceIndex * sizeof(ushort), $"{at}: claw-height pose");
+                            AssertEqual(operand, setFeetDistance.FeetDistanceIndex * sizeof(ushort), $"{at}: claw-height pose");
                             break;
-                        case RidleyBodyCueKind.Move:
-                            AssertEqual(unchecked((short)operand), cue.Displacement.X, $"{at}: X move");
-                            AssertEqual(unchecked((short)cartridge.ReadCartridgeWord(address + 4)), cue.Displacement.Y, $"{at}: Y move");
+                        case RidleyBodyCue.Move move:
+                            AssertEqual(unchecked((short)operand), move.Displacement.X, $"{at}: X move");
+                            AssertEqual(unchecked((short)cartridge.ReadCartridgeWord(address + 4)), move.Displacement.Y, $"{at}: Y move");
                             break;
-                        case RidleyBodyCueKind.Roar:
-                        case RidleyBodyCueKind.ClearRoaringFlag:
-                        case RidleyBodyCueKind.FaceForward:
-                        case RidleyBodyCueKind.FlipLeft:
-                        case RidleyBodyCueKind.FlipRight:
-                        case RidleyBodyCueKind.AimFireball:
-                        case RidleyBodyCueKind.SpawnFireballWithAfterburn:
-                        case RidleyBodyCueKind.SpawnFireballWithoutAfterburn:
-                        case RidleyBodyCueKind.CeresStartLiftoff:
-                        case RidleyBodyCueKind.StartLiftoff:
+                        case RidleyBodyCue.Command:
                             break;
                         default:
-                            throw new InvalidOperationException($"Undefined {nameof(RidleyBodyCueKind)} {instruction.Kind}.");
+                            throw new InvalidOperationException($"Undefined Ridley body cue {cue}.");
                     }
                     cursor = unchecked((ushort)(cursor + 2 + 2 * instruction.Operands));
                     continue;
@@ -145,11 +139,11 @@ internal static class RidleyAnimationsVerification
             var steps = RidleyBreakupAnimations.Programs.Steps(frame);
             string at = $"Ridley breakup {frame}";
             AssertEqual(2, steps.Count, $"{at}: one frame and a hold");
-            AssertEqual(AnimationProgramStepKind.Show, steps[0].Kind, $"{at}: frame");
-            AssertEqual(cartridge.ReadCartridgeWord(address), steps[0].Duration, $"{at}: duration");
-            AssertEqual(cartridge.ReadCartridgeWord(address + 2), RidleyBreakupFrameDefinitionsConstants.Spritemap(steps[0].Frame), $"{at}: spritemap");
+            var show = AssertIs<AnimationProgramStep<RidleyBreakupFrame, RidleyBreakupFrame, NoAnimationCue>.ShowStep>(steps[0], $"{at}: frame");
+            AssertEqual(cartridge.ReadCartridgeWord(address), show.Duration, $"{at}: duration");
+            AssertEqual(cartridge.ReadCartridgeWord(address + 2), RidleyBreakupFrameDefinitionsConstants.Spritemap(show.Frame), $"{at}: spritemap");
             AssertEqual(NativeEnemyListDefinitions.WordKind.Sleep, NativeEnemyListDefinitions.Classify(cartridge.ReadCartridgeWord(address + 4)), $"{at}: sleep");
-            AssertEqual(AnimationProgramStepKind.Hold, steps[1].Kind, $"{at}: hold");
+            AssertTrue(steps[1] is AnimationProgramStep<RidleyBreakupFrame, RidleyBreakupFrame, NoAnimationCue>.HoldStep, $"{at}: hold");
         }
     }
 
@@ -173,8 +167,8 @@ internal static class RidleyAnimationsVerification
             var step = steps[index];
             if (cursor != entry && FireballProgramAt(cursor) is { } next)
             {
-                AssertEqual(AnimationProgramStepKind.FallInto, step.Kind, $"{at}: runs on into the next authored program");
-                AssertEqual(next, step.Target, $"{at}: fall-through target");
+                var fallInto = AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.FallIntoStep>(step, $"{at}: runs on into the next authored program");
+                AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
                 AssertEqual(steps.Count, index + 1, $"{at}: fall-through ends the program");
                 return addresses;
             }
@@ -183,31 +177,31 @@ internal static class RidleyAnimationsVerification
             ushort operand = cartridge.ReadCartridgeWord(address + 2);
             if ((word & NativeEnemyListDefinitions.InstructionBit) == 0)
             {
-                AssertEqual(AnimationProgramStepKind.Show, step.Kind, $"{at}: frame");
-                AssertEqual(word, step.Duration, $"{at}: duration");
-                AssertEqual(unchecked((ushort)(cursor + 2)), EnemyProjectileFrames.ProgramFrameKey(RidleyFireballVisualDefinitions.ShownProjectileFrames[step.Frame]), $"{at}: presentation key");
+                var show = AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.ShowStep>(step, $"{at}: frame");
+                AssertEqual(word, show.Duration, $"{at}: duration");
+                AssertEqual(unchecked((ushort)(cursor + 2)), EnemyProjectileFrames.ProgramFrameKey(RidleyFireballVisualDefinitions.ShownProjectileFrames[show.Frame]), $"{at}: presentation key");
                 cursor = unchecked((ushort)(cursor + 4));
                 continue;
             }
             switch ((NativeEnemyProjectileInstruction)word)
             {
                 case NativeEnemyProjectileInstruction.ClearPreInstruction:
-                    AssertEqual(RidleyFireballCue.ClearPreInstruction, step.Cue, $"{at}: clear pre-instruction");
+                    AssertEqual(RidleyFireballCue.ClearPreInstruction, AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.CueStep>(step, $"{at}: cue step").Cue, $"{at}: clear pre-instruction");
                     cursor = unchecked((ushort)(cursor + 2));
                     continue;
                 case NativeEnemyProjectileInstruction.PreInstructionInY:
                     AssertEqual(EnemyProjectilePreInstructionAccess.Word(EnemyProjectilePreInstruction.RidleyFireball), operand, $"{at}: the fireball's moving pre-instruction");
-                    AssertEqual(RidleyFireballCue.BeginFlight, step.Cue, $"{at}: begin flight");
+                    AssertEqual(RidleyFireballCue.BeginFlight, AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.CueStep>(step, $"{at}: cue step").Cue, $"{at}: begin flight");
                     cursor = unchecked((ushort)(cursor + 4));
                     continue;
                 case NativeEnemyProjectileInstruction.GotoY:
-                    AssertEqual(AnimationProgramStepKind.GoTo, step.Kind, $"{at}: goto");
-                    AssertEqual(FireballProgramAt(operand), step.Target, $"{at}: goto target");
+                    var goTo = AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.GoToStep>(step, $"{at}: goto");
+                    AssertEqual(FireballProgramAt(operand), goTo.Target, $"{at}: goto target");
                     AssertEqual(steps.Count, index + 1, $"{at}: goto ends the program");
                     return addresses;
                 case NativeEnemyProjectileInstruction.Delete:
-                    AssertEqual(RidleyFireballCue.Delete, step.Cue, $"{at}: delete");
-                    AssertEqual(AnimationProgramStepKind.Hold, steps[index + 1].Kind, $"{at}: deletion ends the program");
+                    AssertEqual(RidleyFireballCue.Delete, AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.CueStep>(step, $"{at}: cue step").Cue, $"{at}: delete");
+                    AssertTrue(steps[index + 1] is AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.HoldStep, $"{at}: deletion ends the program");
                     AssertEqual(steps.Count, index + 2, $"{at}: deletion ends the program");
                     addresses[index + 1] = cursor;
                     return addresses;
@@ -295,8 +289,8 @@ internal static class RidleyAnimationsVerification
                 case NativeEnemyProjectileInstruction.TourianStatueResetDustPosition:
                 default:
                     AssertTrue(FireballCallbacks.TryGetValue(word, out RidleyFireballCue callback), $"{at}: native callback ${word:X4} is known");
-                    AssertEqual(AnimationProgramStepKind.Cue, step.Kind, $"{at}: callback");
-                    AssertEqual(callback, step.Cue, $"{at}: cue");
+                    var cueStep = AssertIs<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.CueStep>(step, $"{at}: callback");
+                    AssertEqual(callback, cueStep.Cue, $"{at}: cue");
                     cursor = unchecked((ushort)(cursor + 2));
                     continue;
             }
@@ -305,14 +299,14 @@ internal static class RidleyAnimationsVerification
     }
 
     /// <summary>Creates Ridley in slot zero of a fresh enemy system, facing <paramref name="facing"/>.</summary>
-    private static (RoomEnemySystem Enemies, RidleyEnemyState State, RoomEnemySlot Body) NewRidley(EnemyDefinitionId definition, RidleyFacing facing)
+    private static NewRidleyResult NewRidley(EnemyDefinitionId definition, RidleyFacing facing)
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
         var state = new RidleyEnemyState { FacingDirection = facing };
         enemies.RidleyEncounter.Ridley = state;
         RoomEnemySlot body = enemies.SlotTable.Slots[0];
         body.Bind(definition, body.Definition);
-        return (enemies, state, body);
+        return new NewRidleyResult(enemies, state, body);
     }
 
     /// <summary>Runs one body update, expiring the current frame first.</summary>
@@ -326,14 +320,14 @@ internal static class RidleyAnimationsVerification
     private static void VerifyFacingBranch()
     {
         (_, RidleyEnemyState state, RoomEnemySlot body) = NewRidley(EnemyDefinitionId.Ridley, RidleyFacing.Right);
-        CeresRidleyBehavior.StartRidleyProgram(state, body, RidleyBodyProgram.OpeningRoar);
+        CeresRidleyFlight.StartRidleyProgram(state, body, RidleyBodyProgram.OpeningRoar);
         Pass(body, samus: null);
         AssertEqual(RidleyBodyProgram.OpeningRoarFacingRight, state.BodyProgram.Program, "a right-facing Ridley roars facing right");
         AssertEqual((ushort)RidleyCollisionDefinitions.BodyFrame.Right, body.SpritemapPointer, "the right-facing roar shows its first frame at once");
         AssertEqual((ushort)6, body.InstructionTimer.RawValue, "the right-facing roar's first frame lasts six updates");
 
         (_, state, body) = NewRidley(EnemyDefinitionId.Ridley, RidleyFacing.Left);
-        CeresRidleyBehavior.StartRidleyProgram(state, body, RidleyBodyProgram.OpeningRoar);
+        CeresRidleyFlight.StartRidleyProgram(state, body, RidleyBodyProgram.OpeningRoar);
         Pass(body, samus: null);
         AssertEqual(RidleyBodyProgram.OpeningRoar, state.BodyProgram.Program, "a left-facing Ridley keeps the left-facing roar");
         AssertEqual((ushort)RidleyCollisionDefinitions.BodyFrame.Left, body.SpritemapPointer, "the left-facing roar shows its first frame");
@@ -347,7 +341,7 @@ internal static class RidleyAnimationsVerification
     {
         (_, RidleyEnemyState state, RoomEnemySlot body) = NewRidley(EnemyDefinitionId.RidleyCeres, RidleyFacing.Left);
         state.Roaring = true;
-        CeresRidleyBehavior.StartRidleyProgram(state, body, RidleyBodyProgram.Fireballing);
+        CeresRidleyFlight.StartRidleyProgram(state, body, RidleyBodyProgram.Fireballing);
         Pass(body, new SamusState { Health = 29 });
         AssertEqual(RidleyBodyProgram.FireballingEnd, state.BodyProgram.Program, "low energy in Ceres skips to the fireballing tail");
         AssertEqual((ushort)8, state.FunctionTimer.RawValue, "low energy shortens the hover to eight updates");
@@ -355,12 +349,12 @@ internal static class RidleyAnimationsVerification
         AssertEqual((ushort)RidleyCollisionDefinitions.BodyFrame.Left, body.SpritemapPointer, "the tail shows the standing pose");
 
         (_, state, body) = NewRidley(EnemyDefinitionId.RidleyCeres, RidleyFacing.Left);
-        CeresRidleyBehavior.StartRidleyProgram(state, body, RidleyBodyProgram.Fireballing);
+        CeresRidleyFlight.StartRidleyProgram(state, body, RidleyBodyProgram.Fireballing);
         Pass(body, new SamusState { Health = 30 });
         AssertEqual(RidleyBodyProgram.Fireballing, state.BodyProgram.Program, "thirty energy keeps the full fireballing");
 
         (_, state, body) = NewRidley(EnemyDefinitionId.Ridley, RidleyFacing.Left);
-        CeresRidleyBehavior.StartRidleyProgram(state, body, RidleyBodyProgram.Fireballing);
+        CeresRidleyFlight.StartRidleyProgram(state, body, RidleyBodyProgram.Fireballing);
         Pass(body, new SamusState { Health = 1 });
         AssertEqual(RidleyBodyProgram.Fireballing, state.BodyProgram.Program, "Lower Norfair Ridley ignores Samus's energy");
     }

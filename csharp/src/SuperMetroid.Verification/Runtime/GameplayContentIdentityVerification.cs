@@ -33,18 +33,18 @@ internal static class GameplayContentIdentityVerification
             AssertEqual(digest, reordered[component], component + " canonical record order");
         foreach ((string edit, string component) in new[]
         {
-            ("initial", GameInstallationLayout.GameplayBasePaletteDirectoryName),
-            ("common", GameInstallationLayout.GameplayBasePaletteDirectoryName),
-            ("sprite-pixel", GameInstallationLayout.StandardObjectDirectoryName),
-            ("xray-top-left", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("xray-top-right", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("xray-bottom-left", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("xray-bottom-right", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("xray-item", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("overlay-x", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("overlay-y", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("overlay-word", GameInstallationLayout.XrayRevealVisualDirectoryName),
-            ("overlay-order", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("initial", GameInstallationLayout.GameplayBasePaletteDirectoryName),
+            new VerifyGameplayContentIdentityCase("common", GameInstallationLayout.GameplayBasePaletteDirectoryName),
+            new VerifyGameplayContentIdentityCase("sprite-pixel", GameInstallationLayout.StandardObjectDirectoryName),
+            new VerifyGameplayContentIdentityCase("xray-top-left", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("xray-top-right", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("xray-bottom-left", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("xray-bottom-right", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("xray-item", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("overlay-x", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("overlay-y", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("overlay-word", GameInstallationLayout.XrayRevealVisualDirectoryName),
+            new VerifyGameplayContentIdentityCase("overlay-order", GameInstallationLayout.XrayRevealVisualDirectoryName),
         })
         {
             IReadOnlyDictionary<string, string> changed = CreateGameplayIdentityFixture(edit);
@@ -93,7 +93,7 @@ internal static class GameplayContentIdentityVerification
         png.Position = 0;
         RoomCharacterAtlas sprites = RoomCharacterAtlas.Load(png, RoomCharacterAtlasFormat.BytesPerTile);
 
-        var entries = new List<(RoomCollisionType Type, byte Bts, XrayRevealVisualWords Visual)>();
+        var entries = new List<XrayRevealVisualDefinition>();
         bool editedOperands = false;
         foreach (RoomCollisionType type in Enum.GetValues<RoomCollisionType>())
         for (int bts = 0; bts <= byte.MaxValue; bts++)
@@ -112,7 +112,7 @@ internal static class GameplayContentIdentityVerification
                 };
                 editedOperands = true;
             }
-            entries.Add((type, (byte)bts, visual));
+            entries.Add(new(type, (byte)bts, visual));
         }
         AssertEqual(305, entries.Count, "complete compiled drawable rule fixture");
         var items = new ushort[XrayOverlayRomData.DynamicGraphicsSlots * 2];
@@ -124,8 +124,8 @@ internal static class GameplayContentIdentityVerification
                 new RoomLevelWord((ushort)(edit == "overlay-word" ? 7 : 6))),
         ];
         if (edit == "overlay-order") Array.Reverse(tiles);
-        (XrayRoomOverlayDefinition Overlay, IReadOnlyList<XrayRoomOverlayVisual> Tiles)[] rooms =
-            [(FirstFixtureOverlay, tiles), (SecondFixtureOverlay, new XrayRoomOverlayVisual[] { new(new(8, 9), new RoomLevelWord(10)) })];
+        XrayRoomOverlayTiles[] rooms =
+            [new(FirstFixtureOverlay, tiles), new(SecondFixtureOverlay, new XrayRoomOverlayVisual[] { new(new(8, 9), new RoomLevelWord(10)) })];
         var overlays = XrayOverlayVisualCatalog.FromOverlaysForVerification(items, reverse ? rooms.Reverse() : rooms);
         var xray = new XrayRevealVisualCatalog(reverse ? entries.AsEnumerable().Reverse() : entries, overlays);
         return GameplayPresentationIdentity.Create(palettes, sprites, xray);

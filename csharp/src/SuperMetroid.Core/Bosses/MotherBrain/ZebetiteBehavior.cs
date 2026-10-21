@@ -1,6 +1,4 @@
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Deaths;
 using SuperMetroid.Core.Enemies;
@@ -45,10 +43,14 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Resolves touch reactions through the shared enemy collision rules.</summary>
     private readonly EnemyCollision _collision;
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork;
+
 
     /// <summary>Captures the shared systems used by Zebetite initialization, AI, and reactions.</summary>
     internal ZebetiteBehavior(ZebetiteBehaviorDependencies dependencies)
     {
+        _bossArtwork = dependencies.BossArtwork;
         _collision = dependencies.Collision;
         _elevatorBehavior = dependencies.ElevatorBehavior;
         _dispatch = dependencies.Dispatch;
@@ -167,8 +169,8 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if ((state.GenerationFlags & ZebetiteGenerationFlags.LinkedPair) != 0)
         {
-            RoomEnemySlot secondary = SpawnZebetite(linkedHalf: true);
-            RequireZebetiteState(secondary).LinkedNativeIndex = slot.NativeIndex;
+            RoomEnemySlot secondary = SpawnZebetite(ZebetiteHalf.Linked);
+            secondary.RequireSpeciesState<ZebetiteEnemyState>().LinkedNativeIndex = slot.NativeIndex;
             state.LinkedNativeIndex = secondary.NativeIndex;
         }
 
@@ -210,18 +212,18 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
         PublishZebetiteGenerationEvents(nextGeneration);
         FinishZebetiteDeath(slot);
         if (nextGeneration < 4)
-            SpawnZebetite(linkedHalf: false);
+            SpawnZebetite(ZebetiteHalf.Primary);
     }
 
     /// <summary>Applies the shared two-color cycle using physical slot zero's native counter when no fade suppresses it.</summary>
     internal void CycleZebetitePalette(RoomEnemySlot slot)
     {
-        if (PaletteChangeNumber != 0 || RequireZebetiteState(slot).IsSecondaryHalf)
+        if (PaletteChangeNumber != 0 || slot.RequireSpeciesState<ZebetiteEnemyState>().IsSecondaryHalf)
             return;
 
         int paletteCycle = (SharedPaletteCycle + 1) & ZebetiteDefinitions.PaletteCycleMask;
         SharedPaletteCycle = paletteCycle;
-        (_room.Artwork?.ZebetiteColors ?? throw new InvalidOperationException(
+        (_bossArtwork.Artwork?.ZebetiteColors ?? throw new InvalidOperationException(
             "Zebetite requires installed palette-cycle colors."))
             .Apply(_presentation.Cgram, paletteCycle, ZebetiteDefinitions.PaletteDestinationColor);
     }
@@ -239,7 +241,7 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Finds a free physical slot and initializes a primary or linked half from its population record.</summary>
-    internal RoomEnemySlot SpawnZebetite(bool linkedHalf)
+    internal RoomEnemySlot SpawnZebetite(ZebetiteHalf half)
     {
         // A0:9275 scans physical slots from zero. In particular, a primary's
         // death vacates its slot before spawning the next generation; surviving
@@ -249,20 +251,20 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
             throw new InvalidOperationException("Zebetite progression exhausted the 32-slot enemy pool.");
 
         RoomEnemyPopulationRecord population =
-            ZebetiteDefinitions.SpawnPopulation(linkedHalf);
+            ZebetiteDefinitions.SpawnPopulation(half);
         if (population.DefinitionPointer != EnemyDefinitionId.Zebetite)
         {
             throw new InvalidDataException(
-                $"Zebetite {(linkedHalf ? "linked" : "primary")} spawn record names enemy " +
+                $"Zebetite {half} spawn record names enemy " +
                 $"${(int)population.DefinitionPointer:X4}.");
         }
 
         RoomEnemySlot spawned = _slotTable.Slots[slotIndex];
         RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(population.DefinitionPointer);
         _dispatch.InitializeSlotFromDefinition(spawned, population, definition);
-        _dispatch.RunInitializationAi(spawned);
+        _dispatch.RunInitializationAi(spawned, EnemySpawnSurroundings.None);
         _slotTable.EnemyCount = unchecked((ushort)Math.Max(_slotTable.EnemyCount, slotIndex + 1));
-        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)Math.Max(_slotTable.FirstFreeEnemyIndex, (slotIndex + 1) * RoomEnemySystem.NativeSlotSize));
+        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)Math.Max(_slotTable.FirstFreeEnemyIndex, (slotIndex + 1) * EnemySlotTable.NativeSlotSize));
         return spawned;
     }
 
@@ -270,9 +272,9 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
     private void ResolveZebetiteShotAfterCommon(RoomEnemySlot struck)
     {
         LastZebetiteSoundEffect = ZebetiteShotSound;
-        ushort linkedIndex = checked((ushort)RequireZebetiteState(struck).LinkedNativeIndex);
-        if (linkedIndex >= RoomEnemySystem.MaximumEnemyCount * RoomEnemySystem.NativeSlotSize ||
-            linkedIndex % RoomEnemySystem.NativeSlotSize != 0)
+        ushort linkedIndex = checked((ushort)struck.RequireSpeciesState<ZebetiteEnemyState>().LinkedNativeIndex);
+        if (linkedIndex >= EnemySlotTable.MaximumEnemyCount * EnemySlotTable.NativeSlotSize ||
+            linkedIndex % EnemySlotTable.NativeSlotSize != 0)
         {
             throw new InvalidDataException(
                 $"Zebetite slot {struck.SlotIndex} contains invalid linked index " +
@@ -291,7 +293,7 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
         if (projectile is not null)
         {
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
+            MotherBrainProjectileStarts.Initialize(
                 projectile,
                 RoomEnemyProjectileKind.EnemyDeathExplosion,
                 graphicsIndex: 0);
@@ -328,24 +330,13 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
             _room.Services.Events.Clear(eventNumber);
     }
 
-    /// <summary>Gets the initialized state for a Zebetite slot and rejects a missing binding.</summary>
-    private static ZebetiteEnemyState RequireZebetiteState(RoomEnemySlot slot) =>
-        slot.SpeciesState<ZebetiteEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Zebetite state.");
-
-    /// <summary>Advances Zebetite's typed animation.</summary>
-    internal static void AdvanceZebetiteTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        AdvanceZebetiteAnimation(slot);
-    }
-
     /// <summary>
     /// Runs a half's health program where the enemy instruction interpreter would: its pose shows on the update the
     /// native timer expires, raising the new-frame flag, and the native sleep then keeps it.
     /// </summary>
     internal static void AdvanceZebetiteAnimation(RoomEnemySlot slot)
     {
-        ZebetiteEnemyState state = RequireZebetiteState(slot);
+        ZebetiteEnemyState state = slot.RequireSpeciesState<ZebetiteEnemyState>();
         ushort oldTimer = slot.InstructionTimer.RawValue;
         slot.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
         if (oldTimer != 1)
@@ -360,20 +351,18 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
             (cue, continuation) => throw new InvalidOperationException($"Zebetite programs publish no cue {cue}."));
         slot.Timer = counter;
         state.Cursor = cursor;
-        switch (advance.Kind)
+        switch (advance)
         {
-            case AnimationProgramAdvanceKind.Show:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
-                slot.Frame = ZebetiteVisualDefinitions.ShownFrames.Of(advance.Frame);
+            case AnimationProgramAdvance<ZebetiteFrame>.Show shown:
+                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
+                slot.Frame = ZebetiteVisualDefinitions.ShownFrames.Of(shown.Frame);
                 slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
                 return;
-            case AnimationProgramAdvanceKind.Hold:
+            case AnimationProgramAdvance<ZebetiteFrame>.Hold:
                 // The native sleep: the timer wraps from zero and the pose stays.
                 return;
-            case AnimationProgramAdvanceKind.Wait:
-            case AnimationProgramAdvanceKind.Stop:
             default:
-                throw new InvalidOperationException($"Zebetite programs have no {advance.Kind} step.");
+                throw new InvalidOperationException($"Zebetite programs have no {advance} step.");
         }
     }
 
@@ -388,16 +377,10 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
         });
     }
 
-    /// <summary>Ports Zebetite's initialization AI.</summary>
-    internal void RunZebetiteInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeZebetite(slot);
-    }
-
     /// <summary>Ports Zebetite's main AI.</summary>
     internal void RunZebetiteMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
-        RunZebetiteMain(slot, RequireZebetiteState(slot));
+        RunZebetiteMain(slot, slot.RequireSpeciesState<ZebetiteEnemyState>());
     }
 
     /// <summary>Registers shot damage with the Zebetite-specific linked-health tail and no generic death.</summary>
@@ -408,7 +391,7 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
         {
             AlwaysUsesCollisionPrelude = true,
             ExemptFromGenericDeath = true,
-            AfterCommon = (c, _) => ResolveZebetiteShotAfterCommon(c.Enemy),
+            AfterCommon = c => ResolveZebetiteShotAfterCommon(c.Enemy),
         });
     }
 
@@ -430,6 +413,6 @@ internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Zebetite &&
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.ZebetiteTouch,
-            context => _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, skipDeathAnimation: true));
+            context => _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip));
     }
 }

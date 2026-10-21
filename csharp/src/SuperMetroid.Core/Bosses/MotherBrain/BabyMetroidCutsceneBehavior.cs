@@ -1,5 +1,4 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -38,10 +37,14 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
 
     /// <summary>Shares physical body, head, rainbow sequence, and requested music state with Mother Brain.</summary>
     private readonly MotherBrainEncounter _motherBrainEncounter;
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork;
+
 
     /// <summary>Connects the cutscene Baby to its Mother Brain encounter and room services.</summary>
     internal BabyMetroidCutsceneBehavior(BabyMetroidCutsceneBehaviorDependencies dependencies)
     {
+        _bossArtwork = dependencies.BossArtwork;
         _motherBrainEncounter = dependencies.MotherBrainEncounter;
         _dispatch = dependencies.Dispatch;
         _room = dependencies.Room;
@@ -79,7 +82,7 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
         RoomEnemySlot babySlot = _slotTable.Slots[slotIndex];
         RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(population.DefinitionPointer);
         _dispatch.InitializeSlotFromDefinition(babySlot, population, definition);
-        _dispatch.RunInitializationAi(babySlot);
+        _dispatch.RunInitializationAi(babySlot, EnemySpawnSurroundings.None);
 
         // SpawnEnemy installs the canonical empty map after init when property $2000 is set.
         // The actor's list is still live and produces its first visible map on its first
@@ -88,11 +91,11 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
             ? EnemyFrameId.Empty
             : null;
         _slotTable.EnemyCount = unchecked((ushort)Math.Max(_slotTable.EnemyCount, slotIndex + 1));
-        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)((slotIndex + 1) * RoomEnemySystem.NativeSlotSize));
+        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)((slotIndex + 1) * EnemySlotTable.NativeSlotSize));
     }
 
     /// <summary>Creates the physical Baby only after the rainbow sequence exists and installs its first list and fifteen nontransparent palette colors.</summary>
-    private void InitializeMotherBrainBabyMetroid(RoomEnemySlot slot)
+    internal void InitializeMotherBrainBabyMetroid(RoomEnemySlot slot)
     {
         MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidDataException(
             "The cutscene Baby was initialized without Mother Brain's physical records.");
@@ -121,10 +124,10 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
     /// <summary>Copies installed Baby start colors while leaving CGRAM's transparent entry untouched.</summary>
     internal void LoadBabyMetroidCutsceneInitialPalette()
     {
-        var colors = _room.Artwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
+        var colors = _bossArtwork.Artwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
             "Baby Metroid cutscene requires installed colors.");
         for (int color = 0; color < BabyMetroidCutsceneColorRomData.InitialColorCount; color++)
-            _presentation.BossPalettes.BabyMetroidCutscene.Write(color, colors.InitialColor(color));
+            _presentation.BossPalettes().BabyMetroidCutscene.Write(color, colors.InitialColor(color));
     }
 
     /// <summary>Advances the later Baby slot, publishes cries/healing, and writes body and Baby list changes for their next ordered enemy turns.</summary>
@@ -181,12 +184,12 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
         {
             MotherBrainBodyProgram bodyProgram = sequence.RequestedBodyProgram ?? throw new InvalidDataException(
                 "Baby requested Mother Brain body movement without a body program.");
-            MotherBrainBehavior.SetMotherBrainBodyProgram(state, bodyProgram);
+            MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, bodyProgram);
         }
 
         // Cross-enemy writes happen during the later Baby slot and become visible in the
         // body record immediately, though body AI cannot execute them until the next frame.
-        state.Function = MotherBrainBehavior.MapLiveMotherBrainRainbowFunction(sequence.Phase);
+        state.Function = sequence.State.Phase ?? throw new InvalidDataException("The live Mother Brain rainbow sequence has no body function yet.");
 
         if (baby.Program != state.BabyAppliedProgram)
             SetBabyMetroidCutsceneProgram(state, slot, baby.Program);
@@ -265,7 +268,7 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
             throw new InvalidDataException(
                 $"Mother Brain recovery-light request {request.PaletteIndex} has a non-native transfer layout.");
 
-        (_presentation.MotherBrainRoomColors ?? throw new InvalidOperationException(
+        (_bossArtwork.MotherBrainRoomColors ?? throw new InvalidOperationException(
             "Mother Brain recovery requires installed room colors."))
             .ApplyRecoveryLights(_presentation.Cgram, request.PaletteIndex);
     }
@@ -283,29 +286,17 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
             throw new InvalidDataException(
                 $"Cutscene Baby fade {palette.PaletteIndex} has a non-native transfer layout.");
 
-        var colors = _room.Artwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
+        var colors = _bossArtwork.Artwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
             "Baby Metroid fade requires installed colors.");
         for (int color = 0; color < palette.ColorCount; color++)
-            _presentation.BossPalettes.BabyMetroidCutscene.Write(color,
+            _presentation.BossPalettes().BabyMetroidCutscene.Write(color,
                 colors.FadeColor(palette.PaletteIndex, color));
-    }
-
-    /// <summary>Ports BabyMetroidCutscene's initialization AI.</summary>
-    internal void RunBabyMetroidCutsceneInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeMotherBrainBabyMetroid(slot);
     }
 
     /// <summary>Ports BabyMetroidCutscene's main AI.</summary>
     internal void RunBabyMetroidCutsceneMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
         RunMotherBrainBabyMetroidMain(slot, frame.Samus, frame.Camera);
-    }
-
-    /// <summary>Advances BabyMetroidCutscene's typed animation.</summary>
-    internal void AdvanceBabyMetroidCutsceneTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        AdvanceBabyMetroidCutsceneAnimation(slot);
     }
 
     /// <summary>
@@ -330,20 +321,18 @@ internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
             (cue, continuation) => throw new InvalidOperationException($"The cutscene Baby's programs publish no cue {cue}."));
         slot.Timer = counter;
         state.BabyCursor = cursor;
-        switch (advance.Kind)
+        switch (advance)
         {
-            case AnimationProgramAdvanceKind.Show:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
-                slot.Frame = BabyMetroidVisualDefinitions.ShownFrames.Of(advance.Frame);
+            case AnimationProgramAdvance<BabyMetroidFrame>.Show shown:
+                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
+                slot.Frame = BabyMetroidVisualDefinitions.ShownFrames.Of(shown.Frame);
                 slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
                 return;
-            case AnimationProgramAdvanceKind.Hold:
+            case AnimationProgramAdvance<BabyMetroidFrame>.Hold:
                 // The native sleep: the timer wraps from zero and the last frame stays.
                 return;
-            case AnimationProgramAdvanceKind.Wait:
-            case AnimationProgramAdvanceKind.Stop:
             default:
-                throw new InvalidOperationException($"The cutscene Baby's programs have no {advance.Kind} step.");
+                throw new InvalidOperationException($"The cutscene Baby's programs have no {advance} step.");
         }
     }
 

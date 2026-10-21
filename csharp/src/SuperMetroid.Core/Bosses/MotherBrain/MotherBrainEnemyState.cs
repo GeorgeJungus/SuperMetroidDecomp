@@ -1,7 +1,7 @@
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Areas.Escape;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -74,7 +74,7 @@ public sealed class MotherBrainEnemyState
     public NativeCountdown TubeCollapseTimer { get; internal set; }
 
     /// <summary>Exact delayed music writes made during the most recent enemy frame.</summary>
-    public IReadOnlyList<MotherBrainMusicRequest> MusicRequests => _musicRequests;
+    public IReadOnlyList<DelayedMusicRequest> MusicRequests => _musicRequests;
 
     /// <summary>Last library-two fake-death/tube sound emitted during this enemy frame.</summary>
     public SoundEffectId? LastSoundEffect { get; internal set; }
@@ -141,27 +141,19 @@ public sealed class MotherBrainEnemyState
     /// <summary>Whether the active bank-$A9 draw hook appends five articulated neck joints.</summary>
     public bool DrawNeck { get; internal set; }
 
-    /// <summary>Lower-neck joint 0's pixel distance from the shared body anchor, initialized to two by <c>$A9:903F</c>.</summary>
-    public int NeckSegment0Distance { get; internal set; }
-    /// <summary>Lower-neck joint 1's pixel distance from the shared body anchor, initialized to ten by $A9:903F.</summary>
-    public int NeckSegment1Distance { get; internal set; }
-    /// <summary>Lower-neck joint 2's pixel distance from the shared body anchor, initialized to twenty; joint 2 also anchors the upper half.</summary>
-    public int NeckSegment2Distance { get; internal set; }
-    /// <summary>Upper-neck joint 3's pixel distance from joint 2, initialized to ten by $A9:903F.</summary>
-    public int NeckSegment3Distance { get; internal set; }
-    /// <summary>Upper-neck joint 4's pixel distance from joint 2, initialized to twenty; its resulting position anchors the brain.</summary>
-    public int NeckSegment4Distance { get; internal set; }
+    /// <summary>
+    /// Each neck joint's pixel distance from its anchor, indexed by joint (<see cref="MotherBrainNeckJointDefinitions"/>):
+    /// the lower joints' from the shared body anchor, the upper joints' from the upper-neck anchor. <c>$A9:903F</c>
+    /// initializes them.
+    /// </summary>
+    public int[] NeckJointDistances { get; } = new int[MotherBrainNeckJointDefinitions.Count];
 
-    /// <summary>Five current world-space neck joints; segment four anchors the brain.</summary>
-    public Position16<RoomPixels> NeckSegment0 { get; internal set; }
-    /// <summary>Joint 1's wrapping world-pixel position, calculated with the lower angle and its distance; used by neck drawing and collision.</summary>
-    public Position16<RoomPixels> NeckSegment1 { get; internal set; }
-    /// <summary>Joint 2's wrapping world-pixel position, shared by lower-neck drawing/collision and upper-neck geometry as its anchor.</summary>
-    public Position16<RoomPixels> NeckSegment2 { get; internal set; }
-    /// <summary>Joint 3's wrapping world-pixel position relative to joint 2, calculated with the upper angle and used by neck drawing/collision.</summary>
-    public Position16<RoomPixels> NeckSegment3 { get; internal set; }
-    /// <summary>Joint 4's wrapping world-pixel position relative to joint 2; the articulated head follows its X and its Y minus twenty-one pixels.</summary>
-    public Position16<RoomPixels> NeckSegment4 { get; internal set; }
+    /// <summary>
+    /// The neck joints' wrapping world-pixel positions, indexed by joint (<see cref="MotherBrainNeckJointDefinitions"/>):
+    /// the lower joints hang from the body on the lower angle, the upper joints from the upper-neck anchor on the upper
+    /// angle. Neck drawing and collision use them, and the brain anchor places the head.
+    /// </summary>
+    public Position16<RoomPixels>[] NeckJoints { get; } = new Position16<RoomPixels>[MotherBrainNeckJointDefinitions.Count];
 
     /// <summary>Lower-neck angle; the neck dispatchers add and subtract the angular speed with full-turn wraparound, and its table index places joints 0 through 2.</summary>
     public SnesAngle LowerNeckAngle { get; internal set; }
@@ -369,7 +361,7 @@ public sealed class MotherBrainEnemyState
     internal MotherBrainHeadProgram? RainbowAppliedHeadProgram { get; set; }
 
     /// <summary>
-    /// Last <see cref="MotherBrainRainbowBeamAttackSequence.SmallPurpleBreathGenerationWriteCount"/>
+    /// Last <see cref="MotherBrainLateFightState.SmallPurpleBreathGenerationWriteCount"/>
     /// published to <see cref="SmallPurpleBreathGenerationEnabled"/>, so a brain-list clear
     /// survives until the body next writes the flag.
     /// </summary>
@@ -385,7 +377,7 @@ public sealed class MotherBrainEnemyState
     /// <summary>Native parameter identities for the twelve turrets requested at room entry.</summary>
     private readonly ushort[] _initialTurretParameters = new ushort[12];
     /// <summary>Music commands emitted during the current enemy frame.</summary>
-    private readonly List<MotherBrainMusicRequest> _musicRequests = new();
+    private readonly List<DelayedMusicRequest> _musicRequests = new();
 
     /// <summary>Records all twelve turret parameter identities for encounter initialization.</summary>
     internal void RecordInitialTurretRequests()
@@ -406,5 +398,5 @@ public sealed class MotherBrainEnemyState
 
     /// <summary>Queues one typed music command with its authored delay for this frame.</summary>
     internal void RequestMusic(MusicCommand command, MusicCommandDelay delay) =>
-        _musicRequests.Add(new MotherBrainMusicRequest(command, delay));
+        _musicRequests.Add(new DelayedMusicRequest(command, delay));
 }

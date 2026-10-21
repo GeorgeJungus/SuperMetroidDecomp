@@ -1,9 +1,7 @@
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Diagnostics.SaveStates;
@@ -32,7 +30,7 @@ internal static class PauseScreenPublicationVerification
         for (int frame = 0; frame < 4; frame++) pause.Step(0, 0);
         AssertPublished(pause, "map page");
         pause.Step(SnesButton.R, SnesButton.R);
-        while (pause.ScreenMode == 0) pause.Step(0, 0);
+        while (pause.ScreenMode == PauseScreenMode.Map) pause.Step(0, 0);
         for (int frame = 0; frame < 4; frame++) pause.Step(0, 0);
         AssertPublished(pause, "equipment page");
 

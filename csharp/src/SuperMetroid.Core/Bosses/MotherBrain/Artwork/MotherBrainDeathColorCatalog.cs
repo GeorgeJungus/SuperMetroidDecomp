@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain.Artwork;
@@ -31,19 +29,11 @@ public sealed class MotherBrainDeathColorCatalog
     private MotherBrainDeathColorCatalog(Bgr555[][] bodyFade, Bgr555[][] legFade,
         Bgr555[][] corpseFade, Bgr555[] explodedDoor)
     {
-        this.bodyFade = new(bodyFade, toBlack: true);
-        this.legFade = new(legFade, toBlack: true, backLeg: true);
-        this.corpseFade = new(corpseFade, toBlack: false);
+        this.bodyFade = new(bodyFade, MotherBrainFadeTarget.Black);
+        this.legFade = new(legFade, MotherBrainFadeTarget.Black, MotherBrainPalettePart.BackLeg);
+        this.corpseFade = new(corpseFade, MotherBrainFadeTarget.DrainedBody);
         this.explodedDoor = MotherBrainExplodedDoorPaintDefinitions.Matches(explodedDoor) ? null : explodedDoor;
     }
-
-    /// <summary>Strict camel-case settings for the editable death-color document.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 
     /// <summary>Returns one body-fade color from the first segment of the native $AD:EA0A images, applied to both CGRAM 65..78 and 145..158 during the death fade.</summary>
     /// <param name="frame">Zero-based authored palette stage 0..15, not an elapsed gameplay-update count; the stock sequence ends at black.</param>
@@ -87,17 +77,7 @@ public sealed class MotherBrainDeathColorCatalog
     {
         Ensure.NotNull(json);
         MotherBrainDeathColorDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<MotherBrainDeathColorDocument>(JsonOptions) ??
-                throw new InvalidDataException("Mother Brain death color JSON is null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Mother Brain death color JSON.", error);
-        }
+        document = JsonAssetDocument.Read<MotherBrainDeathColorDocument>(json, ArtworkJson.Options, "Mother Brain death color");
         if (document.Version != MotherBrainDeathColorFormat.Version)
             throw new InvalidDataException(
                 "Mother Brain death colors require the supported version.");
@@ -118,12 +98,8 @@ public sealed class MotherBrainDeathColorCatalog
     /// <param name="document">Palette-stage and door colors to serialize; their collections are not retained.</param>
     /// <returns>Validated JSON bytes ready to install under <see cref="MotherBrainDeathColorFormat.FileName"/>.</returns>
     /// <exception cref="InvalidDataException">The serialized document fails schema, dimension, or RGB5-channel validation.</exception>
-    public static byte[] Write(MotherBrainDeathColorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
-        _ = Load(new MemoryStream(bytes, writable: false));
-        return bytes;
-    }
+    public static byte[] Write(MotherBrainDeathColorDocument document) =>
+        JsonAssetDocument.WriteValidated(document, ArtworkJson.Options, json => _ = Load(json));
 
     /// <summary>Checks authored frame and color bounds before resolving a fade color.</summary>
     private static Bgr555 Resolve(ColorFade frames, int frame, int color, string name) =>
@@ -145,7 +121,7 @@ public sealed class MotherBrainDeathColorCatalog
         /// <summary>Edited starting colors, or null when the health palette supplies the stock start.</summary>
         internal readonly Bgr555[]? first;
         /// <summary>Selects the back-leg rather than body starting palette.</summary>
-        private readonly bool backLeg;
+        private readonly MotherBrainPalettePart part;
         /// <summary>Corpse fade endpoint; null selects black for the body and leg fades.</summary>
         internal readonly MotherBrainRainbowPalettePresentation.DrainedBodyColors? last;
         /// <summary>Exact edited frames retained when the calculated stock interpolation differs.</summary>
@@ -156,14 +132,14 @@ public sealed class MotherBrainDeathColorCatalog
         internal int ColorCount { get; }
 
         /// <summary>Detects whether the supplied stages follow stock interpolation or need exact storage.</summary>
-        internal ColorFade(Bgr555[][] frames, bool toBlack, bool backLeg = false)
+        internal ColorFade(Bgr555[][] frames, MotherBrainFadeTarget target, MotherBrainPalettePart part = MotherBrainPalettePart.Body)
         {
-            this.backLeg = backLeg;
+            this.part = part;
             ColorCount = frames[0].Length;
             for (int color = 0; color < ColorCount; color++)
-                if (frames[0][color] != MotherBrainHealthPalettePresentation.StockDeathStartColor(backLeg, color))
+                if (frames[0][color] != MotherBrainHealthPalettePresentation.StockDeathStartColor(part, color))
                 { first = frames[0]; break; }
-            last = toBlack ? null : new MotherBrainRainbowPalettePresentation.DrainedBodyColors(frames[^1]);
+            last = target == MotherBrainFadeTarget.Black ? null : new MotherBrainRainbowPalettePresentation.DrainedBodyColors(frames[^1]);
             FrameCount = frames.Length;
             for (int frame = 0; frame < FrameCount; frame++)
             for (int color = 0; color < ColorCount; color++)
@@ -184,7 +160,7 @@ public sealed class MotherBrainDeathColorCatalog
         private Bgr555 Calculate(int frame, int color)
         {
             int steps = FrameCount - 1;
-            Bgr555 start = first is null ? MotherBrainHealthPalettePresentation.StockDeathStartColor(backLeg, color) : first[color];
+            Bgr555 start = first is null ? MotherBrainHealthPalettePresentation.StockDeathStartColor(part, color) : first[color];
             // Without a supplied endpoint the fade ends at black with a one-unit bias.
             Bgr555 end = last is null ? Bgr555.Black : last[color];
             int bias = last is null ? 1 : steps / 2;
@@ -217,26 +193,7 @@ public sealed class MotherBrainDeathColorCatalog
     }
 
     /// <summary>Checks row size and channel bounds before packing one palette image.</summary>
-    private static Bgr555[] Compile(PaletteRgb5[]? source, int count, string name)
-    {
-        if (source is null || source.Length != count)
-            throw new InvalidDataException(
-                $"Mother Brain death {name} requires {count} RGB5 colors.");
-        var compiled = new Bgr555[count];
-        for (int color = 0; color < count; color++)
-        {
-            PaletteRgb5? rgb = source[color];
-            if (rgb is null || (uint)rgb.Red > 31 || (uint)rgb.Green > 31 ||
-                (uint)rgb.Blue > 31)
-                throw new InvalidDataException(
-                    $"Mother Brain death {name} color {color} requires RGB5 channels 0..31.");
-            compiled[color] = rgb.ToBgr555();
-        }
-        return compiled;
-    }
+    private static Bgr555[] Compile(PaletteRgb5[]? source, int count, string name) =>
+        Rgb5Rows.Compile(source, count, $"Mother Brain death {name}");
 
-    /// <summary>Rejects duplicate JSON property names before deserializing color arrays.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException($"Duplicate Mother Brain death color property {name}."));
 }

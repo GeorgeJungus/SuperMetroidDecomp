@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text.Json.Nodes;
@@ -15,6 +16,8 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.SporeSpawn;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
 
 /// <summary>Checks editable Spore Spawn ceiling artwork while retaining compiled PLM physics and timing.</summary>
 internal static class SporeSpawnCeilingVisualsVerification
@@ -102,8 +105,8 @@ internal static class SporeSpawnCeilingVisualsVerification
     private static void VerifySporeSpawnCeilingStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmSporeSpawnCeilingVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9413,"clear-ceiling"), (0x9423,"crumble-frame-0"),
-            (0x9433,"crumble-frame-1"), (0x9443,"crumble-frame-2")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9413,"clear-ceiling"), new LookupEscapeGateStockFrame(0x9423,"crumble-frame-0"),
+            new LookupEscapeGateStockFrame(0x9433,"crumble-frame-1"), new LookupEscapeGateStockFrame(0x9443,"crumble-frame-2")];
         var native = new Dictionary<ushort, ushort[]>();
         foreach (var frame in frames)
         {
@@ -113,7 +116,7 @@ internal static class SporeSpawnCeilingVisualsVerification
                     0x840000 | (frame.Pointer + index / 2 * 8 + index % 2 * 2 + 2)) & 0xfff);
             native.Add(frame.Pointer, words);
         }
-        var entries = frames.Select(frame => new RoomPlmSporeSpawnCeilingVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
         var stock = RoomPlmSporeSpawnCeilingVisualCatalog.Stock();
         var imported = new RoomPlmSporeSpawnCeilingVisualCatalog(entries.Reverse());
         // Hash flattened visual frames by native draw pointer for catalog identity comparison.

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World.Artwork;
 using System.Reflection;
 using static SuperMetroid.Verification.Enemies.EnemyContentIdentityFixtureVerification;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -12,14 +13,14 @@ internal static class EnemyExtendedLegacyOverridesVerification
     internal static void VerifyEnemyExtendedLegacyOverrides()
     {
         var fixture = new EnemyIdentityFixture();
-        EnemyExtendedFrameDefinition[] definitions = EnemyExtendedFrameDefinitions.Frames.ToArray();
+        EnemySpritemapDefinition[] definitions = EnemyExtendedFrameDefinitions.Frames.ToArray();
         EnemyExtendedFrameDocument stockDocument = fixture.ExtendedDocument();
-        EnemyExtendedFrameDefinition native = definitions[0], selected = definitions[1], inherited = definitions[2];
+        EnemySpritemapDefinition native = definitions[0], selected = definitions[1], inherited = definitions[2];
         (stockDocument.DisplayFrames ?? throw new InvalidOperationException("Verification requires stockDocument.DisplayFrames."))[native.Name] = inherited.Name;
         stockDocument.Frames[inherited.Name][0] = stockDocument.Frames[inherited.Name][0] with { OffsetX = 19 };
         EnemyExtendedFrameCatalog stock = Load(stockDocument);
         string stockIdentity = stock.ContentIdentity;
-        (int Version, int Count)[] schemas = ExtendedEnemySchemaFixtures();
+        ExtendedEnemySchemaFixturesResult[] schemas = ExtendedEnemySchemaFixtures();
         AssertEqual((int)EnemyExtendedFrameSchema.Current, schemas.Length, "every extended enemy schema has a fixture");
         int bindingSchemas = 0;
         for (int index = 0; index < schemas.Length; index++)
@@ -44,7 +45,7 @@ internal static class EnemyExtendedLegacyOverridesVerification
             if (hasBindings) (document.DisplayFrames ?? throw new InvalidOperationException("Verification requires document.DisplayFrames."))[native.Name] = selected.Name;
             EnemyExtendedFrameCatalog merged = Load(document, stock);
             string prefix = $"extended enemy schema {version}: ";
-            foreach (EnemyExtendedFrameDefinition frame in definitions)
+            foreach (EnemySpritemapDefinition frame in definitions)
             {
                 string key = expectedNames.GetValueOrDefault(frame.Name) ?? frame.Name;
                 EnemyExtendedVisualComponent[] art = document.Frames.GetValueOrDefault(key) ?? stockDocument.Frames[frame.Name];
@@ -89,9 +90,9 @@ internal static class EnemyExtendedLegacyOverridesVerification
         EnemyExtendedFrameCatalog Load(EnemyExtendedFrameDocument value, EnemyExtendedFrameCatalog? baseline = null)
         {
             using var json = fixture.Json(value);
-            return EnemyExtendedFrameCatalog.Load(json, baseline);
+            return EnemyExtendedFrameDocuments.Load(json, baseline);
         }
-        static string AuthoredName(EnemyExtendedFrameDefinition frame, int version) =>
+        static string AuthoredName(EnemySpritemapDefinition frame, int version) =>
             version == (int)EnemyExtendedFrameSchema.PreSporeIdentity && frame.Name.StartsWith("spore_spawn_oam_", StringComparison.Ordinal)
                 ? $"draygon_oam_{frame.Pointer:X4}" : frame.Name;
         static void AssertComponents(EnemyExtendedVisualComponent[] expected, ReadOnlySpan<EnemyExtendedDrawComponent> actual, string context)
@@ -108,12 +109,12 @@ internal static class EnemyExtendedLegacyOverridesVerification
     }
 
     /// <summary>Pairs each historical schema version with the frame count authored at that revision.</summary>
-    private static (int Version, int Count)[] ExtendedEnemySchemaFixtures()
+    private static ExtendedEnemySchemaFixturesResult[] ExtendedEnemySchemaFixtures()
     {
         Type catalog = typeof(EnemyExtendedFrameDefinitions);
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
         return Enum.GetValues<EnemyExtendedFrameSchema>()
-            .Select(schema => (Version: (int)schema, Count: HistoricalCount(schema)))
+            .Select(schema => new ExtendedEnemySchemaFixturesResult(Version:(int)schema, Count:HistoricalCount(schema)))
             .OrderBy(schema => schema.Version).ToArray();
 
         int HistoricalCount(EnemyExtendedFrameSchema schema)

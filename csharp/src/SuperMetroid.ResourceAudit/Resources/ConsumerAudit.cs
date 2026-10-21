@@ -43,7 +43,7 @@ internal static class ConsumerAudit
 
     /// <summary>A Core program owner's runtime type, or the development type it moved to whole.</summary>
     internal static Type? ProgramOwnerType(string fullName) =>
-        typeof(SuperMetroid.Core.Enemies.RoomEnemySystem).Assembly.GetType(fullName) ?? typeof(ToolingTypes).Assembly.GetType(fullName);
+        typeof(SuperMetroid.Core.World.RoomEnemySystem).Assembly.GetType(fullName) ?? typeof(ToolingTypes).Assembly.GetType(fullName);
 
     /// <summary>Parses Core and its tooling mirror with SDK implicit usings for semantic source inspection.</summary>
     internal static CSharpCompilation CreateCompilation(string root)
@@ -155,7 +155,7 @@ internal static class ConsumerAudit
     }
 
     /// <summary>Maps a known presentation operation to the resource domain it addresses.</summary>
-    private static string? Domain(string type, string method) => (type, method) switch
+    private static string? Domain(string type, string method) => new PresentationMethod(type, method) switch
     {
         ("EnemySpritemapCatalog", "TryGetDisplay" or "TryGet") => ResourceDomains.EnemySimple,
         ("EnemyExtendedFrameCatalog", "TryGetDisplay" or "GetDisplayPointer" or "TryGet") => ResourceDomains.EnemyExtended,

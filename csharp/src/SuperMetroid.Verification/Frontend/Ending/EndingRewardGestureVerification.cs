@@ -139,7 +139,7 @@ internal static class EndingRewardGestureVerification
     {
 
         // Original LDY operands independently identify all ten records.
-        (ushort Pointer, int Load)[] spawns = [.. RewardActorPointers.Zip(RewardActorSpawnLoads)];
+        RewardActorSpawn[] spawns = [.. RewardActorPointers.Zip(RewardActorSpawnLoads, (pointer, load) => new RewardActorSpawn(pointer, load))];
         var initializers = new HashSet<ushort>();
         foreach (var spawn in spawns)
         {
@@ -159,9 +159,9 @@ internal static class EndingRewardGestureVerification
                 AssertEqual((byte)0xa9, bus.ReadCartridgeByte(code + offset), "reward initializer uses LDA immediate");
             var origin = EndingRewardActorDefinitions.GetInitialization(
                 ClosedNativeWords.Decode<EndingRewardInitialization>(initializer, "reward initialization"));
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord((code + 1)), origin.X, "reward native initial X");
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord((code + 7)), origin.Y, "reward native initial Y");
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord((code + 13)), origin.Palette, "reward native initial palette");
+            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord((code + 1)), origin.Position.X, "reward native initial X");
+            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord((code + 7)), origin.Position.Y, "reward native initial Y");
+            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord((code + 13)), origin.PaletteBits, "reward native initial palette");
         }
         AssertEqual(4, initializers.Count, "reward initializer domain");
         AssertEqual(RewardActorPointers.Length, Enum.GetValues<EndingRewardActor>().Length, "reward record domain");

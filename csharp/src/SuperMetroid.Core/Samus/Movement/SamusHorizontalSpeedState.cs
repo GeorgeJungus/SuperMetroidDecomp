@@ -2,6 +2,7 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Palettes;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
@@ -147,14 +148,10 @@ public sealed class SamusHorizontalSpeedState
     }
 
     /// <summary>
-    /// Acceleration mode at WRAM <c>$0B4A</c>: zero accelerates, while every nonzero value
-    /// takes the deceleration branch in <c>$90:9A7E</c>.
+    /// Acceleration mode at WRAM <c>$0B4A</c>: accelerating speeds up, while turning and decelerating both take the
+    /// deceleration branch in <c>$90:9A7E</c>.
     /// </summary>
-    public int AccelerationMode
-    {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public SamusAccelerationMode AccelerationMode { get; set; }
 
     /// <summary>
     /// Optional deceleration multiplier, 0 through 255. Zero selects the table's plain
@@ -194,6 +191,7 @@ public sealed class SamusHorizontalSpeedState
     /// <c>2.0000</c>; equipped Speed Booster caps at <c>7.0000</c> and initializes its
     /// counter through `$91:B61F`. Their shared momentum flag survives release and jumps.
     /// </summary>
+    [IndependentFlag("Speed Booster equipment and liquid impedance are independent facts about Samus.")]
     public void HandleExtraRunSpeed(
         SamusMovementType movementType,
         SnesButton controllerInput,
@@ -285,7 +283,7 @@ public sealed class SamusHorizontalSpeedState
     /// standalone callers can omit it when no cartridge audio queue is attached.
     /// </param>
     public bool TryAdvanceSpeedBoosterAnimationStage(
-        SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue? mode7Residue,
+        SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? mode7Residue,
         SamusMovementType movementType,
         SnesButton controllerInput,
         int animationFrameBuffer,
@@ -345,7 +343,7 @@ public sealed class SamusHorizontalSpeedState
     }
 
     /// <summary>Reads one byte from the delay list selected by the counter's stage byte.</summary>
-    public byte ReadSpeedBoosterAnimationByte(SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue? mode7Residue, int byteIndex)
+    public byte ReadSpeedBoosterAnimationByte(SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? mode7Residue, int byteIndex)
     {
         byte stage = checked((byte)SpeedBoostCounter.Stage);
         ushort delayList = SamusRunningCadenceDefinitions.ReadSpeedBoostDelayListPointer(stage);
@@ -460,7 +458,7 @@ public sealed class SamusHorizontalSpeedState
     /// replace their colors in the same frame; they must not erase a later charge flash.
     /// </summary>
     public bool ApplyPendingNormalSuitPaletteRestore(
-        IPaletteColors cgram, SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems,
+        IPaletteColors cgram, SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
         SamusSuitColorCatalog? suitColors = null)
     {
         Ensure.NotNull(cgram);
@@ -494,7 +492,7 @@ public sealed class SamusHorizontalSpeedState
     /// <summary>Loads the normal Power/Varia/Gravity palette selected by the native suit index.</summary>
     private static void LoadNormalSuitPalette(
         IPaletteColors cgram,
-        SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems,
+        SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
         SamusSuitColorCatalog? suitColors)
     {
         SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
@@ -672,13 +670,13 @@ public sealed class SamusHorizontalSpeedState
     {
         ExtraRunSpeed = default;
         BaseSpeed = default;
-        AccelerationMode = 0;
+        AccelerationMode = SamusAccelerationMode.Accelerating;
     }
 
     /// <summary>Runs input fallback command two: stop acceleration and cancel boost, without clearing velocity words.</summary>
     public void ApplyStoppedInputFallback(SamusFacingDirection facingDirection)
     {
-        AccelerationMode = SamusHorizontalAccelerationModes.Accelerating;
+        AccelerationMode = SamusAccelerationMode.Accelerating;
         CancelRunningMomentum(facingDirection);
     }
 
@@ -692,10 +690,10 @@ public sealed class SamusHorizontalSpeedState
         {
             SetBaseFixed(unchecked(BaseFixed + ExtraRunSpeed.RawValue));
             ExtraRunSpeed = default;
-            AccelerationMode = 2;
+            AccelerationMode = SamusAccelerationMode.Decelerating;
         }
         else
-            AccelerationMode = 0;
+            AccelerationMode = SamusAccelerationMode.Accelerating;
         CancelRunningMomentum(facingDirection);
     }
 
@@ -807,7 +805,7 @@ public sealed class SamusHorizontalSpeedState
     internal uint CalculateBaseSpeed(SpeedTableEntry entry)
     {
 
-        if (AccelerationMode != 0)
+        if (AccelerationMode != SamusAccelerationMode.Accelerating)
         {
             SetBaseFixed(unchecked(BaseFixed - (uint)ScaledDeceleration(entry).RawValue));
 
@@ -816,7 +814,7 @@ public sealed class SamusHorizontalSpeedState
             if (unchecked((short)BaseSpeed.Whole) < 0)
             {
                 BaseSpeed = default;
-                AccelerationMode = 0;
+                AccelerationMode = SamusAccelerationMode.Accelerating;
             }
         }
         else
@@ -851,7 +849,7 @@ public sealed class SamusHorizontalSpeedState
     {
         SpeedTableEntry entry = ReadEntry(movementType);
 
-        if ((AccelerationMode & 1) != 0)
+        if (AccelerationMode == SamusAccelerationMode.Turning)
         {
             // This is byte-for-byte the same asymmetric multiplier calculation used by
             // the deceleration-allowed routine. The distinction between the two native
@@ -860,7 +858,7 @@ public sealed class SamusHorizontalSpeedState
             if (unchecked((short)BaseSpeed.Whole) < 0)
             {
                 BaseSpeed = default;
-                AccelerationMode = 0;
+                AccelerationMode = SamusAccelerationMode.Accelerating;
             }
 
             // Every path through $90:9B5E-$90:9BC3 exits with carry clear.

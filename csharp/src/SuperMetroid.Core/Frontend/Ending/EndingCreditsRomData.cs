@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
@@ -43,11 +42,11 @@ public static class EndingCreditsRomData
         /// EscapeB: $8B:D775/D604; explosion: $8B:D87B/D615. Each pair is the
         /// high-byte character lane followed by the packed low-byte map source.
         /// The legacy Map/Characters constant names are inverted relative to these lanes.</summary>
-        public static (int Characters, int PackedMap) Mode7Sources(EndingMode7SceneId id) => id switch
+        public static EndingMode7Sources Mode7Sources(EndingMode7SceneId id) => id switch
         {
-            EndingMode7SceneId.EscapeA => (EscapeMapA, EscapeCharactersA),
-            EndingMode7SceneId.EscapeB => (EscapeMapB, EscapeCharactersB),
-            EndingMode7SceneId.PlanetExplosion => (ExplosionMap, ExplosionCharacters),
+            EndingMode7SceneId.EscapeA => new EndingMode7Sources(EscapeMapA, EscapeCharactersA),
+            EndingMode7SceneId.EscapeB => new EndingMode7Sources(EscapeMapB, EscapeCharactersB),
+            EndingMode7SceneId.PlanetExplosion => new EndingMode7Sources(ExplosionMap, ExplosionCharacters),
             _ => throw new ArgumentOutOfRangeException(nameof(id)),
         };
         /// <summary>$8B:D56C decompresses the explosion OBJ sheet into $7F:8000.</summary>
@@ -319,9 +318,9 @@ public static class EndingCreditsRomData
         /// <summary>Packed BG tilemap word for the lower half of the percentage sign, placed one tilemap row below its upper half.</summary>
         public const ushort PercentBottomTile = 0x387a;
         /// <summary>Collected-item bit mask $F32F whose set bits contribute one each to the ending item percentage; ammo and energy pickups are counted separately.</summary>
-        public const SuperMetroid.Core.Samus.SamusEquipmentFlags CollectibleItemMask = (SamusEquipmentFlags)0xf32f;
+        public const SuperMetroid.Core.Progression.SamusEquipmentFlags CollectibleItemMask = (SamusEquipmentFlags)0xf32f;
         /// <summary>Collected-beam bit mask $100F whose set bits contribute one each to the ending item percentage.</summary>
-        public const SuperMetroid.Core.Samus.Projectiles.SamusBeamFlags CollectibleBeamMask = (SamusBeamFlags)0x100f;
+        public const SuperMetroid.Core.Progression.SamusBeamFlags CollectibleBeamMask = (SamusBeamFlags)0x100f;
         /// <summary>$8B:F064 clear-time hours tens-digit origin X=156 screen pixels.</summary>
         public const ushort HoursTensX = 0x009c;
         /// <summary>Clear-time hours units-digit origin X=164 screen pixels.</summary>
@@ -336,15 +335,15 @@ public static class EndingCreditsRomData
     public static class Sprites
     {
         /// <summary>OBJ palette two used by the operation-success text actors ($8B:F037 native palette word $0400).</summary>
-        public static readonly SnesObjAttributeWord TextPalette = SnesObjPalettes.Index2;
+        public static readonly SnesObjAttributeWord TextPalette = SnesObjPalettes.Palette(2);
         /// <summary>OBJ palette one used by the clear-time label, separate from digit actors' zero palette override.</summary>
-        public static readonly SnesObjAttributeWord TimeLabelPalette = SnesObjPalettes.Index1;
+        public static readonly SnesObjAttributeWord TimeLabelPalette = SnesObjPalettes.Palette(1);
         /// <summary>OBJ palette five used by atmospheric clouds, explosion overlays, and suitless reward actors.</summary>
-        public static readonly SnesObjAttributeWord ScenePalette = SnesObjPalettes.Index5;
+        public static readonly SnesObjAttributeWord ScenePalette = SnesObjPalettes.Palette(5);
         /// <summary>OBJ palette six used by explosion afterglow and armored Samus reward actors.</summary>
-        public static readonly SnesObjAttributeWord AlternatePalette = SnesObjPalettes.Index6;
+        public static readonly SnesObjAttributeWord AlternatePalette = SnesObjPalettes.Palette(6);
         /// <summary>OBJ palette seven used by the exploding planet, glow, and star actors.</summary>
-        public static readonly SnesObjAttributeWord PlanetPalette = SnesObjPalettes.Index7;
+        public static readonly SnesObjAttributeWord PlanetPalette = SnesObjPalettes.Palette(7);
         /// <summary>$8B:EEEB / F0F9, yellow-cloud right actor: origin (320,192) pixels, OBJ palette five, instruction list $8B:ED0D.</summary>
         internal static readonly EndingSpriteDefinition EscapeACloudRightTop =
             new(new(0x0140, 0x00c0), ScenePalette, CinematicSpriteProgram.EndingCloud4);

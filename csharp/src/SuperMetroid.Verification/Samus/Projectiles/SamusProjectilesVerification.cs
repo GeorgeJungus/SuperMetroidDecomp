@@ -36,6 +36,8 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.World;
 
 /// <summary>Projectile fixtures covering native shot production, flight, impact, artwork, and camera edges.</summary>
 internal static class SamusProjectilesVerification
@@ -107,7 +109,7 @@ internal static void VerifySamusPowerBeamProjectiles()
     SamusProjectileSystem.LoadBeamPalette(beamCgram, equippedBeams: 0, beamPalettes);
     ReadOnlySpan<byte> beamPage = new ProjectileObjectPages(SpriteFrameTestArtwork.StandardObjects, beamArtwork,
         InstalledFixtures.Projectiles.Trails.Tiles ?? throw new InvalidOperationException("The installation has no trail characters."))
-        .For(SuperMetroid.Core.Samus.Projectiles.SamusBeamFlags.None).Characters;
+        .For(SuperMetroid.Core.Progression.SamusBeamFlags.None).Characters;
     int beamFirstByte = ProjectileObjectPageDefinitions.BeamFirstCharacter * SpriteArtwork.CharacterByteCount;
     AssertEqual(0x5a, beamPage[beamFirstByte],
         "power beam characters begin at the page character of VRAM word $6300");
@@ -256,12 +258,12 @@ internal static void VerifySamusPowerBeamProjectiles()
 
     // The initial firing pass changes timer four to three. Three more wave passes cause the
     // first trail allocation and expose the only cadence distinction in `$B0C3/$B0E4`.
-    foreach ((ushort beamType, ushort expectedReload) in new (ushort, ushort)[]
+    foreach ((ushort beamType, ushort expectedReload) in new SamusProjectilesVerifySamusPowerBeamProjectilesCase[]
     {
-        (1, 3), // Uncharged power+wave uses `$90:B0E4`.
-        (3, 3), // Uncharged ice+wave uses the same low-family routine.
-        (5, 4), // Spazer+wave uses the common `$90:B0C3` routine.
-        (9, 4), // Plasma+wave also uses the common routine.
+        new SamusProjectilesVerifySamusPowerBeamProjectilesCase(1, 3), // Uncharged power+wave uses `$90:B0E4`.
+        new SamusProjectilesVerifySamusPowerBeamProjectilesCase(3, 3), // Uncharged ice+wave uses the same low-family routine.
+        new SamusProjectilesVerifySamusPowerBeamProjectilesCase(5, 4), // Spazer+wave uses the common `$90:B0C3` routine.
+        new SamusProjectilesVerifySamusPowerBeamProjectilesCase(9, 4), // Plasma+wave also uses the common routine.
     })
     {
         var cadenceSamus = new SamusState
@@ -558,7 +560,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         bridgeBombs.StepFrame(new SamusTerrain { Level = air }, bridgeSamus, 0, 0);
         bridgeProjectiles.StepFrame(new SamusTerrain { Level = air }, bridgeSamus, new ProjectileButtonInput { ControllerInput = SnesButton.X, ControllerNewInput = frame == 0 ? SnesButton.X : 0 }, new(0, 0), bridgeBombs);
     }
-    bridgeSamus.PoseTransitions.ApplyOrdinaryJumpTransition(
+    SamusAerialPoseTransitions.ApplyOrdinaryJumpTransition(bridgeSamus, 
         SamusPoseId.NeutralJumpTransitionRightPose,
         controllerNewInput: SnesButton.X);
     AssertEqual(0x8002, bridgeSamus.PoseTransitionShotDirection,
@@ -574,7 +576,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         "pose-direction bridge supplies stored low-byte direction");
     AssertEqual(0, bridgeProjectiles.Charge.FlareCounter,
         "pose-direction bridge consumes charge counter");
-    bridgeSamus.PoseTransitions.ClearPoseTransitionShotDirection();
+    SamusAerialPoseTransitions.ClearPoseTransitionShotDirection(bridgeSamus);
     AssertEqual(0, bridgeSamus.PoseTransitionShotDirection,
         "current-state epilogue clears pose-direction bridge");
 
@@ -808,8 +810,8 @@ internal static void VerifySamusPowerBeamProjectiles()
     foreach (bool executeOnLeft in new[] { false, true })
     foreach ((ProjectileTrailInstruction command, ushort list) in new[]
              {
-                 (ProjectileTrailInstruction.MoveLeftDown, ProjectileTrailDefinitions.LeftIce),
-                 (ProjectileTrailInstruction.MoveRightDown, ProjectileTrailDefinitions.RightIce),
+                 new VerifySamusPowerBeamProjectilesCase(ProjectileTrailInstruction.MoveLeftDown, ProjectileTrailDefinitions.LeftIce),
+                 new VerifySamusPowerBeamProjectilesCase(ProjectileTrailInstruction.MoveRightDown, ProjectileTrailDefinitions.RightIce),
              })
     {
         var commandProjectiles = CreateSyntheticProjectiles();
@@ -1229,7 +1231,7 @@ internal static void VerifySamusPowerBeamProjectiles()
     const ushort coloredDoorPopulation = 0x9000;
     var coloredDoorWords = new ushort[16 * 16];
     var coloredDoorBehaviors = new byte[coloredDoorWords.Length];
-    var coloredDoorRecords = new (ushort Header, byte X, byte Y, ushort Argument)[coloredDoorHeaders.Length];
+    var coloredDoorRecords = new ColoredDoorRecord[coloredDoorHeaders.Length];
     for (int index = 0; index < coloredDoorHeaders.Length; index++)
     {
         int blockX = index + 1;
@@ -1238,7 +1240,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         coloredDoorWords[blockIndex] = unchecked((ushort)(0x8000 | 0x0120 + index));
         coloredDoorBehaviors[blockIndex] = unchecked((byte)(0x40 + (index & 3)));
 
-        coloredDoorRecords[index] = (coloredDoorHeaders[index],
+        coloredDoorRecords[index] = new ColoredDoorRecord(coloredDoorHeaders[index],
             unchecked((byte)blockX), unchecked((byte)blockY), unchecked((ushort)index));
     }
     WriteRoomPlmPopulationFixture(bus, coloredDoorPopulation, coloredDoorRecords);
@@ -1267,7 +1269,7 @@ internal static void VerifySamusPowerBeamProjectiles()
     const ushort residentDoorArgument = 37;
     const int residentDoorBlock = 3 * 16 + 5;
     InstallResidentDoorPlmGraphFixture(bus);
-    WriteRoomPlmPopulationFixture(bus, residentDoorPopulation, [(0xc88a, 5, 3, residentDoorArgument)]);
+    WriteRoomPlmPopulationFixture(bus, residentDoorPopulation, [new ColoredDoorRecord(0xc88a, 5, 3, residentDoorArgument)]);
 
     var residentWords = new ushort[16 * 16];
     residentWords[residentDoorBlock] = 0x8120;
@@ -1281,7 +1283,7 @@ internal static void VerifySamusPowerBeamProjectiles()
     AssertTrue(residentDoorPlms.TryNotifyColoredDoorHit(residentDoorBlock, 0x0000),
         "resident red door receives power-beam family for native rejection");
     residentDoorPlms.Step(residentDoorLevel);
-    AssertTrue(residentDoorPlms.Sounds.SoundRequests.Contains(new PlmSoundRequest(SoundEffectLibrary2Sounds.DoorOpening, 6)),
+    AssertTrue(residentDoorPlms.Sounds.SoundRequests.Contains(new SoundRequest(SoundEffectLibrary2Sounds.DoorOpening, 6)),
         "wrong colored-door weapon queues native dud sound");
     AssertEqual(0, residentDoorPlms.ColoredDoors.Single().HitCounter,
         "wrong colored-door weapon does not advance threshold counter");
@@ -1331,7 +1333,7 @@ internal static void VerifySamusPowerBeamProjectiles()
     const int greyDoorBlock = 6 * 16 + 2;
 
     InstallGreyDoorPlmGraphFixture(bus);
-    WriteRoomPlmPopulationFixture(bus, greyDoorPopulation, [(0xc842, 2, 6, greyDoorRawArgument)]);
+    WriteRoomPlmPopulationFixture(bus, greyDoorPopulation, [new ColoredDoorRecord(0xc842, 2, 6, greyDoorRawArgument)]);
 
     var greyDoorWords = new ushort[16 * 16];
     greyDoorWords[greyDoorBlock] = 0x8220;
@@ -1355,7 +1357,7 @@ internal static void VerifySamusPowerBeamProjectiles()
     AssertTrue(greyDoorPlms.TryNotifyColoredDoorHit(greyDoorBlock, 0x0000),
         "shared BTS $44 collision publishes power-beam hit to grey door");
     greyDoorPlms.Step(greyDoorLevel, enemyDeaths: 1, enemyDeathQuota: 2);
-    AssertTrue(greyDoorPlms.Sounds.SoundRequests.Contains(new PlmSoundRequest(SoundEffectLibrary2Sounds.DoorOpening, 6)),
+    AssertTrue(greyDoorPlms.Sounds.SoundRequests.Contains(new SoundRequest(SoundEffectLibrary2Sounds.DoorOpening, 6)),
         "locked enemy-quota grey door consumes shot with native dud sound");
     AssertTrue(!greyDoorSystem.HasEvent(EventNumber.ZebesAwake),
         "below-quota grey door does not publish Zebes-awake event");
@@ -1379,7 +1381,7 @@ internal static void VerifySamusPowerBeamProjectiles()
         "post-unlock shot selects cartridge opening list");
     AssertTrue(greyDoorSystem.HasOpenedDoorBit(greyDoorPersistedArgument),
         "grey-door one-hit instruction persists sanitized room argument");
-    AssertTrue(greyDoorPlms.Sounds.SoundRequests.Contains(new PlmSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x07), 6)),
+    AssertTrue(greyDoorPlms.Sounds.SoundRequests.Contains(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x07), 6)),
         "grey-door opening stream queues native library-three sound seven");
 
     var reloadedGreyWords = new ushort[16 * 16];
@@ -1461,7 +1463,7 @@ internal static void VerifySamusPowerBeamProjectiles()
 
     blueDoorPlms.Step(blueDoor);
     AssertTrue(blueDoorPlms.Sounds.SoundRequests.Any(request =>
-            request == new PlmSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x07), 6)),
+            request == new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x07), 6)),
         "blue-door list queues library-three opening sound seven");
     for (int frame = 1; frame < 19; frame++)
         blueDoorPlms.Step(blueDoor);
@@ -2007,7 +2009,7 @@ static void InstallLandingSiteBlueDoorPlmFixture(TestAddressSpace bus)
 static void WriteRoomPlmPopulationFixture(
     TestAddressSpace bus,
     ushort population,
-    params ReadOnlySpan<(ushort Header, byte X, byte Y, ushort Argument)> records)
+    params ReadOnlySpan<ColoredDoorRecord> records)
 {
     for (int index = 0; index < records.Length; index++)
     {

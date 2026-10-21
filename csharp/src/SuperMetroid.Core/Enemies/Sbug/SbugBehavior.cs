@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Sbug.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -99,7 +98,7 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
         if (samus is null)
             throw new InvalidOperationException("Sbug AI requires the active Samus actor.");
 
-        SbugEnemyState state = RequireSbugState(slot);
+        SbugEnemyState state = slot.RequireSpeciesState<SbugEnemyState>();
         switch (state.Function)
         {
             case SbugEnemyFunction.WaitForSamus:
@@ -128,10 +127,10 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
                 state.Function = SbugEnemyFunction.MoveForwardThenWait;
                 return;
             case SbugEnemyFunction.ActivateMoveTowardSamus:
-                ActivateSbugTowardOrAway(slot, state, samus, away: false);
+                ActivateSbugTowardOrAway(slot, state, samus, relativeHeading: SbugHeading.Toward);
                 return;
             case SbugEnemyFunction.ActivateMoveAwayFromSamus:
-                ActivateSbugTowardOrAway(slot, state, samus, away: true);
+                ActivateSbugTowardOrAway(slot, state, samus, relativeHeading: SbugHeading.Away);
                 return;
 
             case SbugEnemyFunction.MoveForward:
@@ -154,10 +153,10 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
                 RunSbugStraightReverseSegment(slot, state, samus);
                 return;
             case SbugEnemyFunction.ChooseRandomDirectionAndReverseWhenFar:
-                ChooseSbugRandomDirection(slot, state, reverseWhenFar: true);
+                ChooseSbugRandomDirection(slot, state, SbugEnemyFunction.MoveStraightAndReverseWhenFar);
                 return;
             case SbugEnemyFunction.ChooseRandomDirectionUntilCollision:
-                ChooseSbugRandomDirection(slot, state, reverseWhenFar: false);
+                ChooseSbugRandomDirection(slot, state, SbugEnemyFunction.MoveRandomlyUntilCollision);
                 return;
             default:
                 throw new InvalidDataException(
@@ -182,16 +181,16 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         SbugEnemyState state,
         SamusState samus,
-        bool away)
+        SbugHeading relativeHeading)
     {
         // CalculateAngleOfSamusFromEnemy uses zero-up/clockwise units. Subtracting it from
         // $40 converts to Sbug's zero-right/counter-clockwise mathematical convention;
         // adding $80 selects the exact opposite direction for behavior six.
         SnesByteAngle heading = EnemyMath.CalculateCartridgeAngle(
             new(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)))).ToTableAngle();
-        state.FaceCustomHeading(heading.AddTableUnits(away ? SnesByteAngle.HalfTurn.RawValue : 0).ToAngle());
+        state.FaceCustomHeading(heading.AddTableUnits(relativeHeading == SbugHeading.Away ? SnesByteAngle.HalfTurn.RawValue : 0).ToAngle());
         RecalculateSbugCustomDirection(slot, state);
-        state.Function = away
+        state.Function = relativeHeading == SbugHeading.Away
             ? SbugEnemyFunction.MoveAwayFromSamus
             : SbugEnemyFunction.MoveTowardSamus;
     }
@@ -287,7 +286,7 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
     private void ChooseSbugRandomDirection(
         RoomEnemySlot slot,
         SbugEnemyState state,
-        bool reverseWhenFar)
+        SbugEnemyFunction movement)
     {
         // AND #$00FF / SBC #$0040 / AND #$00FF creates an unsigned byte delta; the later
         // trigonometry reads only the heading's low byte, which the turn wraps within.
@@ -296,9 +295,7 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
         state.TurnCustomHeading(angleDelta);
         RecalculateSbugCustomDirection(slot, state);
         state.MovementTimer = NativeCountdown.Start(SbugMovementSegmentFrames);
-        state.Function = reverseWhenFar
-            ? SbugEnemyFunction.MoveStraightAndReverseWhenFar
-            : SbugEnemyFunction.MoveRandomlyUntilCollision;
+        state.Function = movement;
     }
 
     /// <summary>Rebuilds signed velocity words and facing animation from the chosen custom angle.</summary>
@@ -454,27 +451,10 @@ internal sealed class SbugBehavior : IEnemySpecies, IEnemyEntityFactory
         _room.Random.Seed(SbugRandomSeed);
     }
 
-    /// <summary>Rejects a Sbug dispatch before its slot's initializer has run.</summary>
-    internal static SbugEnemyState RequireSbugState(RoomEnemySlot slot) =>
-        slot.SpeciesState<SbugEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Sbug state.");
-
     /// <summary>Advances Sbug's typed animation.</summary>
-    internal static void AdvanceSbugTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireSbugState(slot);
-        AnimationProgramCursor<SbugProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, SbugAnimations.Programs, ref cursor, SbugFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Sbug's initialization AI.</summary>
-    internal static void RunSbugInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeSbug(slot);
-    }
+    internal static void AdvanceSbugTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, SbugAnimations.Programs, SbugFrameDefinitions.ShownFrames.Of,
+            static (SbugEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports Sbug's main AI.</summary>
     internal void RunSbugMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)

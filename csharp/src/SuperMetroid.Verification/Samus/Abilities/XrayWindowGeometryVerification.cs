@@ -5,9 +5,9 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Compares captured X-ray scanline intervals with the per-pixel reference raster.</summary>
 internal static class XrayWindowGeometryVerification
@@ -23,7 +23,7 @@ internal static class XrayWindowGeometryVerification
             SamusPoseId.CrouchingRightPose, SamusPoseId.CrouchingLeftPose })
         {
             var samus = new SamusState { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(184, 171)) };
-            AssertTrue(samus.Xray.TryBegin(samus, samus.PoseMetadata.ReadMovementType(), new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }), "geometry fixture enters native X-ray posture");
+            AssertTrue(samus.Xray.TryBegin(samus, SamusPoseMetadata.ReadMovementType(samus), new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }), "geometry fixture enters native X-ray posture");
             for (int frame = 0; frame < 330; frame++)
             {
                 SnesButton input = (SnesButton.B | (frame < 90 ? 0 : frame < 170 ? SnesButton.Up : SnesButton.Down));
@@ -37,15 +37,15 @@ internal static class XrayWindowGeometryVerification
     internal static void VerifyXrayWindowGeometry(ISnesAddressSpace bus, SamusState samus, Rgba32[] reference)
     {
         if (samus.Xray.SetupStage != XraySetupStage.Complete || samus.Xray.BeamPhase is not (XrayBeamPhase.Widening or XrayBeamPhase.Full)) return;
-        foreach (var scroll in new[] { (0, 0), (160, 0), (220, 180) })
+        foreach (var scroll in new[] { new VerifyXrayWindowGeometryCase(0, 0), new VerifyXrayWindowGeometryCase(160, 0), new VerifyXrayWindowGeometryCase(220, 180) })
         {
             var source = new Rgba32(248, 128, 64);
             Array.Fill(reference, source);
             SnesGameplayFrameRenderer.ApplyXrayWindowColorMath(reference, bus, samus.Xray, samus,
-                new Position16<RoomPixels>((ushort)scroll.Item1, (ushort)scroll.Item2));
+                new Position16<RoomPixels>((ushort)scroll.First, (ushort)scroll.Second));
             var lines = SnesGameplayFrameRenderer.CaptureXrayWindowLines(
                 SamusXrayDisplaySnapshot.Capture(samus, null) ?? throw new InvalidOperationException("Active X-ray has no display snapshot."),
-                new Position16<RoomPixels>((ushort)scroll.Item1, (ushort)scroll.Item2));
+                new Position16<RoomPixels>((ushort)scroll.First, (ushort)scroll.Second));
             for (int y = 32; y < 224; y++)
             for (int x = 0; x < 256; x++)
             {

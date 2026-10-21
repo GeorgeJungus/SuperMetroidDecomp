@@ -4,11 +4,12 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Animals;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.Artwork;
 
 /// <summary>Checks the Dachora's and its echoes' typed animations.</summary>
 internal static class DachoraInstructionProgramDefinitionsVerification
@@ -27,12 +28,12 @@ internal static class DachoraInstructionProgramDefinitionsVerification
     /// </summary>
     internal static void VerifyDachoraInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
     {
-        (ushort Parameter, DachoraProgram Expected)[] initializerCases =
+        InitializerCase[] initializerCases =
         [
-            (0, DachoraProgram.IdleLeft),
-            (1, DachoraProgram.IdleRight),
-            (0xfffe, DachoraProgram.EchoLeft),
-            (0xffff, DachoraProgram.EchoRight),
+            new InitializerCase(0, DachoraProgram.IdleLeft),
+            new InitializerCase(1, DachoraProgram.IdleRight),
+            new InitializerCase(0xfffe, DachoraProgram.EchoLeft),
+            new InitializerCase(0xffff, DachoraProgram.EchoRight),
         ];
         foreach ((ushort parameter, DachoraProgram expected) in initializerCases)
         {
@@ -45,7 +46,7 @@ internal static class DachoraInstructionProgramDefinitionsVerification
 
         foreach (DachoraProgram program in Enum.GetValues<DachoraProgram>())
         {
-            if (DachoraAnimations.Programs.Steps(program)[^1] is not { Kind: AnimationProgramStepKind.GoTo } last || last.Target != program)
+            if (DachoraAnimations.Programs.Steps(program)[^1] is not AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue>.GoToStep last || last.Target != program)
                 continue;
             (RoomEnemySystem enemies, RoomEnemySlot slot) = NewDachora(0);
             slot.Bind(EnemyDefinitionId.Dachora, slot.Definition);
@@ -60,8 +61,8 @@ internal static class DachoraInstructionProgramDefinitionsVerification
 
         foreach ((DachoraProgram slow, DachoraProgram fast, DachoraProgram fastest) in new[]
                  {
-                     (DachoraProgram.RunningLeft, DachoraProgram.RunningLeftFast, DachoraProgram.RunningLeftVeryFast),
-                     (DachoraProgram.RunningRight, DachoraProgram.RunningRightFast, DachoraProgram.RunningRightVeryFast),
+                     new VerifyDachoraInstructionProgramDefinitionsCase(DachoraProgram.RunningLeft, DachoraProgram.RunningLeftFast, DachoraProgram.RunningLeftVeryFast),
+                     new VerifyDachoraInstructionProgramDefinitionsCase(DachoraProgram.RunningRight, DachoraProgram.RunningRightFast, DachoraProgram.RunningRightVeryFast),
                  })
         {
             (RoomEnemySystem enemies, RoomEnemySlot slot) = NewDachora(0);
@@ -92,14 +93,14 @@ internal static class DachoraInstructionProgramDefinitionsVerification
     }
 
     /// <summary>A Dachora with spawn parameter <paramref name="parameter"/> in the first enemy slot.</summary>
-    private static (RoomEnemySystem Enemies, RoomEnemySlot Slot) NewDachora(ushort parameter)
+    private static DachoraInstructionProgramDefinitionsNewDachoraResult NewDachora(ushort parameter)
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.Dachora, slot.Definition);
         slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa7 });
         slot.SetSpawnParameter1(parameter);
-        return (enemies, slot);
+        return new DachoraInstructionProgramDefinitionsNewDachoraResult(enemies, slot);
     }
 
     /// <summary>Runs the Dachora animation verification.</summary>

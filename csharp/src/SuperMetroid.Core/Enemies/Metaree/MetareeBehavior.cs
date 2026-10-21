@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Skree.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -25,28 +24,6 @@ internal sealed class MetareeBehavior : IEnemySpecies, IEnemyEntityFactory
     internal MetareeBehavior(EnemyProjectileEngine projectiles)
     {
         _projectiles = projectiles;
-    }
-
-    /// <summary>Carries out one cue of Metaree's animations: the wind-up's attack-ready flag and the dive's off-screen processing.</summary>
-    private static SkreeMetareeProgram? ApplyMetareeCue(RoomEnemySlot slot, MetareeEnemyState state, SkreeMetareeCue cue)
-    {
-        switch (cue.Kind)
-        {
-            case SkreeMetareeCueKind.SetAttackReady:
-                // The wind-up sleeps immediately after publishing this flag. Main AI consumes it on the following
-                // enemy frame and starts the dive, exactly matching the native instruction/AI hand-off.
-                state.AttackReady = true;
-                break;
-            case SkreeMetareeCueKind.ProcessOffScreen:
-                slot.Properties = slot.Properties.With(EnemyProperties.ProcessOffScreen);
-                break;
-            case SkreeMetareeCueKind.StopProcessingOffScreen:
-                slot.Properties = slot.Properties.Without(EnemyProperties.ProcessOffScreen);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(SkreeMetareeCueKind)} {cue.Kind}.");
-        }
-        return null;
     }
 
     /// <summary>Maximum strict horizontal separation for starting a dive, regardless of Samus's vertical side.</summary>
@@ -175,11 +152,10 @@ internal sealed class MetareeBehavior : IEnemySpecies, IEnemyEntityFactory
         // proven. Metaree writes the literal mask `$0003`; retaining it raw avoids inventing
         // a flags-enum contract while preserving collision/processing behavior exactly.
         slot.Properties = slot.Properties.WithFamilyData((byte)(slot.Properties.FamilyData | MetareeDefinitions.DescentPropertyBits));
-        if (EnemyTerrain.EnemyHasSolidHighBitAhead(
+        if (EnemyTerrain.EnemyHasSolidHighBitBelow(
                 level,
                 slot,
-                SnesSixteenSixteen.FromWhole(state.YVelocity),
-                movingDown: true))
+                SnesSixteenSixteen.FromWhole(state.YVelocity)))
         {
             slot.InstructionTimer = NativeCountdown.Start(1);
             slot.Timer = NativeCountdown.Start(0);
@@ -231,34 +207,17 @@ internal sealed class MetareeBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Rejects main AI or private instruction dispatch before slot state has been initialized.</summary>
-    internal static MetareeEnemyState RequireMetareeState(RoomEnemySlot slot) =>
-        slot.SpeciesState<MetareeEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Metaree state.");
-
-    /// <summary>Ports Metaree's initialization AI.</summary>
-    internal static void RunMetareeInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeMetaree(slot);
-    }
-
     /// <summary>Ports Metaree's main AI.</summary>
     internal void RunMetareeMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunMetareeMain(slot, RequireMetareeState(slot), frame.Samus, frame.Level);
+        RunMetareeMain(slot, slot.RequireSpeciesState<MetareeEnemyState>(), frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Metaree's typed animation.</summary>
-    internal static void AdvanceMetareeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireMetareeState(slot);
-        AnimationProgramCursor<SkreeMetareeProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, SkreeMetareeAnimations.Programs, ref cursor, SkreeMetareeFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyMetareeCue(slot, state, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceMetareeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, SkreeMetareeAnimations.Programs, SkreeMetareeFrameDefinitions.ShownFrames.Of,
+            static (MetareeEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => SkreeMetareeCues.Apply(slot, cue, () => state.AttackReady = true));
 
     /// <summary>Last library-two Metaree dive ($5B) or floor-impact ($5C) sound this enemy pass, using the Max6 queue entry; cleared before the next pass.</summary>
     public SoundEffectId? LastMetareeSoundEffect { get; private set; }

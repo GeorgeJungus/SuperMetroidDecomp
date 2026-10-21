@@ -9,6 +9,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.KiHunters;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks KiHunter body and wing instruction programs, acid spawning, and compiled visual selectors.</summary>
 internal static class KiHunterInstructionProgramDefinitionsVerification
@@ -198,8 +199,7 @@ internal static class KiHunterInstructionProgramDefinitionsVerification
             AssertTrue(cappedKeepingFraction, $"KiHunter {(swoopLeft ? "left" : "right")} swoop caps a velocity whose fraction is kept");
         }
 
-        (RoomEnemySystem Enemies, RoomEnemySlot Body, RoomEnemySlot Wings,
-            KiHunterEnemyState BodyState, KiHunterEnemyState WingState) CreatePair()
+        CreatePairResult CreatePair()
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
             Action<RoomEnemySlot> initializeBody = KiHunterBehavior.InitializeKiHunter;
@@ -216,7 +216,7 @@ internal static class KiHunterInstructionProgramDefinitionsVerification
             wings.Bind(wings.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
             initializeBody(body);
             initializeWings(wings);
-            return (enemies, body, wings,
+            return new CreatePairResult(enemies, body, wings,
                 (enemies.KiHunterStates[0] ?? throw new InvalidOperationException("Verification requires the initialized KiHunter state.")), (enemies.KiHunterStates[1] ?? throw new InvalidOperationException("Verification requires the initialized KiHunter state.")));
         }
 
@@ -231,7 +231,7 @@ internal static class KiHunterInstructionProgramDefinitionsVerification
         static void AssertAsleep(KiHunterEnemyState state, KiHunterProgram program, string message)
         {
             AssertEqual(program, state.Program.Program, message);
-            AssertEqual(AnimationProgramStepKind.Hold, KiHunterAnimations.Programs.Steps(program)[state.Program.Position].Kind, message);
+            AssertTrue(KiHunterAnimations.Programs.Steps(program)[state.Program.Position] is AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>.HoldStep, message);
         }
 
         static void RunFrames(RoomEnemySystem enemies, RoomEnemySlot slot, int frames)

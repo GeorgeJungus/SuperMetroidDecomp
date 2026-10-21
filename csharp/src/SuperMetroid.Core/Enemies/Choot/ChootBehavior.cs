@@ -1,6 +1,4 @@
 ﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.Choot.Artwork;
 using SuperMetroid.Core.Samus;
 
@@ -23,7 +21,7 @@ internal sealed class ChootBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
     private static ChootExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, RoomEnemySystem.MaximumEnemyCount).Select(_ => new ChootExtensionWords())];
+        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new ChootExtensionWords())];
 
     /// <summary>Ports <c>InitAI_Choot</c> at <c>$A2:DF76</c>, selecting a falling pattern and calculating ascent speed from native parameters.</summary>
     internal void InitializeChoot(RoomEnemySlot slot)
@@ -199,22 +197,11 @@ internal sealed class ChootBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Rejects Choot AI dispatch for an enemy slot that has not run its initializer.</summary>
-    internal static ChootEnemyState RequireChootState(RoomEnemySlot slot) =>
-        slot.SpeciesState<ChootEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Choot state.");
-
     /// <summary>Advances Choot's typed animation.</summary>
-    internal static void AdvanceChootTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireChootState(slot);
-        AnimationProgramCursor<ChootProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ChootAnimations.Programs, ref cursor, ChootFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyChootCue(slot, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceChootTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, ChootAnimations.Programs, ChootFrameDefinitions.ShownFrames.Of,
+            static (ChootEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyChootCue(slot, cue));
 
     /// <summary>Carries out one cue of Choot's animation: each switches off-screen processing on or off.</summary>
     private static ChootProgram? ApplyChootCue(RoomEnemySlot slot, ChootCue cue)
@@ -228,15 +215,9 @@ internal sealed class ChootBehavior : IEnemySpecies, IEnemyEntityFactory
         return null;
     }
 
-    /// <summary>Ports Choot's initialization AI.</summary>
-    internal void RunChootInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeChoot(slot);
-    }
-
     /// <summary>Ports Choot's main AI.</summary>
     internal static void RunChootMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunChootMain(slot, RequireChootState(slot), frame.Samus);
+        RunChootMain(slot, slot.RequireSpeciesState<ChootEnemyState>(), frame.Samus);
     }
 }

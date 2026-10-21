@@ -10,6 +10,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks later-form Mother Brain contact and projectile blocking.</summary>
 internal static class MotherBrainLaterContactVerification
@@ -24,8 +25,8 @@ internal static class MotherBrainLaterContactVerification
         body.Bind(body.EnemyDefinitionPointer, RoomEnemyDefinitionCatalog.Get(body.EnemyDefinitionPointer));
         var state = new MotherBrainEnemyState(body) { Head = enemies.SlotTable.Slots[1], Form = MotherBrainForm.SecondPhase, HitboxesEnabled = MotherBrainHitboxParts.Body | MotherBrainHitboxParts.Brain | MotherBrainHitboxParts.Neck };
         state.Head.Position = state.Head.Position.WithWhole(new(500, 500));
-        state.NeckSegment1 = new(250, 80);
-        state.NeckSegment2 = state.NeckSegment3 = new(500, 500);
+        state.NeckJoints[1] = new(250, 80);
+        state.NeckJoints[2] = state.NeckJoints[3] = new(500, 500);
         enemies.MotherBrainEncounter.MotherBrain = state;
         Action<RoomEnemySlot, SamusState?, SamusBombProjectileSystem?> main = enemies.MotherBrainBehavior.RunMotherBrainBodyMain;
         foreach (string contact in new[] { "body", "neck", "no-damage side", "post-dispatch position" })

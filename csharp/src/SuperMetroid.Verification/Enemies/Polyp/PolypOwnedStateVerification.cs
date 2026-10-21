@@ -3,6 +3,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Polyp;
 namespace SuperMetroid.Verification.Enemies.Polyp;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the Polyp state the species owns: its initial behaviour and the cleared record.</summary>
 internal static class PolypOwnedStateVerification
@@ -18,7 +19,7 @@ internal static class PolypOwnedStateVerification
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.LavaRocks, slot.Definition);
         enemies.PolypBehavior.InitializePolyp(slot);
-        PolypEnemyState state = PolypBehavior.RequirePolypState(slot);
+        PolypEnemyState state = slot.RequireSpeciesState<PolypEnemyState>();
         AssertEqual<PolypEnemyFunction?>(PolypEnemyFunction.WaitingForSamus, state.Function, "a new Polyp waits for Samus");
         AssertEqual(NativeCountdown.Start(0), state.CooldownTimer, "a new Polyp has no cooldown");
 

@@ -5,11 +5,11 @@ using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.RenderVerification.Harness;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Unpaced, room-local CPU baseline. Not a presentation, waveOut-underrun, or five-minute soak gate.</summary>
 internal static class SimulationProfile
@@ -52,7 +52,7 @@ internal static class SimulationProfile
         using var publicationProfile = new RenderPublicationProfile();
         long sequence = 0;
         long nonzeroPcmSamples = 0;
-        (double Capture, double Audio, double Total, long Allocation, double Publication, long PublicationAllocation) Step(SnesButton input)
+        SimulationStepCost Step(SnesButton input)
         {
             publicationProfile.Reset();
             long allocationStart = GC.GetAllocatedBytesForCurrentThread();
@@ -62,7 +62,7 @@ internal static class SimulationProfile
             game.CopyAudioFrame(pcm);
             long end = Stopwatch.GetTimestamp();
             foreach (short value in pcm) if (value != 0) nonzeroPcmSamples++;
-            return ((captured - start) * 1000.0 / Stopwatch.Frequency,
+            return new SimulationStepCost((captured - start) * 1000.0 / Stopwatch.Frequency,
                 (end - captured) * 1000.0 / Stopwatch.Frequency,
                 (end - start) * 1000.0 / Stopwatch.Frequency,
                 GC.GetAllocatedBytesForCurrentThread() - allocationStart,

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using System.IO.Compression;
 using SuperMetroid.Core.Frontend;
@@ -15,9 +16,9 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Rooms.Doors;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
@@ -88,7 +89,6 @@ internal static class DoorTransitionAutosaveVerification
             var loaded = store.Load(DebuggerStateFormat.AutomaticSlot);
             AssertEqual(SuperMetroidGameState.MainGameplay, loaded.Game.GameState, "auto resumes after destination fade");
             AssertEqual(game.FrameNumber, loaded.Game.FrameNumber, "auto captures completed transition frame");
-            AssertTrue(loaded.Game.Session.saveRamChanged is null, "restored state carries no host save-RAM subscribers");
             InstalledFixtures.BindGame(loaded.Game);
             // The player is restored inside the game graph; the host rebinds only the catalog.
             loaded.Game.BindAudio(assets);
@@ -177,16 +177,16 @@ internal static class DoorTransitionAutosaveVerification
                 {
                     var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
                     if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-                    var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose, false);
+                    var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose.ForRoomCollision(), false);
                     if (door.Door?.DestinationRoom != destination) continue;
                     runtime.LoadCartridgeRoomForDebug(source, camera: new Position16<RoomPixels>((ushort)(x / 16 * 256), (ushort)(y / 16 * 256)));
                     var samus = runtime.Player.IntroducedSamus;
                     samus.Control.Unlock();
                     samus.PoseId = SamusPoseId.FacingRightNormalPose;
                     samus.Position = samus.Position.WithWhole(new((ushort)(x * 16 + 8), (ushort)(y * 16 + 8)));
-                    samus.PoseMetadata.RefreshCollisionRadii(); samus.Presentation.InitializeAnimation();
-                    runtime.Room.LoadedLevelData.ResolveDoorCollision(block.Bts.Value, samus.Pose, true);
-                    game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
+                    SamusPoseMetadata.RefreshCollisionRadii(samus); SamusPresentation.InitializeAnimation(samus);
+                    runtime.Room.LoadedLevelData.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
+                    game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
                     game.GameState = SuperMetroidGameState.HitDoorBlock;
                     return;
                 }

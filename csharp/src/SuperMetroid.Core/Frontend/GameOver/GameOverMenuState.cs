@@ -4,12 +4,22 @@ using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.GameOver.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.GameOver;
 
 /// <summary>Retail game-over prompt at <c>$81:90AE-$81:93F7</c>.</summary>
-public sealed class GameOverMenuState
+public sealed class GameOverMenuState : IFrontendScreen
 {
+    /// <inheritdoc/>
+    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    {
+        Ensure.NotNull(previous);
+        Ensure.NotNull(artwork);
+        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
+            BindMapPresentation(artwork.MapPresentation);
+    }
+
     /// <summary>Shared music and sound queue advanced by the menu scene.</summary>
     private readonly CartridgeAudioState audio;
     /// <summary>The menu screen game over draws: its artwork, tilemaps, palette and sprite entries.</summary>
@@ -19,14 +29,12 @@ public sealed class GameOverMenuState
     private readonly ControllerInputState controller = new();
     /// <summary>Native master brightness stepped once per fade update.</summary>
     private int brightness;
-    /// <summary>Counts updates until the selection missile advances a frame.</summary>
-    internal int missileTimer = 1;
-    /// <summary>Current cursor animation frame shared by Yes and No positions.</summary>
-    private int missileFrame;
+    /// <summary>The selection missile's frame cycle, shared by the Yes and No positions.</summary>
+    internal readonly MenuMissileAnimation missile = new();
     /// <summary>Current step of the Baby pose program, or null before the first animation update of this visit.</summary>
-    internal int? babyStep;
+    internal int? BabyStep { get; private set; }
     /// <summary>Remaining duration of the current Baby pose or accepted-answer hold.</summary>
-    internal NativeCountdown babyInstructionTimer;
+    internal NativeCountdown BabyInstructionTimer { get; private set; }
     /// <summary>Routes Yes directly to the Ceres loader for the saved arrival state.</summary>
     private readonly bool continueLoadsCeresArrival;
     /// <summary>Installed artwork rebound after debugger restoration without changing menu timing.</summary>
@@ -60,7 +68,7 @@ public sealed class GameOverMenuState
     }
 
     /// <summary>Zero selects Yes; one selects No, matching <c>file_select_map_area_index</c>.</summary>
-    public int SelectedItem { get; private set; }
+    public YesNoChoice SelectedItem { get; private set; }
 
     /// <summary>Current native menu index; these enum ordinals are not native menu-index words.</summary>
     public GameOverMenuPhase Phase { get; internal set; }
@@ -99,7 +107,7 @@ public sealed class GameOverMenuState
         screen.BindMapSprites(catalog.Sprites);
         screen.BindMapPalettes(catalog.Palettes);
         LoadGameOverTilemap(catalog.GameOver);
-        if (babyStep is int step)
+        if (BabyStep is int step)
         {
             GameOverBabyInstruction instruction = GameOverBabyAnimation.Get(step);
             catalog.GameOver.ApplyBabyPalette(screen.Palette, instruction.Palette);
@@ -135,7 +143,7 @@ public sealed class GameOverMenuState
         // Only indexes three, four, five and seven draw the selection missile.
         if (Phase is GameOverMenuPhase.FadeIn or GameOverMenuPhase.Main or
             GameOverMenuPhase.FadeOutToContinue or GameOverMenuPhase.FadeOutToTitle)
-            StepMissileAnimation();
+            missile.Step(mapPresentation?.GameOver.CursorFrameDuration);
 
         switch (Phase)
         {
@@ -151,10 +159,10 @@ public sealed class GameOverMenuState
             case GameOverMenuPhase.Initialize:
                 audio.QueueMusicDelayed8(MusicCommand.Stop);
                 audio.QueueMusicDelayed8(MusicCommand.LoadData(GameOverRomData.Music.DataIndex));
-                babyStep = null;
-                babyInstructionTimer = NativeCountdown.Start(0);
+                BabyStep = null;
+                BabyInstructionTimer = NativeCountdown.Start(0);
                 StepBabyMetroid();
-                SelectedItem = 0;
+                SelectedItem = YesNoChoice.Yes;
                 brightness = 0;
                 // $81:9260 unblanks and waits for NMI before advancing the index.
                 ResumesAfterNmiWait = true;
@@ -184,18 +192,18 @@ public sealed class GameOverMenuState
                     audio.QueueSound(
                         SoundEffectLibrary1Sounds.MenuCursor,
                         maximumQueued: GameOverRomData.MaximumQueuedSounds);
-                    SelectedItem ^= 1;
+                    SelectedItem = SelectedItem == YesNoChoice.Yes ? YesNoChoice.No : YesNoChoice.Yes;
                 }
                 else if ((pressed & SnesButton.A) != 0)
                 {
                     // `$81:914B` holds the current Baby frame for 180 ticks once either
                     // answer is accepted, while the selected fade owner continues drawing.
-                    babyInstructionTimer =
+                    BabyInstructionTimer =
                         NativeCountdown.Start(GameOverRomData.BabyAnimation.AcceptedAnswerHoldDuration);
-                    if (SelectedItem == 0 && continueLoadsCeresArrival)
+                    if (SelectedItem == YesNoChoice.Yes && continueLoadsCeresArrival)
                         CeresArrivalRequested = true;
                     else
-                        Phase = SelectedItem == 0
+                        Phase = SelectedItem == YesNoChoice.Yes
                             ? GameOverMenuPhase.FadeOutToContinue
                             : GameOverMenuPhase.FadeOutToTitle;
                 }
@@ -241,10 +249,10 @@ public sealed class GameOverMenuState
         sprites.BeginFrame();
         var content = mapPresentation ?? throw new InvalidOperationException(
             "Game-over screen requires installed presentation assets.");
-        GameOverBabyInstruction instruction = GameOverBabyAnimation.Get(babyStep ?? 0);
+        GameOverBabyInstruction instruction = GameOverBabyAnimation.Get(BabyStep ?? 0);
         content.GameOver.DrawBaby(sprites, instruction.Frame);
         content.GameOver.DrawEgg(sprites);
-        content.GameOver.DrawCursor(sprites, missileFrame, SelectedItem != 0);
+        content.GameOver.DrawCursor(sprites, missile.Frame, SelectedItem != YesNoChoice.Yes);
         sprites.FinishFrame();
     }
 
@@ -257,22 +265,22 @@ public sealed class GameOverMenuState
     /// <summary>Advances the compiled Baby pose stream and applies its palette and sound effects.</summary>
     private void StepCompiledBabyMetroid()
     {
-        if (babyInstructionTimer.IsZero)
+        if (BabyInstructionTimer.IsZero)
         {
-            babyStep = 0;
-            babyInstructionTimer = NativeCountdown.Start(GameOverBabyAnimation.Get(0).Duration);
+            BabyStep = 0;
+            BabyInstructionTimer = NativeCountdown.Start(GameOverBabyAnimation.Get(0).Duration);
         }
 
-        babyInstructionTimer = babyInstructionTimer.Decrement().Remaining;
-        GameOverBabyInstruction current = GameOverBabyAnimation.Get(babyStep ??
+        BabyInstructionTimer = BabyInstructionTimer.Decrement().Remaining;
+        GameOverBabyInstruction current = GameOverBabyAnimation.Get(BabyStep ??
             throw new InvalidOperationException("The game-over Baby program is held before its first step."));
-        if (babyInstructionTimer.IsZero)
+        if (BabyInstructionTimer.IsZero)
         {
             if (current.SoundAfter != GameOverBabySound.None)
                 QueueCompiledBabySound(current.SoundAfter);
             current = GameOverBabyAnimation.Get(current.NextStep);
-            babyStep = current.Step;
-            babyInstructionTimer = NativeCountdown.Start(current.Duration);
+            BabyStep = current.Step;
+            BabyInstructionTimer = NativeCountdown.Start(current.Duration);
         }
 
         MapPresentation.GameOver.ApplyBabyPalette(screen.Palette, current.Palette);
@@ -292,13 +300,4 @@ public sealed class GameOverMenuState
         audio.QueueSound(effect, maximumQueued: GameOverRomData.MaximumQueuedSounds);
     }
 
-    /// <summary>Cycles the selection cursor when its installed frame duration expires.</summary>
-    private void StepMissileAnimation()
-    {
-        if (--missileTimer != 0)
-            return;
-        missileFrame = (missileFrame + 1) % MenuMissileAnimationDefinitions.FrameCount;
-        missileTimer = mapPresentation?.GameOver.CursorFrameDuration ??
-            MenuMissileAnimationDefinitions.FrameDuration;
-    }
 }

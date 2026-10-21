@@ -3,6 +3,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Sparks;
 namespace SuperMetroid.Verification.Enemies.Sparks;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the Spark's owned countdown: the cartridge's <c>DEC; BEQ</c> expiry, its wrap from zero, and the cleared record.</summary>
 internal static class SparkTimerVerification
@@ -27,7 +28,7 @@ internal static class SparkTimerVerification
         state.BaseFunctionTime = 0x8000;
         slot.SetSpeciesState(state, state.ClearWithRecord);
         slot.Clear();
-        AssertEqual((0, (ushort)0), (state.BaseFunctionTime, state.FunctionTimer.RawValue), "a kill empties the base time and countdown");
+        AssertEqual(new VerifySparkTimerCase(0, 0), new VerifySparkTimerCase(state.BaseFunctionTime, state.FunctionTimer.RawValue), "a kill empties the base time and countdown");
         AssertEqual(null, state.Function, "a kill empties the function");
         Console.WriteLine("Spark timer: the expiry, the zero wrap and the cleared record match.");
     }

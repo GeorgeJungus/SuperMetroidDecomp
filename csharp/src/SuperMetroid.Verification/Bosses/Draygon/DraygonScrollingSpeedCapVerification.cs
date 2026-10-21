@@ -4,6 +4,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Bosses.Draygon;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the camera-follow speed cap when Draygon carries Samus.</summary>
 internal static class DraygonScrollingSpeedCapVerification
@@ -35,7 +36,7 @@ internal static class DraygonScrollingSpeedCapVerification
     }
 
     /// <summary>Runs the real Draygon carry path and reads Samus's resulting previous-position words.</summary>
-    private static (ushort X, ushort Y) PreviousAfterDraygonMove(
+    private static Position16<RoomPixels> PreviousAfterDraygonMove(
         FixedPosition<RoomPixels> checkpoint, Position16<RoomPixels> body)
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
@@ -45,7 +46,7 @@ internal static class DraygonScrollingSpeedCapVerification
         var state = new DraygonEnemyState(enemies.SlotTable.Slots[0]);
         state.Body.Position = state.Body.Position.WithWhole(body);
         state.FacingRight = true;
-        enemies.DraygonBehavior.MoveSamusWithDraygon(state, samus);
+        enemies.DraygonBehavior.Grab.MoveSamusWithDraygon(state, samus);
         return samus.PeekPreviousPositionWords(checkpoint);
     }
 

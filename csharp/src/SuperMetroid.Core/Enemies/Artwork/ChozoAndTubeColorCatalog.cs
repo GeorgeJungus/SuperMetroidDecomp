@@ -1,7 +1,5 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies.Chozo;
 
 namespace SuperMetroid.Core.Enemies.Artwork;
@@ -50,14 +48,6 @@ public sealed class ChozoAndTubeColorCatalog
         }
     }
 
-    /// <summary>Writes readable camel-case palette documents and rejects unmapped fields on load.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Gets packed RGB5 tube-crack ink 0–31 corresponding to $AA:E2DD; the stock second sixteen-color half repeats the first, while supplied edits remain independent.</summary>
     public Bgr555 ResolveTubeCracks(int color)
     {
@@ -96,7 +86,7 @@ public sealed class ChozoAndTubeColorCatalog
     {
         Ensure.NotNull(cgram);
         for (int color = 0; color < ChozoAndTubeColorRomData.ColorCount; color++)
-            new BossPalettes(cgram).ChozoAndTube.Write(color, ResolveTubeCracks(color));
+            new EnemyPalettes(cgram).ChozoAndTube.Write(color, ResolveTubeCracks(color));
     }
     /// <summary>Installs the 32 selected Wrecked Ship Chozo inks at CGRAM 144–175, replacing the $AA:E31D image copied by initializer $AA:E75C.</summary>
     public void ApplyWreckedShip(IPaletteColors cgram) => Apply(cgram, ChozoStatuePalette.WreckedShip);
@@ -110,17 +100,7 @@ public sealed class ChozoAndTubeColorCatalog
     {
         Ensure.NotNull(json);
         ChozoAndTubeColorDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<ChozoAndTubeColorDocument>(JsonOptions)
-                ?? throw new InvalidDataException("Chozo/tube color JSON is null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Chozo/tube color JSON.", error);
-        }
+        document = JsonAssetDocument.Read<ChozoAndTubeColorDocument>(json, ArtworkJson.Options, "Chozo/tube color");
         if (document.Version != ChozoAndTubeColorFormat.Version)
             throw new InvalidDataException("Chozo/tube colors require the supported version.");
         return new(
@@ -130,19 +110,15 @@ public sealed class ChozoAndTubeColorCatalog
     }
 
     /// <summary>Serializes the three color images as indented camel-case UTF-8 JSON, validating version, 32-color dimensions, and RGB5 channel bounds before returning the bytes.</summary>
-    public static byte[] Write(ChozoAndTubeColorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
-        _ = Load(new MemoryStream(bytes, writable: false));
-        return bytes;
-    }
+    public static byte[] Write(ChozoAndTubeColorDocument document) =>
+        JsonAssetDocument.WriteValidated(document, ArtworkJson.Options, json => _ = Load(json));
 
     /// <summary>Writes the selected statue's 32 inks into the shared boss OBJ palette range.</summary>
     private void Apply(IPaletteColors cgram, ChozoStatuePalette palette)
     {
         Ensure.NotNull(cgram);
         for (int color = 0; color < ChozoAndTubeColorRomData.ColorCount; color++)
-            new BossPalettes(cgram).ChozoAndTube.Write(color, ResolveStatue(palette, color));
+            new EnemyPalettes(cgram).ChozoAndTube.Write(color, ResolveStatue(palette, color));
     }
 
     /// <summary>Validates exactly 32 five-bit RGB triples and converts them to packed CGRAM colors.</summary>
@@ -164,8 +140,4 @@ public sealed class ChozoAndTubeColorCatalog
         return compiled;
     }
 
-    /// <summary>Rejects repeated JSON property names before deserialization can overwrite palette edits.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException($"Duplicate Chozo/tube color property {name}."));
 }

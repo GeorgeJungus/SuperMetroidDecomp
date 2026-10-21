@@ -12,6 +12,7 @@ using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks editable downward-gate PLM art without changing column or trigger collision.</summary>
 internal static class DownwardGateVisualsVerification
@@ -20,8 +21,8 @@ internal static class DownwardGateVisualsVerification
     internal static void VerifyDownwardGateVisuals()
     {
         RoomPlmDownwardGateVisualCatalog stock = RoomPlmDownwardGateVisualCatalog.Stock();
-        RoomPlmDownwardGateVisualEntry[] entries = DownwardGatePlmDrawDefinitions.All
-            .Select(list => new RoomPlmDownwardGateVisualEntry(
+        RoomPlmVisualRunEntry[] entries = DownwardGatePlmDrawDefinitions.All
+            .Select(list => new RoomPlmVisualRunEntry(
                 DownwardGatePlmDrawDefinitions.VisualId(list.Pointer),
                 list.Runs.Span
                     .SelectToArray(run => run.LevelWords.Span
@@ -30,10 +31,10 @@ internal static class DownwardGateVisualsVerification
             .ToArray();
         // The synthetic population's header begins at the opening list, which
         // selects the sixth resident column frame before its gate pre-instruction.
-        RoomPlmDownwardGateVisualEntry column = entries.Single(entry =>
+        RoomPlmVisualRunEntry column = entries.Single(entry =>
             entry.Id == "column-frame-5");
         column.Runs[0][1] = 0x0053;
-        RoomPlmDownwardGateVisualEntry trigger = entries.Single(entry =>
+        RoomPlmVisualRunEntry trigger = entries.Single(entry =>
             entry.Id == "blue-left-trigger");
         trigger.Runs[1][0] = 0x0053;
         var edited = new RoomPlmDownwardGateVisualCatalog(entries);
@@ -43,7 +44,7 @@ internal static class DownwardGateVisualsVerification
         AssertEqual((ushort)0x00ff, stock.GetWord(0xa55d, 0, 1),
             "stock gate visual retains the physical column art");
 
-        (ushort physical, ushort streamed, ushort triggerPhysical, ushort triggerStreamed)
+        DownwardGateVisualsRenderResult
             Render(RoomPlmDownwardGateVisualCatalog visuals)
         {
             (TestAddressSpace bus, RoomLevelData level, RoomPlmSystem plms, int gateBlockIndex) = CreateDownwardGateFixture(
@@ -58,7 +59,7 @@ internal static class DownwardGateVisualsVerification
             int triggerIndex = gateBlockIndex - 1;
             ushort streamed = level.DisplayedBlockTiles(columnIndex).TopLeft.Raw;
             ushort triggerStreamed = level.DisplayedBlockTiles(triggerIndex).TopLeft.Raw;
-            return (level.GetCollisionBlockByIndex(columnIndex).PackedWord.Raw,
+            return new DownwardGateVisualsRenderResult(level.GetCollisionBlockByIndex(columnIndex).PackedWord.Raw,
                 streamed,
                 level.GetCollisionBlockByIndex(triggerIndex).PackedWord.Raw,
                 triggerStreamed);
@@ -66,17 +67,17 @@ internal static class DownwardGateVisualsVerification
 
         var native = Render(stock);
         var changed = Render(edited);
-        AssertEqual((ushort)0xc0ff, native.physical,
+        AssertEqual((ushort)0xc0ff, native.Physical,
             "stock gate draw retains its physical second-column word");
-        AssertEqual(native.physical, changed.physical,
+        AssertEqual(native.Physical, changed.Physical,
             "gate block art cannot change column collision");
-        AssertEqual(native.triggerPhysical, changed.triggerPhysical,
+        AssertEqual(native.TriggerPhysical, changed.TriggerPhysical,
             "gate trigger art cannot change shot-block collision");
-        AssertEqual((ushort)0x000f, native.streamed,
+        AssertEqual((ushort)0x000f, native.Streamed,
             "stock gate block streams its native visual tile");
-        AssertEqual((ushort)0x0053, changed.streamed,
+        AssertEqual((ushort)0x0053, changed.Streamed,
             "edited gate block art survives camera streaming");
-        AssertEqual((ushort)0x0053, changed.triggerStreamed,
+        AssertEqual((ushort)0x0053, changed.TriggerStreamed,
             "edited trigger art survives camera streaming");
 
         AssertThrows<InvalidDataException>(

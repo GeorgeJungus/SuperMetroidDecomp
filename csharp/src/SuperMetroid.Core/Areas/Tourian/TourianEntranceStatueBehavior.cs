@@ -1,7 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
+﻿using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Programs;
@@ -17,17 +14,18 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemyEntit
     /// <inheritdoc/>
     public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new TourianEntranceStatueEntity(this, slot, common);
 
-    /// <summary>Provides installed statue colors and room-owned state.</summary>
-    private readonly EnemyRoomBinding _room;
     /// <summary>Allocates the three fixed statue decoration actors in native reverse-slot order.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Supplies visible CGRAM for the entrance statue's initial palette rows.</summary>
     private readonly EnemyPresentation _presentation;
+    /// <summary>The session's installed area artwork.</summary>
+    private readonly AreaArtworkBinding _areaArtwork;
+
 
     /// <summary>Binds room state, projectile allocation, and installed presentation to the statue species.</summary>
-    internal TourianEntranceStatueBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyPresentation presentation)
+    internal TourianEntranceStatueBehavior(EnemyProjectileEngine projectiles, EnemyPresentation presentation, AreaArtworkBinding areaArtwork)
     {
-        _room = room;
+        _areaArtwork = areaArtwork;
         _projectiles = projectiles;
         _presentation = presentation;
     }
@@ -51,7 +49,7 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemyEntit
 
     /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
     private static TourianEntranceStatueExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, RoomEnemySystem.MaximumEnemyCount).Select(_ => new TourianEntranceStatueExtensionWords())];
+        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new TourianEntranceStatueExtensionWords())];
 
     /// <summary>Installs one of three animations and lets only the first statue record spawn the fixed decorative actors.</summary>
     internal void InitializeTourianEntranceStatue(RoomEnemySlot statue)
@@ -88,7 +86,7 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemyEntit
         // Statue init writes target palette rows $F and $A from $AA:D785/$D765.
         // This runtime exposes the currently visible CGRAM buffer, so install those rows
         // directly while retaining every cartridge color word.
-        (_room.Artwork?.TourianStatueColors ?? throw new InvalidDataException(
+        (_areaArtwork.Artwork?.TourianStatueColors ?? throw new InvalidDataException(
             "Tourian entrance statues require installed palette artwork.")).ApplyEntrance(_presentation.Cgram);
     }
 
@@ -101,7 +99,7 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemyEntit
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, graphicsIndex: 0);
+        TourianStatueProjectileStarts.Initialize(projectile, kind, graphicsIndex: 0);
         projectile.Position = projectile.Position.WithWhole(position);
         // The projectile's two general words retain the authored spawn coordinates.
         projectile.Variable0 = position.X;
@@ -143,18 +141,5 @@ internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemyEntit
             throw new InvalidOperationException($"Tourian entrance statue slot {slot.SlotIndex} has no animation.");
         EnemyProgramAnimation.Run(slot, TourianEntranceStatueAnimations.Programs, ref cursor, TourianEntranceStatueFrameDefinitions.ShownFrames.Of);
         Extensions[slot.SlotIndex].Program = cursor;
-    }
-
-    /// <summary>Ports TourianEntranceStatue's initialization AI.</summary>
-    internal void RunTourianEntranceStatueInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeTourianEntranceStatue(slot);
-    }
-
-    /// <summary>Ports TourianEntranceStatue's main AI.</summary>
-    internal static void RunTourianEntranceStatueMainAi(RoomEnemySlot _, IEnemyAiFrame _1)
-    {
-        // $AA:D7C7 is the one-byte RTL immediately before the initializer. The
-        // three enemy records animate exclusively through their ROM lists.
     }
 }

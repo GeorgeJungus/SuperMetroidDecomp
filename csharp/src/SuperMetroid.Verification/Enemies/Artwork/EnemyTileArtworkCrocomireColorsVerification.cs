@@ -5,13 +5,13 @@ using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Artwork;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks installed Crocomire palette bands against native RGB5 data
 /// and live boss CGRAM writes under a cartridge-read guard.</summary>
@@ -25,9 +25,9 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
     [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     [CpuBusBoundary("exact bus test: retail ROM oracle for installed Crocomire palette bands")]
     internal static void VerifyInstalledCrocomireColors(
-        ISnesAddressSpace rom, string stockDirectory, EnemyTileArtworkCatalog stock)
+        ISnesAddressSpace rom, string stockDirectory, InstalledEnemyArtwork stock)
     {
-        CrocomireColorCatalog native = stock.CrocomireColors ??
+        CrocomireColorCatalog native = stock.Bosses.CrocomireColors ??
             throw new InvalidDataException("Installed enemy art has no Crocomire colors.");
         Suite(nameof(VerifyBand), () => VerifyBand(CrocomirePaletteRomData.FightBodySource,
             CrocomirePaletteRomData.FightBodyCount, native.ResolveFightBody, "fight body"));
@@ -55,8 +55,8 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
         Directory.CreateDirectory(overrides);
         string overrideFile = Path.Combine(overrides, CrocomireColorFormat.FileName);
         File.WriteAllBytes(overrideFile, CrocomireColorCatalog.Write(visual));
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        CrocomireColorCatalog colors = edited.CrocomireColors ??
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
+        CrocomireColorCatalog colors = edited.Bosses.CrocomireColors ??
             throw new InvalidDataException("Edited enemy art has no Crocomire colors.");
         CheckEditedBand(CrocomirePaletteRomData.FightBodyCount,
             native.ResolveFightBody, colors.ResolveFightBody, "fight body");
@@ -71,7 +71,7 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
             native.ResolveWallSpikes, colors.ResolveWallSpikes, "wall spikes");
         AssertEqual(colors.ResolveFightBody(1),
             (EnemyTileArtworkFiles.Load(stockDirectory, overrides)
-                .CrocomireColors ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(stockDirectory, overrides) .CrocomireColors.")).ResolveFightBody(1),
+                .Bosses.CrocomireColors ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(stockDirectory, overrides) .CrocomireColors.")).ResolveFightBody(1),
             "Crocomire color override survives catalog reload");
 
         // Execute the real boss initializer and hurt-flash hook with palette ROM reads
@@ -83,15 +83,15 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
                     CrocomirePaletteRomData.WallSpikesCount * sizeof(ushort)),
             address => $"Crocomire accessed migrated palette ROM ${address:X6}.");
         var cgram = new SnesCgram();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = edited };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = edited.Enemies, BossArtwork = edited.Bosses, AreaArtwork = edited.Areas };
         Type type = typeof(RoomEnemySystem);
         enemies.Presentation.BindCgram(cgram);
         enemies.VerificationServices().IsAreaMiniBossDefeated = () => false;
         enemies.VerificationServices().SetRoomScrollState = (_, _) => { };
         RoomEnemySlot body = enemies.SlotTable.Slots[0];
         body.Bind(EnemyDefinitionId.Crocomire, body.Definition);
-        enemies.CrocomireBehavior.InitializeCrocomire(body);
-        CrocomireEnemyState state = enemies.CrocomireBehavior.Crocomire ?? throw new InvalidOperationException("Verification requires enemies.CrocomireBehavior.Crocomire.");
+        enemies.CrocomireBehavior.Fight.InitializeCrocomire(body);
+        CrocomireEnemyState state = enemies.CrocomireBehavior.Access.Crocomire ?? throw new InvalidOperationException("Verification requires enemies.CrocomireBehavior.Crocomire.");
         AssertEqual(CrocomireDeathPhase.Fighting, state.DeathSequenceIndex,
             "installed Crocomire colors leave living fight phase unchanged");
         AssertEqual(AnimationProgramCursor<CrocomireBodyProgram>.Start(CrocomireBodyProgram.Initial),
@@ -103,13 +103,13 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
         AssertBand(CrocomirePaletteRomData.InitialProjectileDestination,
             CrocomirePaletteRomData.InitialProjectileCount, colors.ResolveInitialProjectile,
             "initial projectile CGRAM");
-        enemies.CrocomireBehavior.ApplyCrocomireHurtPalette(body);
+        enemies.CrocomireBehavior.Combat.ApplyCrocomireHurtPalette(body);
         AssertBand(CrocomirePaletteRomData.FightBodyDestination,
             CrocomirePaletteRomData.FightBodyCount, colors.ResolveFightBody,
             "restored fight-body CGRAM");
         body.FlashTimer = NativeCountdown.Start(1);
         enemies.FrameContext.SeedRandomEnemyCounter(2);
-        enemies.CrocomireBehavior.ApplyCrocomireHurtPalette(body);
+        enemies.CrocomireBehavior.Combat.ApplyCrocomireHurtPalette(body);
         for (int color = 0; color < CrocomirePaletteRomData.FightBodyCount; color++)
             AssertEqual(0x7fff,
                 cgram.Colors[CrocomirePaletteRomData.FightBodyDestination + color],
@@ -117,7 +117,7 @@ internal static class EnemyTileArtworkCrocomireColorsVerification
         AssertEqual(CrocomireDeathPhase.Fighting, state.DeathSequenceIndex,
             "white hurt flash leaves fight phase unchanged");
         state.DeathPhaseDelay = NativeCountdown.Start(0);
-        enemies.CrocomireBehavior.RunCrocomireSkeletonTileLoadAndWallBreak(state);
+        enemies.CrocomireBehavior.Skeleton.RunCrocomireSkeletonTileLoadAndWallBreak(state);
         AssertBand(CrocomirePaletteRomData.SkeletonArmDestination,
             CrocomirePaletteRomData.SkeletonArmCount, colors.ResolveSkeletonArm,
             "skeleton-arm CGRAM");

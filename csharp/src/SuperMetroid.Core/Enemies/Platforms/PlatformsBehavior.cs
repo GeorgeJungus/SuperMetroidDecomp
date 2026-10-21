@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Platforms.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -65,7 +64,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
         state.XMovement = (PlatformHorizontalMovement)slot.Spawn.Population.Parameter1;
 
         state.Program = AnimationProgramCursor<PlatformProgram>.Start(PlatformAnimationDefinitions.SelectProgram(
-            isKamer, verticallyMoving: false, state.XMovement));
+            isKamer, axis: Axis.Horizontal, state.XMovement));
 
         // The low byte is a common-linear-speed magnitude. Multiplication by eight is the
         // native byte offset across {right whole/fraction, left whole/fraction}.
@@ -309,7 +308,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
         PlatformEnemyState state)
     {
         InstallPlatformProgram(slot, state, PlatformAnimationDefinitions.SelectProgram(
-            state.IsSuspensorPlatform, verticallyMoving: true, state.XMovement));
+            state.IsSuspensorPlatform, axis: Axis.Vertical, state.XMovement));
     }
 
     /// <summary>Selects the stationary list from suspensor identity and current horizontal dispatcher.</summary>
@@ -318,7 +317,7 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
         PlatformEnemyState state)
     {
         InstallPlatformProgram(slot, state, PlatformAnimationDefinitions.SelectProgram(
-            state.IsSuspensorPlatform, verticallyMoving: false, state.XMovement));
+            state.IsSuspensorPlatform, axis: Axis.Horizontal, state.XMovement));
     }
 
     /// <summary>Starts the selected animation with a one-tick instruction timer.</summary>
@@ -334,13 +333,8 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         PlatformHorizontalMovement movement)
     {
-        RequirePlatformState(slot).XMovement = movement;
+        slot.RequireSpeciesState<PlatformEnemyState>().XMovement = movement;
     }
-
-    /// <summary>Requires typed platform movement state after the shared initializer has run.</summary>
-    private static PlatformEnemyState RequirePlatformState(RoomEnemySlot slot) =>
-        slot.SpeciesState<PlatformEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Tripper/Kamer state.");
 
     /// <summary>Replaces a frozen Tripper's map after common Bomb reaction using its movement direction.</summary>
     internal static void RegisterPlatformsBombReactions(EnemySharedReactions table)
@@ -351,34 +345,22 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
             AfterCommon = c =>
             {
                 if (!c.Enemy.FrozenTimer.IsZero)
-                    c.Enemy.Frame = TripperFrozenFrame(RequirePlatformState(c.Enemy).XMovement);
+                    c.Enemy.Frame = TripperFrozenFrame(c.Enemy.RequireSpeciesState<PlatformEnemyState>().XMovement);
             },
         });
-    }
-
-    /// <summary>Ports Platforms's initialization AI.</summary>
-    internal static void RunPlatformsInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializePlatform(slot);
     }
 
     /// <summary>Ports Platforms's main AI.</summary>
     internal void RunPlatformsMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunPlatformMain(slot, RequirePlatformState(slot), frame.Samus, frame.Level);
+        RunPlatformMain(slot, slot.RequireSpeciesState<PlatformEnemyState>(), frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Platforms's typed animation.</summary>
-    internal static void AdvancePlatformsTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequirePlatformState(slot);
-        AnimationProgramCursor<PlatformProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, PlatformAnimations.Programs, ref cursor, PlatformFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyPlatformCue(slot, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvancePlatformsTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, PlatformAnimations.Programs, PlatformFrameDefinitions.ShownFrames.Of,
+            static (PlatformEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyPlatformCue(slot, cue));
 
     /// <summary>Applies Tripper's direction-specific frozen map after a successful common shot freeze.</summary>
     internal static void RegisterPlatformsShotReactions(EnemySharedReactions table)
@@ -388,10 +370,10 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Tripper &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.TripperShot)
         {
-            AfterCommon = (c, froze) =>
+            AfterCommon = c =>
             {
-                if (froze)
-                    c.Enemy.Frame = TripperFrozenFrame(RequirePlatformState(c.Enemy).XMovement);
+                if (c.Froze)
+                    c.Enemy.Frame = TripperFrozenFrame(c.Enemy.RequireSpeciesState<PlatformEnemyState>().XMovement);
             },
         });
     }

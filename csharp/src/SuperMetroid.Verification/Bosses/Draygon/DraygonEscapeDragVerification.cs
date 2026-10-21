@@ -4,6 +4,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Bosses.Draygon;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Samus's final carry placement before Draygon consumes the escape signal.</summary>
 internal static class DraygonEscapeDragVerification
@@ -22,7 +23,7 @@ internal static class DraygonEscapeDragVerification
 
         var state = new DraygonEnemyState(enemies.SlotTable.Slots[0]) { Function = DraygonAiFunction.CarrySamus };
         state.Body.Position = state.Body.Position.WithWhole(new(0x013b, 0x0176));
-        enemies.DraygonBehavior.MoveSamusWithDraygon(state, samus);
+        enemies.DraygonBehavior.Grab.MoveSamusWithDraygon(state, samus);
 
         AssertEqual((ushort)(0x013b - 8), samus.Position.X.Whole, "the escaped Samus is placed eight pixels left of Draygon");
         AssertEqual((ushort)(0x0176 + 0x28), samus.Position.Y.Whole, "the escaped Samus is placed 40 pixels below Draygon");

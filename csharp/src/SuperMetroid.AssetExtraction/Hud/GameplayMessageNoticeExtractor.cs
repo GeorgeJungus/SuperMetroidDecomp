@@ -4,6 +4,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
@@ -67,7 +68,7 @@ public static class GameplayMessageNoticeExtractor
                     Column = region.Column,
                     Width = region.Width,
                     Alignment = region.Alignment,
-                    Text = region.Alignment == GameplayMessageNoticeDefinitions.CenterAlignment
+                    Text = region.Alignment == GameplayMessageTextAlignment.Center
                         ? padded.Trim()
                         : padded.TrimEnd(),
                     Palette = palette,

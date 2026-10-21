@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Dragon.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -132,7 +130,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
             throw new InvalidOperationException("Dragon facing selection requires the active Samus actor.");
 
         RoomEnemySlot wing = GetDragonWing(body);
-        DragonEnemyState wingState = RequireDragonState(wing);
+        DragonEnemyState wingState = wing.RequireSpeciesState<DragonEnemyState>();
         bodyState.FunctionTimer = NativeCountdown.Start(DragonRiseOrSinkFrames);
         bodyState.Function = DragonEnemyFunction.Rising;
 
@@ -230,7 +228,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Ports instruction opcode $A2:E5FB.</summary>
     private static void FinishDragonAttackAnimation(RoomEnemySlot body)
     {
-        DragonEnemyState state = RequireDragonState(body);
+        DragonEnemyState state = body.RequireSpeciesState<DragonEnemyState>();
         if (state.IsWing)
         {
             throw new InvalidDataException(
@@ -251,7 +249,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
         // power bomb may invoke this on a wing and copy into whatever physical record follows
         // it. Preserve that retail aliasing bug instead of silently normalizing to a body/wing
         // relationship; several dense populations place another live actor in that slot.
-        if (actor.SlotIndex >= RoomEnemySystem.MaximumEnemyCount - 1)
+        if (actor.SlotIndex >= EnemySlotTable.MaximumEnemyCount - 1)
         {
             throw new InvalidDataException(
                 "Dragon combat callback cannot alias beyond the final physical enemy slot.");
@@ -287,7 +285,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Requires Dragon's authored body/wing population pair in adjacent physical slots.</summary>
     private RoomEnemySlot GetDragonWing(RoomEnemySlot body)
     {
-        if (body.SlotIndex >= RoomEnemySystem.MaximumEnemyCount - 1)
+        if (body.SlotIndex >= EnemySlotTable.MaximumEnemyCount - 1)
             throw new InvalidDataException("Dragon body occupies the final physical enemy slot.");
 
         RoomEnemySlot wing = _slotTable.Slots[body.SlotIndex + 1];
@@ -308,11 +306,6 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
         return state;
     }
 
-    /// <summary>Rejects a Dragon callback that arrives before its physical slot has initialized state.</summary>
-    internal static DragonEnemyState RequireDragonState(RoomEnemySlot slot) =>
-        slot.SpeciesState<DragonEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Dragon state.");
-
     /// <summary>Applies Dragon's paired-body combat tail after the common bomb-as-shot callback.</summary>
     internal void RegisterDragonBombReactions(EnemySharedReactions table)
     {
@@ -332,29 +325,17 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
         }, EnemyProjectilePreInstruction.DragonFireball);
     }
 
-    /// <summary>Ports Dragon's initialization AI.</summary>
-    internal static void RunDragonInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeDragon(slot);
-    }
-
     /// <summary>Ports Dragon's main AI.</summary>
     internal void RunDragonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunDragonMain(slot, RequireDragonState(slot), frame.Samus);
+        RunDragonMain(slot, slot.RequireSpeciesState<DragonEnemyState>(), frame.Samus);
     }
 
     /// <summary>Advances Dragon's typed animation.</summary>
-    internal static void AdvanceDragonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireDragonState(slot);
-        AnimationProgramCursor<DragonProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, DragonAnimations.Programs, ref cursor, DragonFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyDragonCue(slot, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceDragonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, DragonAnimations.Programs, DragonFrameDefinitions.ShownFrames.Of,
+            static (DragonEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyDragonCue(slot, cue));
 
     /// <summary>Synchronizes wing and body state after a Dragon power-bomb reaction.</summary>
     internal void RegisterDragonPowerBombReactions(EnemySharedReactions table)
@@ -372,7 +353,7 @@ internal sealed class DragonBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Dragon &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.DragonShot)
         {
-            AfterCommon = (c, _) => ResolveDragonCombatAfterCommon(c.Enemy),
+            AfterCommon = c => ResolveDragonCombatAfterCommon(c.Enemy),
         });
     }
 

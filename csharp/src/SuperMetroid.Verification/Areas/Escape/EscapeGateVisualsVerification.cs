@@ -20,6 +20,8 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 /// <summary>Checks Mother Brain escape gate visual overrides against PLM collision and install contracts.</summary>
 internal static class EscapeGateVisualsVerification
@@ -27,17 +29,17 @@ internal static class EscapeGateVisualsVerification
     /// <summary>Checks cloned closed and half-closed frames, rejected physical bits, and live and installed edits.</summary>
     internal static void VerifyEscapeGateVisuals(SuperMetroidAddressSpace rom)
     {
-        RoomPlmEscapeGateVisualEntry[] entries =
+        RoomPlmVisualEntry[] entries =
             MotherBrainEscapeGatePlmDrawDefinitions.All
                 .OrderBy(draw => draw.Pointer)
-                .Select(draw => new RoomPlmEscapeGateVisualEntry(
+                .Select(draw => new RoomPlmVisualEntry(
                     MotherBrainEscapeGatePlmDrawDefinitions.VisualId(draw.Pointer),
                     draw.Runs.Span[0].LevelWords.Span
                         .SelectToArray(word => new RoomLevelWord(word).VisualWord)))
                 .ToArray();
-        RoomPlmEscapeGateVisualEntry closed = entries.Single(entry =>
+        RoomPlmVisualEntry closed = entries.Single(entry =>
             entry.Id == "closed");
-        RoomPlmEscapeGateVisualEntry halfClosed = entries.Single(entry =>
+        RoomPlmVisualEntry halfClosed = entries.Single(entry =>
             entry.Id == "half-closed");
         ushort stockClosed = closed.Blocks[0];
         ushort stockHalfClosed = halfClosed.Blocks[0];
@@ -117,7 +119,7 @@ internal static class EscapeGateVisualsVerification
         AssertEqual(1, PlmFixtures.LoadPopulation(ref closing, new PlmRoom(closingLevel, BgArtworkFixtures.For(new SnesVram()), system, AreaId.Tourian), RoomPlmPopulationImporter.Read(guarded, population), new RoomPlmServices { Samus = new FixtureRoomSamus(() => new SamusState()), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } }),
             "edited escape closure loads resident gate");
         var enteringDoor = new CartridgeDoorHeader(
-            Name: nameof(DoorDefinitions.MotherBrain1),
+            Name: nameof(TourianDoorDefinitions.MotherBrain1),
             DestinationRoom: RoomHeaderDefinitions.TourianEscape1,
             Orientation: new(DoorDirection.Left, DoorClosingBehavior.EscapeGateCloses),
             PlmBlock: new(gateX, gateY),

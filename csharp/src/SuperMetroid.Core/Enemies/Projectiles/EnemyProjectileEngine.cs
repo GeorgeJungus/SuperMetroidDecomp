@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -8,6 +7,8 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Enemies.SpriteObjects;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
@@ -69,25 +70,25 @@ internal sealed class EnemyProjectileEngine
     /// <summary>Carries out one shared bank-$86 command of a typed projectile program.</summary>
     private void ApplyCommonCue(RoomEnemyProjectileSlot projectile, EnemyProjectileCommonCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case EnemyProjectileCommonCueKind.Delete:
+            case EnemyProjectileCommonCue.Command { Kind: EnemyProjectileCommonCueKind.Delete }:
                 projectile.Clear();
                 break;
-            case EnemyProjectileCommonCueKind.SetPreInstruction:
-                projectile.PreInstruction = cue.PreInstruction;
+            case EnemyProjectileCommonCue.SetPreInstruction setPreInstruction:
+                projectile.PreInstruction = setPreInstruction.PreInstruction;
                 break;
-            case EnemyProjectileCommonCueKind.ClearPreInstruction:
+            case EnemyProjectileCommonCue.Command { Kind: EnemyProjectileCommonCueKind.ClearPreInstruction }:
                 projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
                 break;
-            case EnemyProjectileCommonCueKind.Scatter:
-                Scatter(projectile, cue.Scatter);
+            case EnemyProjectileCommonCue.Scatter scatter:
+                Scatter(projectile, scatter.Spread);
                 break;
-            case EnemyProjectileCommonCueKind.ReturnToOrigin:
+            case EnemyProjectileCommonCue.Command { Kind: EnemyProjectileCommonCueKind.ReturnToOrigin }:
                 projectile.Position = projectile.Position.WithWhole(new(checked((ushort)projectile.Variable0), checked((ushort)projectile.Variable1)));
                 break;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(EnemyProjectileCommonCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(EnemyProjectileCommonCueKind)} {cue}.");
         }
     }
 
@@ -162,7 +163,7 @@ internal sealed class EnemyProjectileEngine
                 _enemyProjectiles[enemyProjectileIndex];
             if (!enemyProjectile.IsActive ||
                 !enemyProjectile.BlocksSamusProjectiles ||
-                enemyProjectile.CollisionOption == 2)
+                enemyProjectile.CollisionOption == EnemyProjectileCollisionOption.NoCollision)
                 continue;
 
             foreach (SamusProjectileSlot shot in projectiles.Slots.Take(5))
@@ -193,7 +194,7 @@ internal sealed class EnemyProjectileEngine
                 if ((collidedProjectileType & 8) == 0)
                     shot.Direction = shot.PackedDirection.WithCollisionLifecycleState();
 
-                if (enemyProjectile.CollisionOption == 1)
+                if (enemyProjectile.CollisionOption == EnemyProjectileCollisionOption.IndestructibleDud)
                 {
                     LastEnemyProjectileDudSoundEffect = SoundEffectLibrary1Sounds.DudShot;
                 }
@@ -399,7 +400,7 @@ internal sealed class EnemyProjectileEngine
 
             var artwork = _room.Artwork?.ProjectileSpritemaps ?? throw new InvalidOperationException(
                 "Room enemy projectiles require installed sprite artwork.");
-            ReadOnlyMemory<EnemySpritemapPart> parts = EnemyProjectileFrames.Parts(artwork, frame);
+            ReadOnlyMemory<SpritemapPart> parts = EnemyProjectileFrames.Parts(artwork, frame);
             ushort paletteBits = new SnesObjAttributeWord(checked((ushort)projectile.GraphicsIndex)).PaletteBits;
             EnemyPresentation.PublishParts(sprites, objects, new SpriteSource(SpriteSourceKind.EnemyProjectile, projectileIndex),
                 EnemySpriteFrames.Frame(parts, unchecked((byte)projectile.GraphicsIndex), paletteBits), screen, paletteBits);
@@ -452,7 +453,7 @@ internal sealed class EnemyProjectileEngine
         projectile.CanDamageSamus = definition.CanDamageSamus;
         projectile.PersistsOnSamusContact = definition.PersistsOnSamusContact;
         projectile.BlocksSamusProjectiles = definition.BlocksSamusProjectiles;
-        projectile.CollisionOption = 0;
+        projectile.CollisionOption = EnemyProjectileCollisionOption.RunShotList;
         projectile.CollidedProjectileType = 0;
         projectile.GraphicsIndex = graphicsIndex;
     }
@@ -480,21 +481,21 @@ internal sealed class EnemyProjectileEngine
     internal static bool MoveProjectileAxis(
         RoomEnemyProjectileSlot projectile,
         RoomLevelData level,
-        bool horizontal)
+        Axis axis)
     {
-        ushort position = horizontal ? projectile.Position.X.Whole : projectile.Position.Y.Whole;
-        ushort subposition = horizontal ? projectile.Position.X.Fraction : projectile.Position.Y.Fraction;
-        short velocity = unchecked((short)(horizontal ? projectile.Velocity.X.RawValue : projectile.Velocity.Y.RawValue));
+        ushort position = axis == Axis.Horizontal ? projectile.Position.X.Whole : projectile.Position.Y.Whole;
+        ushort subposition = axis == Axis.Horizontal ? projectile.Position.X.Fraction : projectile.Position.Y.Fraction;
+        short velocity = unchecked((short)(axis == Axis.Horizontal ? projectile.Velocity.X.RawValue : projectile.Velocity.Y.RawValue));
         int fixedPosition = unchecked((int)SnesSixteenSixteen.Compose(position, subposition));
         fixedPosition = unchecked(fixedPosition + (SnesSixteenSixteen.FromEightEight(velocity)));
         ushort nextPosition = SnesFixedPosition.WholeOf(fixedPosition);
         ushort nextSubposition = unchecked((ushort)fixedPosition);
 
-        ushort movementRadius = horizontal ? projectile.Radius.X : projectile.Radius.Y;
-        ushort perpendicularPosition = horizontal
+        ushort movementRadius = axis == Axis.Horizontal ? projectile.Radius.X : projectile.Radius.Y;
+        ushort perpendicularPosition = axis == Axis.Horizontal
             ? projectile.Position.Y.Whole
             : projectile.Position.X.Whole;
-        ushort perpendicularRadius = horizontal
+        ushort perpendicularRadius = axis == Axis.Horizontal
             ? projectile.Radius.Y
             : projectile.Radius.X;
 
@@ -507,13 +508,13 @@ internal sealed class EnemyProjectileEngine
         int lastPerpendicularBlock = (perpendicularPosition + perpendicularRadius - 1) >> 4;
         for (int block = firstPerpendicularBlock; block <= lastPerpendicularBlock; block++)
         {
-            int blockX = horizontal ? movementEdge >> 4 : block;
-            int blockY = horizontal ? block : movementEdge >> 4;
+            int blockX = axis == Axis.Horizontal ? movementEdge >> 4 : block;
+            int blockY = axis == Axis.Horizontal ? block : movementEdge >> 4;
             if (ProjectileAxisProbeHitsRoom(
                     level,
                     projectile,
                     new(unchecked((ushort)(blockX)), unchecked((ushort)(blockY))),
-                    horizontal,
+                    axis,
                     movingNegative: velocity < 0,
                     targetEdge: movementEdge,
                     slopeAlignedPosition: out ushort? slopeAlignedPosition))
@@ -530,7 +531,7 @@ internal sealed class EnemyProjectileEngine
                     ? snappedPosition <= position
                     : snappedPosition >= position);
 
-                if (horizontal)
+                if (axis == Axis.Horizontal)
                 {
                     projectile.Position = projectile.Position.WithFractionX(0);
                     if (snapDoesNotMoveBackwards)
@@ -546,7 +547,7 @@ internal sealed class EnemyProjectileEngine
             }
         }
 
-        if (horizontal)
+        if (axis == Axis.Horizontal)
         {
             projectile.Position = projectile.Position.WithX(new(nextPosition, nextSubposition));
         }
@@ -562,7 +563,7 @@ internal sealed class EnemyProjectileEngine
         RoomLevelData level,
         RoomEnemyProjectileSlot projectile,
         Position16<RoomBlocks> block,
-        bool horizontal,
+        Axis axis,
         bool movingNegative,
         ushort targetEdge,
         out ushort? slopeAlignedPosition)
@@ -587,14 +588,14 @@ internal sealed class EnemyProjectileEngine
         {
             // Bank $86 tests only occupied eight-pixel quadrants touched by the
             // leading edge. Empty halves of square slopes are not solid walls.
-            int perpendicularPosition = horizontal ? projectile.Position.Y.Whole : projectile.Position.X.Whole;
-            int perpendicularRadius = horizontal ? projectile.Radius.Y : projectile.Radius.X;
-            int blockStart = (horizontal ? block.Y : block.X) << 4;
+            int perpendicularPosition = (axis == Axis.Horizontal) ? projectile.Position.Y.Whole : projectile.Position.X.Whole;
+            int perpendicularRadius = (axis == Axis.Horizontal) ? projectile.Radius.Y : projectile.Radius.X;
+            int blockStart = ((axis == Axis.Horizontal) ? block.Y : block.X) << 4;
             int firstPixel = Math.Max(blockStart, perpendicularPosition - perpendicularRadius);
             int lastPixel = Math.Min(blockStart + 15, perpendicularPosition + perpendicularRadius - 1);
             for (int half = firstPixel >> 3; half <= lastPixel >> 3; half++)
             {
-                int quadrant = horizontal
+                int quadrant = (axis == Axis.Horizontal)
                     ? ((targetEdge & 8) >> 3) | ((half & 1) << 1)
                     : ((targetEdge & 8) >> 2) | (half & 1);
                 int tableIndex = 4 * collisionBlock.Bts.SlopeShape +
@@ -604,7 +605,7 @@ internal sealed class EnemyProjectileEngine
 
                 // The square-slope reaction places the projectile at an eight-pixel
                 // boundary before the caller's full-block clamp.
-                int radius = horizontal ? projectile.Radius.X : projectile.Radius.Y;
+                int radius = (axis == Axis.Horizontal) ? projectile.Radius.X : projectile.Radius.Y;
                 slopeAlignedPosition = movingNegative
                     ? unchecked((ushort)((targetEdge | HalfBlockPixelMask) + radius + 1))
                     : unchecked((ushort)((targetEdge & ~HalfBlockPixelMask) - radius));
@@ -618,7 +619,7 @@ internal sealed class EnemyProjectileEngine
             // Horizontal bank-$86 motion ignores non-square slopes; the following
             // vertical pass owns their height profile. Treating one as a full wall can
             // consume every Kago falling frame before Y collision is ever attempted.
-            if (horizontal)
+            if ((axis == Axis.Horizontal))
                 return false;
 
             // Bank $86's vertical projectile collision uses the same 16-sample slope
@@ -841,7 +842,7 @@ internal sealed class EnemyProjectileEngine
     /// <c>$8F:E525</c>. The X coordinate and palette variant come directly from the room's
     /// current RNG word; this initializer owns only bank-$86's projectile fields.
     /// </summary>
-    public void SpawnCeresFallingDebris(ushort xPosition, bool dark)
+    public void SpawnCeresFallingDebris(ushort xPosition, bool dark, EnemyProjectileAnimation animation)
     {
         _room.EnsureLoaded();
         RoomEnemyProjectileSlot? projectile = AllocateEnemyProjectile();
@@ -856,7 +857,7 @@ internal sealed class EnemyProjectileEngine
         projectile.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(16));
         projectile.Variable0 = 0;
         projectile.Variable1 = 0;
-        projectile.StartAnimation(new CeresFallingDebrisAnimation(dark ? CeresFallingDebrisProgram.Dark : CeresFallingDebrisProgram.Light));
+        projectile.StartAnimation(animation);
     }
 
     /// <summary>Deletes a gunship dust cloud when its program ends.</summary>
@@ -1035,7 +1036,7 @@ internal sealed class EnemyProjectileEngine
         table.RegisterPreInstruction(context =>
         {
             context.Projectile.Velocity = context.Projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(context.Projectile.Velocity.Y.RawValue + 16))));
-            if (EnemyProjectileEngine.MoveProjectileAxis(context.Projectile, context.Level, horizontal: false))
+            if (EnemyProjectileEngine.MoveProjectileAxis(context.Projectile, context.Level, axis: Axis.Vertical))
             {
                 ushort impactX = context.Projectile.Position.X.Whole;
                 ushort impactY = context.Projectile.Position.Y.Whole;

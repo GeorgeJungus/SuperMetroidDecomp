@@ -1,11 +1,11 @@
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Alcoon;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
@@ -13,6 +13,8 @@ using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Alcoon;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 
 /// <summary>Checks the Alcoon's typed animations through a retail room's movement and fire cues.</summary>
 internal static class AlcoonInstructionProgramDefinitionsVerification
@@ -29,7 +31,7 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
 
     /// <summary>Runs a real Alcoon room until reachable frames and both fire directions execute without source reads.</summary>
     internal static void VerifyAlcoonInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom, EnemyTileArtworkCatalog? installedArt = null)
+        SuperMetroidAddressSpace rom, InstalledEnemyArtwork? installedArt = null)
     {
         CartridgeRoomHeader room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(rom, AlcoonInstructionAuditRoom);
         var installation = RepositoryInstallation.Installation;
@@ -40,7 +42,7 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
         var cgram = new SnesCgram();
         assets.LoadGraphics(BgArtworkFixtures.For(vram), cgram);
         var random = new Bank80SystemState();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(random.NextRandom) { ReadRandom = () => random.RandomNumber, SeedRandom = random.SetRandomNumber }) { TileArtwork = installedArt ?? InstalledFixtures.EnemyTiles };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(random.NextRandom) { ReadRandom = () => random.RandomNumber, SeedRandom = random.SetRandomNumber }) { TileArtwork = (installedArt ?? InstalledFixtures.EnemyArtwork).Enemies, BossArtwork = (installedArt ?? InstalledFixtures.EnemyArtwork).Bosses, AreaArtwork = (installedArt ?? InstalledFixtures.EnemyArtwork).Areas };
         enemies.Load(new RoomEnemyLoadRequest(room.State.EnemyPopulation, room.State.EnemyGraphicsSet, BgArtworkFixtures.For(vram), cgram) { Level = assets.LevelData });
 
         RoomEnemySlot actor = enemies.SlotTable.Slots[0];
@@ -53,12 +55,12 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
             Pose = SamusPoseId.FacingRightNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(unchecked((ushort)(actor.Position.X.Whole + 1)), state.LandingPosition.Y)),
         };
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
 
         bool sawLeftFireball = false;
         bool sawRightFireball = false;
-        var reachedPoses = new HashSet<(AlcoonProgram Program, int Step)>();
+        var reachedPoses = new HashSet<ReachedPose>();
         for (int frame = 0; frame < 4_096 &&
              (installedArt is not null || reachedPoses.Count < 42 ||
               !sawLeftFireball || !sawRightFireball); frame++)
@@ -71,8 +73,8 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
                 // A cursor that has just passed a pose step is showing that pose.
                 if (slot.EnemyDefinitionPointer == EnemyDefinitionId.Alcoon &&
                     enemies.AlcoonStates[slot.SlotIndex] is { Program: { Position: > 0 } cursor } &&
-                    AlcoonAnimations.Programs.Steps(cursor.Program)[cursor.Position - 1].Kind == AnimationProgramStepKind.Show)
-                    reachedPoses.Add((cursor.Program, cursor.Position - 1));
+                    AlcoonAnimations.Programs.Steps(cursor.Program)[cursor.Position - 1] is AnimationProgramStep<AlcoonProgram, AlcoonFrame, AlcoonCue>.ShowStep)
+                    reachedPoses.Add(new ReachedPose(cursor.Program, cursor.Position - 1));
             }
 
             samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(actor.Position.X.Whole +
@@ -90,17 +92,17 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
             "real Alcoon programs execute fire callbacks in both facings");
         var poses = Enum.GetValues<AlcoonProgram>()
             .SelectMany(program => AlcoonAnimations.Programs.Steps(program)
-                .Select((step, index) => (Program: program, Step: index, step.Kind)))
-            .Where(step => step.Kind == AnimationProgramStepKind.Show)
-            .Select(step => (step.Program, step.Step))
+                .Select((step, index) => new AlcoonInstructionProgramDefinitionsPose(Program:program, Step:index, Shows:step is AnimationProgramStep<AlcoonProgram, AlcoonFrame, AlcoonCue>.ShowStep)))
+            .Where(step => step.Shows)
+            .Select(step => new ReachedPose(step.Program, step.Step))
             .ToHashSet();
         string missed = string.Join(", ", poses.Where(pose => !reachedPoses.Contains(pose)).Select(pose => $"{pose.Program}[{pose.Step}]"));
         AssertEqual(44, poses.Count, "the Alcoon's programs author 44 poses");
         AssertEqual(42, reachedPoses.Count, $"real Alcoon reaches every reachable pose; missing={missed}");
         AssertTrue(poses.Except(reachedPoses).All(pose =>
                 pose.Program is AlcoonProgram.FireLeft or AlcoonProgram.FireRight &&
-                AlcoonAnimations.Programs.Steps(pose.Program)[pose.Step - 1] is { Kind: AnimationProgramStepKind.Cue } cue &&
-                cue.PublishedCue.Kind == AlcoonCueKind.StartWalking),
+                AlcoonAnimations.Programs.Steps(pose.Program)[pose.Step - 1] is AnimationProgramStep<AlcoonProgram, AlcoonFrame, AlcoonCue>.CueStep cue &&
+                cue.Cue.Kind == AlcoonCueKind.StartWalking),
             "native start-walking cues skip the two trailing unreachable poses");
         Suite(nameof(AlcoonAnimationsVerification.VerifyAlcoonAnimations), () => AlcoonAnimationsVerification.VerifyAlcoonAnimations(rom));
 

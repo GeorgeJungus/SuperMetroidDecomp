@@ -8,6 +8,7 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 
 namespace SuperMetroid.Verification.Bosses.Draygon;
+
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Checks what Draygon's grab (`$A5:8EA9`, `$90:E23B`) resets and what it leaves alone.</summary>
@@ -45,7 +46,7 @@ internal static class DraygonGrabVerification
     }
 
     /// <summary>Loads Draygon's room and has Draygon grab a gooped Samus whose pose requests and spiral fraction are given.</summary>
-    private static (SuperMetroidRuntime Runtime, SamusState Samus, DraygonEnemyState Draygon) GrabSamus(
+    private static GrabSamusResult GrabSamus(
         ushort spiralYFraction, SamusPoseId? pendingPose)
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
@@ -57,7 +58,7 @@ internal static class DraygonGrabVerification
         samus.Pose = SamusPoseId.MovingLeftNormalPose;
         samus.XSpeedDivisor = 1;
         samus.PendingTransitionalPose = pendingPose;
-        DraygonEnemyState draygon = runtime.Enemies.DraygonBehavior.Draygon
+        DraygonEnemyState draygon = runtime.Enemies.DraygonBehavior.Parts.Draygon
             ?? throw new InvalidOperationException("Draygon's room loads the Draygon encounter.");
         draygon.Function = DraygonAiFunction.TryGrabSamus;
         draygon.SpiralCenter = draygon.SpiralCenter.WithFractionY(spiralYFraction);
@@ -66,8 +67,8 @@ internal static class DraygonGrabVerification
         draygon.Body.Position = FixedPosition<RoomPixels>.FromWhole(
             new(checked((ushort)(samus.Position.X.Whole - clawOffset)), samus.Position.Y.Whole));
 
-        runtime.Enemies.DraygonBehavior.ChaseAndTryToGrabSamus(draygon, samus, frameCounterLow: 1);
-        return (runtime, samus, draygon);
+        runtime.Enemies.DraygonBehavior.Grab.ChaseAndTryToGrabSamus(draygon, samus, frameCounterLow: 1);
+        return new GrabSamusResult(runtime, samus, draygon);
     }
 
     /// <summary>Runs the Draygon grab pose-request check from the verification command line.</summary>

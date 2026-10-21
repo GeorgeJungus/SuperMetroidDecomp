@@ -1,3 +1,7 @@
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using System.Reflection;
 using static SuperMetroid.Verification.Enemies.EnemyContentIdentityFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -14,7 +18,7 @@ internal static class EnemyContentIdentityVerification
     internal static void VerifyEnemyContentIdentity()
     {
         var fixture = new EnemyIdentityFixture();
-        EnemyTileArtworkCatalog stock = fixture.Build();
+        InstalledEnemyArtwork stock = fixture.Build();
         string baseline = stock.ContentIdentity;
         AssertEqual(baseline, new EnemyIdentityFixture(reverse: true).Build().ContentIdentity,
             "enemy identity canonicalizes dictionary insertion order");
@@ -35,11 +39,12 @@ internal static class EnemyContentIdentityVerification
         Suite(nameof(VerifyLegacyEnemyIdentityMerges), () => VerifyLegacyEnemyIdentityMerges());
         // Inspect serialization shape, not data, so computed digests cannot silently change
         // the field count of a debugger snapshot. The hash itself uses typed production fields.
-        Type[] childTypes = MetadataShape.Properties(typeof(EnemyTileArtworkCatalog), BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public)
+        Type[] catalogs = [typeof(EnemyTileArtworkCatalog), typeof(BossArtworkCatalog), typeof(AreaArtworkCatalog)];
+        Type[] childTypes = catalogs.SelectMany(catalog => MetadataShape.Properties(catalog, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public)
             .Where(property => property.Name != nameof(EnemyTileArtworkCatalog.ContentIdentity))
-            .Select(property => property.PropertyType).ToArray();
+            .Select(property => property.PropertyType)).ToArray();
         AssertEqual(35, childTypes.Length, "all enemy bundle subdomains are accounted for");
-        foreach (Type type in childTypes.Append(typeof(EnemyTileArtworkCatalog)).Append(typeof(EnemyPaletteSheet)))
+        foreach (Type type in childTypes.Concat(catalogs).Append(typeof(InstalledEnemyArtwork)).Append(typeof(EnemyPaletteSheet)))
         {
             AssertTrue(MetadataShape.DeclaresProperty(type, "ContentIdentity"),
                 type.Name + " exposes typed selected content identity");
@@ -66,10 +71,10 @@ internal static class EnemyContentIdentityVerification
             DisplayFrames = null,
         };
         AssertEqual(stockOam.ContentIdentity,
-            EnemySpritemapCatalog.Load(baseline.Json(legacyOam), stockOam).ContentIdentity,
+            EnemySpritemapDocuments.Load(baseline.Json(legacyOam), stockOam).ContentIdentity,
             "older OAM overrides hash the merged current stock frames and bindings");
         EnemySpritemapCatalog changedOam = new EnemyIdentityFixture("oam-x").Oam();
-        AssertTrue(stockOam.ContentIdentity != EnemySpritemapCatalog.Load(baseline.Json(legacyOam), changedOam).ContentIdentity,
+        AssertTrue(stockOam.ContentIdentity != EnemySpritemapDocuments.Load(baseline.Json(legacyOam), changedOam).ContentIdentity,
             "inherited new stock OAM changes are not hidden by an unchanged old override");
 
         EnemyExtendedFrameCatalog stockExtended = baseline.Extended();
@@ -80,11 +85,11 @@ internal static class EnemyContentIdentityVerification
             DisplayFrames = null,
         };
         AssertEqual(stockExtended.ContentIdentity,
-            EnemyExtendedFrameCatalog.Load(baseline.Json(legacyExtended), stockExtended).ContentIdentity,
+            EnemyExtendedFrameDocuments.Load(baseline.Json(legacyExtended), stockExtended).ContentIdentity,
             "older extended overrides hash merged stock components and bindings");
         EnemyExtendedFrameCatalog changedExtended = new EnemyIdentityFixture("extended-x").Extended();
         AssertTrue(stockExtended.ContentIdentity !=
-            EnemyExtendedFrameCatalog.Load(baseline.Json(legacyExtended), changedExtended).ContentIdentity,
+            EnemyExtendedFrameDocuments.Load(baseline.Json(legacyExtended), changedExtended).ContentIdentity,
             "inherited new extended frames contribute to the selected identity");
 
         EnemyProjectileSpritemapCatalog stockProjectiles = baseline.Projectiles();

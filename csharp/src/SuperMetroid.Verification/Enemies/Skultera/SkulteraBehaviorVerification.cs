@@ -8,6 +8,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Skultera;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Skultera's swims, the layer each sets, and its turns' timing and completion cue.</summary>
 internal static class SkulteraBehaviorVerification
@@ -20,8 +21,8 @@ internal static class SkulteraBehaviorVerification
     {
         foreach ((bool startsLeft, SkulteraProgram swim, SkulteraProgram loop, ushort layer, SkulteraProgram turn) in new[]
                  {
-                     (true, SkulteraProgram.SwimmingLeft, SkulteraProgram.SwimmingLeftLoop, (ushort)2, SkulteraProgram.TurningRight),
-                     (false, SkulteraProgram.SwimmingRight, SkulteraProgram.SwimmingRightLoop, (ushort)6, SkulteraProgram.TurningLeft),
+                     new VerifySkulteraBehaviorCase(true, SkulteraProgram.SwimmingLeft, SkulteraProgram.SwimmingLeftLoop, 2, SkulteraProgram.TurningRight),
+                     new VerifySkulteraBehaviorCase(false, SkulteraProgram.SwimmingRight, SkulteraProgram.SwimmingRightLoop, 6, SkulteraProgram.TurningLeft),
                  })
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);

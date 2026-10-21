@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.WorkRobots.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
@@ -59,15 +58,15 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
     private const int WorkRobotStepPixels = 4;
 
     /// <summary>Shared countdown to the next robot palette animation record.</summary>
-    internal NativeCountdown WorkRobotPaletteAnimationTimer;
+    internal NativeCountdown WorkRobotPaletteAnimationTimer { get; set; }
     /// <summary>
     /// The next palette record the robot palette hook loads, 0 through
     /// <see cref="WorkRobotPaletteTimingDefinitions.RecordCount"/>; the count itself is the table's terminator, which the
     /// hook resolves back to record zero before loading.
     /// </summary>
-    internal int WorkRobotPaletteAnimationRecord;
+    internal int WorkRobotPaletteAnimationRecord { get; set; }
     /// <summary>The OBJ palette row, 0 through 7, the robot graphics-drawn hook animates.</summary>
-    internal int WorkRobotPaletteAnimationPaletteRow;
+    internal int WorkRobotPaletteAnimationPaletteRow { get; set; }
 
     /// <summary>
     /// Most recent library-two sound requested by robot feet ($68) or a robot laser ($67).
@@ -80,7 +79,7 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
         definitionPointer is EnemyDefinitionId.Robot or EnemyDefinitionId.RobotNoPower;
 
     /// <summary>Ports <c>InitAI_Robot</c> at $A8:CB77.</summary>
-    private void InitializeWorkRobot(RoomEnemySlot slot)
+    internal void InitializeWorkRobot(RoomEnemySlot slot)
     {
         var state = new WorkRobotEnemyState();
         slot.SetSpeciesState(state, state.ClearWithRecord);
@@ -330,7 +329,7 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
         if (samus is null)
             throw new InvalidOperationException("Work Robot shot recoil requires the active Samus actor.");
 
-        WorkRobotEnemyState state = RequireWorkRobotState(robot);
+        WorkRobotEnemyState state = robot.RequireSpeciesState<WorkRobotEnemyState>();
         bool facingLeft = state.LaserVelocity.X.SignedRawValue < 0;
         if (facingLeft)
         {
@@ -374,11 +373,6 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
         WorkRobotPaletteAnimationRecord = record + 1;
     }
 
-    /// <summary>Rejects a robot callback before its slot initializes movement and laser state.</summary>
-    internal static WorkRobotEnemyState RequireWorkRobotState(RoomEnemySlot slot) =>
-        slot.SpeciesState<WorkRobotEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Work Robot state.");
-
     /// <summary>Rejects powered-robot bomb damage before Phantoon's defeat and applies recoil after admitted hits.</summary>
     internal void RegisterWorkRobotBombReactions(EnemySharedReactions table)
     {
@@ -403,29 +397,17 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
         }, EnemyProjectilePreInstruction.WreckedShipRobotLaser);
     }
 
-    /// <summary>Ports WorkRobot's initialization AI.</summary>
-    internal void RunWorkRobotInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeWorkRobot(slot);
-    }
-
     /// <summary>Ports WorkRobot's main AI.</summary>
     internal void RunWorkRobotMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunWorkRobotMain(slot, RequireWorkRobotState(slot), frame.Level);
+        RunWorkRobotMain(slot, slot.RequireSpeciesState<WorkRobotEnemyState>(), frame.Level);
     }
 
     /// <summary>Advances WorkRobot's typed animation.</summary>
-    internal void AdvanceWorkRobotTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireWorkRobotState(slot);
-        AnimationProgramCursor<WorkRobotProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, WorkRobotAnimations.Programs, ref cursor, WorkRobotFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyWorkRobotCue(slot, state, context, cue));
-        state.Program = cursor;
-    }
+    internal void AdvanceWorkRobotTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
+        EnemyProgramAnimation.Advance(slot, WorkRobotAnimations.Programs, WorkRobotFrameDefinitions.ShownFrames.Of,
+            static (WorkRobotEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyWorkRobotCue(slot, state, context, cue));
 
     /// <summary>Applies the powered robot's accepted-impact recoil tail after common projectile shots.</summary>
     internal void RegisterWorkRobotShotReactions(EnemySharedReactions table)
@@ -433,7 +415,7 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => IsWorkRobotDefinition(enemy.EnemyDefinitionPointer) &&
                                                      EnemyCollision.ShotAi(enemy) is EnemyInteractionCallback.WorkRobotShot or EnemyInteractionCallback.WorkRobotNoPowerShot)
         {
-            AfterCommon = (c, _) => ResolveWorkRobotShotAfterCommon(c.Enemy, c.Samus),
+            AfterCommon = c => ResolveWorkRobotShotAfterCommon(c.Enemy, c.Samus),
         });
     }
 
@@ -510,8 +492,8 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomLevelData level)
     {
         projectile.GraphicsIndex = 0;
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true) ||
-            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal) ||
+            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
             projectile.Clear();
         }
@@ -528,10 +510,5 @@ internal sealed class WorkRobotBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if (LastWorkRobotSoundEffect is SoundEffectId sound)
             audio.QueueEnemySound(sound, maximumQueued: 6);
-    }
-
-    /// <summary>Ports the unpowered robot's main AI, the native RTL at $A8:CC66.</summary>
-    internal static void RunUnpoweredWorkRobotMainAi(RoomEnemySlot _, IEnemyAiFrame _1)
-    {
     }
 }

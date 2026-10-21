@@ -13,6 +13,7 @@ using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Tourian statue effect and decoration programs against ROM and their live projectile producers.</summary>
 internal static class TourianStatueProjectileInstructionProgramDefinitionsVerification
@@ -44,11 +45,11 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         var guard = NewTourianStatueProjectileInstructionReadGuard(rom);
         Func<EnemyProjectileAnimation, ushort?> nativePointers =
             TourianStatueProjectileAnimationsVerification.Family.NativePointers(CartridgeImportSource.Require(rom));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = InstalledFixtures.EnemyTiles };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
         enemies.Presentation.BindCgram(new SnesCgram());
         enemies.VerificationServices().NextRandom = () => 4;
 
-        enemies.TourianUnlockBehavior.SpawnTourianUnlockEffect(0, soul: false);
+        enemies.TourianUnlockBehavior.SpawnTourianEyeGlow(0);
         RoomEnemyProjectileSlot eye = Single(RoomEnemyProjectileKind.TourianStatueEyeGlow);
         Run(eye, 10);
         AssertEqual((ushort)0xb7db, NativePointer(eye),
@@ -93,7 +94,7 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         Run(splash, 1);
         AssertTrue(!splash.IsActive, "water splash deletes on its fifth instruction tick");
 
-        enemies.TourianUnlockBehavior.SpawnTourianUnlockEffect(2, soul: true);
+        enemies.TourianUnlockBehavior.SpawnTourianSoul(2);
         RoomEnemyProjectileSlot soul = Single(RoomEnemyProjectileKind.TourianStatueSoul);
         Run(soul, 3);
         AssertEqual((ushort)0xb852, NativePointer(soul),

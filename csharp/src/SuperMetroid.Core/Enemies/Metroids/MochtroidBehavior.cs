@@ -5,6 +5,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
@@ -73,7 +74,7 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
         if (level is null)
             throw new InvalidOperationException("Mochtroid movement requires room level data.");
 
-        MochtroidEnemyState state = RequireMochtroidState(slot);
+        MochtroidEnemyState state = slot.RequireSpeciesState<MochtroidEnemyState>();
         MochtroidMovementMode selectedMode = state.MovementMode;
         state.MovementMode = MochtroidMovementMode.NotTouchingSamus;
         switch (selectedMode)
@@ -125,15 +126,7 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Caps a signed 16.16 velocity by its whole-pixel component at three pixels.</summary>
-    private static int ClampMochtroidVelocity(int velocity)
-    {
-        short whole = unchecked((short)(SnesSixteenSixteen.WholeOf(velocity)));
-        if (whole >= MochtroidMaximumVelocity)
-            return SnesSixteenSixteen.FromWhole(MochtroidMaximumVelocity);
-        if (whole < -MochtroidMaximumVelocity)
-            return SnesSixteenSixteen.FromWhole(-MochtroidMaximumVelocity);
-        return velocity;
-    }
+    private static int ClampMochtroidVelocity(int velocity) => EnemyMath.ClampWholeVelocity(velocity, MochtroidMaximumVelocity);
 
     /// <summary>Moves one pixel per axis toward Samus, resolving X before Y while attached.</summary>
     private void RunMochtroidAttachedFlight(
@@ -166,8 +159,8 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         // This third dispatch entry is unused by retail callers but present in the shipped
         // table. The low two even bits select right/up/left/down, then the timer counts down.
-        (int x, int y) = MochtroidShakeDefinitions.Offset(state.ShakeTimer.RawValue);
-        slot.Position += new Offset16<RoomPixels>(unchecked((short)(x)), unchecked((short)(y)));
+        var (x, y) = MochtroidShakeDefinitions.Offset(state.ShakeTimer.RawValue);
+        slot.Position += new Offset16<RoomPixels>(unchecked(x), unchecked(y));
         StoreMochtroidXVelocity(state, 0);
         StoreMochtroidYVelocity(state, 0);
         state.ShakeTimer = state.ShakeTimer.Decrement().Remaining;
@@ -193,15 +186,12 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
     internal static void SetMochtroidProgram(
         RoomEnemySlot slot,
         MochtroidEnemyState state,
-        MochtroidProgram program)
-    {
-        if (state.InstalledProgram == program)
-            return;
-        state.InstalledProgram = program;
-        state.Program = AnimationProgramCursor<MochtroidProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
+        MochtroidProgram program) =>
+        EnemyProgramAnimation.InstallOnce(slot, state.InstalledProgram, program, installed =>
+        {
+            state.InstalledProgram = installed;
+            state.Program = AnimationProgramCursor<MochtroidProgram>.Start(installed);
+        });
 
     /// <summary>Ports the family-specific portion of <c>EnemyTouch_Mochtroid</c>.</summary>
     private void ResolveMochtroidTouch(
@@ -262,27 +252,10 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
         samus.KnockbackTimer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Returns the state initialized for this physical enemy slot.</summary>
-    internal static MochtroidEnemyState RequireMochtroidState(RoomEnemySlot slot) =>
-        slot.SpeciesState<MochtroidEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Mochtroid state.");
-
     /// <summary>Advances Mochtroid's typed animation.</summary>
-    internal static void AdvanceMochtroidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireMochtroidState(slot);
-        AnimationProgramCursor<MochtroidProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, MochtroidAnimations.Programs, ref cursor, MochtroidFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Mochtroid's initialization AI.</summary>
-    internal static void RunMochtroidInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeMochtroid(slot);
-    }
+    internal static void AdvanceMochtroidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, MochtroidAnimations.Programs, MochtroidFrameDefinitions.ShownFrames.Of,
+            static (MochtroidEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports Mochtroid's main AI.</summary>
     internal void RunMochtroidMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
@@ -295,7 +268,7 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Mochtroid &&
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.MochtroidTouch,
-            context => ResolveMochtroidTouch(context.Slot, RequireMochtroidState(context.Slot), context.Samus));
+            context => ResolveMochtroidTouch(context.Slot, context.Slot.RequireSpeciesState<MochtroidEnemyState>(), context.Samus));
     }
 
 

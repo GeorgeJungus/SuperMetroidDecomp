@@ -1,7 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Owtch.Artwork;
 namespace SuperMetroid.Core.Enemies.Owtch;
@@ -30,10 +27,10 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
         switch (cue.Kind)
         {
             case OwtchCueKind.SetMovingLeft:
-                SetOwtchMovingLeft(state);
+                SetOwtchMoving(state, OwtchBehaviorState.MovingLeft);
                 break;
             case OwtchCueKind.SetMovingRight:
-                SetOwtchMovingRight(state);
+                SetOwtchMoving(state, OwtchBehaviorState.MovingRight);
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(OwtchCueKind)} {cue.Kind}.");
@@ -103,12 +100,12 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
         switch (state.Behavior)
         {
             case OwtchBehaviorState.MovingLeft:
-                MoveOwtch(slot, state, movingRight: false);
+                MoveOwtch(slot, state, direction: HorizontalDirection.Left);
                 MaybeMakeOwtchSink(slot, state);
                 return;
 
             case OwtchBehaviorState.MovingRight:
-                MoveOwtch(slot, state, movingRight: true);
+                MoveOwtch(slot, state, direction: HorizontalDirection.Right);
                 MaybeMakeOwtchSink(slot, state);
                 return;
 
@@ -162,12 +159,12 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
     private static void MoveOwtch(
         RoomEnemySlot slot,
         OwtchEnemyState state,
-        bool movingRight)
+        HorizontalDirection direction)
     {
         // The fraction's carry and the whole pixels' wraparound match the cartridge's paired additions.
-        slot.Position = slot.Position.AdvanceX(movingRight ? state.RightVelocity : state.LeftVelocity);
+        slot.Position = slot.Position.AdvanceX(direction == HorizontalDirection.Right ? state.RightVelocity : state.LeftVelocity);
 
-        if (!movingRight)
+        if (direction != HorizontalDirection.Right)
         {
             if ((slot.Position.Whole - state.MinimumPosition).X >= 0)
                 return;
@@ -191,13 +188,9 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
             state.Behavior = OwtchBehaviorState.Sinking;
     }
 
-    /// <summary>Animation command $A2:A56D: select the moving-left function index.</summary>
-    private static void SetOwtchMovingLeft(OwtchEnemyState state) =>
-        state.Behavior = OwtchBehaviorState.MovingLeft;
-
-    /// <summary>Animation command $A2:A571: select the moving-right function index.</summary>
-    private static void SetOwtchMovingRight(OwtchEnemyState state) =>
-        state.Behavior = OwtchBehaviorState.MovingRight;
+    /// <summary>Animation commands $A2:A56D (left) and $A2:A571 (right): select the moving function index.</summary>
+    private static void SetOwtchMoving(OwtchEnemyState state, OwtchBehaviorState moving) =>
+        state.Behavior = moving;
 
     /// <summary>
     /// Enemy-shot callback $A2:A579 calls common damage only when signed(state - 1) is
@@ -214,11 +207,6 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Rejects Owtch AI or collision callbacks before slot initialization.</summary>
-    internal static OwtchEnemyState RequireOwtchState(RoomEnemySlot slot) =>
-        slot.SpeciesState<OwtchEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Owtch state.");
-
     /// <summary>Allows common bomb damage only while Owtch occupies vulnerable movement state zero.</summary>
     internal static void RegisterOwtchBombReactions(EnemySharedReactions table)
     {
@@ -226,33 +214,21 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Owtch &&
                                                        c.SelectedShotAi == EnemyInteractionCallback.OwtchShot)
         {
-            Rejects = c => !OwtchAcceptsOrdinaryShot(RequireOwtchState(c.Enemy)),
+            Rejects = c => !OwtchAcceptsOrdinaryShot(c.Enemy.RequireSpeciesState<OwtchEnemyState>()),
         });
-    }
-
-    /// <summary>Ports Owtch's initialization AI.</summary>
-    internal static void RunOwtchInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeOwtch(slot);
     }
 
     /// <summary>Ports Owtch's main AI.</summary>
     internal void RunOwtchMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
-        RunOwtchMain(slot, RequireOwtchState(slot));
+        RunOwtchMain(slot, slot.RequireSpeciesState<OwtchEnemyState>());
     }
 
     /// <summary>Advances Owtch's typed animation.</summary>
-    internal static void AdvanceOwtchTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireOwtchState(slot);
-        AnimationProgramCursor<OwtchProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, OwtchAnimations.Programs, ref cursor, OwtchFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyOwtchCue(state, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceOwtchTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, OwtchAnimations.Programs, OwtchFrameDefinitions.ShownFrames.Of,
+            static (OwtchEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyOwtchCue(state, cue));
 
     /// <summary>Preserves collision marking while rejecting ordinary shots against Owtch's shell.</summary>
     internal static void RegisterOwtchShotReactions(EnemySharedReactions table)
@@ -266,7 +242,7 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
             // immune while moving right, sinking, buried, or rising.
             AfterSuperMissileQuake = (in EnemyShotContext c) =>
             {
-                if (OwtchAcceptsOrdinaryShot(RequireOwtchState(c.Enemy)))
+                if (OwtchAcceptsOrdinaryShot(c.Enemy.RequireSpeciesState<OwtchEnemyState>()))
                     return false;
                 if (c.MarksCollision)
                     c.Projectile.Direction = unchecked((ushort)(c.Projectile.Direction | SamusProjectileDirectionMasks.Spent));

@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using System.Reflection;
 using SuperMetroid.Core.Hardware;
@@ -17,10 +18,13 @@ using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.Core.Enemies.SpriteObjects;
 
 /// <summary>Checks that enemy OAM and projectile sprite owners use installed artwork after cartridge readers are removed.</summary>
 internal static class EnemySpriteArtworkBoundaryVerification
@@ -34,14 +38,14 @@ internal static class EnemySpriteArtworkBoundaryVerification
         var installation = GameAssetInstaller.Install(sourceRom, temporary.Root);
         var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-        EnemyTileArtworkCatalog artwork = installation.LoadEnemyTiles();
-        EnemyProjectileSpritemapCatalog projectileArtwork = (artwork.ProjectileSpritemaps ?? throw new InvalidOperationException("Verification requires artwork.ProjectileSpritemaps."));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        InstalledEnemyArtwork artwork = installation.LoadEnemyTiles();
+        EnemyProjectileSpritemapCatalog projectileArtwork = (artwork.Enemies.ProjectileSpritemaps ?? throw new InvalidOperationException("Verification requires artwork.ProjectileSpritemaps."));
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         int enemyCases = 0, projectileCases = 0, spriteObjectCases = 0;
 
         foreach (EnemySpritemapDefinition frame in EnemySpritemapDefinitions.Frames)
-        foreach ((ushort x, ushort y, bool clip) in new (ushort, ushort, bool)[]
-            { (128, 96, false), (511, 1, true), (0, ushort.MaxValue, true) })
+        foreach ((ushort x, ushort y, bool clip) in new VerifyEnemySpriteArtworkBoundaryCase[]
+            { new VerifyEnemySpriteArtworkBoundaryCase(128, 96, false), new VerifyEnemySpriteArtworkBoundaryCase(511, 1, true), new VerifyEnemySpriteArtworkBoundaryCase(0, ushort.MaxValue, true) })
         {
             var expected = new OamBuffer(); var actual = new OamBuffer();
             DrawImportedEnemySpritemap(source, expected, new NativeEnemySpritemapDraw { Bank = frame.Bank, Pointer = frame.Pointer, Origin = new(x, y), PaletteBits = 0x0a00, BaseTileIndex = 0x01ff, ClipVerticalWrap = clip, OriginYIsOnScreen = (SnesLittleEndian.HighByteInPlace(y)) == 0 });
@@ -65,7 +69,7 @@ internal static class EnemySpriteArtworkBoundaryVerification
 
         RoomEnemyProjectileSlot roomSlot = enemies.Projectiles.EnemyProjectiles[17];
         foreach (EnemyProjectilePresentationFrameDefinition frame in EnemyProjectilePresentationFrameSets.All)
-        foreach ((ushort x, ushort y) in new (ushort, ushort)[] { (128, 96), (255, 252), (0, ushort.MaxValue) })
+        foreach ((ushort x, ushort y) in new EnemySpriteArtworkBoundaryVerifyEnemySpriteArtworkBoundaryCase[] { new EnemySpriteArtworkBoundaryVerifyEnemySpriteArtworkBoundaryCase(128, 96), new EnemySpriteArtworkBoundaryVerifyEnemySpriteArtworkBoundaryCase(255, 252), new EnemySpriteArtworkBoundaryVerifyEnemySpriteArtworkBoundaryCase(0, ushort.MaxValue) })
         {
             ushort pointer = source.ReadCartridgeWordFixedBank(0x860000 | frame.OperandAddress);
             roomSlot.Kind = RoomEnemyProjectileKind.CeresRidleyFireball;

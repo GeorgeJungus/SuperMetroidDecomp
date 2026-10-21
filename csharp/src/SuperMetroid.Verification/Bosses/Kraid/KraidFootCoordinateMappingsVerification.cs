@@ -49,20 +49,20 @@ internal static class KraidFootCoordinateMappingsVerification
         ushort Word(int pointer) => SnesLittleEndian.Word(KraidFootSharedHitboxRomByte(rom, 0xa70000 | pointer), KraidFootSharedHitboxRomByte(rom, 0xa70000 | (pointer + 1)));
         var boxes = KraidFootCollisionDefinitionsConstants.HitboxesAt(0x9453);
         AssertEqual(Word(0x9453), boxes.Length, "Native shared rectangle count");
-        KraidFootCollisionHitbox shared = boxes[0];
+        KraidCollisionHitbox shared = boxes[0];
         AssertEqual(unchecked((short)Word(0x9455)), shared.Left, "Original shared hitbox left");
         AssertEqual(unchecked((short)Word(0x9457)), shared.Top, "Original shared hitbox top");
         AssertEqual(unchecked((short)Word(0x9459)), shared.Right, "Original shared hitbox right");
         AssertEqual(unchecked((short)Word(0x945b)), shared.Bottom, "Original shared hitbox bottom");
         AssertEqual(Word(0x945d), KraidHitboxCallbackCodec.ToCallbackWord(shared.Touch), "Original shared hitbox touch callback");
         AssertEqual(Word(0x945f), KraidHitboxCallbackCodec.ToCallbackWord(shared.Shot), "Original shared hitbox shot callback");
-        KraidFootCollisionHitbox expected = shared;
+        KraidCollisionHitbox expected = shared;
         int count = 0;
         foreach (var box in boxes) { AssertEqual(expected, box, "Shared rectangle enumeration"); count++; }
         AssertEqual(1, count, "One enumerated rectangle");
         AssertEqual(expected, boxes.ToArray()[0], "Shared rectangle materialization");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = boxes[-1], "Negative shared rectangle index");
-        AssertThrows<ArgumentOutOfRangeException>(() => _ = boxes[1], "Past shared rectangle index");
+        AssertThrows<IndexOutOfRangeException>(() => _ = boxes[-1], "Negative shared rectangle index");
+        AssertThrows<IndexOutOfRangeException>(() => _ = boxes[1], "Past shared rectangle index");
         AssertThrows<InvalidDataException>(() => KraidFootCollisionDefinitionsConstants.HitboxesAt(0x9454), "Unaligned hitbox rejects");
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
@@ -80,8 +80,8 @@ internal static class KraidFootCoordinateMappingsVerification
                 count++;
             }
             AssertEqual(2, count, "Two enumerated foot components");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = components[-1], "Negative component index");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = components[2], "Past component index");
+            AssertThrows<IndexOutOfRangeException>(() => _ = components[-1], "Negative component index");
+            AssertThrows<IndexOutOfRangeException>(() => _ = components[2], "Past component index");
         }
     }
 

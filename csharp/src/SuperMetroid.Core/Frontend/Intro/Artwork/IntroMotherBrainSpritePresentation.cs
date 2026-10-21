@@ -1,6 +1,5 @@
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Intro.Artwork;
 
@@ -39,25 +38,14 @@ public sealed class IntroMotherBrainSpritePresentation
     {
         Ensure.NotNull(json);
         IntroMotherBrainSpriteDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            EnemySpritemapCatalog.RejectDuplicateProperties(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<IntroMotherBrainSpriteDocument>(
-                ArtworkJson.Options) ??
-                throw new InvalidDataException("Intro Mother Brain sprite JSON is null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid intro Mother Brain sprite JSON.", error);
-        }
-        IReadOnlyList<IntroMotherBrainSpriteFrameDefinition> definitions =
+        document = JsonAssetDocument.Read<IntroMotherBrainSpriteDocument>(json, ArtworkJson.Options, "intro Mother Brain sprite");
+        IReadOnlyList<SpritemapFrameDefinition> definitions =
             IntroMotherBrainSpriteDefinitions.Frames;
         if (document.Version != IntroMotherBrainSpriteFormat.Version ||
             document.Frames is null || document.Frames.Count != definitions.Count)
             throw new InvalidDataException("Intro Mother Brain requires three named visual frames.");
         var frames = new Dictionary<ushort, SpriteComposition>();
-        foreach (IntroMotherBrainSpriteFrameDefinition definition in definitions)
+        foreach (SpritemapFrameDefinition definition in definitions)
         {
             if (!document.Frames.TryGetValue(definition.Name, out SpriteVisualPart[]? visual) ||
                 visual is null)

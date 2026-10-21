@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies.Corpses;
 
 namespace SuperMetroid.Core.Enemies;
@@ -38,7 +37,7 @@ public sealed class EnemyStagingSurfaces : IWorkRamStagingSource
     /// <summary>Mother Brain's 48-entry rot table.</summary>
     public CorpseRotTable MotherBrainRotTable =>
         new(RottingHeap.ByteView(0, RottingHeap.Length), EnemyStagingDefinitions.MotherBrainRotTableOffset,
-            MotherBrainCorpseRottingState.EntryCount);
+            EnemyStagingDefinitions.MotherBrainRotTableEntryCount);
 
     /// <summary>
     /// The dead-monster rot table of <paramref name="entryCount"/> entries at bank-$7E pointer
@@ -86,9 +85,9 @@ public sealed class EnemyStagingSurfaces : IWorkRamStagingSource
     }
 
     /// <summary>Maps a native bank-$7E source span to the surface and offset that hold it.</summary>
-    private (VramStagingBuffer Buffer, int Offset) Resolve(int sourceAddress, int byteCount) =>
+    private StagingLocation Resolve(int sourceAddress, int byteCount) =>
         TryResolve(sourceAddress, byteCount, out VramStagingBuffer buffer, out int offset)
-            ? (buffer, offset)
+            ? new StagingLocation(buffer, offset)
             : throw new InvalidDataException(
                 $"Enemy VRAM transfer ${sourceAddress:X6}+{byteCount} lies outside the enemy staging surfaces.");
 }

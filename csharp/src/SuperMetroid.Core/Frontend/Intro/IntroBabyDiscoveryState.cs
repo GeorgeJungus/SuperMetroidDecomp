@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -51,12 +52,12 @@ internal sealed class IntroBabyDiscoveryState
         Samus.Pose = SamusPoseId.FacingLeftNormalPose;
         Samus.Position = Samus.Position.WithWhole(new(376, 147));
         Samus.SelectedHudItem = HudItem.Beam;
-        Samus.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(Samus);
         // $8B:AF95-$AF99: the flashback leaves Samus in pose two already, so her animation
         // keeps running rather than restarting.
-        Samus.Presentation.SetAnimationFrameIfPoseChanged();
+        SamusPresentation.SetAnimationFrameIfPoseChanged(Samus);
         Samus.CommitPoseHistory();
-        Samus.Presentation.PrimeGraphics();
+        Samus.Presentation.PrimeGraphics(Samus);
 
         // $8B:AFDF copies exactly $300 bytes into a room declared 32x16 blocks. The final
         // 128 foreground words and all BTS bytes retain the earlier zero initialization.
@@ -103,7 +104,7 @@ internal sealed class IntroBabyDiscoveryState
             demo.Step((_, preInstruction) => RunDemoPreInstruction(preInstruction, introCrossfadeTimer), HandleDemoCue);
             // $90:E70D ends the current-state handler with ResetMovementAndPoseChangeVariables,
             // before this dispatch's movement records new distances.
-            Samus.PoseTransitions.ClearPoseTransitionShotDirection();
+            SamusAerialPoseTransitions.ClearPoseTransitionShotDirection(Samus);
             Samus.ProjectileInheritance.ClearMovement();
 
             // An end instruction read above already replaced the new-state handler, so this
@@ -112,7 +113,7 @@ internal sealed class IntroBabyDiscoveryState
             {
                 // The native intro-demo alpha publishes the current pose's collision radius
                 // before input/movement, rather than requiring pose setters to publish early.
-                Samus.PoseMetadata.RefreshCollisionRadii();
+                SamusPoseMetadata.RefreshCollisionRadii(Samus);
                 IntroSamusDemoMovement.StepGroundedLeft(
 
                     Level,
@@ -384,7 +385,7 @@ internal sealed class IntroBabyDiscoveryState
             BabyVelocity.Y,
             positiveLimit: 544,
             negativeLimit: -544));
-        AddEightEightVelocity(confusedBaby, horizontal: false, BabyVelocity.Y);
+        AddEightEightVelocity(confusedBaby, axis: Axis.Vertical, BabyVelocity.Y);
 
         // The first non-negative velocity marks the top of the initial arc. Native code
         // then holds for $80 frames before enabling the two-axis dance around Samus.
@@ -427,7 +428,7 @@ internal sealed class IntroBabyDiscoveryState
         SamusDisplay = unchecked((sbyte)(SnesEightEight.WholeOf(BabyVelocity.X.RawValue))) < 0
             ? IntroSamusDisplay.ObjectsFirst
             : IntroSamusDisplay.SamusFirst;
-        AddEightEightVelocity(confusedBaby, horizontal: true, BabyVelocity.X);
+        AddEightEightVelocity(confusedBaby, axis: Axis.Horizontal, BabyVelocity.X);
 
         ushort targetY = unchecked((ushort)(Samus.Position.Y.Whole - 8));
         BabyVelocity = BabyVelocity.WithY(AccelerateToward(
@@ -436,7 +437,7 @@ internal sealed class IntroBabyDiscoveryState
             BabyVelocity.Y,
             positiveLimit: 544,
             negativeLimit: -544));
-        AddEightEightVelocity(confusedBaby, horizontal: false, BabyVelocity.Y);
+        AddEightEightVelocity(confusedBaby, axis: Axis.Vertical, BabyVelocity.Y);
     }
 
     /// <summary>Adjusts an 8.8 velocity toward a target by one $20 step without exceeding its limits.</summary>
@@ -458,10 +459,10 @@ internal sealed class IntroBabyDiscoveryState
     /// <summary>Integrates one 8.8 velocity component into the actor's subpixel position.</summary>
     private static void AddEightEightVelocity(
         IntroDiscoverySprite sprite,
-        bool horizontal,
+        Axis axis,
         SnesSignedEightEight velocity)
     {
-        sprite.Position = horizontal
+        sprite.Position = axis == Axis.Horizontal
             ? sprite.Position.WithX(IntroCinematicMotion.AddEightEight(sprite.Position.X, velocity))
             : sprite.Position.WithY(IntroCinematicMotion.AddEightEight(sprite.Position.Y, velocity));
     }

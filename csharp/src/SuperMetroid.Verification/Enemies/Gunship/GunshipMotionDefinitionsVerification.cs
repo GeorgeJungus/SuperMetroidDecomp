@@ -8,6 +8,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.Gunship;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks gunship landing brake and idle bob data against native records and production consumers.</summary>
 internal static class GunshipMotionDefinitionsVerification
@@ -148,7 +149,7 @@ internal static class GunshipMotionDefinitionsVerification
                 : RoomEnemyDefinitionCatalog.Get(pointer);
 
     /// <summary>Uses the compiled falling-tube placement; this fixture constructs none.</summary>
-    public RoomEnemyPopulationRecord ReadFallingTubePopulation(SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTubePiece piece) =>
+    public RoomEnemyPopulationRecord ReadFallingTubePopulation(SuperMetroid.Core.Enemies.MotherBrainTubePiece piece) =>
         CompiledRoomEnemyDefinitions.Instance.ReadFallingTubePopulation(piece);
     }
 

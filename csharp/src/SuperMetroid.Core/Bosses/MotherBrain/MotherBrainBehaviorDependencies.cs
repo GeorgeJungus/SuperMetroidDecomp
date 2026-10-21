@@ -10,7 +10,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 internal sealed record MotherBrainBehaviorDependencies
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required EnemyFrameResultBuilder FrameResults { get; init; }
+    public required BossFrameResultBuilder FrameResults { get; init; }
 
     /// <summary>Dispatch.</summary>
     public required IEnemyDispatch Dispatch { get; init; }
@@ -28,8 +28,8 @@ internal sealed record MotherBrainBehaviorDependencies
     public required EnemyAudioQueue Audio { get; init; }
 
 
-    /// <summary>Presentation.</summary>
-    public required EnemyPresentation Presentation { get; init; }
+    /// <summary>What the boss draws with: the room\'s presentation surfaces and the installed boss artwork.</summary>
+    public required BossPresentation Presentation { get; init; }
 
     /// <summary>Frame context.</summary>
     public required EnemyFrameContext FrameContext { get; init; }
@@ -45,5 +45,6 @@ internal sealed record MotherBrainBehaviorDependencies
 
     /// <summary>The other actors in the room that Mother Brain asks to spawn, fire or stop.</summary>
     public required IMotherBrainRoomActors RoomActors { get; init; }
+
 
 }

@@ -50,6 +50,81 @@ internal static class EnemyProgramAnimation
             (cue, continuation) => publish(cue, continuation) is { } program ? AnimationProgramCursor<TProgram>.Start(program) : null);
     }
 
+    /// <summary>
+    /// One typed-animation step of a species whose state holds its program cursor: when the slot's frame has expired,
+    /// runs the program the state's cursor names and stores the cursor back.
+    /// </summary>
+    /// <param name="slot">The enemy.</param>
+    /// <param name="programs">The species' program set.</param>
+    /// <param name="frame">The installed frame a program frame shows.</param>
+    /// <param name="read">Reads the species state's program cursor.</param>
+    /// <param name="write">Stores the cursor back on the species state.</param>
+    internal static void Advance<TState, TProgram, TFrame>(
+        RoomEnemySlot slot,
+        AnimationProgramSet<TProgram, TFrame, NoAnimationCue> programs,
+        Func<TFrame, EnemyFrameId> frame,
+        Func<TState, AnimationProgramCursor<TProgram>> read,
+        Action<TState, AnimationProgramCursor<TProgram>> write)
+        where TState : class
+        where TProgram : struct, Enum
+        where TFrame : struct
+    {
+        Ensure.NotNull(slot);
+        if (!Expire(slot))
+            return;
+        TState state = slot.RequireSpeciesState<TState>();
+        AnimationProgramCursor<TProgram> cursor = read(state);
+        Run(slot, programs, ref cursor, frame);
+        write(state, cursor);
+    }
+
+    /// <summary>Like the cue-free step, for a program set whose cues <paramref name="publish"/> carries out against the state.</summary>
+    /// <param name="slot">The enemy.</param>
+    /// <param name="programs">The species' program set.</param>
+    /// <param name="frame">The installed frame a program frame shows.</param>
+    /// <param name="read">Reads the species state's program cursor.</param>
+    /// <param name="write">Stores the cursor back on the species state.</param>
+    /// <param name="publish">Carries out a cue, returning the program a goto cue continues at.</param>
+    internal static void Advance<TState, TProgram, TFrame, TCue>(
+        RoomEnemySlot slot,
+        AnimationProgramSet<TProgram, TFrame, TCue> programs,
+        Func<TFrame, EnemyFrameId> frame,
+        Func<TState, AnimationProgramCursor<TProgram>> read,
+        Action<TState, AnimationProgramCursor<TProgram>> write,
+        Func<TState, TCue, AnimationProgramCursor<TProgram>, TProgram?> publish)
+        where TState : class
+        where TProgram : struct, Enum
+        where TFrame : struct
+        where TCue : notnull
+    {
+        Ensure.NotNull(slot);
+        if (!Expire(slot))
+            return;
+        TState state = slot.RequireSpeciesState<TState>();
+        AnimationProgramCursor<TProgram> cursor = read(state);
+        Run(slot, programs, ref cursor, frame, (cue, continuation) => publish(state, cue, continuation));
+        write(state, cursor);
+    }
+
+    /// <summary>
+    /// Installs <paramref name="program"/> unless it is already the installed one: <paramref name="install"/> records it
+    /// on the species state, and its first instruction runs on the next frame.
+    /// </summary>
+    /// <param name="slot">The enemy.</param>
+    /// <param name="installed">The program the species state last installed, or null before the first.</param>
+    /// <param name="program">The program to install.</param>
+    /// <param name="install">Records the program and its starting cursor on the species state.</param>
+    internal static void InstallOnce<TProgram>(RoomEnemySlot slot, TProgram? installed, TProgram program, Action<TProgram> install)
+        where TProgram : struct, Enum
+    {
+        Ensure.NotNull(slot);
+        if (installed is { } current && EqualityComparer<TProgram>.Default.Equals(current, program))
+            return;
+        install(program);
+        slot.InstructionTimer = NativeCountdown.Start(1);
+        slot.Timer = NativeCountdown.Start(0);
+    }
+
     /// <summary>Runs a program set whose lists publish no cues, after the slot's frame expired.</summary>
     internal static void Run<TProgram, TFrame>(
         RoomEnemySlot slot,
@@ -84,24 +159,24 @@ internal static class EnemyProgramAnimation
         AnimationProgramAdvance<TFrame> advance = programs.AdvanceTo(ref cursor, ref loopCounter, publish);
         if (programs.CountsLoops)
             slot.Timer = loopCounter;
-        switch (advance.Kind)
+        switch (advance)
         {
-            case AnimationProgramAdvanceKind.Show:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
-                slot.Frame = frame(advance.Frame);
+            case AnimationProgramAdvance<TFrame>.Show shown:
+                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
+                slot.Frame = frame(shown.Frame);
                 slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
                 return;
-            case AnimationProgramAdvanceKind.Wait:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
+            case AnimationProgramAdvance<TFrame>.Wait waiting:
+                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)waiting.Duration);
                 return;
-            case AnimationProgramAdvanceKind.Hold:
+            case AnimationProgramAdvance<TFrame>.Hold:
                 return;
-            case AnimationProgramAdvanceKind.Stop:
+            case AnimationProgramAdvance<TFrame>.Stop:
                 // The common stop deletes the enemy.
                 slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
                 return;
             default:
-                throw new InvalidOperationException($"Enemy {slot.EnemyDefinitionPointer}'s programs have no {advance.Kind} step.");
+                throw new InvalidOperationException($"Enemy {slot.EnemyDefinitionPointer}'s programs have no {advance} step.");
         }
     }
 }

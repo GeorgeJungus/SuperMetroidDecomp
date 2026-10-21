@@ -8,7 +8,6 @@ using System.Text.Json.Nodes;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Map.Artwork;
@@ -127,7 +126,7 @@ internal static class InstalledSporesTests
                 if (frame is < 50 or 510 or 511 or 512 or 1024 or 1049)
                 {
                     Require(Graph(baseline).SequenceEqual(Graph(replacement)), "Presentation edits changed serialized FX control state.");
-                    var liquid = new SamusLiquidPhysicsState(); replacement.ApplyToSamusLiquidPhysics(liquid);
+                    var liquid = new SamusLiquidPhysicsState(); liquid.ConfigureFor(replacement);
                     Require(liquid.FxType == RoomFxType.Spores && liquid.FxYPosition == ushort.MaxValue &&
                         liquid.LavaAcidYPosition == ushort.MaxValue, "Spore artwork activated liquid physics.");
                 }
@@ -236,11 +235,11 @@ internal static class InstalledSporesTests
             // Statue frames overlap the middle strip and must retain their original
             // aliases even though spores now occupy the final nine characters.
             foreach (var statue in TourianStatueAnimatedTileMechanicsDefinitions.All)
-            foreach (var picture in TourianStatueAnimatedTileProgramDefinition.Pictures)
+            foreach (var picture in TourianStatueTileStripDefinitions.Pictures)
             {
-                int source = TourianStatueAnimatedTileArtworkDefinitions.SourceAddress(statue, picture);
+                int source = TourianStatueTileStripDefinitions.SourceAddress(statue.ObjectPointer, picture);
                 int statueOffset = RoomFxAnimatedTileAtlasFormat.PreStatueTileCount * 16 +
-                    source - TourianStatueAnimatedTileArtworkDefinitions.FirstSource;
+                    source - TourianStatueTileStripDefinitions.FirstSource;
                 Require(legacy.TryResolve(source, statue.TransferByteCount, out var actual) &&
                     actual.Span.SequenceEqual(expected.AsSpan(statueOffset, statue.TransferByteCount)),
                     "Appending spores shifted an existing statue alias.");

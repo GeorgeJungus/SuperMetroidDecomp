@@ -2,9 +2,9 @@ using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Fx;
 
@@ -29,11 +29,11 @@ public sealed class RoomPaletteFxSystem
         .Select(_ => new PaletteFxSlot())
         .ToArray();
     /// <summary>Momentary sound publications cleared at the start of each handler pass.</summary>
-    private readonly List<PaletteFxSoundRequest> soundRequests = [];
+    private readonly List<SoundRequest> soundRequests = [];
     /// <summary>Live Power Bomb state used to suppress palette-FX sound requests.</summary>
-    [NonSerialized] private SamusPowerBombExplosionState? audioPowerBomb;
+    [NonSerialized] private IActivePowerBomb? audioPowerBomb;
     /// <summary>Momentary music publications cleared at the start of each handler pass.</summary>
-    private readonly List<PaletteFxMusicRequest> musicRequests = [];
+    private readonly List<DelayedMusicRequest> musicRequests = [];
     /// <summary>The handler enable bit and heat palette phases, which outlive each room's slots.</summary>
     private readonly PaletteFxSessionState _session;
 
@@ -47,10 +47,10 @@ public sealed class RoomPaletteFxSystem
     public bool HandlerEnabled => _session.HandlerEnabled;
 
     /// <summary>Sound calls published by palette bytecode during the current frame.</summary>
-    public IReadOnlyList<PaletteFxSoundRequest> SoundRequests => soundRequests;
+    public IReadOnlyList<SoundRequest> SoundRequests => soundRequests;
 
     /// <summary>Music calls published by palette bytecode during the current frame.</summary>
-    public IReadOnlyList<PaletteFxMusicRequest> MusicRequests => musicRequests;
+    public IReadOnlyList<DelayedMusicRequest> MusicRequests => musicRequests;
 
     /// <summary>Whether a particular cartridge definition currently owns a native slot.</summary>
     public bool IsDefinitionActive(PaletteFxObject definition) =>
@@ -63,7 +63,7 @@ public sealed class RoomPaletteFxSystem
     /// </summary>
     public void SpawnDefinition(
         PaletteFxObject definition,
-        SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems,
+        SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
         bool areaMiniBossDefeated = false)
     {
         Spawn(definition, equippedItems, areaMiniBossDefeated);
@@ -89,7 +89,7 @@ public sealed class RoomPaletteFxSystem
         RoomFxDefinition? fx,
         CartridgeDoorHeader? door,
         AreaId area,
-        SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems,
+        SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
         bool areaMiniBossDefeated) =>
         ForRecord(session, fx, door, area, equippedItems, areaMiniBossDefeated, null);
 
@@ -102,7 +102,7 @@ public sealed class RoomPaletteFxSystem
     /// <param name="areaMiniBossDefeated">Whether the area's mini-boss is dead.</param>
     /// <param name="suppliedDefinition">A record to use instead of the door's selection.</param>
     internal static RoomPaletteFxSystem ForRecord(PaletteFxSessionState session, RoomFxDefinition? fx, CartridgeDoorHeader? door,
-        AreaId area, SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems, bool areaMiniBossDefeated,
+        AreaId area, SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems, bool areaMiniBossDefeated,
         RoomFxRecordDefinition? suppliedDefinition)
     {
         var system = new RoomPaletteFxSystem(session);
@@ -112,7 +112,7 @@ public sealed class RoomPaletteFxSystem
 
     /// <summary>Spawns the selected or supplied FX record's area-specific palette bits.</summary>
     private void SpawnRecordObjects(RoomFxDefinition? fx, CartridgeDoorHeader? door,
-        AreaId area, SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems, bool areaMiniBossDefeated,
+        AreaId area, SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems, bool areaMiniBossDefeated,
         RoomFxRecordDefinition? suppliedDefinition)
     {
         if (suppliedDefinition is null && fx is null)
@@ -145,7 +145,7 @@ public sealed class RoomPaletteFxSystem
     /// state; it cannot hide an unbound color source until a later instruction.
     /// </remarks>
     public void Step(IPaletteColors cgram, IPaletteFxColorSource colors, PaletteFxConditions conditions,
-        SamusPowerBombExplosionState? powerBomb = null)
+        IActivePowerBomb? powerBomb = null)
     {
         Ensure.NotNull(cgram);
         Ensure.NotNull(colors);
@@ -179,7 +179,7 @@ public sealed class RoomPaletteFxSystem
     /// <summary>Allocates the highest free native slot and applies definition-specific setup for Intro, Norfair, or Brinstar.</summary>
     private void Spawn(
         PaletteFxObject definition,
-        SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems,
+        SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
         bool areaMiniBossDefeated)
     {
         // Spawn_PaletteFXObject searches byte offsets 14,12,...,0, which is slot order
@@ -309,21 +309,21 @@ public sealed class RoomPaletteFxSystem
     /// </summary>
     private void RunHeatPreInstruction(
         PaletteFxSlot slot,
-        SuperMetroid.Core.Samus.SamusEquipmentFlags equippedItems,
-        SamusState? samus,
+        SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
+        IRoomSamus? samus,
         int nmiFrameCounter)
     {
         bool protectedFromHeat = equippedItems.HasAny(
             SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit);
         if (!protectedFromHeat && samus is not null)
         {
-            samus.LiquidPhysics.AccumulatePeriodicDamage(
+            samus.TakePeriodicDamage(
                 PaletteFxHeatData.SubdamagePerFrame,
                 wholeDamage: 0);
             if ((nmiFrameCounter & 7) == 0 &&
                 samus.Health > PaletteFxHeatData.DamageSoundEnergyThreshold)
             {
-                soundRequests.Add(new PaletteFxSoundRequest(
+                soundRequests.Add(new SoundRequest(
                     SoundEffectLibrary3Sounds.EnvironmentalDamage,
                     PaletteFxHeatData.DamageSoundMaximumQueued,
                     SoundSuppressed: audioPowerBomb?.IsActive == true));
@@ -356,49 +356,48 @@ public sealed class RoomPaletteFxSystem
             });
         slot.Cursor = cursor;
         slot.Timer = timer;
-        switch (advance.Kind)
+        switch (advance)
         {
-            case AnimationProgramAdvanceKind.Show:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
-                WritePaletteRecord(cgram, colors, slot, advance.Frame);
+            case AnimationProgramAdvance<PaletteFxFrame>.Show shown:
+                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
+                WritePaletteRecord(cgram, colors, slot, shown.Frame);
                 return;
-            case AnimationProgramAdvanceKind.Stop:
+            case AnimationProgramAdvance<PaletteFxFrame>.Stop:
                 slot.Clear();
                 return;
-            case AnimationProgramAdvanceKind.Wait:
-            case AnimationProgramAdvanceKind.Hold:
-                throw new InvalidOperationException($"Palette-FX program {cursor.Program} reached a {advance.Kind}, which no palette program has.");
+            case AnimationProgramAdvance<PaletteFxFrame>.Wait or AnimationProgramAdvance<PaletteFxFrame>.Hold:
+                throw new InvalidOperationException($"Palette-FX program {cursor.Program} reached a {advance}, which no palette program has.");
             default:
-                throw new InvalidOperationException($"Undefined {nameof(AnimationProgramAdvanceKind)} {advance.Kind}.");
+                throw new InvalidOperationException($"Undefined animation program advance {advance}.");
         }
     }
 
     /// <summary>Carries out one palette-FX program command.</summary>
     private void Publish(PaletteFxSlot slot, PaletteFxCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case PaletteFxCueKind.SetColorIndex:
-                slot.ColorIndex = cue.ColorIndex;
+            case PaletteFxCue.SetColorIndex setColorIndex:
+                slot.ColorIndex = setColorIndex.ColorIndex;
                 return;
-            case PaletteFxCueKind.SetPreInstruction:
-                slot.PreInstruction = cue.PreInstruction;
+            case PaletteFxCue.SetPreInstruction setPreInstruction:
+                slot.PreInstruction = setPreInstruction.PreInstruction;
                 return;
-            case PaletteFxCueKind.ClearPreInstruction:
+            case PaletteFxCue.Command { Kind: PaletteFxCueKind.ClearPreInstruction }:
                 slot.PreInstruction = PaletteFxPreInstruction.Cleared;
                 return;
-            case PaletteFxCueKind.SetHeatPaletteIndex:
-                _session.SamusInHeatPaletteIndex = cue.HeatPhase;
+            case PaletteFxCue.SetHeatPaletteIndex setHeatPaletteIndex:
+                _session.SamusInHeatPaletteIndex = setHeatPaletteIndex.HeatPhase;
                 return;
-            case PaletteFxCueKind.QueueSoundLibrary2:
-                soundRequests.Add(new PaletteFxSoundRequest(
-                    cue.Sound ?? throw new InvalidDataException(
+            case PaletteFxCue.QueueSoundLibrary2 queueSoundLibrary2:
+                soundRequests.Add(new SoundRequest(
+                    queueSoundLibrary2.Sound ?? throw new InvalidDataException(
                         $"Palette-FX object {slot.Object} queued a library-2 sound cue without a sound."),
                     PaletteFxAudioQueueLimits.SoundEffects,
                     SoundSuppressed: audioPowerBomb?.IsActive == true));
                 return;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(PaletteFxCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(PaletteFxCueKind)} {cue}.");
         }
     }
 

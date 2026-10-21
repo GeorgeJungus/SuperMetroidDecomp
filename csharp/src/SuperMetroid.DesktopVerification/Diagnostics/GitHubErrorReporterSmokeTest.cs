@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
@@ -48,11 +49,11 @@ public static class GitHubErrorReporterSmokeTest
             duplicateFingerprint = reporter.Report(repeated, context);
             _ = reporter.Report(existing, context);
             var firstDispatch = new SuperMetroid.Core.Hardware.CartridgeDispatchException(
-                "grapple/type-C/bts-45", "block 12 (2,3)", true);
+                "grapple/type-C/bts-45", "block 12 (2,3)");
             var movedDispatch = new SuperMetroid.Core.Hardware.CartridgeDispatchException(
-                "grapple/type-C/bts-45", "block 99 (4,5)", true);
+                "grapple/type-C/bts-45", "block 99 (4,5)");
             var otherDispatch = new SuperMetroid.Core.Hardware.CartridgeDispatchException(
-                "grapple/type-C/bts-4F", "block 12 (2,3)", true);
+                "grapple/type-C/bts-4F", "block 12 (2,3)");
             var otherRoom = context with { Room = "Draygon", InputRecordingPath = "new-run.smrec" };
             Require(GitHubErrorReporter.CreateFingerprint(firstDispatch, context) == GitHubErrorReporter.CreateFingerprint(movedDispatch, otherRoom),
                 "Room-independent dispatch split by block/room location.");
@@ -108,13 +109,13 @@ public static class GitHubErrorReporterSmokeTest
         var samus = new SamusState { Pose = SamusPoseId.MovingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)) };
         runtime.Player.Samus = samus;
         samus.Drained.GetUpHandler = DrainedGetUpHandler.UnableToStand;
-        samus.Presentation.SetAnimationFrameFromSpecialHandler(8, 1);
+        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, 8, 1);
         samus.LiquidPhysics.FxType = RoomFxType.Acid;
         samus.LiquidPhysics.LavaAcidYPosition = 100;
-        var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, renderGameplayFrames: true, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
+        var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
         game.AdoptRuntime(runtime);
         string before = game.CaptureGameplayFailureContext();
-        samus.Presentation.SetAnimationFrameFromSpecialHandler(18, 1);
+        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, 18, 1);
         string after = game.CaptureGameplayFailureContext();
         Require(before.Contains("animationFrame=8;") && !before.Contains("animationFrame=18;"),
             "Before-frame snapshot changed with mutable Samus state.");

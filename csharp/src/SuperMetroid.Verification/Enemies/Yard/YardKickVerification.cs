@@ -1,11 +1,12 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Yard;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 
 namespace SuperMetroid.Verification.Enemies.Yard;
 
@@ -27,7 +28,7 @@ internal static class YardKickVerification
             var state = enemies.YardStates[0];
             var samus = new SamusState { Pose = pose, Health = 999, MaxHealth = 999,
                 Position = FixedPosition<RoomPixels>.FromWhole(actor.Position.Whole) };
-            samus.PoseMetadata.RefreshCollisionRadii();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
             enemies.StepFrame(new RoomEnemyFrame { Camera = new((ushort)(actor.Position.X.Whole - 128), (ushort)(actor.Position.Y.Whole - 112)), TimeIsFrozen = false, Samus = samus, Level = assets.LevelData });
             // Seed the airborne touch-admission case. The real contact dispatcher
             // must install the kick and consume the published distance words.
@@ -53,7 +54,7 @@ internal static class YardKickVerification
 
     /// <summary>Reads a capped vertical kick-speed pair from the retail bank-$A3 table.</summary>
     [CpuBusBoundary("exact bus test: retail ROM oracle for the $A3:D517 Yard kick vertical-speed table")]
-    private static (ushort Fraction, ushort Whole) ReadNativeYardKickVerticalSpeed(ISnesAddressSpace bus, int index) =>
-        (RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xA3D517 + index * 4),
+    private static ReadNativeYardKickVerticalSpeedResult ReadNativeYardKickVerticalSpeed(ISnesAddressSpace bus, int index) =>
+        new ReadNativeYardKickVerticalSpeedResult(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xA3D517 + index * 4),
             RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xA3D519 + index * 4));
 }

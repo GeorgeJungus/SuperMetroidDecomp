@@ -1,3 +1,5 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
@@ -9,8 +11,10 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Rooms;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks that both Nuclear Waffles visibly move after normal entry into Pillar Room.</summary>
 internal static class PillarFirstEntryVerification
@@ -34,7 +38,7 @@ internal static class PillarFirstEntryVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose, false);
+            var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose.ForRoomCollision(), false);
             if (door.Door?.DestinationRoom != destination) continue;
             doorX = x; doorY = y; behavior = block.Bts.Value;
             break;
@@ -49,10 +53,10 @@ internal static class PillarFirstEntryVerification
             SamusEquipmentFlags.SpaceJump);
         samus.PoseId = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new((ushort)(doorX * 16 + 8), (ushort)(doorY * 16 + 8)));
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose, true);
+        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose.ForRoomCollision(), true);
         var transition = new DoorTransitionState();
         var audio = new CartridgeAudioState();
         transition.Begin(runtime);
@@ -64,7 +68,7 @@ internal static class PillarFirstEntryVerification
             "both Puromi actors survive normal destination initialization");
 
         var visibleFrames = new int[2];
-        var visiblePositions = new HashSet<(ushort X, ushort Y)>[] { new(), new() };
+        var visiblePositions = new HashSet<MotherBrainRinkaDoorSpawnExpected>[] { new(), new() };
         for (int frame = 0; frame < 600; frame++)
         {
             SnesButton input = SnesButton.Right;
@@ -100,7 +104,7 @@ internal static class PillarFirstEntryVerification
                 }
                 if (changed < 8) continue;
                 visibleFrames[actor]++;
-                visiblePositions[actor].Add((heads[actor].Position.X.Whole, heads[actor].Position.Y.Whole));
+                visiblePositions[actor].Add(new MotherBrainRinkaDoorSpawnExpected(heads[actor].Position.X.Whole, heads[actor].Position.Y.Whole));
             }
 
         }

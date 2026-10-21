@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
@@ -39,12 +39,12 @@ public static class SamusBombJumpMovement
     }
 
     /// <summary>Runs one `$90:E032` main-handler frame.</summary>
-    public static BombJumpMovementResult Step(
+    internal static BombJumpMovementResult Step(
 
         RoomLevelData level,
         SamusState samus,
         int nmiFrameCounter,
-        RoomPlmSystem plms)
+        ISamusRoomPlms plms)
     {
 
         Ensure.NotNull(level);
@@ -75,12 +75,12 @@ public static class SamusBombJumpMovement
             uint baseSpeed = samus.HorizontalSpeed.CalculateBaseSpeed(
                 SamusStandaloneSpeedRecord.DiagonalBombJump);
             var displacement = SamusHorizontalDisplacement.Toward(direction == 1, samus, baseSpeed);
-            horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new HorizontalBlockMove { Displacement = displacement.Displacement, CollisionMovementDirection = displacement.CollisionDirection });
+            horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = displacement.Displacement, CollisionMovementDirection = displacement.CollisionDirection });
             // The native direction-aware X mover clears momentum on a wall hit
             // before the later Y scan replaces its collision result. This must
             // not end the bomb ascent, but it must stop horizontal acceleration.
             if (horizontal.Value.Collided)
-                samus.HorizontalSpeed.ClearHorizontalMomentum(samus.PoseMetadata.ReadFacingDirection());
+                samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         }
 
         // `$90:8F1B` changes signed underflow to the falling direction. A diagonal jump
@@ -92,7 +92,7 @@ public static class SamusBombJumpMovement
             samus.Kinematics.YSpeed = default;
             samus.Kinematics.YDirection = SamusVerticalDirection.Down;
             if (direction != 2)
-                samus.HorizontalSpeed.AccelerationMode = 2;
+                samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
         }
         else if (samus.Kinematics.YDirection == SamusVerticalDirection.Up && samus.Kinematics.YSpeed.Whole == 0)
         {
@@ -125,12 +125,12 @@ public static class SamusBombJumpMovement
     }
 
     /// <summary>Applies bomb-jump gravity and vertical block collision, reporting the apex's downward branch.</summary>
-    private static (BlockMoveResult Result, bool MovedDown) MoveUpWithGravity(
+    private static BombJumpRise MoveUpWithGravity(
 
         RoomLevelData level,
         SamusState samus,
         int nmiFrameCounter,
-        RoomPlmSystem plms)
+        ISamusRoomPlms plms)
     {
         SamusKinematicsState state = samus.Kinematics;
         uint oldSpeed = state.VerticalSpeedFixed;
@@ -140,14 +140,14 @@ public static class SamusBombJumpMovement
         int displacement = SamusExtraDisplacement.AddToVerticalSpeedDisplacement(
             state,
             unchecked(-(int)oldSpeed));
-        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, state, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
+        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, state, samus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
         if (result.Collided)
         {
             state.YSpeed = default;
             state.YDirection = SamusVerticalDirection.Down;
         }
         // $90:915C: a non-negative displacement, including the apex's zero, takes MoveSamus_Down.
-        return (result, displacement >= 0);
+        return new BombJumpRise(result, displacement >= 0);
     }
 
     /// <summary>Clears bomb-jump direction, handler, and pose-input latches before normal movement resumes.</summary>

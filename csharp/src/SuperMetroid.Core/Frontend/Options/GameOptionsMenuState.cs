@@ -1,16 +1,24 @@
-using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Frontend.Options.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Options;
 
 /// <summary>Complete game-state-$02 options owner, including both secondary pages.</summary>
-public sealed class GameOptionsMenuState
+public sealed class GameOptionsMenuState : IFrontendScreen
 {
+    /// <inheritdoc/>
+    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    {
+        Ensure.NotNull(previous);
+        Ensure.NotNull(artwork);
+        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
+            BindMapPresentation(artwork.MapPresentation);
+    }
+
     /// <summary>Receives cursor and confirmation sounds when available.</summary>
     private readonly CartridgeAudioState? audio;
     /// <summary>The menu screen the options menu draws: its artwork, tilemaps, palette and sprite entries.</summary>
@@ -40,10 +48,8 @@ public sealed class GameOptionsMenuState
     private int brightness;
     /// <summary>BG1 scroll used to expose the lower controller rows.</summary>
     private int bg1VerticalScroll;
-    /// <summary>Countdown to the next selection-missile animation frame.</summary>
-    private int missileTimer = 1;
-    /// <summary>Current selection-missile artwork frame.</summary>
-    private int missileFrame;
+    /// <summary>The selection missile's frame cycle.</summary>
+    private readonly MenuMissileAnimation missile = new();
 
     /// <summary>Creates the complete primary, controller, and special options-menu state.</summary>
     /// <param name="audio">Optional cartridge audio queues for cursor and confirmation sounds.</param>
@@ -52,6 +58,7 @@ public sealed class GameOptionsMenuState
     /// <param name="moonwalkEnabled">Initial state of the moonwalk option.</param>
     /// <param name="japaneseText">Whether the Japanese-language page variants are initially selected.</param>
     /// <param name="mapPresentation">Required installed menu presentation assets.</param>
+    [IndependentFlag("Icon cancel, moonwalk and Japanese text are three independent saved options.")]
     public GameOptionsMenuState(
         CartridgeAudioState? audio = null,
         ControllerBindings? controllerBindings = null,
@@ -69,11 +76,11 @@ public sealed class GameOptionsMenuState
 
         // Separate installed page copies prevent a language toggle from mutating
         // the other language's source page.
-        primaryTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsPresentationDefinitions.PrimaryPage);
-        controllerEnglishTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsPresentationDefinitions.ControllerEnglishPage);
-        controllerJapaneseTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsPresentationDefinitions.ControllerJapanesePage);
-        specialEnglishTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsPresentationDefinitions.SpecialEnglishPage);
-        specialJapaneseTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsPresentationDefinitions.SpecialJapanesePage);
+        primaryTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.Primary);
+        controllerEnglishTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.ControllerEnglish);
+        controllerJapaneseTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.ControllerJapanese);
+        specialEnglishTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.SpecialEnglish);
+        specialJapaneseTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.SpecialJapanese);
 
         ControllerBindings = (controllerBindings ?? Input.ControllerBindings.Default)
             .RequireRetailPermutation();
@@ -96,11 +103,11 @@ public sealed class GameOptionsMenuState
         screen.BindMapSprites(catalog.Sprites);
         screen.BindMapPalettes(catalog.Palettes);
         catalog.GameOptions.LoadBackground(screen.Tilemaps);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.PrimaryPage), primaryTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.ControllerEnglishPage), controllerEnglishTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.ControllerJapanesePage), controllerJapaneseTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.SpecialEnglishPage), specialEnglishTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsPresentationDefinitions.SpecialJapanesePage), specialJapaneseTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.Primary), primaryTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.ControllerEnglish), controllerEnglishTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.ControllerJapanese), controllerJapaneseTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.SpecialEnglish), specialEnglishTilemap);
+        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.SpecialJapanese), specialJapaneseTilemap);
         ApplyLanguagePaletteBits();
         LoadVisiblePage();
 
@@ -113,6 +120,7 @@ public sealed class GameOptionsMenuState
     }
 
     /// <summary>Current menu row within the active page.</summary>
+    [IntegerQuantity("cursor row position on the current page; each page decodes it into its own row type")]
     public int SelectedItem { get; private set; }
 
     /// <summary>
@@ -150,7 +158,7 @@ public sealed class GameOptionsMenuState
         // The selection missile is spawned by index one ($82:ECD3); the object handler
         // then runs after every index's work, including that first one.
         if (Phase != GameOptionsPhase.FinishFadingOut)
-            StepMissile();
+            missile.Step(mapPresentation?.GameOptions.CursorFrameDuration);
 
         switch (Phase)
         {
@@ -260,10 +268,9 @@ public sealed class GameOptionsMenuState
         sprites.BeginFrame();
         var content = mapPresentation ?? throw new InvalidOperationException(
             "Options cursor requires installed presentation assets.");
-        string pageName = PresentationPageName(page);
-        content.GameOptions.DrawHeading(sprites, pageName, bg1VerticalScroll);
+        content.GameOptions.DrawHeading(sprites, page, bg1VerticalScroll);
         (ushort authoredCursorX, ushort authoredCursorY) = CursorPosition();
-        content.GameOptions.DrawCursor(sprites, missileFrame,
+        content.GameOptions.DrawCursor(sprites, missile.Frame,
             new(authoredCursorX, authoredCursorY));
         sprites.FinishFrame();
     }
@@ -491,9 +498,9 @@ public sealed class GameOptionsMenuState
         var content = mapPresentation ?? throw new InvalidOperationException(
             "Options toggles require installed presentation assets.");
         content.GameOptions.ApplySpecialToggle(visibleTilemap,
-            GameOptionsPresentationDefinitions.IconCancelToggle, IconCancelEnabled);
+            GameOptionsToggle.IconCancel, IconCancelEnabled);
         content.GameOptions.ApplySpecialToggle(visibleTilemap,
-            GameOptionsPresentationDefinitions.MoonwalkToggle, MoonwalkEnabled);
+            GameOptionsToggle.Moonwalk, MoonwalkEnabled);
     }
 
     /// <summary>Writes current physical-button labels to every controller action row.</summary>
@@ -509,7 +516,7 @@ public sealed class GameOptionsMenuState
     }
 
     /// <summary>Uses the page cursor layout or the hidden anchor during transitions.</summary>
-    private (ushort X, ushort Y) CursorPosition()
+    private Position16<OamPixels> CursorPosition()
     {
         GameOptionsPage? cursorPage = GameOptionsCursorPolicy.Select(Phase);
         // Keep the cursor actor in OAM at the installed hidden anchor during transitions.
@@ -518,32 +525,13 @@ public sealed class GameOptionsMenuState
             Position16<OamPixels> hidden = (mapPresentation ?? throw new InvalidOperationException(
                 "Options cursor requires installed presentation assets."))
                 .GameOptions.HiddenCursor;
-            return (checked(hidden.X), checked(hidden.Y));
+            return new Position16<OamPixels>(checked(hidden.X), checked(hidden.Y));
         }
         Position16<OamPixels> point = (mapPresentation ?? throw new InvalidOperationException(
             "Options cursor requires installed presentation assets."))
-            .GameOptions.CursorPosition(PresentationPageName(cursorPage.Value), SelectedItem);
-        return (checked(point.X), checked(point.Y));
+            .GameOptions.CursorPosition(cursorPage.Value, SelectedItem);
+        return new Position16<OamPixels>(checked(point.X), checked(point.Y));
     }
-
-    /// <summary>Advances the selection missile after its installed frame duration.</summary>
-    private void StepMissile()
-    {
-        if (--missileTimer != 0)
-            return;
-        missileFrame = (missileFrame + 1) % MenuMissileAnimationDefinitions.FrameCount;
-        missileTimer = mapPresentation?.GameOptions.CursorFrameDuration ??
-            MenuMissileAnimationDefinitions.FrameDuration;
-    }
-
-    /// <summary>Maps the active menu page to its installed presentation key.</summary>
-    private static string PresentationPageName(GameOptionsPage value) => value switch
-    {
-        GameOptionsPage.Primary => GameOptionsPresentationDefinitions.PrimaryMenu,
-        GameOptionsPage.Controller => GameOptionsPresentationDefinitions.ControllerMenu,
-        GameOptionsPage.Special => GameOptionsPresentationDefinitions.SpecialMenu,
-        _ => throw new InvalidOperationException($"Unknown options page {value}."),
-    };
 
     /// <summary>Queues the native cursor sound within the menu sound limit.</summary>
     private void QueueMoveSound() =>

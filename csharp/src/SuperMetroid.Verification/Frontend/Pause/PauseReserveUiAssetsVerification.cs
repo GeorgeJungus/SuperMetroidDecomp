@@ -4,7 +4,6 @@ using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Frontend.Pause.PauseEquipmentRulesVerification;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
@@ -73,12 +72,12 @@ internal static class PauseReserveUiAssetsVerification
         AssertTrue(!stockPause.Render().SequenceEqual(editedPause.Render()),
             "edited reserve label/digit/arrow presentation changes visible menu pixels");
 
-        var cursorBeforeRestore = (editedPause.SelectedCategory, editedPause.SelectedItem);
+        var cursorBeforeRestore = new CursorBeforeRestore(editedPause.SelectedCategory, editedPause.SelectedItem);
         using var captured = new MemoryStream();
         SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(captured, editedPause); captured.Position = 0;
         var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Deserialize<PauseMenuState>(captured);
         restored.BindMapPresentation(original);
-        AssertEqual(cursorBeforeRestore, (restored.SelectedCategory, restored.SelectedItem),
+        AssertEqual(cursorBeforeRestore, new CursorBeforeRestore(restored.SelectedCategory, restored.SelectedItem),
             "reserve UI content rebind preserves the live equipment cursor");
         AssertTrue(!editedPause.Render().SequenceEqual(restored.Render()),
             "restored reserve UI adopts current content without changing reserve mechanics");
@@ -116,7 +115,7 @@ internal static class PauseReserveUiAssetsVerification
         static void EnterEquipment(PauseMenuState pause)
         {
             byte nmiFrame = 0; ChangePausePage(pause, SnesButton.R, input => pause.Step(input, input, nmiFrameCounter8: nmiFrame++));
-            AssertEqual(1, pause.ScreenMode, "reserve UI fixture enters equipment");
+            AssertEqual(PauseScreenMode.Equipment, pause.ScreenMode, "reserve UI fixture enters equipment");
         }
     }
 

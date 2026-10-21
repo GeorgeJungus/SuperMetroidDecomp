@@ -19,7 +19,7 @@ internal static class EndingCompletionTextSpriteArtworkVerification
     internal static void VerifyEndingCompletionTextSpriteArtwork(ISnesAddressSpace bus,
         EndingObjectArtworkCatalog stock)
     {
-        foreach (EndingCompletionTextSpriteFrameDefinition frame in
+        foreach (SpriteFrameDefinition frame in
             EndingCompletionTextSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
@@ -68,23 +68,23 @@ internal static class EndingCompletionTextSpriteArtworkVerification
             EndingObjectArtworkCatalog edited = installation.LoadEndingObjectArt();
             var audio = new CartridgeAudioState();
             var scene = CreateRetailEndingFixture(audio, 0, 0);
-            scene.BindObjectArtwork(stock);
+            scene.InstalledArtwork.BindObjectArtwork(stock);
             for (int frame = 0; frame < 12000 &&
-                scene.Phase != EndingCreditsPhase.OperationSuccessfulText; frame++)
+                scene.Stage.Phase != EndingCreditsPhase.OperationSuccessfulText; frame++)
             {
                 scene.Step();
                 audio.AdvanceFrame(default);
             }
-            AssertEqual(EndingCreditsPhase.OperationSuccessfulText, scene.Phase,
+            AssertEqual(EndingCreditsPhase.OperationSuccessfulText, scene.Stage.Phase,
                 "ending completion sprite edit reaches its actual scene");
             bool visible = false;
             for (int frame = 0; frame < 1500 &&
-                scene.Phase == EndingCreditsPhase.OperationSuccessfulText && !visible; frame++)
+                scene.Stage.Phase == EndingCreditsPhase.OperationSuccessfulText && !visible; frame++)
             {
-                scene.BindObjectArtwork(stock);
-                LayeredRenderSnapshot before = scene.Presentation.CaptureRenderSnapshot();
-                scene.BindObjectArtwork(edited);
-                LayeredRenderSnapshot after = scene.Presentation.CaptureRenderSnapshot();
+                scene.InstalledArtwork.BindObjectArtwork(stock);
+                LayeredRenderSnapshot before = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
+                scene.InstalledArtwork.BindObjectArtwork(edited);
+                LayeredRenderSnapshot after = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
                 visible = !before.Memory.SpriteParts().SequenceEqual(after.Memory.SpriteParts()) &&
                     !SoftwareLayeredSnapshotRenderer.Render(before).SequenceEqual(
                         SoftwareLayeredSnapshotRenderer.Render(after));

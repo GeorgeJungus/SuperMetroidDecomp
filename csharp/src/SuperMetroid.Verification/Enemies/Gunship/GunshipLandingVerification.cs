@@ -15,6 +15,8 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Gunship;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.World;
 
 /// <summary>Post-Ceres gunship descent, landing, entry-sound, and escape-takeoff fixtures.</summary>
 internal static class GunshipLandingVerification
@@ -47,7 +49,7 @@ internal static class GunshipLandingVerification
         };
         samus.Control.LockHandlers();
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: new GunshipMotionFixtureGuard(bus), services: new StandaloneRoomEnemyServices(() => 0) { Events = new FixtureEventFlags { HasEvent = eventNumber =>
-                zebesTimebombSet && eventNumber == EventNumber.ZebesTimebombSet } }) { TileArtwork = InstalledFixtures.EnemyTiles };
+                zebesTimebombSet && eventNumber == EventNumber.ZebesTimebombSet } }) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
         samus.Presentation.TileTransfers.BindArtwork(
             InstalledFixtures.SamusBody);
         enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(vram), cgram) { Samus = samus, GunshipScenario = GunshipLoadScenario.EscapingCeres });
@@ -76,7 +78,7 @@ internal static class GunshipLandingVerification
             enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, cameraY), TimeIsFrozen = false, Samus = samus });
             frames++;
             observedEngineSound |= enemies.Audio.SoundRequests.Contains(
-                new EnemySoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4d), MaximumQueued: 6));
+                new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4d), MaximumQueued: 6));
 
             if (GunshipPartState.Of(top).Function == GunshipFunction.DescendAfterCeres)
             {
@@ -116,7 +118,7 @@ internal static class GunshipLandingVerification
                 AssertEqual(checkpoint.WithX(checkpoint.X.WithWhole(samus.Position.X.Whole)),
                     samus.ApplyPreviousPositionWrites(checkpoint),
                     "landing writes SamusPreviousXPosition with Samus X");
-                AssertTrue(enemies.Audio.SoundRequests.Contains(new EnemySoundRequest(
+                AssertTrue(enemies.Audio.SoundRequests.Contains(new SoundRequest(
                         SoundEffectLibrary3Sounds.GunshipEntrancePad, MaximumQueued: 6)),
                     "landing queues QueueSound_Lib3_Max6($14)");
                 // EnemyMain starts the pad-opening program, then this same slot's ordinary
@@ -145,7 +147,7 @@ internal static class GunshipLandingVerification
         AssertTrue(!samus.Control.AlphaLocked, "gunship completion restores Samus input handler");
         AssertEqual(0x0440, samus.Position.Y.Whole, "gunship raises Samus to deck standing Y");
 
-        var openingSound = new EnemySoundRequest(
+        var openingSound = new SoundRequest(
             SoundEffectLibrary3Sounds.GunshipEntrancePad, MaximumQueued: 6);
         enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus });
         AssertTrue(!enemies.Audio.SoundRequests.Contains(openingSound),
@@ -289,7 +291,7 @@ internal static class GunshipLandingVerification
     /// <summary>Asserts that <paramref name="pad"/> shows <paramref name="program"/>'s first pose for its first duration.</summary>
     private static void AssertPadShowsFirstFrame(RoomEnemySlot pad, GunshipProgram program, string message)
     {
-        AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue> first = GunshipAnimations.Programs.Steps(program)[0];
+        var first = AssertIs<AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>.ShowStep>(GunshipAnimations.Programs.Steps(program)[0], message + " (first step)");
         AssertEqual(GunshipFrameDefinitions.Spritemap(first.Frame), pad.SpritemapPointer, message + " (pose)");
         AssertEqual(NativeCountdown.FromRaw((ushort)first.Duration), pad.InstructionTimer, message + " (duration)");
     }

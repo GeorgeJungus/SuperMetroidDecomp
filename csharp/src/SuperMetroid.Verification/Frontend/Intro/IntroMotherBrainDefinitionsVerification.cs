@@ -9,6 +9,7 @@ namespace SuperMetroid.Verification.Frontend.Intro;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks intro Mother Brain actor and explosion definitions against retail timing and placements.</summary>
 internal static class IntroMotherBrainDefinitionsVerification
@@ -21,11 +22,11 @@ internal static class IntroMotherBrainDefinitionsVerification
 
         // Native six-byte definition records `$8B:CE55`, `$8B:CF15`, and `$8B:CF1B`; the
         // initial instruction list is the record's third word.
-        (ushort Pointer, IntroMotherBrainActorDefinition Definition)[] actors =
+        IntroMotherBrainDefinitionsActor[] actors =
         [
-            (0xce55, IntroMotherBrainDefinitions.MotherBrain),
-            (0xcf15, IntroMotherBrainDefinitions.BigExplosionActor),
-            (0xcf1b, IntroMotherBrainDefinitions.SmallExplosionActor),
+            new IntroMotherBrainDefinitionsActor(0xce55, IntroMotherBrainDefinitions.MotherBrain),
+            new IntroMotherBrainDefinitionsActor(0xcf15, IntroMotherBrainDefinitions.BigExplosionActor),
+            new IntroMotherBrainDefinitionsActor(0xcf1b, IntroMotherBrainDefinitions.SmallExplosionActor),
         ];
         for (int index = 0; index < actors.Length; index++)
         {
@@ -197,5 +198,5 @@ internal static class IntroMotherBrainDefinitionsVerification
 
     /// <summary>The updates one pass of looping <paramref name="program"/> lasts: the sum of its frames' durations.</summary>
     private static int LoopFrames(CinematicSpriteProgram program) =>
-        CinematicSpriteAnimations.Programs.Steps(program).Where(step => step.Kind == AnimationProgramStepKind.Show).Sum(step => step.Duration);
+        CinematicSpriteAnimations.Programs.Steps(program).OfType<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.ShowStep>().Sum(step => step.Duration);
 }

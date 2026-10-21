@@ -6,6 +6,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.Phantoon;
 
@@ -19,8 +20,8 @@ internal static class PhantoonDeathExplosionsVerification
         for (int i = 0; i < 13; i++)
         {
             var entry = PhantoonDeathExplosionDefinitions.Read(i);
-            AssertEqual(unchecked((sbyte)rom.ReadCartridgeByte(0xa7da1d + i * 4)), entry.X, "Native death explosion X offset");
-            AssertEqual(unchecked((sbyte)rom.ReadCartridgeByte(0xa7da1e + i * 4)), entry.Y, "Native death explosion Y offset");
+            AssertEqual(unchecked((sbyte)rom.ReadCartridgeByte(0xa7da1d + i * 4)), entry.Offset.X, "Native death explosion X offset");
+            AssertEqual(unchecked((sbyte)rom.ReadCartridgeByte(0xa7da1e + i * 4)), entry.Offset.Y, "Native death explosion Y offset");
             AssertEqual((MiscDustAnimation)rom.ReadCartridgeByte(0xa7da1f + i * 4), entry.Type, "Native death explosion type");
             AssertEqual(rom.ReadCartridgeByte(0xa7da20 + i * 4), entry.Delay, "Native death explosion delay");
         }
@@ -31,8 +32,8 @@ internal static class PhantoonDeathExplosionsVerification
             var body = enemies.SlotTable.Slots[0];
             var tentacles = enemies.SlotTable.Slots[2];
             var state = new PhantoonEnemyState(body) { Tentacles = tentacles };
-            enemies.PhantoonBehavior.Phantoon = state;
-            Action<RoomEnemySlot, PhantoonEnemyState> step = enemies.PhantoonBehavior.RunPhantoonDyingExplosions;
+            enemies.PhantoonBehavior.Combat.Phantoon = state;
+            Action<RoomEnemySlot, PhantoonEnemyState> step = enemies.PhantoonBehavior.Death.RunPhantoonDyingExplosions;
             body.Position = body.Position.WithWhole(new(origin, origin));
             state.Parts[body.SlotIndex].FunctionTimer = 15;
             state.Parts[body.SlotIndex].Function = PhantoonAiFunction.DyingExplosions;

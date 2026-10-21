@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies.SpacePirates;
 
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
@@ -13,34 +14,34 @@ internal static class WallSpacePirateNativeListAddresses
     internal const byte Bank = 0xb2;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly (WallSpacePirateProgram Program, ushort Entry)[] Entries =
+    internal static readonly NativeProgramEntry<WallSpacePirateProgram>[] Entries =
     [
-        (WallSpacePirateProgram.FireAndJumpLeft, 0xecc0),
-        (WallSpacePirateProgram.LandedOnLeftWall, 0xece4),
-        (WallSpacePirateProgram.MovingUpLeftWall, 0xecec),
-        (WallSpacePirateProgram.MovingUpLeftWallLoop, 0xecf4),
-        (WallSpacePirateProgram.MovingDownLeftWall, 0xed36),
-        (WallSpacePirateProgram.MovingDownLeftWallLoop, 0xed3e),
-        (WallSpacePirateProgram.FireAndJumpRight, 0xed80),
-        (WallSpacePirateProgram.LandedOnRightWall, 0xeda4),
-        (WallSpacePirateProgram.MovingDownRightWall, 0xedac),
-        (WallSpacePirateProgram.MovingDownRightWallLoop, 0xedb4),
-        (WallSpacePirateProgram.MovingUpRightWall, 0xedf6),
-        (WallSpacePirateProgram.MovingUpRightWallLoop, 0xedfe),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.FireAndJumpLeft, 0xecc0),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.LandedOnLeftWall, 0xece4),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingUpLeftWall, 0xecec),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingUpLeftWallLoop, 0xecf4),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingDownLeftWall, 0xed36),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingDownLeftWallLoop, 0xed3e),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.FireAndJumpRight, 0xed80),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.LandedOnRightWall, 0xeda4),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingDownRightWall, 0xedac),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingDownRightWallLoop, 0xedb4),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingUpRightWall, 0xedf6),
+        new NativeProgramEntry<WallSpacePirateProgram>(WallSpacePirateProgram.MovingUpRightWallLoop, 0xedfe),
     ];
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
-    internal static readonly Dictionary<ushort, (WallSpacePirateCueKind Kind, string Operands)> Instructions = new()
+    internal static readonly Dictionary<ushort, NativeCueShape<WallSpacePirateCue>> Instructions = new()
     {
-        [0xee40] = (WallSpacePirateCueKind.ClimbLeftWall, "V"),
-        [0xee72] = (WallSpacePirateCueKind.ClimbRightWall, "V"),
-        [0xeea4] = (WallSpacePirateCueKind.ChooseLeftWallDirection, ""),
-        [0xeebc] = (WallSpacePirateCueKind.ChooseRightWallDirection, ""),
-        [0xeed4] = (WallSpacePirateCueKind.PrepareJumpRight, ""),
-        [0xeefd] = (WallSpacePirateCueKind.PrepareJumpLeft, ""),
-        [0xef2a] = (WallSpacePirateCueKind.FireLaserLeft, ""),
-        [0xef5d] = (WallSpacePirateCueKind.FireLaserRight, ""),
-        [0xef83] = (WallSpacePirateCueKind.SetFunction, "E"),
-        [0xef93] = (WallSpacePirateCueKind.PlayAttackSound, ""),
+        [0xee40] = NativeCueShape<WallSpacePirateCue>.Of<WallSpacePirateCue.ClimbLeftWall>("V"),
+        [0xee72] = NativeCueShape<WallSpacePirateCue>.Of<WallSpacePirateCue.ClimbRightWall>("V"),
+        [0xeea4] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.ChooseLeftWallDirection)),
+        [0xeebc] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.ChooseRightWallDirection)),
+        [0xeed4] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.PrepareJumpRight)),
+        [0xeefd] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.PrepareJumpLeft)),
+        [0xef2a] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.FireLaserLeft)),
+        [0xef5d] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.FireLaserRight)),
+        [0xef83] = NativeCueShape<WallSpacePirateCue>.Of<WallSpacePirateCue.SetFunction>("E"),
+        [0xef93] = NativeCueShape<WallSpacePirateCue>.Exactly(new WallSpacePirateCue.Command(WallSpacePirateCueKind.PlayAttackSound)),
     };
 }

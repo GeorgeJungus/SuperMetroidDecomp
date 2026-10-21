@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
@@ -9,10 +10,6 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// </summary>
 internal static class PhantoonCollisionDefinitions
 {
-    /// <summary>$A7:DD95, Phantoon's active touch callback.</summary>
-    internal const ushort TouchAi = 0xdd95;
-    /// <summary>$A7:DD9B, Phantoon's active shot callback.</summary>
-    internal const ushort ShotAi = 0xdd9b;
 
     /// <summary>Half width of the full body's central collision rectangle.</summary>
     private const short BodyHalfWidth = 33;
@@ -30,8 +27,8 @@ internal static class PhantoonCollisionDefinitions
     /// Native vertical extents of the body, eye, and three tentacle hitboxes. Declared before the lists below, which
     /// read it during static initialization.
     /// </summary>
-    private static readonly (short Top, short Bottom)[] RequiredVerticalBounds =
-        [(-40, 56), (22, 39), (52, 71), (53, 70), (53, 69)];
+    private static readonly PhantoonVerticalExtent[] RequiredVerticalBounds =
+        [new PhantoonVerticalExtent(-40, 56), new PhantoonVerticalExtent(22, 39), new PhantoonVerticalExtent(52, 71), new PhantoonVerticalExtent(53, 70), new PhantoonVerticalExtent(53, 69)];
 
     /// <summary>The single no-reaction point carried by hidden parts and by both tentacle components.</summary>
     private static readonly PhantoonCollisionHitbox[] PointList =
@@ -41,6 +38,16 @@ internal static class PhantoonCollisionDefinitions
         [BodyHitbox(0), BodyHitbox(EyeRectangle), BodyHitbox(2), BodyHitbox(3), BodyHitbox(4)];
     /// <summary>The vulnerable eye alone, repeating the full body's eye rectangle.</summary>
     private static readonly PhantoonCollisionHitbox[] EyeOnlyList = [BodyHitbox(EyeRectangle)];
+
+    /// <summary>The one inert point component most frames carry.</summary>
+    private static readonly ImmutableArray<PhantoonCollisionComponent> PointComponents = [new(Offset16<RoomPixels>.Zero, PointList)];
+    /// <summary>The full body's one component.</summary>
+    private static readonly ImmutableArray<PhantoonCollisionComponent> FullBodyComponents = [new(Offset16<RoomPixels>.Zero, FullBodyList)];
+    /// <summary>The eye-only body's one component.</summary>
+    private static readonly ImmutableArray<PhantoonCollisionComponent> EyeOnlyComponents = [new(Offset16<RoomPixels>.Zero, EyeOnlyList)];
+    /// <summary>A tentacle frame's two inert point components.</summary>
+    private static readonly ImmutableArray<PhantoonCollisionComponent> TentacleComponents =
+        [new(Offset16<RoomPixels>.Zero, PointList), new(Offset16<RoomPixels>.Zero, PointList)];
 
     /// <summary>
     /// One of the body's rectangles. Centered intervals have left=-right-1; side tentacle intervals reflect exactly
@@ -53,50 +60,32 @@ internal static class PhantoonCollisionDefinitions
         {
             0 => Centered(BodyHalfWidth),
             EyeRectangle => Centered(EyeHalfWidth),
-            2 => ((short)-SideTentacleOuterExtent, (short)-SideTentacleInnerExtent),
-            3 => ((short)(SideTentacleInnerExtent - 1), (short)(SideTentacleOuterExtent - 1)),
+            2 => new PhantoonHorizontalExtent(-SideTentacleOuterExtent, -SideTentacleInnerExtent),
+            3 => new PhantoonHorizontalExtent(SideTentacleInnerExtent - 1, SideTentacleOuterExtent - 1),
             4 => Centered(CenterTentacleHalfWidth),
             _ => throw new ArgumentOutOfRangeException(nameof(index)),
         };
         return new(left, vertical.Top, right, vertical.Bottom, PhantoonHitboxTouch.Contact, PhantoonHitboxShot.Vulnerable);
 
-        static (short Left, short Right) Centered(short halfWidth) => ((short)-halfWidth, (short)(halfWidth - 1));
+        static PhantoonHorizontalExtent Centered(short halfWidth) => new PhantoonHorizontalExtent((short)-halfWidth, (short)(halfWidth - 1));
     }
     /// <summary>Maps a BG2 frame to its active body/eye hitbox or inert point components.</summary>
-    internal static ComponentSequence ComponentsAt(ushort pointer)
+    internal static ImmutableArray<PhantoonCollisionComponent> ComponentsAt(ushort pointer)
     {
         if (!PhantoonBg2FrameDefinitions.IsFrame(pointer))
             throw new InvalidDataException($"Phantoon frame $A7:{pointer:X4} has no compiled hitbox identity.");
         // Every other frame carries one inert point component.
         if (!Enum.IsDefined((PhantoonCollisionFrame)pointer))
-            return new(PointList, 1);
+            return PointComponents;
         return (PhantoonCollisionFrame)pointer switch
         {
-            PhantoonCollisionFrame.BodyFullHitbox => new(FullBodyList, 1),
-            PhantoonCollisionFrame.BodyEyeHitboxOnly => new(EyeOnlyList, 1),
+            PhantoonCollisionFrame.BodyFullHitbox => FullBodyComponents,
+            PhantoonCollisionFrame.BodyEyeHitboxOnly => EyeOnlyComponents,
             PhantoonCollisionFrame.Tentacles0 or
                 PhantoonCollisionFrame.Tentacles1 or
-                PhantoonCollisionFrame.Tentacles2 => new(PointList, 2),
+                PhantoonCollisionFrame.Tentacles2 => TentacleComponents,
             _ => throw new InvalidOperationException($"Undefined Phantoon collision frame $A7:{pointer:X4}."),
         };
     }
 
-    /// <summary>Native frame components use their actor origin; tentacle frames have two inert components.</summary>
-    /// <param name="hitboxes">The one hitbox list every component of the frame holds.</param>
-    /// <param name="count">The number of components in the frame.</param>
-    internal readonly struct ComponentSequence(IReadOnlyList<PhantoonCollisionHitbox> hitboxes, int count) : IReadOnlyList<PhantoonCollisionComponent>
-    {
-        /// <summary>Gets the number of frame components, including both inert tentacle components.</summary>
-        public int Count => count;
-        /// <summary>Gets a zero-offset component holding the frame's hitbox list.</summary>
-        public PhantoonCollisionComponent this[int index] => (uint)index < Count
-            ? new(Offset16<RoomPixels>.Zero, hitboxes) : throw new ArgumentOutOfRangeException(nameof(index));
-        /// <summary>Yields the frame's collision components in native order.</summary>
-        public IEnumerator<PhantoonCollisionComponent> GetEnumerator()
-        {
-            for (int index = 0; index < Count; index++) yield return this[index];
-        }
-        /// <summary>Exposes the same component order to non-generic collection consumers.</summary>
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-    }
 }

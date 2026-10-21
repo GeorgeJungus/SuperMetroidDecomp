@@ -17,6 +17,10 @@ internal static class SpeciesReachAnalyzerTests
             public sealed class KraidBehavior { public int Kraid => 0; }
             public sealed class RidleyEncounter { public int CeresStatus => 0; }
             public interface IElevatorJourney { int ElevatorStatus { get; } }
+        }
+        namespace SuperMetroid.Core.World
+        {
+            using SuperMetroid.Core.Enemies;
             public sealed class RoomEnemySystem
             {
                 public KraidBehavior KraidBehavior { get; } = new();
@@ -29,9 +33,9 @@ internal static class SpeciesReachAnalyzerTests
     /// <summary>Positive and negative cases for SME6407.</summary>
     internal static void VerifySpeciesReachAnalyzer()
     {
-        const string speciesRead = "namespace SuperMetroid.Core.Runtime { class R { int M(SuperMetroid.Core.Enemies.RoomEnemySystem e) => e.KraidBehavior.Kraid; } }";
-        const string encounterWrite = "namespace SuperMetroid.Core.Rooms { class R { object M(SuperMetroid.Core.Enemies.RoomEnemySystem e) => e.RidleyEncounter; } }";
-        const string capabilityRead = "namespace SuperMetroid.Core.Runtime { class R { int M(SuperMetroid.Core.Enemies.RoomEnemySystem e) => e.Elevator.ElevatorStatus; } }";
+        const string speciesRead = "namespace SuperMetroid.Core.Runtime { class R { int M(SuperMetroid.Core.World.RoomEnemySystem e) => e.KraidBehavior.Kraid; } }";
+        const string encounterWrite = "namespace SuperMetroid.Core.Rooms { class R { object M(SuperMetroid.Core.World.RoomEnemySystem e) => e.RidleyEncounter; } }";
+        const string capabilityRead = "namespace SuperMetroid.Core.Runtime { class R { int M(SuperMetroid.Core.World.RoomEnemySystem e) => e.Elevator.ElevatorStatus; } }";
 
         Expect("Runtime/R.cs", speciesRead, "'KraidBehavior' reaches a species from module 'Runtime'");
         Expect("Rooms/R.cs", encounterWrite, "'RidleyEncounter' reaches a species from module 'Rooms'");

@@ -7,6 +7,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 namespace SuperMetroid.Verification.Enemies.Chozo;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Tourian statue particle launch and water splash behavior against native data.</summary>
 internal static class StatueSplashVerification
@@ -24,7 +25,7 @@ internal static class StatueSplashVerification
             enemies.Load(new RoomEnemyLoadRequest(room.State.EnemyPopulation, room.State.EnemyGraphicsSet, BgArtworkFixtures.For(new SnesVram()), new SnesCgram()));
             foreach (var actor in enemies.Projectiles.EnemyProjectiles) actor.Kind = 0;
             enemies.TourianUnlockBehavior.TourianStatueWaterSurface = new(0, 216);
-            enemies.TourianUnlockBehavior.SpawnTourianUnlockEffect(0, false);
+            enemies.TourianUnlockBehavior.SpawnTourianEyeGlow(0);
             var eye = enemies.Projectiles.EnemyProjectiles.Single(p => p.IsActive);
             RoomEnemyProjectileSlot? particle = null;
             for (int frame = 0; frame < 200 && particle is null; frame++)

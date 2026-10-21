@@ -5,6 +5,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Bomb and Golden Torizo projectile tuples and live randomized spawns.</summary>
 internal static class TorizoRandomizedProjectileDefinitionsVerification
@@ -14,16 +15,16 @@ internal static class TorizoRandomizedProjectileDefinitionsVerification
     internal static void VerifyTorizoRandomizedProjectileDefinitions(
         SuperMetroidAddressSpace rom)
     {
-        (int Address, TorizoRandomizedProjectileDefinition Definition, string Name)[] definitions =
+        TorizoRandomizedProjectileDefinitionsDefinition[] definitions =
         [
-            (0x86ac08, TorizoRandomizedProjectileDefinitions.BombChozoOrb(true), "Bomb orb right"),
-            (0x86ac12, TorizoRandomizedProjectileDefinitions.BombChozoOrb(false), "Bomb orb left"),
-            (0x86ac99, TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(true), "Golden orb right"),
-            (0x86aca3, TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(false), "Golden orb left"),
-            (0x86b02f, TorizoRandomizedProjectileDefinitions.GoldenEgg(true), "Golden egg right"),
-            (0x86b039, TorizoRandomizedProjectileDefinitions.GoldenEgg(false), "Golden egg left"),
-            (0x86b376, TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(true), "Golden eye beam right"),
-            (0x86b380, TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(false), "Golden eye beam left"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86ac08, TorizoRandomizedProjectileDefinitions.BombChozoOrb(true), "Bomb orb right"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86ac12, TorizoRandomizedProjectileDefinitions.BombChozoOrb(false), "Bomb orb left"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86ac99, TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(true), "Golden orb right"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86aca3, TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(false), "Golden orb left"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86b02f, TorizoRandomizedProjectileDefinitions.GoldenEgg(true), "Golden egg right"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86b039, TorizoRandomizedProjectileDefinitions.GoldenEgg(false), "Golden egg left"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86b376, TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(true), "Golden eye beam right"),
+            new TorizoRandomizedProjectileDefinitionsDefinition(0x86b380, TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(false), "Golden eye beam left"),
         ];
 
         var guarded = NewTorizoRandomizedProjectileReadGuard(rom);
@@ -47,7 +48,7 @@ internal static class TorizoRandomizedProjectileDefinitionsVerification
             RoomEnemySlot torizo = enemies.SlotTable.Slots[0];
             torizo.Position = torizo.Position.WithWhole(new(1000, 500));
             RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
-            enemies.BombTorizoBehavior.InitializeTorizoRandomizedProjectile(projectile, torizo, definition);
+            enemies.BombTorizoBehavior.Attacks.InitializeTorizoRandomizedProjectile(projectile, torizo, definition);
 
             AssertEqual<TorizoProjectileProgram?>(definition.Program, (projectile.Animation as TorizoProjectileAnimation)?.Cursor.Program,
                 $"{name} production program");
@@ -65,26 +66,26 @@ internal static class TorizoRandomizedProjectileDefinitionsVerification
         foreach (bool facingRight in new[] { false, true })
         {
             VerifyTorizoRandomizedSpawn(
-                nameof(BombTorizoBehavior.SpawnBombTorizoChozoOrb),
-                (enemies, torizo) => enemies.BombTorizoBehavior.SpawnBombTorizoChozoOrb(torizo),
+                nameof(TorizoAttacks.SpawnBombTorizoChozoOrb),
+                (enemies, torizo) => enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoChozoOrb(torizo),
                 facingRight,
                 TorizoRandomizedProjectileDefinitions.BombChozoOrb(facingRight),
                 velocityIsReplaced: false);
             VerifyTorizoRandomizedSpawn(
-                nameof(BombTorizoBehavior.SpawnGoldenTorizoChozoOrb),
-                (enemies, torizo) => enemies.BombTorizoBehavior.SpawnGoldenTorizoChozoOrb(torizo),
+                nameof(TorizoAttacks.SpawnGoldenTorizoChozoOrb),
+                (enemies, torizo) => enemies.BombTorizoBehavior.Attacks.SpawnGoldenTorizoChozoOrb(torizo),
                 facingRight,
                 TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(facingRight),
                 velocityIsReplaced: false);
             VerifyTorizoRandomizedSpawn(
-                nameof(BombTorizoBehavior.SpawnGoldenTorizoEgg),
-                (enemies, torizo) => enemies.BombTorizoBehavior.SpawnGoldenTorizoEgg(torizo),
+                nameof(TorizoAttacks.SpawnGoldenTorizoEgg),
+                (enemies, torizo) => enemies.BombTorizoBehavior.Attacks.SpawnGoldenTorizoEgg(torizo),
                 facingRight,
                 TorizoRandomizedProjectileDefinitions.GoldenEgg(facingRight),
                 velocityIsReplaced: false);
             VerifyTorizoRandomizedSpawn(
-                nameof(BombTorizoBehavior.SpawnGoldenTorizoEyeBeam),
-                (enemies, torizo) => enemies.BombTorizoBehavior.SpawnGoldenTorizoEyeBeam(torizo, 0),
+                nameof(TorizoAttacks.SpawnGoldenTorizoEyeBeam),
+                (enemies, torizo) => enemies.BombTorizoBehavior.Attacks.SpawnGoldenTorizoEyeBeam(torizo, 0),
                 facingRight,
                 TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(facingRight),
                 velocityIsReplaced: true);

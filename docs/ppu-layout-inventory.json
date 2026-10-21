@@ -1,6 +1,54 @@
 {
   "cells": [
     {
+      "owner": "SuperMetroid.Core.Areas.Artwork.AreaCgramLayout",
+      "name": "CeresDoorAnimation",
+      "region": "Cgram",
+      "offset": "$0029",
+      "count": 6,
+      "encoding": "Bgr555 door animation",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[2]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Areas/Artwork/AreaPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Areas.Artwork.AreaCgramLayout",
+      "name": "TourianStatue",
+      "region": "Cgram",
+      "offset": "$00A0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette 2",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[2]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Areas/Artwork/AreaPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Areas.Artwork.AreaCgramLayout",
+      "name": "TourianStatueBase",
+      "region": "Cgram",
+      "offset": "$00F0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette 7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Areas/Artwork/AreaPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Areas.Artwork.AreaCgramLayout",
+      "name": "TourianStatueEye",
+      "region": "Cgram",
+      "offset": "$00F9",
+      "count": 4,
+      "encoding": "Bgr555 eye glow",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Areas/Artwork/AreaPalettes.cs"
+      ]
+    },
+    {
       "owner": "SuperMetroid.Core.Areas.Ceres.CeresDoorVramLayout",
       "name": "Tiles",
       "region": "Vram",
@@ -14,24 +62,36 @@
     },
     {
       "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
-      "name": "CeresDoorAnimation",
+      "name": "BabyMetroidCutscene",
       "region": "Cgram",
-      "offset": "$0029",
-      "count": 6,
-      "encoding": "Bgr555 door animation",
-      "aliasOf": "PpuMemoryLayout.BgPalette2",
+      "offset": "$00F1",
+      "count": 15,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
     },
     {
       "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
-      "name": "ChozoAndTube",
+      "name": "BotwoonBody",
       "region": "Cgram",
-      "offset": "$0090",
-      "count": 32,
-      "encoding": "Bgr555 OBJ palettes 1-2",
-      "aliasOf": "PpuMemoryLayout.ObjectPalettes",
+      "offset": "$00F0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "CeresRidleyRevealedObjects",
+      "region": "Cgram",
+      "offset": "$00F1",
+      "count": 15,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
@@ -43,10 +103,9 @@
       "offset": "$0070",
       "count": 8,
       "encoding": "Bgr555 body inks",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs",
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
     },
     {
@@ -80,7 +139,7 @@
       "offset": "$0090",
       "count": 16,
       "encoding": "Bgr555 OBJ palette 1",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
@@ -92,7 +151,7 @@
       "offset": "$00B0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette 3",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
@@ -104,7 +163,7 @@
       "offset": "$0050",
       "count": 16,
       "encoding": "Bgr555 BG palette 5",
-      "aliasOf": "PpuMemoryLayout.BgPalette5",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
@@ -116,7 +175,7 @@
       "offset": "$0059",
       "count": 4,
       "encoding": "Bgr555 health band",
-      "aliasOf": "PpuMemoryLayout.BgPalette5",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
@@ -140,45 +199,345 @@
       "offset": "$00F0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette 7",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
     },
     {
       "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
-      "name": "TourianStatue",
+      "name": "KraidBody",
       "region": "Cgram",
-      "offset": "$00A0",
+      "offset": "$0070",
       "count": 16,
-      "encoding": "Bgr555 OBJ palette 2",
-      "aliasOf": "PpuMemoryLayout.ObjPalette2",
+      "encoding": "Bgr555 BG palette",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
     },
     {
       "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
-      "name": "TourianStatueBase",
+      "name": "KraidEye",
+      "region": "Cgram",
+      "offset": "$0071",
+      "count": 3,
+      "encoding": "Bgr555 BG palette colours",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "KraidRoomBackdrop",
+      "region": "Cgram",
+      "offset": "$0060",
+      "count": 16,
+      "encoding": "Bgr555 BG palette",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[6]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "KraidSecondary",
       "region": "Cgram",
       "offset": "$00F0",
       "count": 16,
-      "encoding": "Bgr555 OBJ palette 7",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
       ]
     },
     {
       "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
-      "name": "TourianStatueEye",
+      "name": "KraidSprites",
       "region": "Cgram",
-      "offset": "$00F9",
-      "count": 4,
-      "encoding": "Bgr555 eye glow",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "offset": "$00B0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "MotherBrainBody",
+      "region": "Cgram",
+      "offset": "$0041",
+      "count": 14,
+      "encoding": "Bgr555 BG palette colours",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[4]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "MotherBrainBrain",
+      "region": "Cgram",
+      "offset": "$0091",
+      "count": 15,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "MotherBrainCorpse",
+      "region": "Cgram",
+      "offset": "$00F1",
+      "count": 15,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "MotherBrainLegs",
+      "region": "Cgram",
+      "offset": "$00B1",
+      "count": 14,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "NorfairRidleyBody",
+      "region": "Cgram",
+      "offset": "$0071",
+      "count": 15,
+      "encoding": "Bgr555 BG palette colours",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "NorfairRidleyTail",
+      "region": "Cgram",
+      "offset": "$00F1",
+      "count": 15,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "PhantoonBody",
+      "region": "Cgram",
+      "offset": "$0070",
+      "count": 16,
+      "encoding": "Bgr555 BG palette",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "ShitroidBody",
+      "region": "Cgram",
+      "offset": "$00A0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[2]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "ShitroidDeadSidehopper",
+      "region": "Cgram",
+      "offset": "$00F0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "ShitroidMembrane",
+      "region": "Cgram",
+      "offset": "$00A5",
+      "count": 4,
+      "encoding": "Bgr555 OBJ palette colours",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[2]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "ShitroidSidehopper",
+      "region": "Cgram",
+      "offset": "$0090",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "SporeSpawnBody",
+      "region": "Cgram",
+      "offset": "$0090",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "SporeSpawnDeathBackground",
+      "region": "Cgram",
+      "offset": "$0070",
+      "count": 16,
+      "encoding": "Bgr555 BG palette",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "SporeSpawnDeathLevel",
+      "region": "Cgram",
+      "offset": "$0040",
+      "count": 16,
+      "encoding": "Bgr555 BG palette",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[4]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "SporeSpawnSpores",
+      "region": "Cgram",
+      "offset": "$00F0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "TorizoBelly",
+      "region": "Cgram",
+      "offset": "$00A0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[2]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "TorizoBody",
+      "region": "Cgram",
+      "offset": "$0090",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "TorizoSharedFirst",
+      "region": "Cgram",
+      "offset": "$00B0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossCgramLayout",
+      "name": "TorizoSharedSecond",
+      "region": "Cgram",
+      "offset": "$00F0",
+      "count": 16,
+      "encoding": "Bgr555 OBJ palette",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossPalettes.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossVramLayout",
+      "name": "CrocomireSkeletonTiles",
+      "region": "Vram",
+      "offset": "$6000",
+      "count": 8192,
+      "encoding": "4-bpp OBJ characters",
+      "aliasOf": "GameplayVramLayout.ObjectCharacters",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVram.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossVramLayout",
+      "name": "DraygonEvirTiles",
+      "region": "Vram",
+      "offset": "$6D00",
+      "count": 768,
+      "encoding": "4-bpp OBJ characters",
+      "aliasOf": "EnemyVramLayout.EnemyTiles",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVram.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossVramLayout",
+      "name": "KraidBg3Restore",
+      "region": "Vram",
+      "offset": "$4000",
+      "count": 2048,
+      "encoding": "2-bpp BG3 characters",
+      "aliasOf": "GameplayVramLayout.HudCharacters",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVram.cs"
+      ]
+    },
+    {
+      "owner": "SuperMetroid.Core.Bosses.Artwork.BossVramLayout",
+      "name": "KraidRoomBackgroundTiles",
+      "region": "Vram",
+      "offset": "$3F00",
+      "count": 256,
+      "encoding": "4-bpp BG characters",
+      "aliasOf": "GameplayVramLayout.BackgroundCharacters",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVram.cs"
       ]
     },
     {
@@ -188,7 +547,7 @@
       "offset": "$0041",
       "count": 15,
       "encoding": "Bgr555 body",
-      "aliasOf": "PpuMemoryLayout.BgPalette4",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[4]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -200,7 +559,7 @@
       "offset": "$0091",
       "count": 15,
       "encoding": "Bgr555 body mirror",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -212,7 +571,7 @@
       "offset": "$00B4",
       "count": 5,
       "encoding": "Bgr555 rear-leg fade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -224,7 +583,7 @@
       "offset": "$0091",
       "count": 3,
       "encoding": "Bgr555 brain fade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -236,7 +595,7 @@
       "offset": "$00B1",
       "count": 15,
       "encoding": "Bgr555 glass shards",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -248,7 +607,7 @@
       "offset": "$00A1",
       "count": 15,
       "encoding": "Bgr555 attack sprites",
-      "aliasOf": "PpuMemoryLayout.ObjPalette2",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[2]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -260,7 +619,7 @@
       "offset": "$00B1",
       "count": 15,
       "encoding": "Bgr555 rear legs",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -272,7 +631,7 @@
       "offset": "$00B1",
       "count": 15,
       "encoding": "Bgr555 rear legs",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -284,7 +643,7 @@
       "offset": "$0031",
       "count": 14,
       "encoding": "Bgr555 room lights",
-      "aliasOf": "PpuMemoryLayout.BgPalette3",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -296,7 +655,7 @@
       "offset": "$0051",
       "count": 14,
       "encoding": "Bgr555 room lights",
-      "aliasOf": "PpuMemoryLayout.BgPalette5",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -308,7 +667,7 @@
       "offset": "$0034",
       "count": 12,
       "encoding": "Bgr555 room flash",
-      "aliasOf": "PpuMemoryLayout.BgPalette3",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -320,7 +679,7 @@
       "offset": "$0053",
       "count": 12,
       "encoding": "Bgr555 room flash",
-      "aliasOf": "PpuMemoryLayout.BgPalette5",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -332,7 +691,7 @@
       "offset": "$0073",
       "count": 12,
       "encoding": "Bgr555 room flash",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -344,7 +703,7 @@
       "offset": "$00F1",
       "count": 15,
       "encoding": "Bgr555 tube projectiles",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/Artwork/MotherBrainPalettes.cs"
       ]
@@ -356,7 +715,7 @@
       "offset": "$0061",
       "count": 3,
       "encoding": "Bgr555 alarm text",
-      "aliasOf": "PpuMemoryLayout.BgPalette6",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[6]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -368,7 +727,7 @@
       "offset": "$00B1",
       "count": 15,
       "encoding": "Bgr555 Baby shade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -380,7 +739,7 @@
       "offset": "$00F1",
       "count": 11,
       "encoding": "Bgr555 body fade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -392,7 +751,7 @@
       "offset": "$0091",
       "count": 11,
       "encoding": "Bgr555 body fade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -404,7 +763,7 @@
       "offset": "$00FC",
       "count": 3,
       "encoding": "Bgr555 eye shade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -416,7 +775,7 @@
       "offset": "$0051",
       "count": 15,
       "encoding": "Bgr555 zoom shade",
-      "aliasOf": "PpuMemoryLayout.BgPalette5",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -428,7 +787,7 @@
       "offset": "$0051",
       "count": 15,
       "encoding": "Bgr555 getaway backdrop",
-      "aliasOf": "PpuMemoryLayout.BgPalette5",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -440,7 +799,7 @@
       "offset": "$0021",
       "count": 8,
       "encoding": "Bgr555 retreat shade",
-      "aliasOf": "PpuMemoryLayout.BgPalette2",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[2]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -452,7 +811,7 @@
       "offset": "$00F1",
       "count": 8,
       "encoding": "Bgr555 retreat shade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -476,7 +835,7 @@
       "offset": "$00F1",
       "count": 14,
       "encoding": "Bgr555 health shade",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
@@ -500,43 +859,19 @@
       "offset": "$0071",
       "count": 14,
       "encoding": "Bgr555 reveal fade",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Bosses/Ridley/Artwork/RidleyPalettes.cs"
       ]
     },
     {
       "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "BabyMetroidCutscene",
+      "name": "ChozoAndTube",
       "region": "Cgram",
-      "offset": "$00F1",
-      "count": 15,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "BotwoonBody",
-      "region": "Cgram",
-      "offset": "$00F0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "CeresRidleyRevealedObjects",
-      "region": "Cgram",
-      "offset": "$00F1",
-      "count": 15,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "offset": "$0090",
+      "count": 32,
+      "encoding": "Bgr555 OBJ palettes 1-2",
+      "aliasOf": "PpuMemoryLayout.ObjectPalettes",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
       ]
@@ -548,7 +883,7 @@
       "offset": "$0091",
       "count": 15,
       "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
       ]
@@ -560,7 +895,7 @@
       "offset": "$007D",
       "count": 2,
       "encoding": "Bgr555 BG palette colours",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
       ]
@@ -572,115 +907,7 @@
       "offset": "$009D",
       "count": 2,
       "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "KraidBody",
-      "region": "Cgram",
-      "offset": "$0070",
-      "count": 16,
-      "encoding": "Bgr555 BG palette",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "KraidEye",
-      "region": "Cgram",
-      "offset": "$0071",
-      "count": 3,
-      "encoding": "Bgr555 BG palette colours",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "KraidRoomBackdrop",
-      "region": "Cgram",
-      "offset": "$0060",
-      "count": 16,
-      "encoding": "Bgr555 BG palette",
-      "aliasOf": "PpuMemoryLayout.BgPalette6",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "KraidSecondary",
-      "region": "Cgram",
-      "offset": "$00F0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "KraidSprites",
-      "region": "Cgram",
-      "offset": "$00B0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "MotherBrainBody",
-      "region": "Cgram",
-      "offset": "$0041",
-      "count": 14,
-      "encoding": "Bgr555 BG palette colours",
-      "aliasOf": "PpuMemoryLayout.BgPalette4",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "MotherBrainBrain",
-      "region": "Cgram",
-      "offset": "$0091",
-      "count": 15,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "MotherBrainCorpse",
-      "region": "Cgram",
-      "offset": "$00F1",
-      "count": 15,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "MotherBrainLegs",
-      "region": "Cgram",
-      "offset": "$00B1",
-      "count": 14,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
       ]
@@ -692,187 +919,7 @@
       "offset": "$00F0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "NorfairRidleyBody",
-      "region": "Cgram",
-      "offset": "$0071",
-      "count": 15,
-      "encoding": "Bgr555 BG palette colours",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "NorfairRidleyTail",
-      "region": "Cgram",
-      "offset": "$00F1",
-      "count": 15,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "PhantoonBody",
-      "region": "Cgram",
-      "offset": "$0070",
-      "count": 16,
-      "encoding": "Bgr555 BG palette",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "ShitroidBody",
-      "region": "Cgram",
-      "offset": "$00A0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette2",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "ShitroidDeadSidehopper",
-      "region": "Cgram",
-      "offset": "$00F0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "ShitroidMembrane",
-      "region": "Cgram",
-      "offset": "$00A5",
-      "count": 4,
-      "encoding": "Bgr555 OBJ palette colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette2",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "ShitroidSidehopper",
-      "region": "Cgram",
-      "offset": "$0090",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "SporeSpawnBody",
-      "region": "Cgram",
-      "offset": "$0090",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "SporeSpawnDeathBackground",
-      "region": "Cgram",
-      "offset": "$0070",
-      "count": 16,
-      "encoding": "Bgr555 BG palette",
-      "aliasOf": "PpuMemoryLayout.BgPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "SporeSpawnDeathLevel",
-      "region": "Cgram",
-      "offset": "$0040",
-      "count": 16,
-      "encoding": "Bgr555 BG palette",
-      "aliasOf": "PpuMemoryLayout.BgPalette4",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "SporeSpawnSpores",
-      "region": "Cgram",
-      "offset": "$00F0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "TorizoBelly",
-      "region": "Cgram",
-      "offset": "$00A0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette2",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "TorizoBody",
-      "region": "Cgram",
-      "offset": "$0090",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "TorizoSharedFirst",
-      "region": "Cgram",
-      "offset": "$00B0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.Drawing.EnemyPaletteLayout",
-      "name": "TorizoSharedSecond",
-      "region": "Cgram",
-      "offset": "$00F0",
-      "count": 16,
-      "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
       ]
@@ -887,30 +934,6 @@
       "aliasOf": "PpuMemoryLayout.BackgroundPalettes",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Enemies/Drawing/EnemyPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.EnemyVramLayout",
-      "name": "CrocomireSkeletonTiles",
-      "region": "Vram",
-      "offset": "$6000",
-      "count": 8192,
-      "encoding": "4-bpp OBJ characters",
-      "aliasOf": "GameplayVramLayout.ObjectCharacters",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/EnemyVram.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.EnemyVramLayout",
-      "name": "DraygonEvirTiles",
-      "region": "Vram",
-      "offset": "$6D00",
-      "count": 768,
-      "encoding": "4-bpp OBJ characters",
-      "aliasOf": "EnemyVramLayout.EnemyTiles",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/EnemyVram.cs"
       ]
     },
     {
@@ -934,30 +957,7 @@
       "encoding": "4-bpp OBJ characters",
       "aliasOf": "GameplayVramLayout.ObjectCharacters",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/EnemyVram.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.EnemyVramLayout",
-      "name": "KraidBg3Restore",
-      "region": "Vram",
-      "offset": "$4000",
-      "count": 2048,
-      "encoding": "2-bpp BG3 characters",
-      "aliasOf": "GameplayVramLayout.HudCharacters",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/EnemyVram.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Enemies.EnemyVramLayout",
-      "name": "KraidRoomBackgroundTiles",
-      "region": "Vram",
-      "offset": "$3F00",
-      "count": 256,
-      "encoding": "4-bpp BG characters",
-      "aliasOf": "GameplayVramLayout.BackgroundCharacters",
-      "consumers": [
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVramLayout.cs",
         "csharp/src/SuperMetroid.Core/Enemies/EnemyVram.cs"
       ]
     },
@@ -1190,7 +1190,7 @@
       "offset": "$0000",
       "count": 1,
       "encoding": "Bgr555 backdrop",
-      "aliasOf": "PpuMemoryLayout.BgPalette0",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[0]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1202,7 +1202,7 @@
       "offset": "$00FE",
       "count": 1,
       "encoding": "Bgr555 OBJ palette 7 colour 14",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1214,7 +1214,7 @@
       "offset": "$0010",
       "count": 16,
       "encoding": "Bgr555 BG palette 1",
-      "aliasOf": "PpuMemoryLayout.BgPalette1",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1226,7 +1226,7 @@
       "offset": "$00F0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette 7",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1238,7 +1238,7 @@
       "offset": "$0080",
       "count": 1,
       "encoding": "Bgr555 OBJ colour 0",
-      "aliasOf": "PpuMemoryLayout.ObjPalette0",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[0]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1250,7 +1250,7 @@
       "offset": "$0091",
       "count": 7,
       "encoding": "Bgr555 rotating arrow colours",
-      "aliasOf": "PpuMemoryLayout.ObjPalette1",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1262,7 +1262,7 @@
       "offset": "$000E",
       "count": 1,
       "encoding": "Bgr555 BG palette 0 colour 14",
-      "aliasOf": "PpuMemoryLayout.BgPalette0",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[0]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1274,7 +1274,7 @@
       "offset": "$001E",
       "count": 1,
       "encoding": "Bgr555 BG palette 1 colour 14",
-      "aliasOf": "PpuMemoryLayout.BgPalette1",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1286,7 +1286,7 @@
       "offset": "$00F0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette 7",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1298,7 +1298,7 @@
       "offset": "$00B0",
       "count": 16,
       "encoding": "Bgr555 animated map highlights",
-      "aliasOf": "PpuMemoryLayout.ObjPalette3",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[3]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FileSelect/FileSelectRoomMapGraphics.cs",
         "csharp/src/SuperMetroid.Core/Frontend/Pause/PauseMenuState.cs"
@@ -1311,7 +1311,7 @@
       "offset": "$006B",
       "count": 1,
       "encoding": "Bgr555 animated reserve arrow",
-      "aliasOf": "PpuMemoryLayout.BgPalette6",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[6]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/Pause/PauseMenuState.cs"
       ]
@@ -1323,7 +1323,7 @@
       "offset": "$0066",
       "count": 1,
       "encoding": "Bgr555 animated reserve arrow",
-      "aliasOf": "PpuMemoryLayout.BgPalette6",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[6]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/Pause/PauseMenuState.cs"
       ]
@@ -1335,7 +1335,7 @@
       "offset": "$00C9",
       "count": 2,
       "encoding": "Bgr555 white, red",
-      "aliasOf": "PpuMemoryLayout.ObjPalette4",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[4]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/FrontendPalettes.cs"
       ]
@@ -1347,7 +1347,7 @@
       "offset": "$00C0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette 4",
-      "aliasOf": "PpuMemoryLayout.ObjPalette4",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[4]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Frontend/GameOver/Artwork/GameOverPalettes.cs"
       ]
@@ -1612,7 +1612,7 @@
       "offset": "$0019",
       "count": 3,
       "encoding": "Bgr555 layer-3 blend",
-      "aliasOf": "PpuMemoryLayout.BgPalette1",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Fx/Artwork/RoomFxPalettes.cs"
       ]
@@ -1624,21 +1624,9 @@
       "offset": "$001B",
       "count": 1,
       "encoding": "Bgr555 layer-3 blend colour",
-      "aliasOf": "PpuMemoryLayout.BgPalette1",
+      "aliasOf": "PpuMemoryLayout.BackgroundPaletteRows[1]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Fx/Artwork/RoomFxPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Fx.RoomFxVramLayout",
-      "name": "HudMutableRows",
-      "region": "Vram",
-      "offset": "$5820",
-      "count": 96,
-      "encoding": "BG3 tilemap words",
-      "aliasOf": "GameplayVramLayout.HudTilemap",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Fx/RoomFxVram.cs"
       ]
     },
     {
@@ -1648,7 +1636,7 @@
       "offset": "$00DF",
       "count": 1,
       "encoding": "Bgr555 colour",
-      "aliasOf": "PpuMemoryLayout.ObjPalette5",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Gameplay/NewGamePalettes.cs"
       ]
@@ -1662,7 +1650,7 @@
       "encoding": "4-bpp BG characters (16 words each)",
       "aliasOf": "PpuMemoryLayout.Vram",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/EnemyVramLayout.cs",
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVramLayout.cs",
         "csharp/src/SuperMetroid.Core/Rooms/LevelData/RoomGraphicsLayout.cs"
       ]
     },
@@ -1700,7 +1688,7 @@
       "encoding": "2-bpp BG3 characters (8 words each)",
       "aliasOf": "PpuMemoryLayout.Vram",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Enemies/EnemyVramLayout.cs",
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVramLayout.cs",
         "csharp/src/SuperMetroid.Core/Hardware/GameplayVram.cs"
       ]
     },
@@ -1713,8 +1701,8 @@
       "encoding": "BG3 tilemap words (32x64)",
       "aliasOf": "PpuMemoryLayout.Vram",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Fx/RoomFxVramLayout.cs",
         "csharp/src/SuperMetroid.Core/Hardware/GameplayVram.cs",
+        "csharp/src/SuperMetroid.Core/Hud/HudVramLayout.cs",
         "csharp/src/SuperMetroid.Verification/Hardware/PpuLayoutBoundaryVerification.cs"
       ]
     },
@@ -1728,6 +1716,7 @@
       "aliasOf": "PpuMemoryLayout.Vram",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Areas/Ceres/CeresDoorVramLayout.cs",
+        "csharp/src/SuperMetroid.Core/Bosses/Artwork/BossVramLayout.cs",
         "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/MotherBrainEncounter.cs",
         "csharp/src/SuperMetroid.Core/Bosses/Torizo/BombTorizoBehavior.cs",
         "csharp/src/SuperMetroid.Core/Enemies/EnemyVramLayout.cs",
@@ -1941,19 +1930,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BackgroundPalettes",
-      "region": "Cgram",
-      "offset": "$0000",
-      "count": 128,
-      "encoding": "Bgr555 background palettes",
-      "aliasOf": "PpuMemoryLayout.Cgram",
-      "consumers": [
-        "csharp/src/SuperMetroid.Core/Hardware/CgramPalettes.cs"
-      ]
-    },
-    {
-      "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette0",
+      "name": "BackgroundPaletteRows[0]",
       "region": "Cgram",
       "offset": "$0000",
       "count": 16,
@@ -1963,7 +1940,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette1",
+      "name": "BackgroundPaletteRows[1]",
       "region": "Cgram",
       "offset": "$0010",
       "count": 16,
@@ -1973,7 +1950,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette2",
+      "name": "BackgroundPaletteRows[2]",
       "region": "Cgram",
       "offset": "$0020",
       "count": 16,
@@ -1983,7 +1960,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette3",
+      "name": "BackgroundPaletteRows[3]",
       "region": "Cgram",
       "offset": "$0030",
       "count": 16,
@@ -1993,7 +1970,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette4",
+      "name": "BackgroundPaletteRows[4]",
       "region": "Cgram",
       "offset": "$0040",
       "count": 16,
@@ -2003,7 +1980,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette5",
+      "name": "BackgroundPaletteRows[5]",
       "region": "Cgram",
       "offset": "$0050",
       "count": 16,
@@ -2013,7 +1990,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette6",
+      "name": "BackgroundPaletteRows[6]",
       "region": "Cgram",
       "offset": "$0060",
       "count": 16,
@@ -2023,13 +2000,25 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "BgPalette7",
+      "name": "BackgroundPaletteRows[7]",
       "region": "Cgram",
       "offset": "$0070",
       "count": 16,
       "encoding": "Bgr555 4-bpp palette row",
       "aliasOf": "PpuMemoryLayout.BackgroundPalettes",
       "consumers": []
+    },
+    {
+      "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
+      "name": "BackgroundPalettes",
+      "region": "Cgram",
+      "offset": "$0000",
+      "count": 128,
+      "encoding": "Bgr555 background palettes",
+      "aliasOf": "PpuMemoryLayout.Cgram",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Hardware/CgramPalettes.cs"
+      ]
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
@@ -2046,19 +2035,17 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette0",
+      "name": "ObjectPaletteRows[0]",
       "region": "Cgram",
       "offset": "$0080",
       "count": 16,
       "encoding": "Bgr555 4-bpp palette row",
       "aliasOf": "PpuMemoryLayout.ObjectPalettes",
-      "consumers": [
-        "csharp/src/SuperMetroid.Verification/Hardware/PpuLayoutBoundaryVerification.cs"
-      ]
+      "consumers": []
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette1",
+      "name": "ObjectPaletteRows[1]",
       "region": "Cgram",
       "offset": "$0090",
       "count": 16,
@@ -2068,7 +2055,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette2",
+      "name": "ObjectPaletteRows[2]",
       "region": "Cgram",
       "offset": "$00A0",
       "count": 16,
@@ -2078,7 +2065,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette3",
+      "name": "ObjectPaletteRows[3]",
       "region": "Cgram",
       "offset": "$00B0",
       "count": 16,
@@ -2088,7 +2075,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette4",
+      "name": "ObjectPaletteRows[4]",
       "region": "Cgram",
       "offset": "$00C0",
       "count": 16,
@@ -2098,7 +2085,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette5",
+      "name": "ObjectPaletteRows[5]",
       "region": "Cgram",
       "offset": "$00D0",
       "count": 16,
@@ -2108,7 +2095,7 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette6",
+      "name": "ObjectPaletteRows[6]",
       "region": "Cgram",
       "offset": "$00E0",
       "count": 16,
@@ -2118,15 +2105,13 @@
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
-      "name": "ObjPalette7",
+      "name": "ObjectPaletteRows[7]",
       "region": "Cgram",
       "offset": "$00F0",
       "count": 16,
       "encoding": "Bgr555 4-bpp palette row",
       "aliasOf": "PpuMemoryLayout.ObjectPalettes",
-      "consumers": [
-        "csharp/src/SuperMetroid.Verification/Hardware/PpuLayoutBoundaryVerification.cs"
-      ]
+      "consumers": []
     },
     {
       "owner": "SuperMetroid.Core.Hardware.PpuMemoryLayout",
@@ -2163,6 +2148,18 @@
       ]
     },
     {
+      "owner": "SuperMetroid.Core.Hud.HudVramLayout",
+      "name": "HudMutableRows",
+      "region": "Vram",
+      "offset": "$5820",
+      "count": 96,
+      "encoding": "BG3 tilemap words",
+      "aliasOf": "GameplayVramLayout.HudTilemap",
+      "consumers": [
+        "csharp/src/SuperMetroid.Core/Hud/HudVram.cs"
+      ]
+    },
+    {
       "owner": "SuperMetroid.Core.Rooms.LevelData.RoomGraphicsLayout",
       "name": "AreaCharacters",
       "region": "Vram",
@@ -2171,7 +2168,7 @@
       "encoding": "4-bpp BG characters",
       "aliasOf": "GameplayVramLayout.BackgroundCharacters",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Rooms/CartridgeRoomAssets.cs",
+        "csharp/src/SuperMetroid.Core/World/RoomStates/CartridgeRoomAssets.cs",
         "csharp/src/SuperMetroid.Tooling/AssetExtraction/ReferenceRendering/RoomRenderer.cs",
         "csharp/src/SuperMetroid.Verification/Rooms/BgArtworkBindingsVerification.cs"
       ]
@@ -2197,7 +2194,7 @@
       "encoding": "4-bpp BG characters",
       "aliasOf": "GameplayVramLayout.BackgroundCharacters",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Rooms/CartridgeRoomAssets.cs",
+        "csharp/src/SuperMetroid.Core/World/RoomStates/CartridgeRoomAssets.cs",
         "csharp/src/SuperMetroid.Tooling/AssetExtraction/ReferenceRendering/RoomRenderer.cs",
         "csharp/src/SuperMetroid.Verification/Rooms/BgArtworkBindingsVerification.cs",
         "csharp/src/SuperMetroid.Verification/Rooms/RoomArtworkRenderParityVerification.cs"
@@ -2222,10 +2219,10 @@
       "offset": "$00E0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette6",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[6]",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Rooms/Doors/DoorTransitionPalettes.cs",
-        "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
+        "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs",
+        "csharp/src/SuperMetroid.Core/World/DoorTransitionPalettes.cs"
       ]
     },
     {
@@ -2235,7 +2232,7 @@
       "offset": "$00E0",
       "count": 10,
       "encoding": "Bgr555 Crystal Flash body",
-      "aliasOf": "PpuMemoryLayout.ObjPalette6",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[6]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
       ]
@@ -2247,7 +2244,7 @@
       "offset": "$00EA",
       "count": 6,
       "encoding": "Bgr555 Crystal Flash bubble",
-      "aliasOf": "PpuMemoryLayout.ObjPalette6",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[6]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
       ]
@@ -2283,7 +2280,7 @@
       "offset": "$00DF",
       "count": 1,
       "encoding": "Bgr555 OBJ palette colour",
-      "aliasOf": "PpuMemoryLayout.ObjPalette5",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[5]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
       ]
@@ -2295,7 +2292,7 @@
       "offset": "$00C0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette4",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[4]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
       ]
@@ -2307,7 +2304,7 @@
       "offset": "$00F0",
       "count": 16,
       "encoding": "Bgr555 OBJ palette",
-      "aliasOf": "PpuMemoryLayout.ObjPalette7",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[7]",
       "consumers": [
         "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
       ]
@@ -2319,10 +2316,10 @@
       "offset": "$00C4",
       "count": 1,
       "encoding": "Bgr555 OBJ palette colour",
-      "aliasOf": "PpuMemoryLayout.ObjPalette4",
+      "aliasOf": "PpuMemoryLayout.ObjectPaletteRows[4]",
       "consumers": [
-        "csharp/src/SuperMetroid.Core/Rooms/Doors/DoorTransitionPalettes.cs",
-        "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs"
+        "csharp/src/SuperMetroid.Core/Samus/Palettes/SamusPalettes.cs",
+        "csharp/src/SuperMetroid.Core/World/DoorTransitionPalettes.cs"
       ]
     }
   ]

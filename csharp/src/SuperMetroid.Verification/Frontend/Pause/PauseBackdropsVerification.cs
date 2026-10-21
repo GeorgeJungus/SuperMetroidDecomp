@@ -6,9 +6,7 @@ using static SuperMetroid.Verification.Harness.GraphDigestVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseEquipmentRulesVerification;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -38,7 +36,7 @@ internal static class PauseBackdropsVerification
             // Change the lettering region itself, not a hidden edge of the page.
             // This proves return-to-map cannot secretly reinstall ROM lettering.
             for (int i = 0; i < 12; i++) cells[170 + i] = cells[170 + i] with
-                { Atlas = "Map", TileColumn = 4, TileRow = 0, Palette = 3, Priority = true, FlipX = true, FlipY = true };
+                { Atlas = PauseAtlas.Map, TileColumn = 4, TileRow = 0, Palette = 3, Priority = true, FlipX = true, FlipY = true };
         }
         var buttons = document.Buttons.ToArray();
         for (int i = 0; i < buttons.Length; i++) buttons[i] = buttons[i] with
@@ -80,13 +78,13 @@ internal static class PauseBackdropsVerification
                 AssertTrue(native.CaptureRenderSnapshot().Memory.Vram.SequenceEqual(snapshot.Memory.Vram), "every stock transition frame retains exact native VRAM");
                 var pixels = pause.Render();
                 AssertTrue(native.Render().SequenceEqual(pixels), "seven-area stock pixels match native path with frame, buttons and label ROM reads blocked");
-                var selection = (pause.ScreenMode, pause.SelectedCategory, pause.SelectedItem, pause.MapScroll);
+                var selection = new PauseBackdropsSelection(pause.ScreenMode, pause.SelectedCategory, pause.SelectedItem, pause.MapScroll);
                 pause.BindMapPresentation(edited);
                 var changed = pause.CaptureRenderSnapshot();
                 AssertTrue(changed.Memory.Vram.SequenceEqual(persistentEdit.CaptureRenderSnapshot().Memory.Vram),
                     "fresh edited session and live rebind retain the same artwork through equipment return and Start");
                 AssertTrue(snapshot.Memory.Vram.Slice(0x6000, 0x1000).SequenceEqual(changed.Memory.Vram.Slice(0x6000, 0x1000)), "backdrop rebind leaves shared map/equipment BG1 untouched");
-                AssertEqual(selection, (pause.ScreenMode, pause.SelectedCategory, pause.SelectedItem, pause.MapScroll), "backdrop rebind leaves navigation and scroll untouched");
+                AssertEqual(selection, new PauseBackdropsSelection(pause.ScreenMode, pause.SelectedCategory, pause.SelectedItem, pause.MapScroll), "backdrop rebind leaves navigation and scroll untouched");
                 foreach (var span in PauseMenuLayout.ButtonLabelSpans)
                 for (int word = 0; word < span.Count; word++)
                 {
@@ -132,14 +130,14 @@ internal static class PauseBackdropsVerification
         invalidAreas["Crateria"] = [];
         Reject(document with { Areas = invalidAreas }, "wrong backdrop dimensions rejected");
         invalidAreas["Crateria"] = document.Areas["Crateria"].ToArray();
-        invalidAreas["Crateria"][0] = new() { Atlas = "Interface", TileColumn = 31, TileRow = 7, Palette = 7, Priority = true, FlipX = true, FlipY = true };
+        invalidAreas["Crateria"][0] = new() { Atlas = PauseAtlas.Interface, TileColumn = 31, TileRow = 7, Palette = 7, Priority = true, FlipX = true, FlipY = true };
         using (var authored = new MemoryStream())
         {
             PauseBackdropPresentation.Write(authored, document with { Areas = invalidAreas }); authored.Position = 0;
             var compiled = PauseBackdropPresentation.Load(authored); var words = new ushort[PauseBackdropDefinitions.Cells]; compiled.LoadTo(words, AreaId.Crateria);
             AssertEqual((ushort)0xfdff, words[0], "named Interface atlas resolves its own tile coordinates and every visual attribute");
         }
-        foreach (var invalid in new[] { document.Buttons[0] with { Atlas = "Other" }, document.Buttons[0] with { TileColumn = 32 },
+        foreach (var invalid in new[] { document.Buttons[0] with { Atlas = (PauseAtlas)byte.MaxValue }, document.Buttons[0] with { TileColumn = 32 },
             document.Buttons[0] with { TileRow = 8 }, document.Buttons[0] with { Palette = -1 }, document.Buttons[0] with { Palette = 8 } })
         {
             invalidAreas["Crateria"][0] = invalid;

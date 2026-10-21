@@ -12,6 +12,7 @@ namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Verification.Enemies;
+using SuperMetroid.Core.World;
 
 /// <summary>Confirms running-cadence stage five reads the Mode 7 queue residue the Ceres getaway leaves (#1338).</summary>
 internal static class SpeedBoosterStageFiveResidueVerification
@@ -32,7 +33,7 @@ internal static class SpeedBoosterStageFiveResidueVerification
         ushort stageFive = SamusRunningCadenceDefinitions.ReadSpeedBoostDelayListPointer(
             SamusRunningCadenceDefinitions.MaximumSoundQueueSelection);
         int stageFiveQueueOffset = stageFive - SnesAddressMath.OffsetInBank(Mode7TransferQueueLayout.QueueStart);
-        var residue = new SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue();
+        var residue = new SuperMetroid.Core.Hardware.Mode7TransferQueueResidue();
         for (int index = 0; index < CadenceBytes; index++)
         {
             AssertEqual((byte)0, SamusRunningCadenceDefinitions.ReadAnimationByte(residue, stageFive, (ushort)index),
@@ -46,7 +47,7 @@ internal static class SpeedBoosterStageFiveResidueVerification
                 Mode7Map = new Mode7Map(new byte[Mode7Map.Cells], default),
             })
         {
-            Presentation = { CeresRidleyMode7Colors = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(CeresRidleyMode7ColorExtractor.Extract(bus))) },
+            BossArtworkBinding = { CeresRidleyMode7Colors = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(CeresRidleyMode7ColorExtractor.Extract(bus))) },
         };
         enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
         enemies.Presentation.BindCgram(new SnesCgram());
@@ -54,18 +55,18 @@ internal static class SpeedBoosterStageFiveResidueVerification
         var state = new RidleyEnemyState { Mode7TableIndex = 1 };
 
         // The first NMI advances both: capsule phase one, then wing frame one.
-        enemies.CeresRidleyBehavior.TickCeresRidleyMode7Getaway(state, null, 0);
+        enemies.CeresRidleyBehavior.Getaway.TickCeresRidleyMode7Getaway(state, null, 0);
         byte[] expected = NativeQueueImage(bus, CeresMode7TransferList.BabyFrame1, CeresMode7TransferList.WingFrame1);
         AssertTrue(SamusAnimationDelayDefinitions.IsCommand(expected[stageFiveQueueOffset]),
             "the wing's fourth descriptor leaves a command byte, not a delay, at $0303");
         AssertStageFive(residue, stageFive, stageFiveQueueOffset, expected, "after the getaway queues wing frame one");
 
         // Four NMIs later only the capsule queues; the wing residue at $0303 is untouched.
-        enemies.CeresRidleyBehavior.TickCeresRidleyMode7Getaway(state, null, 4);
+        enemies.CeresRidleyBehavior.Getaway.TickCeresRidleyMode7Getaway(state, null, 4);
         AssertStageFive(residue, stageFive, stageFiveQueueOffset, expected, "after a capsule-only frame");
 
         // Eight NMIs in, capsule phase three (frame one again) and wing frame zero queue together.
-        enemies.CeresRidleyBehavior.TickCeresRidleyMode7Getaway(state, null, 8);
+        enemies.CeresRidleyBehavior.Getaway.TickCeresRidleyMode7Getaway(state, null, 8);
         AssertStageFive(residue, stageFive, stageFiveQueueOffset,
             NativeQueueImage(bus, CeresMode7TransferList.BabyFrame1, CeresMode7TransferList.WingFrame0),
             "after the getaway queues wing frame zero");
@@ -99,7 +100,7 @@ internal static class SpeedBoosterStageFiveResidueVerification
     }
 
     /// <summary>Requires the stage-five cadence bytes to equal the native queue residue.</summary>
-    private static void AssertStageFive(SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue residue, ushort stageFive, int queueOffset, byte[] expected, string context)
+    private static void AssertStageFive(SuperMetroid.Core.Hardware.Mode7TransferQueueResidue residue, ushort stageFive, int queueOffset, byte[] expected, string context)
     {
         for (int index = 0; index < CadenceBytes; index++)
         {

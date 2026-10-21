@@ -22,12 +22,12 @@ internal static class EndingCloudPlacementVerification
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var audio = new CartridgeAudioState();
         var ending = CreateRetailEndingFixture(audio, 0, 0);
-        for (int frame = 0; frame < 20000 && ending.Phase != EndingCreditsPhase.FadeInEscapeSceneB; frame++)
+        for (int frame = 0; frame < 20000 && ending.Stage.Phase != EndingCreditsPhase.FadeInEscapeSceneB; frame++)
         {
             ending.Step();
             audio.AdvanceFrame(default);
         }
-        AssertEqual(EndingCreditsPhase.FadeInEscapeSceneB, ending.Phase, "cloud scene setup reached");
+        AssertEqual(EndingCreditsPhase.FadeInEscapeSceneB, ending.Stage.Phase, "cloud scene setup reached");
         // $8B:D731 spawns EED3/EED9/EEDF/EEE5 with parameter zero.
         // F0B2/F0E1/F0E9/F0F1 therefore all use X=128 and these four Y origins.
         short[] nativeY = [-96, -32, 288, 352];
@@ -44,7 +44,7 @@ internal static class EndingCloudPlacementVerification
         for (int frame = 0; frame < 200; frame++)
         {
             ending.Step();
-            if (ending.Phase is not (EndingCreditsPhase.FadeInEscapeSceneB or
+            if (ending.Stage.Phase is not (EndingCreditsPhase.FadeInEscapeSceneB or
                 EndingCreditsPhase.EscapeSceneB or EndingCreditsPhase.FadeOutEscapeSceneB))
                 break;
             for (int index = 0; index < actors.Length; index++)
@@ -62,21 +62,21 @@ internal static class EndingCloudPlacementVerification
             oam.BeginFrame();
             foreach (var actor in actors) actor.Sprite.Draw(oam, installedArt: cloudSprites);
             oam.FinalizeFrame();
-            var actual = ending.Presentation.CaptureRenderSnapshot();
+            var actual = EndingCreditsPresentation.CaptureRenderSnapshot(ending);
             byte[] oamBytes = [.. oam.LowTable.ToArray(), .. oam.HighTable.ToArray()];
             var expectedMemory = PpuMemorySnapshot.FromOam(actual.Memory.Vram, actual.Memory.Cgram,
                 oamBytes, oam.LastFinalizedSpriteCount, actual.ObjectSelection);
             var expected = SoftwareLayeredSnapshotRenderer.Render(new(expectedMemory, actual.Layers,
                 actual.ObjectSelection, actual.Brightness));
-            var pixels = ending.Presentation.Render();
+            var pixels = ending.Render();
             if (frame == 19 || !pixels.SequenceEqual(expected))
             {
 
             }
-            AssertTrue(pixels.SequenceEqual(expected), $"scene B cloud positions/motion frame {frame} ({ending.Phase})");
+            AssertTrue(pixels.SequenceEqual(expected), $"scene B cloud positions/motion frame {frame} ({ending.Stage.Phase})");
             checkedFrames++;
         }
-        AssertEqual(EndingCreditsPhase.FadeInZebesExplosion, ending.Phase, "complete scene B checked through fade-out");
+        AssertEqual(EndingCreditsPhase.FadeInZebesExplosion, ending.Stage.Phase, "complete scene B checked through fade-out");
         Console.WriteLine($"Ending scene B: {checkedFrames} full frames match independently stepped native cloud origins/motion; graphics source is shared, not a full cartridge pixel oracle.");
     }
 
@@ -87,14 +87,14 @@ internal static class EndingCloudPlacementVerification
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var audio = new CartridgeAudioState();
         var ending = CreateRetailEndingFixture(audio, 0, 0);
-        for (int frame = 0; frame < 20000 && ending.Phase != EndingCreditsPhase.EscapeSceneA; frame++)
+        for (int frame = 0; frame < 20000 && ending.Stage.Phase != EndingCreditsPhase.EscapeSceneA; frame++)
         {
             ending.Step();
             audio.AdvanceFrame(default);
         }
-        AssertEqual(EndingCreditsPhase.EscapeSceneA, ending.Phase, "takeoff color-math scene reached");
+        AssertEqual(EndingCreditsPhase.EscapeSceneA, ending.Stage.Phase, "takeoff color-math scene reached");
         for (int frame = 0; frame < 90; frame++) ending.Step();
-        var snapshot = ending.Presentation.CaptureRenderSnapshot();
+        var snapshot = EndingCreditsPresentation.CaptureRenderSnapshot(ending);
         var memory = new SoftwarePpuSnapshotMemory(snapshot.Memory);
         var registers = snapshot.LayersOf<Mode7RenderLayer>().First().Registers;
         var background = SnesMode7Renderer.RenderViewport(memory.Vram, memory.Cgram, new Mode7RenderRegisters { MatrixA = registers.MatrixA, MatrixB = registers.MatrixB, MatrixC = registers.MatrixC, MatrixD = registers.MatrixD, Center = new Offset16<Mode7Pixels>(registers.Center.X, registers.Center.Y), Scroll = new Offset16<Mode7Pixels>(registers.Scroll.X, registers.Scroll.Y), WrapOutsideMap = registers.WrapOutsideMap });
@@ -132,7 +132,7 @@ internal static class EndingCloudPlacementVerification
                 main = new Rgba32(Add(main.R, background[i].R), Add(main.G, background[i].G), Add(main.B, background[i].B));
             expected[i] = main;
         }
-        var actual = ending.Presentation.Render();
+        var actual = ending.Render();
 
         if (checkWrapping)
         {
@@ -141,7 +141,7 @@ internal static class EndingCloudPlacementVerification
                 new RenderLayer[] { new Mode7RenderLayer(registers) }, snapshot.ObjectSelection, 15));
             var wrapped = SnesLayerCompositor.CreateBackdrop(memory.Cgram, 256 * 224);
             SnesLayerCompositor.Composite(wrapped, wrappedBackground);
-            int differences = projected.Zip(wrapped).Count(pair => pair.First != pair.Second);
+            int differences = projected.Zip(wrapped, (first, second) => first != second).Count(differs => differs);
             Console.WriteLine($"Takeoff native wrapping: {differences} background pixels differ in the captured frame.");
             AssertTrue(projected.SequenceEqual(wrapped), "takeoff M7SEL=0 wraps rotated background instead of exposing square map edges");
             return;

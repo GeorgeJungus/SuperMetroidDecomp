@@ -22,8 +22,8 @@ internal static class SlopeLandingPoseProbeVerification
         const int Width = 16, Height = 32;
         var foreground = new ushort[Width * Height];
         var behavior = new byte[Width * Height];
-        foreach (var (x, y, bts) in new[] { (5, 23, 0x55), (6, 23, 0x54), (5, 24, 0x53), (6, 24, 0x55), (7, 24, 0x54),
-            (6, 25, 0x53), (7, 25, 0x55), (8, 25, 0x54) })
+        foreach (var (x, y, bts) in new[] { new VerifySlopeLandingZeroDistanceProbeCase(5, 23, 0x55), new VerifySlopeLandingZeroDistanceProbeCase(6, 23, 0x54), new VerifySlopeLandingZeroDistanceProbeCase(5, 24, 0x53), new VerifySlopeLandingZeroDistanceProbeCase(6, 24, 0x55), new VerifySlopeLandingZeroDistanceProbeCase(7, 24, 0x54),
+            new VerifySlopeLandingZeroDistanceProbeCase(6, 25, 0x53), new VerifySlopeLandingZeroDistanceProbeCase(7, 25, 0x55), new VerifySlopeLandingZeroDistanceProbeCase(8, 25, 0x54) })
         {
             foreground[y * Width + x] = 0x1000;
             behavior[y * Width + x] = (byte)bts;
@@ -34,18 +34,18 @@ internal static class SlopeLandingPoseProbeVerification
         {
             var samus = new SamusState { Pose = SamusPoseId.NeutralJumpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x69, y)) };
             samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(ySubposition);
-            samus.PoseMetadata.RefreshCollisionRadii();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
             return samus;
         }
 
         SamusState clipped = Falling(0x16d, 0x2fff);
-        AssertTrue(!clipped.PoseTransitions.TryApplyAerialLanding(level, wasSpinning: false, controllerInput: 0, nmiFrameCounter: 0),
+        AssertTrue(!SamusPoseTransitions.TryApplyAerialLanding(clipped, level, wasSpinning: false, controllerInput: 0, nmiFrameCounter: 0),
             "a zero-distance changed-pose probe still meets slope $54 and rejects the landing");
         AssertEqual(SamusPoseId.NeutralJumpRightPose, clipped.Pose, "the falling pose is retained");
         AssertEqual((ushort)0x16d, clipped.Position.Y.Whole, "the rejected landing leaves Y unchanged");
 
         SamusState deeper = Falling(0x16e, 0xb7ff);
-        AssertTrue(deeper.PoseTransitions.TryApplyAerialLanding(level, wasSpinning: false, controllerInput: 0, nmiFrameCounter: 0),
+        AssertTrue(SamusPoseTransitions.TryApplyAerialLanding(deeper, level, wasSpinning: false, controllerInput: 0, nmiFrameCounter: 0),
             "one pixel deeper the landing fits");
         AssertEqual(SamusPoseId.NormalLandingRightPose, deeper.Pose, "native update 44759 lands");
         AssertEqual((ushort)0x16d, deeper.Position.Y.Whole, "the landing moves Samus up clear of slope $55");

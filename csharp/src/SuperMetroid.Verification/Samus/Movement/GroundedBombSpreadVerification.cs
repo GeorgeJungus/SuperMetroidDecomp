@@ -10,6 +10,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Movement;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks grounded Bomb Spread charge, spawn, and five-slot free-flight behavior.</summary>
 internal static class GroundedBombSpreadVerification
@@ -26,7 +27,7 @@ internal static class GroundedBombSpreadVerification
             var samus = new SamusState { Pose = SamusPoseId.MorphBallGroundRightPose,
                 EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
                 Position = FixedPosition<RoomPixels>.FromWhole(new(512, 512)), ProjectileFlareCounter = SamusBombSpreadRomData.RequiredChargeFrames };
-            samus.PoseMetadata.RefreshCollisionRadii();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
             samus.Kinematics.YAcceleration = new SnesUnsignedSixteenSixteen(0, 0x1c00);
             var bombs = CreateBombFixture();
             SnesButton shootDown = (SnesButton.X | SnesButton.Down);

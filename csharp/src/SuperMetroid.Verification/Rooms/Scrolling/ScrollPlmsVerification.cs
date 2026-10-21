@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -13,7 +12,9 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms.Scrolling;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks resident room-scroll PLMs through center contact, extensions, Morph Ball, and bomb jump.</summary>
 internal static class ScrollPlmsVerification
@@ -68,8 +69,8 @@ internal static class ScrollPlmsVerification
         // $94:9956 reacts only to the center sample, including extension resolution.
         // Foot/head visits must not substitute for a center skipped by native row deduplication.
         foreach ((ushort centerY, ushort radius, bool shouldWake) in new[]
-            { ((ushort)40, (ushort)21, false), ((ushort)72, (ushort)21, false),
-              ((ushort)56, (ushort)7, false), ((ushort)56, (ushort)21, true) })
+            { new VerifyRoomScrollPlmsCase(40, 21, false), new VerifyRoomScrollPlmsCase(72, 21, false),
+              new VerifyRoomScrollPlmsCase(56, 7, false), new VerifyRoomScrollPlmsCase(56, 21, true) })
         {
             var insideSamus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(72, centerY)) };
             insideSamus.Kinematics.Radius = insideSamus.Kinematics.Radius.WithY(radius);
@@ -100,7 +101,7 @@ internal static class ScrollPlmsVerification
             Position = FixedPosition<RoomPixels>.FromWhole(new(56, 56)),
             Radius = new(8, 7),
         };
-        BlockMoveResult movement = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, body, new HorizontalBlockMove { Displacement = 1 << 16 });
+        BlockMoveResult movement = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, body, null, new HorizontalBlockMove { Displacement = 1 << 16 });
         AssertTrue(!movement.Collided,
             "scroll extension remains traversable special air");
         AssertTrue(plms.ScrollPlmTriggered(origin),
@@ -121,7 +122,7 @@ internal static class ScrollPlmsVerification
             Pose = SamusPoseId.MorphBallGroundRightPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(56, 56)),
         };
-        ball.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(ball);
         ball.Kinematics.ExtraDisplacement = ball.Kinematics.ExtraDisplacement.WithX(SnesSignedSixteenSixteen.FromParts(1, 0));
         ushort ballStartX = ball.Position.X.Whole;
         SamusMorphBallMovement.StepGrounded(
@@ -150,7 +151,7 @@ internal static class ScrollPlmsVerification
             EquippedItems = SamusEquipmentFlags.Bombs,
             Position = FixedPosition<RoomPixels>.FromWhole(new(56, 40)),
         };
-        bombJump.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(bombJump);
         bombJump.Kinematics.YAcceleration = default;
         bombJump.RequestMorphedBombJump(2);
         SamusBombJumpMovement.Start(bombJump);

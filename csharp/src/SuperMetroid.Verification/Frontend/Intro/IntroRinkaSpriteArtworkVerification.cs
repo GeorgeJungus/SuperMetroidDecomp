@@ -35,7 +35,7 @@ internal static class IntroRinkaSpriteArtworkVerification
     {
         const ushort x = 120;
         ushort palette = IntroCinematicRomData.Objects.DiscoveryPalette.Raw;
-        foreach (IntroRinkaSpriteFrameDefinition definition in IntroRinkaSpriteDefinitions.Frames)
+        foreach (SpritemapFrameDefinition definition in IntroRinkaSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
             {
@@ -108,7 +108,7 @@ internal static class IntroRinkaSpriteArtworkVerification
         {
             state.SetupFirstIllustratedPage();
             state.SetupMotherBrainFlashback();
-            state.flashbackRinkas = rinkas;
+            state.FlashbackRinkas = rinkas;
         }
         Rgba32[] stockPixels = stockState.RenderMotherBrainFlashback();
         Rgba32[] editedPixels = editedState.RenderMotherBrainFlashback();

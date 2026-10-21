@@ -1,10 +1,9 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.FaceBlocks.Artwork;
 using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Enemies.FaceBlocks;
 
 /// <summary>The blue Brinstar face block species owner: its per-room state, AI routines and the interactions it registers.</summary>
@@ -206,9 +205,9 @@ internal sealed class BlueBrinstarFaceBlockBehavior : IEnemySpecies, IEnemyEntit
     }
 
     /// <summary>Ports BlueBrinstarFaceBlock's initialization AI.</summary>
-    internal void RunBlueBrinstarFaceBlockInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? samus, SnesButton _1, ushort _2)
+    internal void RunBlueBrinstarFaceBlockInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeBlueBrinstarFaceBlock(slot, samus);
+        InitializeBlueBrinstarFaceBlock(slot, surroundings.Samus);
     }
 
     /// <summary>Ports BlueBrinstarFaceBlock's main AI.</summary>

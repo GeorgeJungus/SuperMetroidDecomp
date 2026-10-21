@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -5,7 +6,6 @@ using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Frontend.GameOver;
 using SuperMetroid.Core.Frontend.Options;
@@ -15,7 +15,6 @@ using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Frontend.CeresCinematics;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Runtime;
 namespace SuperMetroid.Verification.Frontend.CeresCinematics;
 using SuperMetroid.Verification.Harness;
@@ -28,7 +27,7 @@ internal static class CeresSaveStartupVerification
     /// the actual options dispatcher at its completed fade with checksummed SRAM.
     /// The cinematic checkpoint must never construct an escaping Ceres room.
     /// </summary>
-    internal static void VerifyCeresSaveStartup(string installationRoot, EnemyTileArtworkCatalog? enemyArtwork = null)
+    internal static void VerifyCeresSaveStartup(string installationRoot, InstalledEnemyArtwork? enemyArtwork = null)
     {
         var installation = new GameInstallation(Path.GetFullPath(installationRoot));
         var maps = installation.LoadMaps();
@@ -38,7 +37,7 @@ internal static class CeresSaveStartupVerification
         {
             Area = (ushort)AreaId.Ceres,
             SaveStation = 0,
-            LoadingGameState = SaveLoadingGameStates.CeresDestruction,
+            LoadingGameState = SaveLoadingGameStateCodec.Word(SaveLoadingGameState.CeresDestruction),
             BossFlags = bossFlags,
             Health = 77,
             GameTimeMinutes = 2,
@@ -58,8 +57,8 @@ internal static class CeresSaveStartupVerification
         });
         var options = new GameOptionsMenuState(mapPresentation: maps);
         options.Phase = GameOptionsPhase.StartGame;
-        game.Session.options = options;
-        game.Session.loadingExistingSave = true;
+        game.Session.Show(options);
+        game.Session.LoadingExistingSave = true;
         SetState(game, SuperMetroidGameState.GameOptionsMenu);
         byte[] savedBefore = SaveRamCodec.Encode(saves, RetailPresentationFixture());
         game.Step(0);
@@ -78,7 +77,7 @@ internal static class CeresSaveStartupVerification
 
         // A resumed cinematic constructs a fresh gameplay owner, unlike an ongoing
         // escape. Its first Landing Site draw must have the same initialized HUD.
-        var resumedScene = game.Session.ceresDestruction;
+        var resumedScene = game.Session.ScreenAs<CeresDestructionCinematicState>();
         (resumedScene ?? throw new InvalidOperationException("Verification requires resumedScene.")).Phase = CeresDestructionPhase.Finished;
         game.Step(0);
         game.Step(0);
@@ -104,7 +103,7 @@ internal static class CeresSaveStartupVerification
         SetState(fresh, SuperMetroidGameState.SetUpNewGame);
         fresh.Step(0);
         var arrivalSlot = fresh.Saves.ReadSlot(0);
-        AssertEqual(SaveLoadingGameStates.CeresElevatorArrival, (arrivalSlot ?? throw new InvalidOperationException("Verification requires arrivalSlot.")).LoadingGameState,
+        AssertEqual(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.CeresElevatorArrival), (arrivalSlot ?? throw new InvalidOperationException("Verification requires arrivalSlot.")).LoadingGameState,
             "#1153 initial automatic save records native mode $1F");
         AssertEqual((byte)0, arrivalSlot.BossBytes[(int)AreaId.Ceres],
             "#1153 initial checkpoint does not activate the escape");
@@ -121,8 +120,8 @@ internal static class CeresSaveStartupVerification
         });
         var reloadOptions = new GameOptionsMenuState(mapPresentation: maps);
         reloadOptions.Phase = GameOptionsPhase.StartGame;
-        reload.Session.options = reloadOptions;
-        reload.Session.loadingExistingSave = true;
+        reload.Session.Show(reloadOptions);
+        reload.Session.LoadingExistingSave = true;
         SetState(reload, SuperMetroidGameState.GameOptionsMenu);
         reload.Step(0);
         AssertEqual(SuperMetroidGameState.SetUpNewGame, reload.GameState,
@@ -150,8 +149,8 @@ internal static class CeresSaveStartupVerification
         });
         var probeOptions = new GameOptionsMenuState(mapPresentation: maps);
         probeOptions.Phase = GameOptionsPhase.StartGame;
-        gameOverProbe.Session.options = probeOptions;
-        gameOverProbe.Session.loadingExistingSave = true;
+        gameOverProbe.Session.Show(probeOptions);
+        gameOverProbe.Session.LoadingExistingSave = true;
         SetState(gameOverProbe, SuperMetroidGameState.GameOptionsMenu);
         gameOverProbe.Step(0);
         for (int wait = 0; wait < 256 && gameOverProbe.GameState == SuperMetroidGameState.SetUpNewGame; wait++)
@@ -161,8 +160,7 @@ internal static class CeresSaveStartupVerification
         // survive game over into the reloaded room.
         var deathCamera = gameOverProbe.GameplayRuntimeForVerification.Room.LoadedCamera;
         deathCamera.Position = deathCamera.Position.WithFractionX(0xbfff).WithFractionY(0x9c00);
-        gameOverProbe.Session.deathFadeBrightness = 1;
-        gameOverProbe.Session.deathFadeCounter = 0;
+        gameOverProbe.Session.DeathFade.Start(1, 0);
         SetState(gameOverProbe, SuperMetroidGameState.DeathFinalBlackOut);
         gameOverProbe.Step(0);
         AssertEqual(SuperMetroidGameState.GameOverMenu, gameOverProbe.GameState, "#1275 state $19 reaches the game-over menu");
@@ -172,7 +170,7 @@ internal static class CeresSaveStartupVerification
         AssertEqual(unchecked((ushort)(nmiBeforeDeath + 4)),
             gameOverProbe.Session.frameClock.Counter,
             "#1275 accepted NMIs keep counting through the game-over menu");
-        var probeMenu = gameOverProbe.Session.gameOver;
+        var probeMenu = gameOverProbe.Session.ScreenAs<GameOverMenuState>();
         (probeMenu ?? throw new InvalidOperationException("Verification requires probeMenu.")).Phase = GameOverMenuPhase.Main;
         probeMenu.ResumesAfterNmiWait = false;
         gameOverProbe.Step(0);
@@ -189,7 +187,7 @@ internal static class CeresSaveStartupVerification
         loaded.System.SetBossBits(AreaId.Ceres, BossBits.AreaBoss);
         AutomaticCheckpointSaver.SaveCeresDeparture(reloadSaves, loaded, 0);
         var escapeSlot = reloadSaves.ReadSlot(0);
-        AssertEqual(SaveLoadingGameStates.CeresDestruction, (escapeSlot ?? throw new InvalidOperationException("Verification requires escapeSlot.")).LoadingGameState,
+        AssertEqual(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.CeresDestruction), (escapeSlot ?? throw new InvalidOperationException("Verification requires escapeSlot.")).LoadingGameState,
             "#1153 escape-blackout saver records native mode $22");
         AssertEqual((byte)BossBits.AreaBoss, escapeSlot.BossBytes[(int)AreaId.Ceres],
             "#1153 escape checkpoint retains defeated-Ridley progression");
@@ -200,7 +198,7 @@ internal static class CeresSaveStartupVerification
         AssertTrue(AutomaticCheckpointSaver.TrySaveGunshipLanding(reloadSaves, loaded, 0),
             "#1153 landing checkpoint uses the production event saver");
         var landingSlot = reloadSaves.ReadSlot(0);
-        AssertEqual(SaveLoadingGameStates.MainGame, (landingSlot ?? throw new InvalidOperationException("Verification requires landingSlot.")).LoadingGameState,
+        AssertEqual(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.MainGame), (landingSlot ?? throw new InvalidOperationException("Verification requires landingSlot.")).LoadingGameState,
             "#1153 Zebes landing saver records native mode $05");
         AssertEqual((ushort)AreaId.Crateria, landingSlot.Area,
             "#1153 Zebes checkpoint does not retain Ceres as its area");
@@ -209,7 +207,7 @@ internal static class CeresSaveStartupVerification
         // Preserve the persisted word and follow its dispatcher branch literally.
         saves.SaveSlot(0, departure with
         {
-            LoadingGameState = SaveLoadingGameStates.MainGame,
+            LoadingGameState = SaveLoadingGameStateCodec.Word(SaveLoadingGameState.MainGame),
         });
         var unmodified = new SuperMetroidGame(saves);
         unmodified.BindArtwork(unmodified.Artwork with
@@ -218,13 +216,13 @@ internal static class CeresSaveStartupVerification
         });
         var oldOptions = new GameOptionsMenuState(mapPresentation: maps);
         oldOptions.Phase = GameOptionsPhase.StartGame;
-        unmodified.Session.options = oldOptions;
-        unmodified.Session.loadingExistingSave = true;
+        unmodified.Session.Show(oldOptions);
+        unmodified.Session.LoadingExistingSave = true;
         SetState(unmodified, SuperMetroidGameState.GameOptionsMenu);
         unmodified.Step(0);
         AssertEqual(SuperMetroidGameState.FileSelectMap, unmodified.GameState,
             "#1153 mode $05 is not reinterpreted using an inferred compatibility rule");
-        AssertEqual(SaveLoadingGameStates.MainGame,
+        AssertEqual(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.MainGame),
             (saves.ReadSlot(0) ?? throw new InvalidOperationException("Verification requires saves.ReadSlot(0).")).LoadingGameState,
             "#1153 malformed legacy slot is not silently rewritten");
         Console.WriteLine("#1153: native $1F/$22/$05 checkpoint writes; normal $1F/$22 reload routing, first Landing Site fade with initialized HUD, inactive initial station and preserved progress/SRAM; no inferred legacy recovery pass.");

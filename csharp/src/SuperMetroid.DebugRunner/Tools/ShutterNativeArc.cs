@@ -3,9 +3,10 @@ using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.DebugRunner.Tools;
+
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.ScenarioFixtures;
-using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.World.Artwork;
 
 /// <summary>Development commands for exporting and tracing the reproduced
 /// shutter bomb arc against native WRAM and trajectory evidence.</summary>
@@ -121,7 +122,7 @@ internal static class ShutterNativeArc
         Word(0xB2C, k.YSpeed.Fraction); Word(0xB2E, k.YSpeed.Whole);
         Word(0xB32, k.YAcceleration.Fraction); Word(0xB34, k.YAcceleration.Whole); Word(0xB36, (ushort)k.YDirection);
         Word(0xB42, speed.ExtraRunSpeed.Whole); Word(0xB44, speed.ExtraRunSpeed.Fraction);
-        Word(0xB46, speed.BaseSpeed.Whole); Word(0xB48, speed.BaseSpeed.Fraction); Word(0xB4A, speed.AccelerationMode);
+        Word(0xB46, speed.BaseSpeed.Whole); Word(0xB48, speed.BaseSpeed.Fraction); Word(0xB4A, SamusAccelerationModeCodec.ToNative(speed.AccelerationMode));
         Word(0x195E, 0xFFFF); Word(0x1962, 0xFFFF);
         Word(0x5B6, runtime.Clock.Counter);
         // Retain both solid platforms, even though only slot zero is moving here.
@@ -131,7 +132,7 @@ internal static class ShutterNativeArc
             int offset = i * 64;
             var slot = runtime.Room.LoadedScope.Enemies.SlotTable.Slots[i];
             Word(0xF78 + offset, (ushort)slot.EnemyDefinitionPointer);
-            Word(0xF8E + offset, EnemyFrames.Spritemap(slot.Frame));
+            Word(0xF8E + offset, EnemyFrames.Installed.Spritemap(slot.Frame));
             ram[0xFA6 + offset] = slot.Definition.Bank;
             Word(0xF7A + offset, slot.Position.X.Whole); Word(0xF7E + offset, slot.Position.Y.Whole);
             Word(0xF80 + offset, slot.Position.Y.Fraction); Word(0xF82 + offset, slot.Radius.X);
@@ -141,7 +142,7 @@ internal static class ShutterNativeArc
         Word(0xFA8, (ushort)((shutter ?? throw new InvalidOperationException("Verification requires shutter.")).Function ?? throw new InvalidOperationException("The live shutter has no function.")));
         Word(0xFB0, shutter.UpVelocity.Fraction); Word(0xFB2, shutter.UpVelocity.WholeWord);
         Word(0xFAC, shutter.DownVelocity.Fraction); Word(0xFAE, shutter.DownVelocity.WholeWord);
-        Word(0x780E, shutter.InitialFunctionTableOffset); Word(0x7818, shutter.ShotActivated ? 1 : 0);
+        Word(0x780E, ShutterTriggerModeCodec.ToNativeOffset(shutter.TriggerMode)); Word(0x7818, shutter.ShotActivated ? 1 : 0);
         Word(0x7812, shutter.MovedDownRestTime); Word(0x7820, shutter.LowerEndpoint.Y);
         Word(0x8000, shutter.ReactionDirection);
         Word(0x781E, shutter.UpperEndpoint.Y); Word(0x7810, shutter.MovedUpRestTime);

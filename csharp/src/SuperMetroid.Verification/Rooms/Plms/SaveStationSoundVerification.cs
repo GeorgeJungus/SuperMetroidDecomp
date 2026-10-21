@@ -1,8 +1,8 @@
+using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Progression;
@@ -37,14 +37,14 @@ internal static class SaveStationSoundVerification
         int row = station.BlockIndex / width;
         SamusState samus = runtime.Player.IntroducedSamus;
         samus.Pose = SamusPoseId.FacingRightNormalPose;
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         samus.Position = FixedPosition<RoomPixels>.FromWhole(new(
             (ushort)(column * 16 + SaveStationTriggerGeometry.HorizontalProbeOffset + 8),
             (ushort)(row * 16 - samus.Kinematics.Radius.Y - 1)));
 
-        var game = new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture()), null, renderGameplayFrames: false,
-            SuperMetroidGameHostServices.Default, random);
+        var game = new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture()), null, 
+            SuperMetroidGameHostServices.Default with { GameplayFrames = RetainedGameplayFrames.Instance }, random);
         game.AdoptRuntime(runtime);
         game.GameState = SuperMetroidGameState.MainGameplay;
         CartridgeAudioState audio = game.Session.audio;

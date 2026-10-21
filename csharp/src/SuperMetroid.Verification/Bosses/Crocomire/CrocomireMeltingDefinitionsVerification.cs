@@ -9,6 +9,7 @@ using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Crocomire's typed melt selectors, transfer records, and production output against the cartridge.</summary>
 internal static class CrocomireMeltingDefinitionsVerification
@@ -119,8 +120,8 @@ internal static class CrocomireMeltingDefinitionsVerification
             int enumerated = 0;
             foreach (var copy in pass.Copies) AssertEqual(pass.Copies[enumerated++], copy, "melt copy enumeration");
             AssertEqual(pass.ChunkCount, enumerated, "melt copy enumeration count");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = pass.Copies[-1], "negative melt copy");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = pass.Copies[pass.ChunkCount], "melt copy past end");
+            AssertThrows<IndexOutOfRangeException>(() => _ = pass.Copies[-1], "negative melt copy");
+            AssertThrows<IndexOutOfRangeException>(() => _ = pass.Copies[pass.ChunkCount], "melt copy past end");
         }
     }
 
@@ -181,15 +182,15 @@ internal static class CrocomireMeltingDefinitionsVerification
         var artwork = InstalledFixtures.EnemyTiles;
         foreach (CrocomireMeltingPass pass in CrocomireMeltingTransferDefinitions.Passes)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork, BossArtwork = InstalledFixtures.BossArtwork };
             var state = new CrocomireEnemyState(enemies.SlotTable.Slots[0]);
             var death = new CrocomireDeathState { MeltingTableOffset = pass.HeaderOffset };
             var vram = new SnesVram();
             enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
-            enemies.CrocomireBehavior.CrocomireDeath = death;
-            Action<CrocomireEnemyState> initialize = enemies.CrocomireBehavior.InitializeCrocomireMeltingGraphics;
-            Action<CrocomireEnemyState> upload = enemies.CrocomireBehavior.UploadNextCrocomireMeltingGraphicsSlice;
-            Action<CrocomireEnemyState> complete = enemies.CrocomireBehavior.CompleteCrocomireMeltingDissolve;
+            enemies.CrocomireBehavior.Access.CrocomireDeath = death;
+            Action<CrocomireEnemyState> initialize = enemies.CrocomireBehavior.Melting.InitializeCrocomireMeltingGraphics;
+            Action<CrocomireEnemyState> upload = enemies.CrocomireBehavior.Melting.UploadNextCrocomireMeltingGraphicsSlice;
+            Action<CrocomireEnemyState> complete = enemies.CrocomireBehavior.Melting.CompleteCrocomireMeltingDissolve;
 
             initialize(state);
             AssertEqual(pass.MaximumAdjustedDestinationY, death.MaximumAdjustedDestinationY,
@@ -253,8 +254,8 @@ internal static class CrocomireMeltingDefinitionsVerification
         };
         death.MutableMeltingGraphics.Fill(0xff);
         enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
-        enemies.CrocomireBehavior.CrocomireDeath = death;
-        Func<bool> erase = enemies.CrocomireBehavior.EraseNextCrocomireMeltingColumn;
+        enemies.CrocomireBehavior.Access.CrocomireDeath = death;
+        Func<bool> erase = enemies.CrocomireBehavior.Melting.EraseNextCrocomireMeltingColumn;
 
         var expectedGraphics = Enumerable.Repeat((byte)0xff,
             CrocomireDeathState.MeltingGraphicsByteCount).ToArray();
@@ -293,16 +294,16 @@ internal static class CrocomireMeltingDefinitionsVerification
 
     /// <summary>Runs one installed artwork melt pass and returns its scratch graphics after verifying VRAM uploads.</summary>
     [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    internal static byte[] VerifyInstalledCrocomireMeltingPass(EnemyTileArtworkCatalog artwork, CrocomireMeltingPass pass)
+    internal static byte[] VerifyInstalledCrocomireMeltingPass(InstalledEnemyArtwork artwork, CrocomireMeltingPass pass)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         var state = new CrocomireEnemyState(enemies.SlotTable.Slots[0]);
         var death = new CrocomireDeathState { MeltingTableOffset = pass.HeaderOffset };
         var vram = new SnesVram();
         enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
-        enemies.CrocomireBehavior.CrocomireDeath = death;
-        Action<CrocomireEnemyState> initialize = enemies.CrocomireBehavior.InitializeCrocomireMeltingGraphics;
-        Action<CrocomireEnemyState> upload = enemies.CrocomireBehavior.UploadNextCrocomireMeltingGraphicsSlice;
+        enemies.CrocomireBehavior.Access.CrocomireDeath = death;
+        Action<CrocomireEnemyState> initialize = enemies.CrocomireBehavior.Melting.InitializeCrocomireMeltingGraphics;
+        Action<CrocomireEnemyState> upload = enemies.CrocomireBehavior.Melting.UploadNextCrocomireMeltingGraphicsSlice;
 
         initialize(state);
         AssertEqual(pass.TransferStartOffset, death.MeltingTableOffset,
@@ -330,23 +331,23 @@ internal static class CrocomireMeltingDefinitionsVerification
     [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     [CpuBusBoundary("exact bus test: retail ROM oracle for installed Crocomire melting tilemap")]
     internal static ushort[] VerifyInstalledCrocomireMeltingTilemap(
-        SuperMetroidAddressSpace rom, EnemyTileArtworkCatalog artwork,
+        SuperMetroidAddressSpace rom, InstalledEnemyArtwork artwork,
         CrocomireMeltingTilemapAddress source, CrocomireBodyProgram bodyProgram, bool compareRom = true)
     {
         int sourceAddress = (int)source;
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         var state = new CrocomireEnemyState(enemies.SlotTable.Slots[0]);
         var death = new CrocomireDeathState();
         var vram = new SnesVram();
         enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
-        enemies.CrocomireBehavior.CrocomireDeath = death;
+        enemies.CrocomireBehavior.Access.CrocomireDeath = death;
         // Crocomire's initialization attaches the enemy BG2 image his transfers draw into (#1355).
         enemies.Presentation.AttachBg2Image(new EnemyBg2Image(CrocomireMeltingTilemap.BlankGlyph.Raw));
         // #1269 split the loader into the two native phases ($A4:9341 and $A4:93ED).
         Action<CrocomireEnemyState> initialize = source switch
         {
-            CrocomireMeltingTilemapAddress.FirstTilemap => enemies.CrocomireBehavior.LoadFirstCrocomireMeltingTilemap,
-            CrocomireMeltingTilemapAddress.SecondTilemap => enemies.CrocomireBehavior.LoadSecondCrocomireMeltingTilemap,
+            CrocomireMeltingTilemapAddress.FirstTilemap => enemies.CrocomireBehavior.Melting.LoadFirstCrocomireMeltingTilemap,
+            CrocomireMeltingTilemapAddress.SecondTilemap => enemies.CrocomireBehavior.Melting.LoadSecondCrocomireMeltingTilemap,
             _ => throw new ArgumentOutOfRangeException(nameof(source)),
         };
 

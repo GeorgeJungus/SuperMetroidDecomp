@@ -1,7 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Drawing;
@@ -39,7 +36,7 @@ internal sealed class CeresSteamBehavior : IEnemyEntityFactory
     internal readonly Dictionary<int, AnimationProgramCursor<CeresSteamProgram>> VentPrograms = [];
 
     /// <summary>Runs a vent's typed program where the enemy instruction interpreter would.</summary>
-    private void AdvanceCeresSteamAnimation(RoomEnemySlot slot)
+    internal void AdvanceCeresSteamAnimation(RoomEnemySlot slot)
     {
         if (!EnemyProgramAnimation.Expire(slot))
             return;
@@ -52,30 +49,30 @@ internal sealed class CeresSteamBehavior : IEnemyEntityFactory
     /// <summary>Carries out one cue of a vent's program, returning the program a branch continues at, or null to run on.</summary>
     private static CeresSteamProgram? ApplyCeresSteamCue(RoomEnemySlot slot, CeresSteamCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case CeresSteamCueKind.Vanish:
+            case CeresSteamCue.Command { Kind: CeresSteamCueKind.Vanish }:
                 slot.Properties = slot.Properties.With(
                     EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
                 return null;
-            case CeresSteamCueKind.CountDownToActivation:
+            case CeresSteamCue.CountDownToActivation countDown:
             {
                 // The vent's activation delay, which initialization staggers.
-                CeresSteamEnemyState state = RequireCeresSteamState(slot);
+                CeresSteamEnemyState state = slot.RequireSpeciesState<CeresSteamEnemyState>();
                 NativeWordCounterStep step = state.ActivationDelay.Decrement();
                 state.ActivationDelay = step.Remaining;
                 if (!step.IsZero)
-                    return cue.Target;
+                    return countDown.Target;
                 slot.Properties = slot.Properties.Without(
                     EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
-                return cue.Alternate;
+                return countDown.Alternate;
             }
-            case CeresSteamCueKind.Appear:
+            case CeresSteamCue.Command { Kind: CeresSteamCueKind.Appear }:
                 slot.Properties = slot.Properties.Without(
                     EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
                 return null;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(CeresSteamCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined Ceres steam cue {cue}.");
         }
     }
 
@@ -123,7 +120,7 @@ internal sealed class CeresSteamBehavior : IEnemyEntityFactory
         // cannot be destroyed by a projectile that happened to overlap an active plume.
         slot.Health = CeresSteamIndestructibleHealth;
 
-        CeresSteamEnemyState state = RequireCeresSteamState(slot);
+        CeresSteamEnemyState state = slot.RequireSpeciesState<CeresSteamEnemyState>();
         switch (state.Function)
         {
             // Parameters zero through three point at `$EFF4`, a literal RTS. Their base
@@ -153,26 +150,10 @@ internal sealed class CeresSteamBehavior : IEnemyEntityFactory
         }
     }
 
-    /// <summary>The vent's state, failing if the vent never initialized.</summary>
-    private static CeresSteamEnemyState RequireCeresSteamState(RoomEnemySlot slot) =>
-        slot.SpeciesState<CeresSteamEnemyState>() ?? throw new InvalidOperationException("A Ceres steam vent has no state.");
-
-    /// <summary>Ports CeresSteam's initialization AI.</summary>
-    internal void RunCeresSteamInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeCeresSteam(slot);
-    }
-
     /// <summary>Ports CeresSteam's main AI.</summary>
     internal static void RunCeresSteamMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
         RunCeresSteamMain(slot, frame.Mode7Transform);
-    }
-
-    /// <summary>Advances CeresSteam's typed animation.</summary>
-    internal void AdvanceCeresSteamTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        AdvanceCeresSteamAnimation(slot);
     }
 
     /// <summary>Registers contact handling only for steam's authored extended hitbox callback.</summary>
@@ -224,7 +205,7 @@ internal sealed class CeresSteamBehavior : IEnemyEntityFactory
                  CeresSteamCollisionDefinitions.Frames.Of(enemy.Frame))
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            foreach (CeresSteamCollisionHitbox hitbox in
+            foreach (EnemyHitboxRectangle hitbox in
                      component.Hitboxes)
             {
                 ushort left = unchecked((ushort)(componentOrigin.X + hitbox.Left));

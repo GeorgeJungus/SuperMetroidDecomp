@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -9,6 +10,7 @@ using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Rooms.Plms;
+
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Compares gate-jump trajectories and switch activation with recorded native CPU traces.</summary>
@@ -18,8 +20,8 @@ internal static class GateJumpTraceVerification
     internal static void VerifyGateJumpTraces()
     {
         foreach ((int shootFrame, int aimFrame, bool releaseLeft) in new[]
-            { (7, 0, false), (8, 0, false), (9, 0, false), (16, 0, false), (8, 7, false),
-              (4, 4, true), (5, 4, true), (6, 4, true) })
+            { new VerifyGateJumpTracesCase(7, 0, false), new VerifyGateJumpTracesCase(8, 0, false), new VerifyGateJumpTracesCase(9, 0, false), new VerifyGateJumpTracesCase(16, 0, false), new VerifyGateJumpTracesCase(8, 7, false),
+              new VerifyGateJumpTracesCase(4, 4, true), new VerifyGateJumpTracesCase(5, 4, true), new VerifyGateJumpTracesCase(6, 4, true) })
         {
             string suffix = releaseLeft ? $"spin-release-{shootFrame}" :
                 aimFrame == 0 ? shootFrame.ToString() : $"spin-{shootFrame}-{aimFrame}";
@@ -38,8 +40,8 @@ internal static class GateJumpTraceVerification
             samus.EquippedItems = 0; samus.EquippedBeams = 0;
             samus.SelectedHudItem = HudItem.Missile;
             samus.Missiles = samus.MaxMissiles = 10;
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, 224));
             bool activated = false;
             for (int frame = -60; frame < 80; frame++)

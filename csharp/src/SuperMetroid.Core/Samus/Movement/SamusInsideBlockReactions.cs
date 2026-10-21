@@ -1,7 +1,7 @@
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
@@ -9,8 +9,8 @@ namespace SuperMetroid.Core.Samus.Movement;
 public static class SamusInsideBlockReactions
 {
     /// <summary>Samples bottom, center, and top in native order ($94:9B60).</summary>
-    public static void PrepareFrame(RoomLevelData level, SamusState samus,
-        AreaId area, bool areaBossDefeated = false, RoomPlmSystem? plms = null)
+    internal static void PrepareFrame(RoomLevelData level, SamusState samus,
+        AreaId area, bool areaBossDefeated = false, ISamusRoomPlms? plms = null)
     {
         var body = samus.Kinematics;
         body.SandCollisionArea = area;
@@ -63,7 +63,7 @@ public static class SamusInsideBlockReactions
                 case SpecialAirReactionSetup.BrinstarFloorPlant:
                 case SpecialAirReactionSetup.BrinstarCeilingPlant:
                     (plms ?? throw new InvalidOperationException("Samus Eater reaction requires the room PLM owner."))
-                        .SamusEater.TrySpawnSamusEater(level, block, header, samus);
+                        .SamusEater.TrySpawnSamusEater(level, block, header, samus.RoomView);
                     break;
                 case SpecialAirReactionSetup.QuicksandSurface:
                     // Native setup cancels running momentum even for center/top samples,
@@ -133,14 +133,8 @@ public static class SamusInsideBlockReactions
             // The normal special-air table shares its BTS space; only conveyor entries react here.
             if (!Enum.IsDefined((ConveyorBlockBts)bts)) return;
             var conveyor = (ConveyorBlockBts)bts;
-            (bool groundedOnly, bool rightward) = conveyor switch
-            {
-                ConveyorBlockBts.GroundedRight => (true, true),
-                ConveyorBlockBts.GroundedLeft => (true, false),
-                ConveyorBlockBts.UnconditionalRight => (false, true),
-                ConveyorBlockBts.UnconditionalLeft => (false, false),
-                _ => throw new InvalidOperationException($"Undefined {nameof(ConveyorBlockBts)} {(int)conveyor}."),
-            };
+            bool groundedOnly = conveyor is ConveyorBlockBts.GroundedRight or ConveyorBlockBts.GroundedLeft;
+            bool rightward = conveyor is ConveyorBlockBts.GroundedRight or ConveyorBlockBts.UnconditionalRight;
             samus.HorizontalSpeed.SelectNormalAirSpeedTable();
             if (groundedOnly && ((area == AreaId.WreckedShip && !areaBossDefeated) || body.YSpeed.Whole != 0))
                 return;
@@ -160,11 +154,12 @@ public static class SamusInsideBlockReactions
     /// separate from carry: native downward movement grounds on sand without discarding
     /// its accepted sinking displacement. Pose-clearance probes consume carry only.
     /// </summary>
-    public static bool ReactCollision(SamusKinematicsState body,
-        RoomCollisionBlock block, bool vertical, ref int displacement, out bool surfaceContact,
+    internal static bool ReactCollision(SamusCollisionContact contact,
+        RoomCollisionBlock block, Axis axis, ref int displacement, out bool surfaceContact,
         SamusCollisionDirection? blockReactionDirection = null,
-        RoomPlmSystem? plms = null)
+        ISamusRoomPlms? plms = null)
     {
+        SamusKinematicsState body = contact.Body;
         surfaceContact = false;
         if (!block.Bts.UsesAreaReactionTable) return false;
         SpecialAirReactionDefinition areaReaction =
@@ -192,7 +187,7 @@ public static class SamusInsideBlockReactions
         }
         if (setup != SpecialAirReactionSetup.QuicksandSurfaceCollision) return false;
         SamusCollisionDirection reactionDirection = blockReactionDirection ??
-            (vertical
+            (axis == Axis.Vertical
                 ? displacement < 0 ? SamusCollisionDirection.Up : SamusCollisionDirection.Down
                 : displacement < 0 ? SamusCollisionDirection.Left : SamusCollisionDirection.Right);
         // The native bit-one direction test accepts vertical scans AND direction $F.
@@ -214,7 +209,7 @@ public static class SamusInsideBlockReactions
                 throw new InvalidOperationException(
                     $"Undefined {nameof(SamusVerticalDirection)} {(int)body.YDirection}.");
         }
-        if (body.CollisionContactDamageIndex == SamusContactDamageIndex.SpeedBooster)
+        if (contact.ContactDamage == SamusContactDamageIndex.SpeedBooster)
         {
             displacement = 0;
             return true;

@@ -20,11 +20,50 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// </remarks>
 public sealed class SamusLiquidPhysicsState
 {
+    /// <summary>
+    /// Takes the selected room FX into Samus's native liquid words. Room rendering and
+    /// movement therefore consume one cartridge-owned surface instead of independently
+    /// configured debug values.
+    /// </summary>
+    public void ConfigureFor(RoomLayer3FxState fx)
+    {
+        Ensure.NotNull(fx);
+        switch (fx.Type)
+        {
+            case RoomFxType.Water:
+            case RoomFxType.TourianEntranceStatue:
+                ConfigureWater(fx.Surface.Y, fx.LiquidOptions, fx.Type);
+                return;
+            case RoomFxType.Lava:
+                ConfigureLavaAcid(fx.Surface.Y);
+                return;
+            case RoomFxType.Acid:
+                ConfigureLavaAcid(fx.Surface.Y, RoomFxType.Acid);
+                return;
+            case RoomFxType.None:
+            case RoomFxType.Spores:
+            case RoomFxType.Rain:
+            case RoomFxType.Fog:
+            case RoomFxType.ScrollingSky:
+            case RoomFxType.UnusedScrollingSky:
+            case RoomFxType.Fireflea:
+            case RoomFxType.CeresRidley:
+            case RoomFxType.CeresElevator:
+            case RoomFxType.CeresHaze:
+                // Non-liquid FX still own $196E. Preserve that identity for atmospheric
+                // effects while restoring both liquid positions to their negative sentinel.
+                ConfigureNonLiquidRoomFx(fx.Type);
+                return;
+            default:
+                throw new InvalidOperationException($"Undefined RoomFxType {fx.Type}.");
+        }
+    }
+
     /// <summary>$8002: a negative atmospheric timer, so the slot neither moves nor draws while it holds.</summary>
     private const ushort BreathBubbleHeldTimer = SamusAtmosphericEffectsState.DelayedStartMarker | 2;
 
     /// <summary>Audio requests published by movement, liquid effects, and landing during one Samus handler frame.</summary>
-    private readonly List<SamusSoundRequest> _soundRequests = [];
+    private readonly List<SoundRequest> _soundRequests = [];
     /// <summary>Transient Power Bomb state that suppresses selected sounds without entering saved Samus state.</summary>
     [NonSerialized] private SamusPowerBombExplosionState? _audioPowerBomb;
 
@@ -70,7 +109,7 @@ public sealed class SamusLiquidPhysicsState
     /// Sound-library requests emitted by the current Samus animation call. A host audio
     /// backend may consume these without moving sound policy out of the translated routines.
     /// </summary>
-    public IReadOnlyList<SamusSoundRequest> SoundRequests => _soundRequests;
+    public IReadOnlyList<SoundRequest> SoundRequests => _soundRequests;
 
     /// <summary>
     /// Starts one native Samus-handler sound-publication window. Runtime calls this before
@@ -133,9 +172,10 @@ public sealed class SamusLiquidPhysicsState
     }
 
     /// <summary>Configures the exact room-FX words for a lava (type two) or acid (type four) surface.</summary>
-    public void ConfigureLavaAcid(int surfaceY, bool acid = false)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is neither lava nor acid.</exception>
+    public void ConfigureLavaAcid(int surfaceY, RoomFxType type = RoomFxType.Lava)
     {
-        FxType = acid ? RoomFxType.Acid : RoomFxType.Lava;
+        FxType = type is RoomFxType.Lava or RoomFxType.Acid ? type : throw new ArgumentOutOfRangeException(nameof(type), type, "Only lava or acid has a lava/acid surface.");
         FxYPosition = ushort.MaxValue;
         LavaAcidYPosition = surfaceY;
         LiquidOptions = RoomLiquidOptions.None;
@@ -259,6 +299,7 @@ public sealed class SamusLiquidPhysicsState
     /// timer: liquid delay, medium changes, four particle producers, sound requests, and
     /// lava/acid fixed-point damage accumulation.
     /// </summary>
+    [IndependentFlag("The liquid sound request frame and boss presence are independent facts of the frame.")]
     public void PrepareAnimationFrame(
         SamusState samus,
         CartridgeRandom random,
@@ -275,7 +316,7 @@ public sealed class SamusLiquidPhysicsState
         if (beginSoundRequestFrame)
             BeginFrameSoundRequests();
 
-        SamusMovementType movementType = samus.PoseMetadata.ReadMovementType();
+        SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
         TrySpawnRunningFootsteps(samus, movementType, bossPresent);
 
         // Samus_Animate's FX handlers call $90:EC3E, whose occupied bottom
@@ -323,7 +364,7 @@ public sealed class SamusLiquidPhysicsState
                 // Cancel_SpeedBoosting owns the momentum/counter/palette/echo transition;
                 // the two extra-run words are then cleared explicitly by the FX handler.
                 // Acid deliberately skips all three writes.
-                samus.HorizontalSpeed.CancelRunningMomentum(samus.PoseMetadata.ReadFacingDirection());
+                samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
                 samus.HorizontalSpeed.ExtraRunSpeed = default;
             }
 
@@ -744,7 +785,7 @@ public sealed class SamusLiquidPhysicsState
         // This is $0A68, not $0AD0: the latter is already nonzero during boost buildup.
         if (!CinematicFunctionActive &&
             !bossPresent &&
-            samus.InputSnapshot.SharedShineTimer == 0 &&
+            SamusInputSnapshot.SharedShineTimer(samus) == 0 &&
             !samus.HorizontalSpeed.SpeedBoostCounter.HasActiveStageBit)
         {
             QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 6), maximumQueued: 6);
@@ -754,7 +795,7 @@ public sealed class SamusLiquidPhysicsState
     /// <summary>Places the two running-footstep particles on opposite sides of Samus according to facing.</summary>
     private void SpawnFootstepPair(SamusState samus, byte type)
     {
-        bool directionIsFour = samus.PoseMetadata.IsFacingLeft();
+        bool directionIsFour = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
         ushort firstX = directionIsFour
             ? unchecked((ushort)(samus.Position.X.Whole - 12))
             : unchecked((ushort)(samus.Position.X.Whole + 12));
@@ -768,7 +809,7 @@ public sealed class SamusLiquidPhysicsState
 
     /// <summary>Publishes a bounded sound request marked for suppression while a Power Bomb is active.</summary>
     private void QueueSound(SoundEffectId soundEffect, int maximumQueued) =>
-        _soundRequests.Add(new SamusSoundRequest(soundEffect, maximumQueued,
+        _soundRequests.Add(new SoundRequest(soundEffect, maximumQueued,
             SoundSuppressed: _audioPowerBomb?.IsActive == true));
 
     /// <summary>
@@ -804,7 +845,7 @@ public sealed class SamusLiquidPhysicsState
         ushort bottom = unchecked((ushort)(samus.Position.Y.Whole + SamusPoseMetadata.ReadPoseYRadius(samus.Pose) - 1));
         if (DetermineRawMediumAtBoundary(bottom) != SamusLiquidMedium.Air)
             return;
-        int offset = samus.PoseMetadata.IsFacingRight()
+        int offset = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Right)
             ? -SamusWallJumpDustDefinitions.HorizontalOffset
             : SamusWallJumpDustDefinitions.HorizontalOffset;
         AtmosphericEffects.SetSlot(SamusWallJumpDustDefinitions.Slot,

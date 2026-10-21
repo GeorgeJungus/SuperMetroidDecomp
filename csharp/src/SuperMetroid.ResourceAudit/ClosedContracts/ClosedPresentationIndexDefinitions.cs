@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Bosses.Botwoon;
@@ -25,6 +24,7 @@ using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
 
@@ -32,7 +32,7 @@ namespace SuperMetroid.ResourceAudit.ClosedContracts;
 internal static class ClosedPresentationIndexDefinitions
 {
     /// <summary>Returns a source-reviewed finite domain for a provider parameter, or null when no closed numeric proof exists.</summary>
-    internal static ProviderIndexDomain? Get(string type, string method, string parameter) => (type, method, parameter) switch
+    internal static ProviderIndexDomain? Get(string type, string method, string parameter) => new ClosedPresentationIndexGetCase(type, method, parameter) switch
     {
         ("GameplayHudPresentation", "TryApplyIcon", "itemIndex") => new(0, 5),
         ("GameplayHudPresentation", "ApplyAmmo", "itemIndex") => new(0, 3),

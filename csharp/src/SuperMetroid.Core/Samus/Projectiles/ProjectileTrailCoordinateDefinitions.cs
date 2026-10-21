@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
@@ -12,17 +13,17 @@ internal static class ProjectileTrailCoordinateDefinitions
     /// <summary>$9BA4E3: BeamTrailOffsets_spazerSBA, pointer selections.</summary>
     private const int BeamTrailOffsets_spazerSBA = 0x9ba4e3;
     /// <summary>$9BA4F7: UnchargedBeamTrails_Wave_WaveIce, pointer selections.</summary>
-    private const int UnchargedBeamTrails_Wave_WaveIce = 0x9ba4f7;
+    private const int UnchargedBeamTrails_Wave_WaveIce = (int)TrailFamily.UnchargedBeamTrailsWaveWaveIce;
     /// <summary>$9BA50B: UnchargedBeamTrails_Default, pointer selections.</summary>
-    private const int UnchargedBeamTrails_Default = 0x9ba50b;
+    private const int UnchargedBeamTrails_Default = (int)TrailFamily.UnchargedBeamTrailsDefault;
     /// <summary>$9BA51F: UnchargedBeamTrails_IceSpazer, pointer selections.</summary>
-    private const int UnchargedBeamTrails_IceSpazer = 0x9ba51f;
+    private const int UnchargedBeamTrails_IceSpazer = (int)TrailFamily.UnchargedBeamTrailsIceSpazer;
     /// <summary>$9BA533: UnchargedBeamTrails_WaveIceSpazer, pointer selections.</summary>
-    private const int UnchargedBeamTrails_WaveIceSpazer = 0x9ba533;
+    private const int UnchargedBeamTrails_WaveIceSpazer = (int)TrailFamily.UnchargedBeamTrailsWaveIceSpazer;
     /// <summary>$9BA547: UnchargedBeamTrails_IcePlasma, pointer selections.</summary>
-    private const int UnchargedBeamTrails_IcePlasma = 0x9ba547;
+    private const int UnchargedBeamTrails_IcePlasma = (int)TrailFamily.UnchargedBeamTrailsIcePlasma;
     /// <summary>$9BA55B: UnchargedBeamTrails_WaveIcePlasma, pointer selections.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma = 0x9ba55b;
+    private const int UnchargedBeamTrails_WaveIcePlasma = (int)TrailFamily.UnchargedBeamTrailsWaveIcePlasma;
     /// <summary>$9BA56F: UnchargedBeamTrails_Default_0, left X/Y and right X/Y placement frames.</summary>
     private const int UnchargedBeamTrails_Default_0 = 0x9ba56f;
     /// <summary>$9BA58F: UnchargedBeamTrails_Wave_WaveIce_0, left X/Y and right X/Y placement frames.</summary>
@@ -47,50 +48,26 @@ internal static class ProjectileTrailCoordinateDefinitions
     private const int UnchargedBeamTrails_WaveIceSpazer_5 = 0x9ba7b7;
     /// <summary>$9BA807: UnchargedBeamTrails_WaveIceSpazer_7, left X/Y and right X/Y placement frames.</summary>
     private const int UnchargedBeamTrails_WaveIceSpazer_7 = 0x9ba807;
-    /// <summary>$9BA82F: UnchargedBeamTrails_IcePlasma_0, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_0 = 0x9ba82f;
-    /// <summary>$9BA837: UnchargedBeamTrails_IcePlasma_1, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_1 = 0x9ba837;
-    /// <summary>$9BA83F: UnchargedBeamTrails_IcePlasma_2, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_2 = 0x9ba83f;
-    /// <summary>$9BA847: UnchargedBeamTrails_IcePlasma_3, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_3 = 0x9ba847;
-    /// <summary>$9BA84F: UnchargedBeamTrails_IcePlasma_4, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_4 = 0x9ba84f;
-    /// <summary>$9BA857: UnchargedBeamTrails_IcePlasma_5, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_5 = 0x9ba857;
-    /// <summary>$9BA85F: UnchargedBeamTrails_IcePlasma_6, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_6 = 0x9ba85f;
-    /// <summary>$9BA867: UnchargedBeamTrails_IcePlasma_7, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_IcePlasma_7 = 0x9ba867;
-    /// <summary>$9BA86F: UnchargedBeamTrails_WaveIcePlasma_0, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_0 = 0x9ba86f;
-    /// <summary>$9BA893: UnchargedBeamTrails_WaveIcePlasma_1, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_1 = 0x9ba893;
-    /// <summary>$9BA8B7: UnchargedBeamTrails_WaveIcePlasma_2, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_2 = 0x9ba8b7;
-    /// <summary>$9BA8DB: UnchargedBeamTrails_WaveIcePlasma_3, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_3 = 0x9ba8db;
-    /// <summary>$9BA8FF: UnchargedBeamTrails_WaveIcePlasma_4, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_4 = 0x9ba8ff;
-    /// <summary>$9BA923: UnchargedBeamTrails_WaveIcePlasma_5, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_5 = 0x9ba923;
-    /// <summary>$9BA947: UnchargedBeamTrails_WaveIcePlasma_6, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_6 = 0x9ba947;
-    /// <summary>$9BA96B: UnchargedBeamTrails_WaveIcePlasma_7, left X/Y and right X/Y placement frames.</summary>
-    private const int UnchargedBeamTrails_WaveIcePlasma_7 = 0x9ba96b;
+    /// <summary>$9BA82F: UnchargedBeamTrails_IcePlasma_0, the first of 8 adjacent left X/Y and right X/Y placement frames records indexed by octant.</summary>
+    private const int UnchargedBeamTrails_IcePlasmaFirst = 0x9ba82f;
+    /// <summary>Placement frames in each UnchargedBeamTrails_IcePlasma record.</summary>
+    private const int UnchargedBeamTrails_IcePlasmaFrames = 2;
+    /// <summary>$9BA86F: UnchargedBeamTrails_WaveIcePlasma_0, the first of 8 adjacent left X/Y and right X/Y placement frames records indexed by octant.</summary>
+    private const int UnchargedBeamTrails_WaveIcePlasmaFirst = 0x9ba86f;
+    /// <summary>Placement frames in each UnchargedBeamTrails_WaveIcePlasma record.</summary>
+    private const int UnchargedBeamTrails_WaveIcePlasmaFrames = 9;
     /// <summary>$9BA98F: ChargedBeamTrails_Default, pointer selections.</summary>
-    private const int ChargedBeamTrails_Default = 0x9ba98f;
+    private const int ChargedBeamTrails_Default = (int)TrailFamily.ChargedBeamTrailsDefault;
     /// <summary>$9BA9A3: ChargedBeamTrails_Wave_WaveIce, pointer selections.</summary>
-    private const int ChargedBeamTrails_Wave_WaveIce = 0x9ba9a3;
+    private const int ChargedBeamTrails_Wave_WaveIce = (int)TrailFamily.ChargedBeamTrailsWaveWaveIce;
     /// <summary>$9BA9B7: ChargedBeamTrails_IceSpazer, pointer selections.</summary>
-    private const int ChargedBeamTrails_IceSpazer = 0x9ba9b7;
+    private const int ChargedBeamTrails_IceSpazer = (int)TrailFamily.ChargedBeamTrailsIceSpazer;
     /// <summary>$9BA9CB: ChargedBeamTrails_WaveIceSpazer, pointer selections.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer = 0x9ba9cb;
+    private const int ChargedBeamTrails_WaveIceSpazer = (int)TrailFamily.ChargedBeamTrailsWaveIceSpazer;
     /// <summary>$9BA9DF: ChargedBeamTrails_IcePlasma, pointer selections.</summary>
-    private const int ChargedBeamTrails_IcePlasma = 0x9ba9df;
+    private const int ChargedBeamTrails_IcePlasma = (int)TrailFamily.ChargedBeamTrailsIcePlasma;
     /// <summary>$9BA9F3: ChargedBeamTrails_WaveIcePlasma, pointer selections.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma = 0x9ba9f3;
+    private const int ChargedBeamTrails_WaveIcePlasma = (int)TrailFamily.ChargedBeamTrailsWaveIcePlasma;
     /// <summary>$9BAA07: ChargedBeamTrails_Default_0, left X/Y and right X/Y placement frames.</summary>
     private const int ChargedBeamTrails_Default_0 = 0x9baa07;
     /// <summary>$9BAA27: ChargedBeamTrails_Wave_WaveIce_0, left X/Y and right X/Y placement frames.</summary>
@@ -99,82 +76,30 @@ internal static class ProjectileTrailCoordinateDefinitions
     private const int ChargedBeamTrails_Wave_WaveIce_2 = 0x9baaa7;
     /// <summary>$9BAAE7: ChargedBeamTrails_Wave_WaveIce_3, left X/Y and right X/Y placement frames.</summary>
     private const int ChargedBeamTrails_Wave_WaveIce_3 = 0x9baae7;
-    /// <summary>$9BAB27: ChargedBeamTrails_IceSpazer_0, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_0 = 0x9bab27;
-    /// <summary>$9BAB4F: ChargedBeamTrails_IceSpazer_1, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_1 = 0x9bab4f;
-    /// <summary>$9BAB77: ChargedBeamTrails_IceSpazer_2, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_2 = 0x9bab77;
-    /// <summary>$9BAB9F: ChargedBeamTrails_IceSpazer_3, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_3 = 0x9bab9f;
-    /// <summary>$9BABC7: ChargedBeamTrails_IceSpazer_4, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_4 = 0x9babc7;
-    /// <summary>$9BABEF: ChargedBeamTrails_IceSpazer_5, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_5 = 0x9babef;
-    /// <summary>$9BAC17: ChargedBeamTrails_IceSpazer_6, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_6 = 0x9bac17;
-    /// <summary>$9BAC3F: ChargedBeamTrails_IceSpazer_7, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IceSpazer_7 = 0x9bac3f;
-    /// <summary>$9BAC67: ChargedBeamTrails_WaveIceSpazer_0, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_0 = 0x9bac67;
-    /// <summary>$9BACC7: ChargedBeamTrails_WaveIceSpazer_1, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_1 = 0x9bacc7;
-    /// <summary>$9BAD27: ChargedBeamTrails_WaveIceSpazer_2, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_2 = 0x9bad27;
-    /// <summary>$9BAD87: ChargedBeamTrails_WaveIceSpazer_3, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_3 = 0x9bad87;
-    /// <summary>$9BADE7: ChargedBeamTrails_WaveIceSpazer_4, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_4 = 0x9bade7;
-    /// <summary>$9BAE47: ChargedBeamTrails_WaveIceSpazer_5, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_5 = 0x9bae47;
-    /// <summary>$9BAEA7: ChargedBeamTrails_WaveIceSpazer_6, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_6 = 0x9baea7;
-    /// <summary>$9BAF07: ChargedBeamTrails_WaveIceSpazer_7, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIceSpazer_7 = 0x9baf07;
-    /// <summary>$9BAF67: ChargedBeamTrails_IcePlasma_0, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_0 = 0x9baf67;
-    /// <summary>$9BAF87: ChargedBeamTrails_IcePlasma_1, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_1 = 0x9baf87;
-    /// <summary>$9BAFA7: ChargedBeamTrails_IcePlasma_2, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_2 = 0x9bafa7;
-    /// <summary>$9BAFC7: ChargedBeamTrails_IcePlasma_3, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_3 = 0x9bafc7;
-    /// <summary>$9BAFE7: ChargedBeamTrails_IcePlasma_4, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_4 = 0x9bafe7;
-    /// <summary>$9BB007: ChargedBeamTrails_IcePlasma_5, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_5 = 0x9bb007;
-    /// <summary>$9BB027: ChargedBeamTrails_IcePlasma_6, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_6 = 0x9bb027;
-    /// <summary>$9BB047: ChargedBeamTrails_IcePlasma_7, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_IcePlasma_7 = 0x9bb047;
-    /// <summary>$9BB067: ChargedBeamTrails_WaveIcePlasma_0, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_0 = 0x9bb067;
-    /// <summary>$9BB0BF: ChargedBeamTrails_WaveIcePlasma_1, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_1 = 0x9bb0bf;
-    /// <summary>$9BB117: ChargedBeamTrails_WaveIcePlasma_2, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_2 = 0x9bb117;
-    /// <summary>$9BB16F: ChargedBeamTrails_WaveIcePlasma_3, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_3 = 0x9bb16f;
-    /// <summary>$9BB1C7: ChargedBeamTrails_WaveIcePlasma_4, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_4 = 0x9bb1c7;
-    /// <summary>$9BB21F: ChargedBeamTrails_WaveIcePlasma_5, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_5 = 0x9bb21f;
-    /// <summary>$9BB277: ChargedBeamTrails_WaveIcePlasma_6, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_6 = 0x9bb277;
-    /// <summary>$9BB2CF: ChargedBeamTrails_WaveIcePlasma_7, left X/Y and right X/Y placement frames.</summary>
-    private const int ChargedBeamTrails_WaveIcePlasma_7 = 0x9bb2cf;
+    /// <summary>$9BAB27: ChargedBeamTrails_IceSpazer_0, the first of 8 adjacent left X/Y and right X/Y placement frames records indexed by octant.</summary>
+    private const int ChargedBeamTrails_IceSpazerFirst = 0x9bab27;
+    /// <summary>Placement frames in each ChargedBeamTrails_IceSpazer record.</summary>
+    private const int ChargedBeamTrails_IceSpazerFrames = 10;
+    /// <summary>$9BAC67: ChargedBeamTrails_WaveIceSpazer_0, the first of 8 adjacent left X/Y and right X/Y placement frames records indexed by octant.</summary>
+    private const int ChargedBeamTrails_WaveIceSpazerFirst = 0x9bac67;
+    /// <summary>Placement frames in each ChargedBeamTrails_WaveIceSpazer record.</summary>
+    private const int ChargedBeamTrails_WaveIceSpazerFrames = 24;
+    /// <summary>$9BAF67: ChargedBeamTrails_IcePlasma_0, the first of 8 adjacent left X/Y and right X/Y placement frames records indexed by octant.</summary>
+    private const int ChargedBeamTrails_IcePlasmaFirst = 0x9baf67;
+    /// <summary>Placement frames in each ChargedBeamTrails_IcePlasma record.</summary>
+    private const int ChargedBeamTrails_IcePlasmaFrames = 8;
+    /// <summary>$9BB067: ChargedBeamTrails_WaveIcePlasma_0, the first of 8 adjacent left X/Y and right X/Y placement frames records indexed by octant.</summary>
+    private const int ChargedBeamTrails_WaveIcePlasmaFirst = 0x9bb067;
+    /// <summary>Placement frames in each ChargedBeamTrails_WaveIcePlasma record.</summary>
+    private const int ChargedBeamTrails_WaveIcePlasmaFrames = 22;
     /// <summary>$9BB327: SpazerSBATrail_WaveSpazer, pointer selections.</summary>
-    private const int SpazerSBATrail_WaveSpazer = 0x9bb327;
-    /// <summary>$9BB33B: SpazerSBATrail_WaveSpazer_0, left X/Y and right X/Y placement frames.</summary>
-    private const int SpazerSBATrail_WaveSpazer_0 = 0x9bb33b;
-    /// <summary>$9BB34B: SpazerSBATrail_WaveSpazer_1, left X/Y and right X/Y placement frames.</summary>
-    private const int SpazerSBATrail_WaveSpazer_1 = 0x9bb34b;
-    /// <summary>$9BB35B: SpazerSBATrail_WaveSpazer_2, left X/Y and right X/Y placement frames.</summary>
-    private const int SpazerSBATrail_WaveSpazer_2 = 0x9bb35b;
-    /// <summary>$9BB36B: SpazerSBATrail_WaveSpazer_3, left X/Y and right X/Y placement frames.</summary>
-    private const int SpazerSBATrail_WaveSpazer_3 = 0x9bb36b;
+    private const int SpazerSBATrail_WaveSpazer = (int)TrailFamily.SpazerSBATrailWaveSpazer;
+    /// <summary>$9BB33B: SpazerSBATrail_WaveSpazer_0, the first of 4 adjacent left X/Y and right X/Y placement frames records indexed by record.</summary>
+    private const int SpazerSBATrail_WaveSpazerFirst = 0x9bb33b;
+    /// <summary>Placement frames in each SpazerSBATrail_WaveSpazer record.</summary>
+    private const int SpazerSBATrail_WaveSpazerFrames = 4;
     /// <summary>$9BB37B: UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B, pointer selections.</summary>
-    private const int UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B = 0x9bb37b;
+    private const int UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B = (int)TrailFamily.UnusedSpazerSBATrailSpazerIceSpazer;
     /// <summary>$9BB38F: UNSUED_SpazerSBATrail_Spazer_IceSpazer_0_9BB38F, left X/Y and right X/Y placement frames.</summary>
     private const int UNSUED_SpazerSBATrail_Spazer_IceSpazer_0_9BB38F = 0x9bb38f;
     /// <summary>$9B:B3A7, first adjacent-code byte reachable by a restored low-six-bit projectile type paired with a cataloged animation frame.</summary>
@@ -389,33 +314,33 @@ internal static class ProjectileTrailCoordinateDefinitions
     private enum TrailFamily
     {
         /// <summary><c>UnchargedBeamTrails_Default</c> direction pointers.</summary>
-        UnchargedBeamTrailsDefault = UnchargedBeamTrails_Default,
+        UnchargedBeamTrailsDefault = 0x9ba50b,
         /// <summary><c>ChargedBeamTrails_Default</c> direction pointers.</summary>
-        ChargedBeamTrailsDefault = ChargedBeamTrails_Default,
+        ChargedBeamTrailsDefault = 0x9ba98f,
         /// <summary><c>UnchargedBeamTrails_Wave_WaveIce</c> direction pointers.</summary>
-        UnchargedBeamTrailsWaveWaveIce = UnchargedBeamTrails_Wave_WaveIce,
+        UnchargedBeamTrailsWaveWaveIce = 0x9ba4f7,
         /// <summary><c>ChargedBeamTrails_Wave_WaveIce</c> direction pointers.</summary>
-        ChargedBeamTrailsWaveWaveIce = ChargedBeamTrails_Wave_WaveIce,
+        ChargedBeamTrailsWaveWaveIce = 0x9ba9a3,
         /// <summary><c>UnchargedBeamTrails_IceSpazer</c> direction pointers.</summary>
-        UnchargedBeamTrailsIceSpazer = UnchargedBeamTrails_IceSpazer,
+        UnchargedBeamTrailsIceSpazer = 0x9ba51f,
         /// <summary><c>UnchargedBeamTrails_WaveIceSpazer</c> direction pointers.</summary>
-        UnchargedBeamTrailsWaveIceSpazer = UnchargedBeamTrails_WaveIceSpazer,
+        UnchargedBeamTrailsWaveIceSpazer = 0x9ba533,
         /// <summary><c>UnchargedBeamTrails_IcePlasma</c> direction pointers.</summary>
-        UnchargedBeamTrailsIcePlasma = UnchargedBeamTrails_IcePlasma,
+        UnchargedBeamTrailsIcePlasma = 0x9ba547,
         /// <summary><c>UnchargedBeamTrails_WaveIcePlasma</c> direction pointers.</summary>
-        UnchargedBeamTrailsWaveIcePlasma = UnchargedBeamTrails_WaveIcePlasma,
+        UnchargedBeamTrailsWaveIcePlasma = 0x9ba55b,
         /// <summary><c>ChargedBeamTrails_IceSpazer</c> direction pointers.</summary>
-        ChargedBeamTrailsIceSpazer = ChargedBeamTrails_IceSpazer,
+        ChargedBeamTrailsIceSpazer = 0x9ba9b7,
         /// <summary><c>ChargedBeamTrails_WaveIceSpazer</c> direction pointers.</summary>
-        ChargedBeamTrailsWaveIceSpazer = ChargedBeamTrails_WaveIceSpazer,
+        ChargedBeamTrailsWaveIceSpazer = 0x9ba9cb,
         /// <summary><c>ChargedBeamTrails_IcePlasma</c> direction pointers.</summary>
-        ChargedBeamTrailsIcePlasma = ChargedBeamTrails_IcePlasma,
+        ChargedBeamTrailsIcePlasma = 0x9ba9df,
         /// <summary><c>ChargedBeamTrails_WaveIcePlasma</c> direction pointers.</summary>
-        ChargedBeamTrailsWaveIcePlasma = ChargedBeamTrails_WaveIcePlasma,
+        ChargedBeamTrailsWaveIcePlasma = 0x9ba9f3,
         /// <summary><c>SpazerSBATrail_WaveSpazer</c> direction pointers.</summary>
-        SpazerSBATrailWaveSpazer = SpazerSBATrail_WaveSpazer,
+        SpazerSBATrailWaveSpazer = 0x9bb327,
         /// <summary><c>UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B</c> direction pointers.</summary>
-        UnusedSpazerSBATrailSpazerIceSpazer = UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B,
+        UnusedSpazerSBATrailSpazerIceSpazer = 0x9bb37b,
     }
 
     /// <summary>
@@ -445,14 +370,13 @@ internal static class ProjectileTrailCoordinateDefinitions
             TrailFamily.ChargedBeamTrailsWaveWaveIce => ChargedBeamTrails_Wave_WaveIce_0 + waveAxis * 16 * 4,
             TrailFamily.UnchargedBeamTrailsIceSpazer => UnchargedBeamTrails_IceSpazer_0 + IceSpazerDirection(direction) * 3 * 4,
             TrailFamily.UnchargedBeamTrailsWaveIceSpazer => UnchargedBeamTrails_WaveIceSpazer_0 + octant * 10 * 4,
-            TrailFamily.UnchargedBeamTrailsIcePlasma => UnchargedBeamTrails_IcePlasma_0 + octant * 2 * 4,
-            TrailFamily.UnchargedBeamTrailsWaveIcePlasma => UnchargedBeamTrails_WaveIcePlasma_0 + octant * 9 * 4,
-            TrailFamily.ChargedBeamTrailsIceSpazer => ChargedBeamTrails_IceSpazer_0 + octant * 10 * 4,
-            TrailFamily.ChargedBeamTrailsWaveIceSpazer => ChargedBeamTrails_WaveIceSpazer_0 + octant * 24 * 4,
-            TrailFamily.ChargedBeamTrailsIcePlasma => ChargedBeamTrails_IcePlasma_0 + octant * 8 * 4,
-            TrailFamily.ChargedBeamTrailsWaveIcePlasma => ChargedBeamTrails_WaveIcePlasma_0 + octant * 22 * 4,
-            TrailFamily.SpazerSBATrailWaveSpazer => SpazerSBATrail_WaveSpazer_0 +
-                ((int)direction % 5 is > 0 and < 4 ? (int)direction % 5 : 0) * 4 * 4,
+            TrailFamily.UnchargedBeamTrailsIcePlasma => TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, octant),
+            TrailFamily.UnchargedBeamTrailsWaveIcePlasma => TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, octant),
+            TrailFamily.ChargedBeamTrailsIceSpazer => TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, octant),
+            TrailFamily.ChargedBeamTrailsWaveIceSpazer => TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, octant),
+            TrailFamily.ChargedBeamTrailsIcePlasma => TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, octant),
+            TrailFamily.ChargedBeamTrailsWaveIcePlasma => TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, octant),
+            TrailFamily.SpazerSBATrailWaveSpazer => TrailRecord(SpazerSBATrail_WaveSpazerFirst, SpazerSBATrail_WaveSpazerFrames, (int)direction % 5 is > 0 and < 4 ? (int)direction % 5 : 0),
             TrailFamily.UnusedSpazerSBATrailSpazerIceSpazer => UNSUED_SpazerSBATrail_Spazer_IceSpazer_0_9BB38F +
                 (direction is SamusProjectileDirection.DownFacingRight or SamusProjectileDirection.DownFacingLeft ? 3 * 4 : 0),
             _ => throw new InvalidOperationException($"Undefined {nameof(TrailFamily)} {(int)family:X6}."),
@@ -506,7 +430,7 @@ internal static class ProjectileTrailCoordinateDefinitions
         }
         int block = address is >= UnchargedBeamTrails_Wave_WaveIce and < UnchargedBeamTrails_Default_0 ? UnchargedBeamTrails_Wave_WaveIce :
             address is >= ChargedBeamTrails_Default and < ChargedBeamTrails_Default_0 ? ChargedBeamTrails_Default :
-            address is >= SpazerSBATrail_WaveSpazer and < SpazerSBATrail_WaveSpazer_0 ? SpazerSBATrail_WaveSpazer :
+            address is >= SpazerSBATrail_WaveSpazer and < SpazerSBATrail_WaveSpazerFirst ? SpazerSBATrail_WaveSpazer :
             address is >= UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B and < UNSUED_SpazerSBATrail_Spazer_IceSpazer_0_9BB38F ? UNSUED_SpazerSBATrail_Spazer_IceSpazer_9BB37B : 0;
         if (block == 0) return false;
         int offset = address - block;
@@ -604,6 +528,10 @@ internal static class ProjectileTrailCoordinateDefinitions
 
     /// <summary>Pairs the two sparkle offsets in one native four-byte placement record.</summary>
     private static TrailFrame Frame(Offset16<RoomPixels> left, Offset16<RoomPixels> right) => new(left, right);
+    /// <summary>Four bytes per placement frame: left X/Y and right X/Y.</summary>
+    private const int FrameBytes = 4;
+    /// <summary>Locates the record at <paramref name="index"/> in a family of adjacent records that each hold <paramref name="frames"/> placement frames.</summary>
+    private static int TrailRecord(int first, int frames, int index) => first + index * frames * FrameBytes;
     /// <summary>
     /// Trail sparkle placements by native record address. Each record pairs a left and a right
     /// sparkle; the right one is the left reflected across the beam's travel axis (the reflection is
@@ -613,70 +541,70 @@ internal static class ProjectileTrailCoordinateDefinitions
     private static FrozenDictionary<int, StoredFrame> CreateFrames()
     {
         var result = new Dictionary<int, StoredFrame>();
-        void Add(int address, Reflection reflection, ReadOnlySpan<(sbyte X, sbyte Y)> left)
+        void Add(int address, Reflection reflection, ReadOnlySpan<Offset16<RoomPixels>> left)
         { for (int i = 0; i < left.Length; i++) result.Add(address + i * 4, new(new(left[i].X, left[i].Y), reflection)); }
-        Add(UnchargedBeamTrails_IceSpazer_2, Reflection.AcrossDiagonalUpRight, [(-8, 8), (-14, 2), (-20, -4)]);
-        Add(UnchargedBeamTrails_IceSpazer_4, Reflection.AcrossDiagonalDownRight, [(-8, -8), (-2, -16), (4, -20)]);
-        Add(UnchargedBeamTrails_IceSpazer_5, Reflection.AcrossDiagonalUpRight, [(8, -8), (14, -2), (20, 4)]);
-        Add(UnchargedBeamTrails_IceSpazer_7, Reflection.AcrossDiagonalDownRight, [(8, 8), (2, 16), (-4, 20)]);
-        Add(UnchargedBeamTrails_WaveIceSpazer_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (-12, 6), (-14, 2), (-16, 0), (-18, -2), (-20, -4), (-18, -2), (-16, 0), (-14, 2), (-12, 6)]);
-        Add(UnchargedBeamTrails_WaveIceSpazer_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (-12, -6), (-2, -16), (-16, 0), (-18, 2), (4, -20), (-18, 2), (-16, 0), (-2, -16), (-12, -6)]);
-        Add(UnchargedBeamTrails_WaveIceSpazer_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (2, -14), (0, -16), (-2, -18), (-2, -20), (-2, -20), (-2, -20), (-2, -18), (0, -16), (2, -14)]);
-        Add(UnchargedBeamTrails_WaveIceSpazer_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (6, 10), (2, 16), (0, 16), (-2, 18), (-4, 20), (-2, 18), (0, 16), (2, 16), (6, 10)]);
-        Add(UnchargedBeamTrails_IcePlasma_0, Reflection.AcrossVertical, [(0, 0), (0, 16)]);
-        Add(UnchargedBeamTrails_IcePlasma_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (-12, 12)]);
-        Add(UnchargedBeamTrails_IcePlasma_2, Reflection.AcrossHorizontal, [(0, 0), (-16, 0)]);
-        Add(UnchargedBeamTrails_IcePlasma_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (-12, -12)]);
-        Add(UnchargedBeamTrails_IcePlasma_4, Reflection.AcrossVertical, [(0, 0), (0, -16)]);
-        Add(UnchargedBeamTrails_IcePlasma_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (12, -12)]);
-        Add(UnchargedBeamTrails_IcePlasma_6, Reflection.AcrossHorizontal, [(0, 0), (16, 0)]);
-        Add(UnchargedBeamTrails_IcePlasma_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (12, 12)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_0, Reflection.AcrossVertical, [(0, 0), (0, 16), (-8, 16), (-16, 16), (-16, 16), (-16, 16), (-16, 16), (-16, 16), (-8, 16)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (-12, 12), (-20, 8), (-24, 2), (-24, 0), (-24, 0), (-24, 0), (-24, 2), (-20, 8)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_2, Reflection.AcrossHorizontal, [(0, 0), (-16, 0), (-16, -8), (-16, -12), (-16, -16), (-16, -16), (-16, -16), (-16, -12), (-16, -8)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (-12, -12), (-18, -6), (-20, -2), (-24, 0), (-24, 0), (-24, 0), (-20, -2), (-18, -6)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_4, Reflection.AcrossVertical, [(0, 0), (0, -16), (-8, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-8, -16)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (12, -12), (20, -8), (24, -2), (24, 0), (24, 0), (24, 0), (24, -2), (20, -8)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_6, Reflection.AcrossHorizontal, [(0, 0), (16, 0), (16, -8), (16, -12), (16, -16), (16, -16), (16, -16), (16, -12), (16, -8)]);
-        Add(UnchargedBeamTrails_WaveIcePlasma_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (12, 12), (18, 6), (20, 2), (24, 0), (24, 0), (24, 0), (20, 2), (18, 6)]);
-        Add(ChargedBeamTrails_Wave_WaveIce_2, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (-4, -4), (-4, -4), (-8, -8), (-8, -8), (-8, -8), (-8, -8), (-10, -10), (-10, -10), (-8, -8), (-8, -8), (-8, -8), (-8, -8), (-4, -4), (-4, -4)]);
-        Add(ChargedBeamTrails_Wave_WaveIce_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (-4, 4), (-4, 4), (-8, 8), (-8, 8), (-8, 8), (-8, 8), (-10, 10), (-10, 10), (-8, 8), (-8, 8), (-8, 8), (-8, 8), (-4, 4), (-4, 4)]);
-        Add(ChargedBeamTrails_IceSpazer_0, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, 8), (0, 8), (0, 16), (0, 16), (-8, 16), (-8, 16), (-16, 16), (-16, 16)]);
-        Add(ChargedBeamTrails_IceSpazer_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (-8, 8), (-8, 8), (-12, 12), (-12, 12), (-16, 8), (-16, 8), (-24, 0), (-24, 0)]);
-        Add(ChargedBeamTrails_IceSpazer_2, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (-8, 8), (-8, 8), (-16, 0), (-16, 0), (-16, -8), (-16, -8), (-16, -16), (-16, -16)]);
-        Add(ChargedBeamTrails_IceSpazer_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (-8, -8), (-8, -8), (-12, -12), (-12, -12), (-16, -8), (-16, -8), (-24, 0), (-24, 0)]);
-        Add(ChargedBeamTrails_IceSpazer_4, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, -8), (0, -8), (0, -16), (0, -16), (-8, -16), (-8, -16), (-16, -16), (-16, -16)]);
-        Add(ChargedBeamTrails_IceSpazer_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (8, -8), (8, -8), (12, -12), (12, -12), (16, -8), (16, -8), (24, 0), (24, 0)]);
-        Add(ChargedBeamTrails_IceSpazer_6, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (8, 0), (8, 0), (16, 0), (16, 0), (16, -8), (16, -8), (16, -16), (16, -16)]);
-        Add(ChargedBeamTrails_IceSpazer_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (8, 8), (8, 8), (12, 12), (12, 12), (16, 8), (16, 8), (24, 0), (24, 0)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_0, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, 8), (0, 8), (0, 16), (0, 16), (-4, 16), (-4, 16), (-8, 16), (-8, 16), (-12, 16), (-12, 16), (-16, 16), (-16, 16), (-16, 16), (-16, 16), (-16, 16), (-16, 16), (-12, 16), (-12, 16), (-8, 16), (-8, 16), (-4, 16), (-4, 16)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (-8, 8), (-8, 8), (-12, 12), (-12, 12), (-16, 8), (-16, 8), (-16, 8), (-16, 8), (-16, 8), (-16, 8), (-24, 0), (-24, 0), (-24, 0), (-24, 0), (-24, 0), (-24, 0), (-16, 8), (-16, 8), (-16, 8), (-16, 8), (-16, 8), (-16, 8)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_2, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (-8, 0), (-8, 0), (-16, 0), (-16, 0), (-16, -4), (-16, -4), (-16, -8), (-16, -8), (-16, -12), (-16, -12), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -12), (-16, -12), (-16, -8), (-16, -8), (-16, -4), (-16, -4)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (-8, -8), (-8, -8), (-12, -12), (-12, -12), (-16, -8), (-16, -8), (-16, -8), (-16, -8), (-20, -4), (-20, -4), (-24, 0), (-24, 0), (-24, 0), (-24, 0), (-24, 0), (-24, 0), (-20, -4), (-20, -4), (-16, -8), (-16, -8), (-16, -8), (-16, -8)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_4, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, -8), (0, -8), (0, -16), (0, -16), (-4, -16), (-4, -16), (-8, -16), (-8, -16), (-12, -16), (-12, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-16, -16), (-12, -16), (-12, -16), (-8, -16), (-8, -16), (-4, -16), (-4, -16)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (8, -8), (8, -8), (12, -12), (12, -12), (8, -16), (8, -16), (8, -16), (8, -16), (4, -20), (4, -20), (0, -24), (0, -24), (0, -24), (0, -24), (0, -24), (0, -24), (4, -20), (4, -20), (8, -16), (8, -16), (8, -16), (8, -16)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_6, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (8, 0), (8, 0), (16, 0), (16, 0), (16, -4), (16, -4), (16, -8), (16, -8), (16, -12), (16, -12), (16, -16), (16, -16), (16, -16), (16, -16), (16, -16), (16, -16), (16, -12), (16, -12), (16, -8), (16, -8), (16, -4), (16, -4)]);
-        Add(ChargedBeamTrails_WaveIceSpazer_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (8, 8), (8, 8), (12, 12), (12, 12), (8, 16), (8, 16), (8, 16), (8, 16), (4, 20), (4, 20), (0, 24), (0, 24), (0, 24), (0, 24), (0, 24), (0, 24), (4, 20), (4, 20), (8, 16), (8, 16), (8, 16), (8, 16)]);
-        Add(ChargedBeamTrails_IcePlasma_0, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, 12), (0, 12), (0, 24), (0, 24), (0, 28), (0, 28)]);
-        Add(ChargedBeamTrails_IcePlasma_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (-8, 8), (-8, 8), (-16, 16), (-16, 16), (-24, 24), (-24, 24)]);
-        Add(ChargedBeamTrails_IcePlasma_2, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (-12, 0), (-12, 0), (-24, 0), (-24, 0), (-28, 0), (-28, 0)]);
-        Add(ChargedBeamTrails_IcePlasma_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (-8, -8), (-8, -8), (-16, -16), (-16, -16), (-24, -24), (-24, -24)]);
-        Add(ChargedBeamTrails_IcePlasma_4, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, -12), (0, -12), (0, -24), (0, -24), (0, -28), (0, -28)]);
-        Add(ChargedBeamTrails_IcePlasma_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (8, -8), (8, -8), (16, -16), (16, -16), (24, -24), (24, -24)]);
-        Add(ChargedBeamTrails_IcePlasma_6, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (12, 0), (12, 0), (24, 0), (24, 0), (28, 0), (28, 0)]);
-        Add(ChargedBeamTrails_IcePlasma_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (8, 8), (8, 8), (16, 16), (16, 16), (24, 24), (24, 24)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_0, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, 12), (0, 12), (0, 24), (0, 24), (0, 28), (0, 28), (-8, 28), (-8, 28), (-12, 28), (-12, 28), (-16, 28), (-16, 28), (-16, 28), (-16, 28), (-16, 28), (-16, 28), (-12, 28), (-12, 28), (-8, 28), (-8, 28)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (-8, 8), (-8, 8), (-16, 16), (-16, 16), (-20, 20), (-20, 20), (-28, 12), (-28, 12), (-32, 12), (-32, 12), (-32, 8), (-32, 8), (-32, 8), (-32, 8), (-32, 8), (-32, 8), (-32, 12), (-32, 12), (-28, 12), (-28, 12)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_2, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (-12, 0), (-12, 0), (-24, 0), (-24, 0), (-28, 0), (-28, 0), (-28, -8), (-28, -8), (-28, -12), (-28, -12), (-28, -16), (-28, -16), (-28, -16), (-28, -16), (-28, -16), (-28, -16), (-28, -12), (-28, -12), (-28, -8), (-28, -8)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (-8, -8), (-8, -8), (-16, -16), (-16, -16), (-20, -20), (-20, -20), (-24, -16), (-24, -16), (-32, -12), (-32, -12), (-32, -8), (-32, -8), (-32, -8), (-32, -8), (-32, -8), (-32, -8), (-32, -12), (-32, -12), (-24, -16), (-24, -16)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_4, Reflection.AcrossVertical, [(0, 0), (0, 0), (0, -12), (0, -12), (0, -24), (0, -24), (0, -28), (0, -28), (-8, -28), (-8, -28), (-12, -28), (-12, -28), (-16, -28), (-16, -28), (-16, -28), (-16, -28), (-16, -28), (-16, -28), (-12, -28), (-12, -28), (-8, -28), (-8, -28)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_5, Reflection.AcrossDiagonalUpRight, [(0, 0), (0, 0), (8, -8), (8, -8), (16, -16), (16, -16), (20, -20), (20, -20), (28, -12), (28, -12), (32, -12), (32, -12), (32, -8), (32, -8), (32, -8), (32, -8), (32, -8), (32, -8), (32, -12), (32, -12), (28, -12), (28, -12)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_6, Reflection.AcrossHorizontal, [(0, 0), (0, 0), (12, 0), (12, 0), (24, 0), (24, 0), (28, 0), (28, 0), (28, -8), (28, -8), (28, -12), (28, -12), (28, -16), (28, -16), (28, -16), (28, -16), (28, -16), (28, -16), (28, -12), (28, -12), (28, -8), (28, -8)]);
-        Add(ChargedBeamTrails_WaveIcePlasma_7, Reflection.AcrossDiagonalDownRight, [(0, 0), (0, 0), (8, 8), (8, 8), (16, 16), (16, 16), (20, 20), (20, 20), (24, 16), (24, 16), (32, 12), (32, 12), (32, 8), (32, 8), (32, 8), (32, 8), (32, 8), (32, 8), (32, 12), (32, 12), (24, 16), (24, 16)]);
-        Add(SpazerSBATrail_WaveSpazer_0, Reflection.AcrossVertical, [(0, 0), (16, 0), (0, 0), (-16, 0)]);
-        Add(SpazerSBATrail_WaveSpazer_1, Reflection.AcrossDiagonalUpRight, [(0, 0), (-10, -10), (0, 0), (10, 10)]);
-        Add(SpazerSBATrail_WaveSpazer_2, Reflection.AcrossHorizontal, [(0, 0), (0, -16), (0, 0), (0, 16)]);
-        Add(SpazerSBATrail_WaveSpazer_3, Reflection.AcrossDiagonalDownRight, [(0, 0), (10, -10), (0, 0), (-10, 10)]);
+        Add(UnchargedBeamTrails_IceSpazer_2, Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-14, 2), new Offset16<RoomPixels>(-20, -4)]);
+        Add(UnchargedBeamTrails_IceSpazer_4, Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-2, -16), new Offset16<RoomPixels>(4, -20)]);
+        Add(UnchargedBeamTrails_IceSpazer_5, Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(14, -2), new Offset16<RoomPixels>(20, 4)]);
+        Add(UnchargedBeamTrails_IceSpazer_7, Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(2, 16), new Offset16<RoomPixels>(-4, 20)]);
+        Add(UnchargedBeamTrails_WaveIceSpazer_1, Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, 6), new Offset16<RoomPixels>(-14, 2), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-18, -2), new Offset16<RoomPixels>(-20, -4), new Offset16<RoomPixels>(-18, -2), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-14, 2), new Offset16<RoomPixels>(-12, 6)]);
+        Add(UnchargedBeamTrails_WaveIceSpazer_3, Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, -6), new Offset16<RoomPixels>(-2, -16), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-18, 2), new Offset16<RoomPixels>(4, -20), new Offset16<RoomPixels>(-18, 2), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-2, -16), new Offset16<RoomPixels>(-12, -6)]);
+        Add(UnchargedBeamTrails_WaveIceSpazer_5, Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(2, -14), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(-2, -18), new Offset16<RoomPixels>(-2, -20), new Offset16<RoomPixels>(-2, -20), new Offset16<RoomPixels>(-2, -20), new Offset16<RoomPixels>(-2, -18), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(2, -14)]);
+        Add(UnchargedBeamTrails_WaveIceSpazer_7, Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(6, 10), new Offset16<RoomPixels>(2, 16), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(-2, 18), new Offset16<RoomPixels>(-4, 20), new Offset16<RoomPixels>(-2, 18), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(2, 16), new Offset16<RoomPixels>(6, 10)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 16)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, 12)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-16, 0)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, -12)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 4), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -16)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 5), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(12, -12)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 6), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(16, 0)]);
+        Add(TrailRecord(UnchargedBeamTrails_IcePlasmaFirst, UnchargedBeamTrails_IcePlasmaFrames, 7), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(12, 12)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-8, 16)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, 12), new Offset16<RoomPixels>(-20, 8), new Offset16<RoomPixels>(-24, 2), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 2), new Offset16<RoomPixels>(-20, 8)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -12), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -12), new Offset16<RoomPixels>(-16, -8)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, -12), new Offset16<RoomPixels>(-18, -6), new Offset16<RoomPixels>(-20, -2), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-20, -2), new Offset16<RoomPixels>(-18, -6)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 4), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-8, -16)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 5), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(12, -12), new Offset16<RoomPixels>(20, -8), new Offset16<RoomPixels>(24, -2), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, -2), new Offset16<RoomPixels>(20, -8)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 6), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(16, 0), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -12), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -12), new Offset16<RoomPixels>(16, -8)]);
+        Add(TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 7), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(12, 12), new Offset16<RoomPixels>(18, 6), new Offset16<RoomPixels>(20, 2), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(20, 2), new Offset16<RoomPixels>(18, 6)]);
+        Add(ChargedBeamTrails_Wave_WaveIce_2, Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-4, -4), new Offset16<RoomPixels>(-4, -4), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-10, -10), new Offset16<RoomPixels>(-10, -10), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-4, -4), new Offset16<RoomPixels>(-4, -4)]);
+        Add(ChargedBeamTrails_Wave_WaveIce_3, Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-4, 4), new Offset16<RoomPixels>(-4, 4), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-10, 10), new Offset16<RoomPixels>(-10, 10), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-4, 4), new Offset16<RoomPixels>(-4, 4)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 8), new Offset16<RoomPixels>(0, 8), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-12, 12), new Offset16<RoomPixels>(-12, 12), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-12, -12), new Offset16<RoomPixels>(-12, -12), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 4), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -8), new Offset16<RoomPixels>(0, -8), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 5), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(12, -12), new Offset16<RoomPixels>(12, -12), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 6), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, 0), new Offset16<RoomPixels>(8, 0), new Offset16<RoomPixels>(16, 0), new Offset16<RoomPixels>(16, 0), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16)]);
+        Add(TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 7), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(12, 12), new Offset16<RoomPixels>(12, 12), new Offset16<RoomPixels>(16, 8), new Offset16<RoomPixels>(16, 8), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 8), new Offset16<RoomPixels>(0, 8), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(0, 16), new Offset16<RoomPixels>(-4, 16), new Offset16<RoomPixels>(-4, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-12, 16), new Offset16<RoomPixels>(-12, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-12, 16), new Offset16<RoomPixels>(-12, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-8, 16), new Offset16<RoomPixels>(-4, 16), new Offset16<RoomPixels>(-4, 16)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-12, 12), new Offset16<RoomPixels>(-12, 12), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8), new Offset16<RoomPixels>(-16, 8)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, 0), new Offset16<RoomPixels>(-8, 0), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-16, 0), new Offset16<RoomPixels>(-16, -4), new Offset16<RoomPixels>(-16, -4), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -12), new Offset16<RoomPixels>(-16, -12), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -12), new Offset16<RoomPixels>(-16, -12), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -4), new Offset16<RoomPixels>(-16, -4)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-12, -12), new Offset16<RoomPixels>(-12, -12), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-20, -4), new Offset16<RoomPixels>(-20, -4), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-20, -4), new Offset16<RoomPixels>(-20, -4), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8), new Offset16<RoomPixels>(-16, -8)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 4), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -8), new Offset16<RoomPixels>(0, -8), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(-4, -16), new Offset16<RoomPixels>(-4, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-12, -16), new Offset16<RoomPixels>(-12, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-12, -16), new Offset16<RoomPixels>(-12, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-8, -16), new Offset16<RoomPixels>(-4, -16), new Offset16<RoomPixels>(-4, -16)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 5), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(12, -12), new Offset16<RoomPixels>(12, -12), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(4, -20), new Offset16<RoomPixels>(4, -20), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(4, -20), new Offset16<RoomPixels>(4, -20), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(8, -16), new Offset16<RoomPixels>(8, -16)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 6), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, 0), new Offset16<RoomPixels>(8, 0), new Offset16<RoomPixels>(16, 0), new Offset16<RoomPixels>(16, 0), new Offset16<RoomPixels>(16, -4), new Offset16<RoomPixels>(16, -4), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -12), new Offset16<RoomPixels>(16, -12), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -12), new Offset16<RoomPixels>(16, -12), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -8), new Offset16<RoomPixels>(16, -4), new Offset16<RoomPixels>(16, -4)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIceSpazerFirst, ChargedBeamTrails_WaveIceSpazerFrames, 7), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(12, 12), new Offset16<RoomPixels>(12, 12), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(4, 20), new Offset16<RoomPixels>(4, 20), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(4, 20), new Offset16<RoomPixels>(4, 20), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(8, 16), new Offset16<RoomPixels>(8, 16)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 12), new Offset16<RoomPixels>(0, 12), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 28), new Offset16<RoomPixels>(0, 28)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-24, 24), new Offset16<RoomPixels>(-24, 24)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, 0), new Offset16<RoomPixels>(-12, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-28, 0), new Offset16<RoomPixels>(-28, 0)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-24, -24), new Offset16<RoomPixels>(-24, -24)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 4), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -12), new Offset16<RoomPixels>(0, -12), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -28), new Offset16<RoomPixels>(0, -28)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 5), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(24, -24), new Offset16<RoomPixels>(24, -24)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 6), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(12, 0), new Offset16<RoomPixels>(12, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(28, 0), new Offset16<RoomPixels>(28, 0)]);
+        Add(TrailRecord(ChargedBeamTrails_IcePlasmaFirst, ChargedBeamTrails_IcePlasmaFrames, 7), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(16, 16), new Offset16<RoomPixels>(16, 16), new Offset16<RoomPixels>(24, 24), new Offset16<RoomPixels>(24, 24)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 12), new Offset16<RoomPixels>(0, 12), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 24), new Offset16<RoomPixels>(0, 28), new Offset16<RoomPixels>(0, 28), new Offset16<RoomPixels>(-8, 28), new Offset16<RoomPixels>(-8, 28), new Offset16<RoomPixels>(-12, 28), new Offset16<RoomPixels>(-12, 28), new Offset16<RoomPixels>(-16, 28), new Offset16<RoomPixels>(-16, 28), new Offset16<RoomPixels>(-16, 28), new Offset16<RoomPixels>(-16, 28), new Offset16<RoomPixels>(-16, 28), new Offset16<RoomPixels>(-16, 28), new Offset16<RoomPixels>(-12, 28), new Offset16<RoomPixels>(-12, 28), new Offset16<RoomPixels>(-8, 28), new Offset16<RoomPixels>(-8, 28)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-8, 8), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-16, 16), new Offset16<RoomPixels>(-20, 20), new Offset16<RoomPixels>(-20, 20), new Offset16<RoomPixels>(-28, 12), new Offset16<RoomPixels>(-28, 12), new Offset16<RoomPixels>(-32, 12), new Offset16<RoomPixels>(-32, 12), new Offset16<RoomPixels>(-32, 8), new Offset16<RoomPixels>(-32, 8), new Offset16<RoomPixels>(-32, 8), new Offset16<RoomPixels>(-32, 8), new Offset16<RoomPixels>(-32, 8), new Offset16<RoomPixels>(-32, 8), new Offset16<RoomPixels>(-32, 12), new Offset16<RoomPixels>(-32, 12), new Offset16<RoomPixels>(-28, 12), new Offset16<RoomPixels>(-28, 12)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-12, 0), new Offset16<RoomPixels>(-12, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-24, 0), new Offset16<RoomPixels>(-28, 0), new Offset16<RoomPixels>(-28, 0), new Offset16<RoomPixels>(-28, -8), new Offset16<RoomPixels>(-28, -8), new Offset16<RoomPixels>(-28, -12), new Offset16<RoomPixels>(-28, -12), new Offset16<RoomPixels>(-28, -16), new Offset16<RoomPixels>(-28, -16), new Offset16<RoomPixels>(-28, -16), new Offset16<RoomPixels>(-28, -16), new Offset16<RoomPixels>(-28, -16), new Offset16<RoomPixels>(-28, -16), new Offset16<RoomPixels>(-28, -12), new Offset16<RoomPixels>(-28, -12), new Offset16<RoomPixels>(-28, -8), new Offset16<RoomPixels>(-28, -8)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-8, -8), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-16, -16), new Offset16<RoomPixels>(-20, -20), new Offset16<RoomPixels>(-20, -20), new Offset16<RoomPixels>(-24, -16), new Offset16<RoomPixels>(-24, -16), new Offset16<RoomPixels>(-32, -12), new Offset16<RoomPixels>(-32, -12), new Offset16<RoomPixels>(-32, -8), new Offset16<RoomPixels>(-32, -8), new Offset16<RoomPixels>(-32, -8), new Offset16<RoomPixels>(-32, -8), new Offset16<RoomPixels>(-32, -8), new Offset16<RoomPixels>(-32, -8), new Offset16<RoomPixels>(-32, -12), new Offset16<RoomPixels>(-32, -12), new Offset16<RoomPixels>(-24, -16), new Offset16<RoomPixels>(-24, -16)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 4), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -12), new Offset16<RoomPixels>(0, -12), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -24), new Offset16<RoomPixels>(0, -28), new Offset16<RoomPixels>(0, -28), new Offset16<RoomPixels>(-8, -28), new Offset16<RoomPixels>(-8, -28), new Offset16<RoomPixels>(-12, -28), new Offset16<RoomPixels>(-12, -28), new Offset16<RoomPixels>(-16, -28), new Offset16<RoomPixels>(-16, -28), new Offset16<RoomPixels>(-16, -28), new Offset16<RoomPixels>(-16, -28), new Offset16<RoomPixels>(-16, -28), new Offset16<RoomPixels>(-16, -28), new Offset16<RoomPixels>(-12, -28), new Offset16<RoomPixels>(-12, -28), new Offset16<RoomPixels>(-8, -28), new Offset16<RoomPixels>(-8, -28)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(8, -8), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(16, -16), new Offset16<RoomPixels>(20, -20), new Offset16<RoomPixels>(20, -20), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(32, -12), new Offset16<RoomPixels>(32, -12), new Offset16<RoomPixels>(32, -8), new Offset16<RoomPixels>(32, -8), new Offset16<RoomPixels>(32, -8), new Offset16<RoomPixels>(32, -8), new Offset16<RoomPixels>(32, -8), new Offset16<RoomPixels>(32, -8), new Offset16<RoomPixels>(32, -12), new Offset16<RoomPixels>(32, -12), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(28, -12)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 6), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(12, 0), new Offset16<RoomPixels>(12, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(24, 0), new Offset16<RoomPixels>(28, 0), new Offset16<RoomPixels>(28, 0), new Offset16<RoomPixels>(28, -8), new Offset16<RoomPixels>(28, -8), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(28, -16), new Offset16<RoomPixels>(28, -16), new Offset16<RoomPixels>(28, -16), new Offset16<RoomPixels>(28, -16), new Offset16<RoomPixels>(28, -16), new Offset16<RoomPixels>(28, -16), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(28, -12), new Offset16<RoomPixels>(28, -8), new Offset16<RoomPixels>(28, -8)]);
+        Add(TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 7), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(8, 8), new Offset16<RoomPixels>(16, 16), new Offset16<RoomPixels>(16, 16), new Offset16<RoomPixels>(20, 20), new Offset16<RoomPixels>(20, 20), new Offset16<RoomPixels>(24, 16), new Offset16<RoomPixels>(24, 16), new Offset16<RoomPixels>(32, 12), new Offset16<RoomPixels>(32, 12), new Offset16<RoomPixels>(32, 8), new Offset16<RoomPixels>(32, 8), new Offset16<RoomPixels>(32, 8), new Offset16<RoomPixels>(32, 8), new Offset16<RoomPixels>(32, 8), new Offset16<RoomPixels>(32, 8), new Offset16<RoomPixels>(32, 12), new Offset16<RoomPixels>(32, 12), new Offset16<RoomPixels>(24, 16), new Offset16<RoomPixels>(24, 16)]);
+        Add(TrailRecord(SpazerSBATrail_WaveSpazerFirst, SpazerSBATrail_WaveSpazerFrames, 0), Reflection.AcrossVertical, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(16, 0), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-16, 0)]);
+        Add(TrailRecord(SpazerSBATrail_WaveSpazerFirst, SpazerSBATrail_WaveSpazerFrames, 1), Reflection.AcrossDiagonalUpRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-10, -10), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(10, 10)]);
+        Add(TrailRecord(SpazerSBATrail_WaveSpazerFirst, SpazerSBATrail_WaveSpazerFrames, 2), Reflection.AcrossHorizontal, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, -16), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(0, 16)]);
+        Add(TrailRecord(SpazerSBATrail_WaveSpazerFirst, SpazerSBATrail_WaveSpazerFrames, 3), Reflection.AcrossDiagonalDownRight, [new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(10, -10), new Offset16<RoomPixels>(0, 0), new Offset16<RoomPixels>(-10, 10)]);
         return result.ToFrozenDictionary();
     }
 
@@ -690,32 +618,32 @@ internal static class ProjectileTrailCoordinateDefinitions
             [UnchargedBeamTrails_WaveIceSpazer_5 + 4 * 4] = new(20, 4),
             [UnchargedBeamTrails_WaveIceSpazer_5 + 5 * 4] = new(20, 4),
             [UnchargedBeamTrails_WaveIceSpazer_5 + 6 * 4] = new(20, 4),
-            [UnchargedBeamTrails_WaveIcePlasma_1 + 2 * 4] = new(-8, 18),
-            [UnchargedBeamTrails_WaveIcePlasma_1 + 3 * 4] = new(-2, 20),
-            [UnchargedBeamTrails_WaveIcePlasma_1 + 7 * 4] = new(-2, 20),
-            [UnchargedBeamTrails_WaveIcePlasma_1 + 8 * 4] = new(-8, 18),
-            [UnchargedBeamTrails_WaveIcePlasma_5 + 2 * 4] = new(8, -18),
-            [UnchargedBeamTrails_WaveIcePlasma_5 + 3 * 4] = new(2, -20),
-            [UnchargedBeamTrails_WaveIcePlasma_5 + 7 * 4] = new(2, -20),
-            [UnchargedBeamTrails_WaveIcePlasma_5 + 8 * 4] = new(8, -18),
-            [ChargedBeamTrails_IceSpazer_2 + 2 * 4] = new(-8, 8),
-            [ChargedBeamTrails_IceSpazer_2 + 3 * 4] = new(-8, 8),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 8 * 4] = new(-16, 24),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 9 * 4] = new(-16, 24),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 10 * 4] = new(-12, 28),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 11 * 4] = new(-12, 28),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 18 * 4] = new(-12, 28),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 19 * 4] = new(-12, 28),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 20 * 4] = new(-16, 24),
-            [ChargedBeamTrails_WaveIcePlasma_1 + 21 * 4] = new(-16, 24),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 8 * 4] = new(16, -24),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 9 * 4] = new(16, -24),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 10 * 4] = new(12, -28),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 11 * 4] = new(12, -28),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 18 * 4] = new(12, -28),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 19 * 4] = new(12, -28),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 20 * 4] = new(16, -24),
-            [ChargedBeamTrails_WaveIcePlasma_5 + 21 * 4] = new(16, -24),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 1) + 2 * 4] = new(-8, 18),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 1) + 3 * 4] = new(-2, 20),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 1) + 7 * 4] = new(-2, 20),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 1) + 8 * 4] = new(-8, 18),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 5) + 2 * 4] = new(8, -18),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 5) + 3 * 4] = new(2, -20),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 5) + 7 * 4] = new(2, -20),
+            [TrailRecord(UnchargedBeamTrails_WaveIcePlasmaFirst, UnchargedBeamTrails_WaveIcePlasmaFrames, 5) + 8 * 4] = new(8, -18),
+            [TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 2) + 2 * 4] = new(-8, 8),
+            [TrailRecord(ChargedBeamTrails_IceSpazerFirst, ChargedBeamTrails_IceSpazerFrames, 2) + 3 * 4] = new(-8, 8),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 8 * 4] = new(-16, 24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 9 * 4] = new(-16, 24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 10 * 4] = new(-12, 28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 11 * 4] = new(-12, 28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 18 * 4] = new(-12, 28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 19 * 4] = new(-12, 28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 20 * 4] = new(-16, 24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 1) + 21 * 4] = new(-16, 24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 8 * 4] = new(16, -24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 9 * 4] = new(16, -24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 10 * 4] = new(12, -28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 11 * 4] = new(12, -28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 18 * 4] = new(12, -28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 19 * 4] = new(12, -28),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 20 * 4] = new(16, -24),
+            [TrailRecord(ChargedBeamTrails_WaveIcePlasmaFirst, ChargedBeamTrails_WaveIcePlasmaFrames, 5) + 21 * 4] = new(16, -24),
         }.ToFrozenDictionary();
 
     /// <summary>Reconstructs a stored right sparkle from its reflection or a drawn exception.</summary>

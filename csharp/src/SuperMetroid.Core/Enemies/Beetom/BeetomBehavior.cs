@@ -6,6 +6,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.Beetom;
 
@@ -71,7 +72,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
     private static BeetomExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, RoomEnemySystem.MaximumEnemyCount).Select(_ => new BeetomExtensionWords())];
+        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new BeetomExtensionWords())];
 
     /// <summary>Ports <c>InitAI_Beetom</c> at $A8:B776.</summary>
     internal void InitializeBeetom(RoomEnemySlot slot, SamusState? samus, SnesButton controllerInput)
@@ -133,32 +134,32 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
                 state.Function = BeetomEnemyFunction.Idling;
                 return;
             case BeetomEnemyFunction.StartCrawlingLeft:
-                StartBeetomCrawling(slot, state, left: true);
+                StartBeetomCrawling(slot, state, direction: HorizontalDirection.Left);
                 return;
             case BeetomEnemyFunction.StartCrawlingRight:
-                StartBeetomCrawling(slot, state, left: false);
+                StartBeetomCrawling(slot, state, direction: HorizontalDirection.Right);
                 return;
             case BeetomEnemyFunction.StartShortHopLeft:
-                StartBeetomHop(slot, state, state.InitialShortLeapYSpeedIndex, left: true, longHop: false);
+                StartBeetomHop(slot, state, state.InitialShortLeapYSpeedIndex, direction: HorizontalDirection.Left, BeetomHopLength.Short);
                 return;
             case BeetomEnemyFunction.StartShortHopRight:
-                StartBeetomHop(slot, state, state.InitialShortLeapYSpeedIndex, left: false, longHop: false);
+                StartBeetomHop(slot, state, state.InitialShortLeapYSpeedIndex, direction: HorizontalDirection.Right, BeetomHopLength.Short);
                 return;
             case BeetomEnemyFunction.StartLongHopLeft:
-                StartBeetomHop(slot, state, state.InitialLongLeapYSpeedIndex, left: true, longHop: true);
+                StartBeetomHop(slot, state, state.InitialLongLeapYSpeedIndex, direction: HorizontalDirection.Left, BeetomHopLength.Long);
                 return;
             case BeetomEnemyFunction.StartLongHopRight:
-                StartBeetomHop(slot, state, state.InitialLongLeapYSpeedIndex, left: false, longHop: true);
+                StartBeetomHop(slot, state, state.InitialLongLeapYSpeedIndex, direction: HorizontalDirection.Right, BeetomHopLength.Long);
                 return;
             case BeetomEnemyFunction.DecideActionSamusInProximity:
                 RequireBeetomSamus(samus);
                 StartBeetomLunge(slot, state, samus);
                 return;
             case BeetomEnemyFunction.StartDrainingLeft:
-                StartBeetomDrain(slot, state, left: true);
+                StartBeetomDrain(slot, state, side: HorizontalDirection.Left);
                 return;
             case BeetomEnemyFunction.StartDrainingRight:
-                StartBeetomDrain(slot, state, left: false);
+                StartBeetomDrain(slot, state, side: HorizontalDirection.Right);
                 return;
             case BeetomEnemyFunction.StartDropping:
                 StartBeetomDrop(slot, state);
@@ -175,45 +176,45 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
                 return;
             case BeetomEnemyFunction.CrawlingLeft:
                 RequireBeetomLevel(level);
-                RunBeetomCrawl(slot, state, level, left: true);
+                RunBeetomCrawl(slot, state, level, direction: HorizontalDirection.Left);
                 return;
             case BeetomEnemyFunction.CrawlingRight:
                 RequireBeetomLevel(level);
-                RunBeetomCrawl(slot, state, level, left: false);
+                RunBeetomCrawl(slot, state, level, direction: HorizontalDirection.Right);
                 return;
             case BeetomEnemyFunction.ShortHopLeft:
                 RequireBeetomLevel(level);
-                RunBeetomArc(slot, state, level, left: true, lunge: false, risingDelta: 4, fallingDelta: 4);
+                RunBeetomArc(slot, state, level, direction: HorizontalDirection.Left, BeetomArcKind.Hop, risingDelta: 4, fallingDelta: 4);
                 return;
             case BeetomEnemyFunction.ShortHopRight:
                 RequireBeetomLevel(level);
-                RunBeetomArc(slot, state, level, left: false, lunge: false, risingDelta: 4, fallingDelta: 4);
+                RunBeetomArc(slot, state, level, direction: HorizontalDirection.Right, BeetomArcKind.Hop, risingDelta: 4, fallingDelta: 4);
                 return;
             case BeetomEnemyFunction.LongHopLeft:
                 RequireBeetomLevel(level);
-                RunBeetomArc(slot, state, level, left: true, lunge: false, risingDelta: 5, fallingDelta: 5);
+                RunBeetomArc(slot, state, level, direction: HorizontalDirection.Left, BeetomArcKind.Hop, risingDelta: 5, fallingDelta: 5);
                 return;
             case BeetomEnemyFunction.LongHopRight:
                 RequireBeetomLevel(level);
-                RunBeetomArc(slot, state, level, left: false, lunge: false, risingDelta: 5, fallingDelta: 5);
+                RunBeetomArc(slot, state, level, direction: HorizontalDirection.Right, BeetomArcKind.Hop, risingDelta: 5, fallingDelta: 5);
                 return;
             case BeetomEnemyFunction.LungeLeft:
                 RequireBeetomLevel(level);
-                RunBeetomArc(slot, state, level, left: true, lunge: true, risingDelta: 5, fallingDelta: 3);
+                RunBeetomArc(slot, state, level, direction: HorizontalDirection.Left, BeetomArcKind.Lunge, risingDelta: 5, fallingDelta: 3);
                 return;
             case BeetomEnemyFunction.LungeRight:
                 RequireBeetomLevel(level);
-                RunBeetomArc(slot, state, level, left: false, lunge: true, risingDelta: 5, fallingDelta: 3);
+                RunBeetomArc(slot, state, level, direction: HorizontalDirection.Right, BeetomArcKind.Lunge, risingDelta: 5, fallingDelta: 3);
                 return;
             case BeetomEnemyFunction.DrainingLeft:
                 RequireBeetomSamus(samus);
                 RequireBeetomLevel(level);
-                RunBeetomDrain(slot, state, samus, level, controllerInput, left: true);
+                RunBeetomDrain(slot, state, samus, level, controllerInput, side: HorizontalDirection.Left);
                 return;
             case BeetomEnemyFunction.DrainingRight:
                 RequireBeetomSamus(samus);
                 RequireBeetomLevel(level);
-                RunBeetomDrain(slot, state, samus, level, controllerInput, left: false);
+                RunBeetomDrain(slot, state, samus, level, controllerInput, side: HorizontalDirection.Right);
                 return;
             case BeetomEnemyFunction.Dropping:
                 RequireBeetomLevel(level);
@@ -244,13 +245,13 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Starts side-specific crawl AI and animation.</summary>
-    internal static void StartBeetomCrawling(RoomEnemySlot slot, BeetomEnemyState state, bool left)
+    internal static void StartBeetomCrawling(RoomEnemySlot slot, BeetomEnemyState state, HorizontalDirection direction)
     {
-        state.Function = left ? BeetomEnemyFunction.CrawlingLeft : BeetomEnemyFunction.CrawlingRight;
+        state.Function = direction == HorizontalDirection.Left ? BeetomEnemyFunction.CrawlingLeft : BeetomEnemyFunction.CrawlingRight;
         SetBeetomInstructionList(
             slot,
             state,
-            left
+            direction == HorizontalDirection.Left
                 ? BeetomProgram.CrawlingLeft
                 : BeetomProgram.CrawlingRight);
     }
@@ -260,22 +261,23 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         BeetomEnemyState state,
         int initialYSpeedIndex,
-        bool left,
-        bool longHop)
+        HorizontalDirection direction,
+        BeetomHopLength length)
     {
         state.YSpeedTableIndex = initialYSpeedIndex;
-        state.Function = (left, longHop) switch
+        state.Function = new BeetomHop(direction, length) switch
         {
-            (true, false) => BeetomEnemyFunction.ShortHopLeft,
-            (false, false) => BeetomEnemyFunction.ShortHopRight,
-            (true, true) => BeetomEnemyFunction.LongHopLeft,
-            _ => BeetomEnemyFunction.LongHopRight,
+            (HorizontalDirection.Left, BeetomHopLength.Short) => BeetomEnemyFunction.ShortHopLeft,
+            (HorizontalDirection.Right, BeetomHopLength.Short) => BeetomEnemyFunction.ShortHopRight,
+            (HorizontalDirection.Left, BeetomHopLength.Long) => BeetomEnemyFunction.LongHopLeft,
+            (HorizontalDirection.Right, BeetomHopLength.Long) => BeetomEnemyFunction.LongHopRight,
+            _ => throw new ArgumentOutOfRangeException(nameof(length), length, "Unknown Beetom hop."),
         };
         state.Falling = false;
         SetBeetomInstructionList(
             slot,
             state,
-            left
+            direction == HorizontalDirection.Left
                 ? BeetomProgram.HopLeft
                 : BeetomProgram.HopRight);
     }
@@ -286,7 +288,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         bool left = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0;
         state.YSpeedTableIndex = state.InitialLungeYSpeedIndex;
         state.FacingRight = !left;
-        state.Function = left ? BeetomEnemyFunction.LungeLeft : BeetomEnemyFunction.LungeRight;
+        state.Function = state.FacingRight ? BeetomEnemyFunction.LungeRight : BeetomEnemyFunction.LungeLeft;
         state.Falling = false;
         SetBeetomInstructionList(
             slot,
@@ -297,15 +299,15 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Starts the attached blood-drain instruction list for the current facing.</summary>
-    internal static void StartBeetomDrain(RoomEnemySlot slot, BeetomEnemyState state, bool left)
+    internal static void StartBeetomDrain(RoomEnemySlot slot, BeetomEnemyState state, HorizontalDirection side)
     {
         SetBeetomInstructionList(
             slot,
             state,
-            left
+            side == HorizontalDirection.Left
                 ? BeetomProgram.DrainingLeft
                 : BeetomProgram.DrainingRight);
-        state.Function = left ? BeetomEnemyFunction.DrainingLeft : BeetomEnemyFunction.DrainingRight;
+        state.Function = side == HorizontalDirection.Left ? BeetomEnemyFunction.DrainingLeft : BeetomEnemyFunction.DrainingRight;
     }
 
     /// <summary>Switches back to crawl artwork before dropping toward the floor.</summary>
@@ -322,7 +324,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Probes eight pixels ahead for a ledge, then crawls or reverses at terrain.</summary>
-    private void RunBeetomCrawl(RoomEnemySlot slot, BeetomEnemyState state, RoomLevelData level, bool left)
+    private void RunBeetomCrawl(RoomEnemySlot slot, BeetomEnemyState state, RoomLevelData level, HorizontalDirection direction)
     {
         NativeWordCounterStep timer = state.FunctionTimer.Decrement();
         state.FunctionTimer = timer.Remaining;
@@ -336,19 +338,19 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         // The native ledge probe temporarily moves the center eight pixels ahead, then
         // performs a real one-pixel downward collision move. Restore only the whole words,
         // preserving collision-produced subposition just as bank $A8 does.
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (left ? -8 : 8))));
+        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (direction == HorizontalDirection.Left ? -8 : 8))));
         if (!_terrain.MoveEnemyVertically(level, slot, 1 << 16))
         {
-            state.Function = left ? BeetomEnemyFunction.StartCrawlingRight : BeetomEnemyFunction.StartCrawlingLeft;
+            state.Function = direction == HorizontalDirection.Left ? BeetomEnemyFunction.StartCrawlingRight : BeetomEnemyFunction.StartCrawlingLeft;
             slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - 1)));
-            slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (left ? 8 : -8))));
+            slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (direction == HorizontalDirection.Left ? 8 : -8))));
             return;
         }
 
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (left ? 8 : -8))));
-        int displacement = left ? -(1 << 14) : 1 << 14;
+        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (direction == HorizontalDirection.Left ? 8 : -8))));
+        int displacement = direction == HorizontalDirection.Left ? -(1 << 14) : 1 << 14;
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
-            state.Function = left ? BeetomEnemyFunction.StartCrawlingRight : BeetomEnemyFunction.StartCrawlingLeft;
+            state.Function = direction == HorizontalDirection.Left ? BeetomEnemyFunction.StartCrawlingRight : BeetomEnemyFunction.StartCrawlingLeft;
     }
 
     /// <summary>Runs vertical arc before horizontal movement even when the first half changes AI state.</summary>
@@ -356,8 +358,8 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         BeetomEnemyState state,
         RoomLevelData level,
-        bool left,
-        bool lunge,
+        HorizontalDirection direction,
+        BeetomArcKind arc,
         ushort risingDelta,
         ushort fallingDelta)
     {
@@ -366,9 +368,9 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         // The horizontal half still runs on the exact frame that vertical collision changes
         // the function pointer. That ordering is easy to lose when expressing the two axes
         // as a single host movement vector.
-        int displacement = lunge
-            ? (left ? -(3 << 16) : 3 << 16)
-            : (left ? -(1 << 14) : 1 << 14);
+        int displacement = arc == BeetomArcKind.Lunge
+            ? (direction == HorizontalDirection.Left ? -(3 << 16) : 3 << 16)
+            : (direction == HorizontalDirection.Left ? -(1 << 14) : 1 << 14);
         if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
             return;
 
@@ -412,7 +414,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         SamusState samus,
         RoomLevelData level,
         SnesButton controllerInput,
-        bool left)
+        HorizontalDirection side)
     {
         if (!state.ButtonCounter.IsZero)
         {
@@ -428,11 +430,11 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         // Escape throws the Beetom sixteen pixels away. A wall reverses the direction and
         // applies an additional 32-pixel move, producing the native net sixteen-pixel throw
         // to the other side rather than merely cancelling the first displacement.
-        int initialDisplacement = left ? 16 << 16 : -(16 << 16);
+        int initialDisplacement = side == HorizontalDirection.Left ? 16 << 16 : -(16 << 16);
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, initialDisplacement))
         {
-            state.FacingRight = left;
-            int reflectedDisplacement = left ? -(32 << 16) : 32 << 16;
+            state.FacingRight = side == HorizontalDirection.Left;
+            int reflectedDisplacement = side == HorizontalDirection.Left ? -(32 << 16) : 32 << 16;
             _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, reflectedDisplacement);
         }
         state.AttachedToSamus = false;
@@ -565,11 +567,6 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
             throw new InvalidOperationException("Beetom movement requires room level data.");
     }
 
-    /// <summary>Requires an initialized Beetom extension for a physical slot.</summary>
-    internal static BeetomEnemyState RequireBeetomState(RoomEnemySlot slot) =>
-        slot.SpeciesState<BeetomEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Beetom state.");
-
     /// <summary>Runs Beetom's attachment-clearing tail after common bomb damage.</summary>
     internal static void RegisterBeetomBombReactions(EnemySharedReactions table)
     {
@@ -579,33 +576,27 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
                                                        EnemyCollision.ShotAi(c.Enemy) == EnemyInteractionCallback.BeetomShot &&
                                                        c.SelectedShotAi == EnemyInteractionCallback.BeetomShot)
         {
-            AfterCommon = c => ResolveBeetomShotAfterCommon(c.Enemy, RequireBeetomState(c.Enemy)),
+            AfterCommon = c => ResolveBeetomShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<BeetomEnemyState>()),
         });
     }
 
     /// <summary>Ports Beetom's initialization AI.</summary>
-    internal void RunBeetomInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? samus, SnesButton controllerInput, ushort _1)
+    internal void RunBeetomInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeBeetom(slot, samus, controllerInput);
+        InitializeBeetom(slot, surroundings.Samus, surroundings.ControllerInput);
     }
 
     /// <summary>Ports Beetom's main AI.</summary>
     internal void RunBeetomMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunBeetomMain(slot, RequireBeetomState(slot), frame.Samus, frame.Level, frame.ControllerInput);
+        RunBeetomMain(slot, slot.RequireSpeciesState<BeetomEnemyState>(), frame.Samus, frame.Level, frame.ControllerInput);
     }
 
     /// <summary>Advances Beetom's typed animation.</summary>
-    internal static void AdvanceBeetomTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireBeetomState(slot);
-        AnimationProgramCursor<BeetomProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, BeetomAnimations.Programs, ref cursor, BeetomFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyBeetomCue(slot, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceBeetomTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, BeetomAnimations.Programs, BeetomFrameDefinitions.ShownFrames.Of,
+            static (BeetomEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyBeetomCue(slot, cue));
 
     /// <summary>Clears attachment after every accepted common shot, including zero damage.</summary>
     internal static void RegisterBeetomShotReactions(EnemySharedReactions table)
@@ -615,7 +606,7 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Beetom &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.BeetomShot)
         {
-            AfterCommon = (c, _) => ResolveBeetomShotAfterCommon(c.Enemy, RequireBeetomState(c.Enemy)),
+            AfterCommon = c => ResolveBeetomShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<BeetomEnemyState>()),
         });
     }
 
@@ -624,6 +615,6 @@ internal sealed class BeetomBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Beetom &&
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.BeetomTouch,
-            context => ResolveBeetomTouch(context.Slot, RequireBeetomState(context.Slot), context.Samus));
+            context => ResolveBeetomTouch(context.Slot, context.Slot.RequireSpeciesState<BeetomEnemyState>(), context.Samus));
     }
 }

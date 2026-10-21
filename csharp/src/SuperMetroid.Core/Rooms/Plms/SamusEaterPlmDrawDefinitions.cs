@@ -13,7 +13,8 @@ namespace SuperMetroid.Core.Rooms.Plms;
 internal static class SamusEaterPlmDrawDefinitions
 {
     /// <summary>Floor or ceiling orientation and one of four mouth animation phases for a native draw list.</summary>
-    internal readonly record struct Draw(bool Ceiling, int Phase)
+    [IndependentFlag("whether the eater draw hangs from the ceiling, a fact of the decoded draw list")]
+    internal readonly record struct Draw(bool Ceiling, [property: IntegerQuantity("animation frame index within the eater's draw cycle")] int Phase)
     {
         /// <summary>The mouth runs each contain two blocks; the foliage run contains four.</summary>
         internal static int Count(int run) => run switch
@@ -53,7 +54,7 @@ internal static class SamusEaterPlmDrawDefinitions
                 // Right mouth half precedes the left half in native draw order.
                 tile = 0x1a0 + Phase * 2 + (run == 0 ? 1 - block : block);
                 horizontalFlip = run == 0 ? 0x400 : 0;
-                collision = (run, block) switch
+                collision = new SamusEaterBlock(run, block) switch
                 {
                     (0, 1) or (1, 0) => 0x8000,
                     (0, 0) when Phase == 0 => 0x3000,
@@ -125,19 +126,8 @@ internal static class SamusEaterPlmDrawDefinitions
 
     /// <summary>Finds the native layout matching an artwork catalog ID by searching the eight supported lists.</summary>
     internal static bool TryGetByVisualId(string id,
-        out RoomPlmShotBlockDrawDefinitions.DrawList list)
-    {
-        foreach (RoomPlmShotBlockDrawDefinitions.DrawList candidate in All)
-        {
-            if (!string.Equals(VisualId(candidate.Pointer), id,
-                    StringComparison.Ordinal))
-                continue;
-            list = candidate;
-            return true;
-        }
-        list = default;
-        return false;
-    }
+        out RoomPlmShotBlockDrawDefinitions.DrawList list) =>
+        RoomPlmShotBlockDrawDefinitions.FindByVisualId(All, VisualId, id, out list);
 
     /// <summary>Builds the three native signed runs for a supported plant draw pointer from its phase and orientation.</summary>
     internal static bool TryGet(ushort pointer,

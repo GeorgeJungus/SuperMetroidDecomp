@@ -62,6 +62,7 @@ using SuperMetroid.Core.Enemies.WreckedShip;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Enemies;
 
 /// <summary>
@@ -232,7 +233,12 @@ internal static class NativeEnemyFamilyStateImport
         if (slot.SpeciesState<YardEnemyState>() is { } yardRecord)
         {
             yardRecord.CrawlingVelocity = new(new SnesSignedEightEight(words.A), new SnesSignedEightEight(words.B));
-            yardRecord.AirborneFacingDirection = words.C;
+            yardRecord.AirborneFacingDirection = words.C switch
+            {
+                0 => YardAirborneFacing.Left,
+                1 => YardAirborneFacing.Right,
+                _ => throw new InvalidDataException($"Native Yard airborne facing {words.C:X4} is neither left nor right."),
+            };
             yardRecord.ConsecutiveTurnCounter = words.E;
             yardRecord.MovementFunction = words.F == 0 ? null : (YardMovementFunction)words.F;
         }
@@ -246,8 +252,8 @@ internal static class NativeEnemyFamilyStateImport
         if (slot.SpeciesState<BabyTurtleEnemyState>() is { } babyTurtleRecord)
         {
             babyTurtleRecord.Function = words.A == 0 ? null : (BabyTurtleAiFunction)words.A;
-            babyTurtleRecord.ParentSlotIndex = words.B % RoomEnemySystem.NativeSlotSize == 0
-            ? words.B / RoomEnemySystem.NativeSlotSize
+            babyTurtleRecord.ParentSlotIndex = words.B % EnemySlotTable.NativeSlotSize == 0
+            ? words.B / EnemySlotTable.NativeSlotSize
             : throw new InvalidDataException($"Baby Turtle parent offset {words.B} is not a slot boundary.");
             babyTurtleRecord.SpawnTopCenter = new(words.C, words.D);
             babyTurtleRecord.Velocity = new(unchecked((short)words.E), babyTurtleRecord.Velocity.Y);
@@ -281,10 +287,9 @@ internal static class NativeEnemyFamilyStateImport
         if (slot.SpeciesState<GrowingShutterEnemyState>() is { } growingShutterRecord)
         {
             growingShutterRecord.Function = words.A == 0 ? null : (GrowingShutterFunction)words.A;
-            growingShutterRecord.GrowthLevel0Origin = new(0, words.B);
-            growingShutterRecord.GrowthLevel1Origin = new(0, words.C);
-            growingShutterRecord.GrowthLevel2Origin = new(0, words.D);
-            growingShutterRecord.GrowthLevel3Origin = new(0, words.E);
+            ushort[] originRows = [words.B, words.C, words.D, words.E];
+            for (int level = 0; level < GrowingShutterEnemyState.SectionCount; level++)
+                growingShutterRecord.SetSectionOrigin(level, new(0, originRows[level]));
             growingShutterRecord.GrowthLevel = words.F;
         }
         if (slot.SpeciesState<FirefleaEnemyState>() is { } firefleaRecord)
@@ -458,7 +463,16 @@ internal static class NativeEnemyFamilyStateImport
             stoke.RightVelocity = SnesSignedSixteenSixteen.FromParts(unchecked((short)words.B), words.A);
             stoke.LeftVelocity = SnesSignedSixteenSixteen.FromParts(unchecked((short)words.D), words.C);
             stoke.Direction = (StokeDirection)words.E;
-            stoke.Function = words.F == 0 ? null : (StokeAiFunction)words.F;
+            stoke.Function = words.F switch
+            {
+                0 => null,
+                0x8a75 => StokeAiFunction.IdleDuringAttack,
+                // The two moving routines must agree with the direction word, which alone carries the side.
+                0x8a43 when stoke.Direction == StokeDirection.Left => StokeAiFunction.Moving,
+                0x8a5c when stoke.Direction != StokeDirection.Left => StokeAiFunction.Moving,
+                _ => throw new InvalidDataException(
+                    $"Recorded Stoke function ${words.F:X4} does not agree with direction word ${words.E:X4}."),
+            };
         }
         if (enemies.SkulteraStates[index] is { } skultera)
         {
@@ -694,15 +708,15 @@ internal static class NativeEnemyFamilyStateImport
     /// <param name="word">The recorded byte index, a multiple of the record size.</param>
     /// <param name="meaning">What the word holds, for the failure message.</param>
     private static int SlotIndex(ushort word, string meaning) =>
-        word % RoomEnemySystem.NativeSlotSize == 0 && word / RoomEnemySystem.NativeSlotSize < RoomEnemySystem.MaximumEnemyCount
-            ? word / RoomEnemySystem.NativeSlotSize
+        word % EnemySlotTable.NativeSlotSize == 0 && word / EnemySlotTable.NativeSlotSize < EnemySlotTable.MaximumEnemyCount
+            ? word / EnemySlotTable.NativeSlotSize
             : throw new InvalidDataException($"Recorded {meaning} ${word:X4} is not an enemy slot.");
 
     /// <summary>Decodes a dead Tourian corpse's recorded bank-$A9 main-AI function word into its phase.</summary>
     /// <param name="species">The corpse's species, whose wait, pre-rot and rotting routines are its own.</param>
     /// <param name="word">The recorded function word; zero is an emptied record.</param>
     private static DeadTourianCorpseFunction? DeadTourianCorpseFunctionOf(DeadTourianCorpseSpecies species, ushort word) =>
-        (species, word) switch
+        new DeadTourianCorpseFunctionOfCase(species, word) switch
         {
             (_, 0) => null,
             (_, 0xda63) => DeadTourianCorpseFunction.Finished,

@@ -7,7 +7,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies;
 
@@ -121,7 +121,7 @@ internal sealed class EnemyCollision
                     slot,
                     samus.Position.Whole,
                     samus.Kinematics.Radius,
-                    selectShotCallback: false,
+                    callbackKind: HitboxCallbackKind.Touch,
                     out hitboxTouchAi);
             }
             else
@@ -187,7 +187,7 @@ internal sealed class EnemyCollision
             // these meanings separate mirrors the bank-$A0 list/collision machinery. An actor
             // with no translated shot reaction is skipped.
             if (enemy.Entity is IEnemyShotAdmission admission && !admission.AdmitsShots() ||
-                CommonEnemyEmptyExtendedFrameDefinitions.DrawsNothing(EnemyFrames.Spritemap(enemy.Frame)) ||
+                CommonEnemyEmptyExtendedFrameDefinitions.DrawsNothing(_room.Frames.Spritemap(enemy.Frame)) ||
                 !enemy.InvincibilityTimer.IsZero ||
                 enemy.Properties.HasAny(
                     EnemyProperties.Deleted |
@@ -232,7 +232,7 @@ internal sealed class EnemyCollision
                 // the empty extended frame. Its point hitbox remains live for Samus and
                 // bombs, whose extended passes have no such check.
                 if (usesExtendedHitboxes &&
-                    CommonEnemyEmptyExtendedFrameDefinitions.IsFrame(EnemyFrames.Spritemap(enemy.Frame)))
+                    CommonEnemyEmptyExtendedFrameDefinitions.IsFrame(_room.Frames.Spritemap(enemy.Frame)))
                     continue;
                 if (usesExtendedHitboxes &&
                     IsCanonicalMultiboxNoOpAi(ShotAi(enemy)))
@@ -252,7 +252,7 @@ internal sealed class EnemyCollision
                         enemy,
                         projectile.Position.Whole,
                         projectile.Radius,
-                        selectShotCallback: true,
+                        callbackKind: HitboxCallbackKind.Shot,
                         out hitboxShotAi);
                 }
                 else
@@ -348,7 +348,7 @@ internal sealed class EnemyCollision
                 if (shotVulnerability.FreezeImmediately)
                 {
                     FreezeEnemyFromNormalShot(enemy, samus);
-                    reaction.AfterCommon?.Invoke(shot, true);
+                    reaction.AfterCommon?.Invoke(shot with { Froze = true });
                     hitCount++;
                     break;
                 }
@@ -402,12 +402,12 @@ internal sealed class EnemyCollision
                         {
                             _deathsAndDrops.StartGenericEnemyDeath(
                                 enemy,
-                                EnemyDeathsAndDrops.SelectNormalShotDeathAnimation(enemy, projectileType, forcePirateBigExplosion: false));
+                                EnemyDeathsAndDrops.SelectNormalShotDeathAnimation(enemy, projectileType, rule: ShotDeathAnimationRule.ByProjectile));
                         }
                     }
                 }
 
-                reaction.AfterCommon?.Invoke(shot, false);
+                reaction.AfterCommon?.Invoke(shot);
                 hitCount++;
                 break;
             }
@@ -496,7 +496,7 @@ internal sealed class EnemyCollision
                         enemy,
                         bomb.Position.Whole,
                         bomb.Radius,
-                        selectShotCallback: true,
+                        callbackKind: HitboxCallbackKind.Shot,
                         out selectedShotAi)
                     : RadiusBoxesOverlap(
                         enemy.Position.Whole,
@@ -650,7 +650,7 @@ internal sealed class EnemyCollision
         // The native pass walks all 32 physical slots from $07C0 down to zero, independent
         // of the ordinary active list. That matters while a power bomb reaches off-screen
         // actors and then sets their process-off-screen property below.
-        for (int slotIndex = RoomEnemySystem.MaximumEnemyCount - 1; slotIndex >= 0; slotIndex--)
+        for (int slotIndex = EnemySlotTable.MaximumEnemyCount - 1; slotIndex >= 0; slotIndex--)
         {
             // A death inside the previous reaction overwrote `$12`, the horizontal radius
             // this walker never reloads: zero for an ordinary kill and $4000 for a
@@ -846,6 +846,7 @@ internal sealed class EnemyCollision
     /// beam freezes the enemy instead of killing it unless <see cref="PreventsLethalFreeze"/>, which the beam entry
     /// decides; non-beam families never prevent it.
     /// </summary>
+    [IndependentFlag("independent facts of the vulnerability byte: immediate freeze, and lethal-freeze prevention")]
     internal readonly record struct NormalShotVulnerability(
         int Multiplier,
         bool FreezeImmediately,
@@ -861,7 +862,7 @@ internal sealed class EnemyCollision
         RoomEnemySlot enemy,
         Position16<RoomPixels> targetPosition,
         Extent16<RoomPixels> targetRadius,
-        bool selectShotCallback,
+        HitboxCallbackKind callbackKind,
         out EnemyInteractionCallback? callback)
     {
         callback = null;
@@ -869,7 +870,7 @@ internal sealed class EnemyCollision
         // Native multibox collision only accepts negative 16-bit spritemap pointers.
         // The common visually empty map `$804F` still owns a point hitbox, so it
         // must enter the same collision walker as other extended frames.
-        if (!EnemyExtendedSpritemapPointers.IsExtended(EnemyFrames.Spritemap(enemy.Frame)))
+        if (!EnemyExtendedSpritemapPointers.IsExtended(_room.Frames.Spritemap(enemy.Frame)))
             return false;
 
         var target = new EnemyHitboxProbe(
@@ -879,18 +880,19 @@ internal sealed class EnemyCollision
             BottomRight: new(
                 unchecked((ushort)(targetPosition.X + targetRadius.X)),
                 unchecked((ushort)(targetPosition.Y + targetRadius.Y))),
-            SelectShotCallback: selectShotCallback,
-            ArtworkInstalled: _room.Artwork is not null);
+            SelectShotCallback: callbackKind == HitboxCallbackKind.Shot,
+            ArtworkInstalled: _room.Artwork is not null,
+            Frames: _room.Frames);
 
         if (CommonEnemyEmptyExtendedFrameDefinitions.HasFrame(
-                enemy.Definition.Bank, EnemyFrames.Spritemap(enemy.Frame)))
+                enemy.Definition.Bank, _room.Frames.Spritemap(enemy.Frame)))
         {
             // The shared empty frame has a single zero-radius point at the
             // enemy origin. Run the same asymmetric native overlap test before
             // selecting its common touch/shot callback.
             if (!target.Overlaps(enemy.Position.X.Whole, enemy.Position.Y.Whole, enemy.Position.X.Whole, enemy.Position.Y.Whole))
                 return false;
-            callback = selectShotCallback ? EnemyInteractionCallback.NormalEnemyShot : EnemyInteractionCallback.NormalEnemyTouch;
+            callback = callbackKind == HitboxCallbackKind.Shot ? EnemyInteractionCallback.NormalEnemyShot : EnemyInteractionCallback.NormalEnemyTouch;
             return true;
         }
 
@@ -938,7 +940,7 @@ internal sealed class EnemyCollision
     internal void ResolveNormalEnemyTouch(
         RoomEnemySlot enemy,
         SamusState samus,
-        bool skipDeathAnimation = false)
+        TouchDeathAnimation deathAnimation = TouchDeathAnimation.Play)
     {
         SamusContactDamageIndex contactDamageIndex = samus.HorizontalSpeed.ContactDamageIndex;
         ushort baseDamage;
@@ -952,13 +954,16 @@ internal sealed class EnemyCollision
                     enemy.Position.X.Whole);
                 return;
             case SamusContactDamageIndex.SpeedBooster:
-                (baseDamage, vulnerabilityOffset) = (500, EnemyVulnerabilityDefinitions.SpeedBoosterOffset);
+                baseDamage = 500;
+                vulnerabilityOffset = EnemyVulnerabilityDefinitions.SpeedBoosterOffset;
                 break;
             case SamusContactDamageIndex.Shinespark:
-                (baseDamage, vulnerabilityOffset) = (300, EnemyVulnerabilityDefinitions.ShinesparkOffset);
+                baseDamage = 300;
+                vulnerabilityOffset = EnemyVulnerabilityDefinitions.ShinesparkOffset;
                 break;
             case SamusContactDamageIndex.ScrewAttack:
-                (baseDamage, vulnerabilityOffset) = (2000, EnemyVulnerabilityDefinitions.ScrewAttackOffset);
+                baseDamage = 2000;
+                vulnerabilityOffset = EnemyVulnerabilityDefinitions.ScrewAttackOffset;
                 break;
             case SamusContactDamageIndex.PseudoScrew:
                 // The cartridge consumes charge before checking vulnerability. Even immune
@@ -966,7 +971,8 @@ internal sealed class EnemyCollision
                 SamusProjectileSystem projectiles = _frameContext.SamusProjectiles
                     ?? throw new InvalidOperationException("Pseudo Screw enemy contact requires the live projectile owner.");
                 projectiles.Firing.ConsumePseudoScrewCharge(_presentation.Cgram, samus);
-                (baseDamage, vulnerabilityOffset) = (200, EnemyVulnerabilityDefinitions.PseudoScrewOffset);
+                baseDamage = 200;
+                vulnerabilityOffset = EnemyVulnerabilityDefinitions.PseudoScrewOffset;
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(SamusContactDamageIndex)} {(int)contactDamageIndex}.");
@@ -997,7 +1003,7 @@ internal sealed class EnemyCollision
         // Rinka's bank-$A2 callback calls this common damage body explicitly, inspects the
         // resulting zero health, then chooses either generic respawn death or its private
         // hidden two-frame Mother Brain respawn. Do not clear the slot before that tail.
-        if (skipDeathAnimation)
+        if (deathAnimation == TouchDeathAnimation.Skip)
             return;
 
         _deathsAndDrops.StartGenericEnemyDeath(enemy, deathAnimation: 1);

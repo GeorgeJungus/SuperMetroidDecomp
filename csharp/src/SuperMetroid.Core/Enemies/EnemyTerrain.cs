@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.Enemies;
@@ -22,7 +21,7 @@ internal sealed class EnemyTerrain
             level,
             slot,
             displacement,
-            treatNonSquareSlopesAsWalls: false);
+            slopes: NonSquareSlopes.Ignored);
 
     /// <summary>
     /// Ports <c>MoveEnemyRightBy_14_12_TreatSlopesAsWalls</c> at $A0:C69D. Square slopes
@@ -37,7 +36,7 @@ internal sealed class EnemyTerrain
             level,
             slot,
             displacement,
-            treatNonSquareSlopesAsWalls: true);
+            slopes: NonSquareSlopes.Walls);
 
     /// <summary>
     /// Shared body of the three native horizontal enemy movers. The remaining $8000
@@ -47,7 +46,7 @@ internal sealed class EnemyTerrain
         RoomLevelData level,
         RoomEnemySlot slot,
         int displacement,
-        bool treatNonSquareSlopesAsWalls)
+        NonSquareSlopes slopes)
     {
         if (displacement == 0)
             return false;
@@ -77,7 +76,7 @@ internal sealed class EnemyTerrain
                     targetEdge,
                     remaining,
                     spanMinusOne,
-                    treatNonSquareSlopesAsWalls))
+                    slopes == NonSquareSlopes.Walls))
             {
                 collided = true;
                 break;
@@ -169,23 +168,17 @@ internal sealed class EnemyTerrain
     }
 
     /// <summary>
-    /// Ports the geometry-only portion of $A0:BF8A used by Skree/Metaree. Unlike the common
+    /// Ports the downward, geometry-only portion of $A0:BF8A used by Skree/Metaree. Unlike the common
     /// collision dispatcher, this routine deliberately tests only level-word bit 15.
     /// </summary>
-    internal static bool EnemyHasSolidHighBitAhead(
+    internal static bool EnemyHasSolidHighBitBelow(
         RoomLevelData level,
         RoomEnemySlot slot,
-        int unsignedDistance,
-        bool movingDown)
+        int unsignedDistance)
     {
-        uint position = slot.Position.Y.RawValue;
-        uint target = movingDown
-            ? unchecked(position + (uint)unsignedDistance)
-            : unchecked(position - (uint)unsignedDistance);
+        uint target = unchecked(slot.Position.Y.RawValue + (uint)unsignedDistance);
         ushort targetCenter = SnesFixedPosition.WholeOf(unchecked((int)target));
-        ushort targetEdge = movingDown
-            ? unchecked((ushort)(targetCenter + slot.Radius.Y - 1))
-            : unchecked((ushort)(targetCenter - slot.Radius.Y));
+        ushort targetEdge = unchecked((ushort)(targetCenter + slot.Radius.Y - 1));
         int row = targetEdge >> 4;
         int firstColumn = unchecked((ushort)(slot.Position.X.Whole - slot.Radius.X)) >> 4;
         int lastColumn = unchecked((ushort)(slot.Position.X.Whole + slot.Radius.X - 1)) >> 4;
@@ -559,12 +552,12 @@ internal sealed class EnemyTerrain
             level,
             slot,
             new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole + slot.Radius.Y - 1))),
-            underside: false);
+            surface: SlopeSurface.Top);
         bool adjustedCeiling = AlignAgainstSlopeAtPixel(
             level,
             slot,
             new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole - slot.Radius.Y))),
-            underside: true);
+            surface: SlopeSurface.Underside);
         return adjustedFloor || adjustedCeiling;
     }
 
@@ -573,7 +566,7 @@ internal sealed class EnemyTerrain
         RoomLevelData level,
         RoomEnemySlot slot,
         Position16<RoomPixels> pixel,
-        bool underside)
+        SlopeSurface surface)
     {
         int blockX = pixel.X >> 4;
         int blockY = pixel.Y >> 4;
@@ -587,16 +580,16 @@ internal sealed class EnemyTerrain
         if (block.CollisionType != RoomCollisionType.Slope ||
             !block.Bts.IsNonSquareSlope)
             return false;
-        if (underside != block.Bts.SlopeFlipsVertically)
+        if ((surface == SlopeSurface.Underside) != block.Bts.SlopeFlipsVertically)
             return false;
 
         int xWithinBlock = (block.Bts.SlopeFlipsHorizontally ? pixel.X ^ RoomPixelMasks.WithinBlock : pixel.X) & RoomPixelMasks.WithinBlock;
         int height = ReadNonSquareSlopeHeight(block.Bts, xWithinBlock);
-        int edgeWithinBlock = underside ? (pixel.Y & RoomPixelMasks.WithinBlock) ^ RoomPixelMasks.WithinBlock : pixel.Y & RoomPixelMasks.WithinBlock;
+        int edgeWithinBlock = surface == SlopeSurface.Underside ? (pixel.Y & RoomPixelMasks.WithinBlock) ^ RoomPixelMasks.WithinBlock : pixel.Y & RoomPixelMasks.WithinBlock;
         int adjustment = height - edgeWithinBlock - 1;
         if (adjustment >= 0)
             return false;
-        slot.Position = slot.Position.WithWholeY(underside
+        slot.Position = slot.Position.WithWholeY(surface == SlopeSurface.Underside
             ? unchecked((ushort)(slot.Position.Y.Whole - adjustment))
             : unchecked((ushort)(slot.Position.Y.Whole + adjustment)));
         return true;
@@ -609,14 +602,14 @@ internal sealed class EnemyTerrain
     /// The active frame's room PLM owner for enemy-breakable blocks. This synchronous call
     /// context is not persisted; every enemy frame supplies it again after debugger restoration.
     /// </summary>
-    [NonSerialized] private RoomPlmSystem? _collisionPlms;
+    [NonSerialized] private EnemyBreakableTerrainPlms? _collisionPlms;
 
     /// <summary>Spawns the breakable-block PLM for an enemy spike reaction and clears collision even if its pool is full.</summary>
     internal bool ReactToEnemySpikeBlock(RoomLevelData level, int blockIndex, RoomCollisionBlock block)
     {
         if (!EnemyBreakableTerrainDefinitions.IsEnemyBreakable(block.Bts.Value)) return true;
         var plms = _collisionPlms ?? throw new InvalidOperationException("Enemy-breakable terrain requires the active room PLM owner.");
-        plms.BreakableTerrain.TrySpawnEnemyBreakableBlock(level, blockIndex);
+        plms.TrySpawnEnemyBreakableBlock(level, blockIndex);
         return false; // $A0:C2D6 clears carry even if the PLM pool was full.
     }
 
@@ -626,9 +619,9 @@ internal sealed class EnemyTerrain
         /// <summary>Terrain owner whose active PLM context is temporarily replaced.</summary>
         private readonly EnemyTerrain owner;
         /// <summary>PLM context restored when the enemy frame leaves this scope.</summary>
-        private readonly RoomPlmSystem? previous;
+        private readonly EnemyBreakableTerrainPlms? previous;
         /// <summary>Installs the frame's room PLM owner while retaining the previous context.</summary>
-        public EnemyTerrainScope(EnemyTerrain owner, RoomPlmSystem? current)
+        public EnemyTerrainScope(EnemyTerrain owner, EnemyBreakableTerrainPlms? current)
         {
             this.owner = owner;
             previous = owner._collisionPlms;

@@ -2,7 +2,6 @@ using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.Plms.LookupStationStockVerification;
 using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -17,6 +16,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks editable station PLM art through immediate redraw, streaming, and installation.</summary>
 internal static class StationVisualsVerification
@@ -25,15 +25,15 @@ internal static class StationVisualsVerification
     internal static void VerifyStationVisuals(SuperMetroidAddressSpace rom)
     {
         RoomPlmStationVisualCatalog stock = RoomPlmStationVisualCatalog.Stock();
-        RoomPlmStationVisualEntry[] entries = RoomPlmStationDrawDefinitions.All
-            .Select(list => new RoomPlmStationVisualEntry(
+        RoomPlmVisualRunEntry[] entries = RoomPlmStationDrawDefinitions.All
+            .Select(list => new RoomPlmVisualRunEntry(
                 RoomPlmStationDrawDefinitions.VisualId(list.Pointer),
                 list.Runs.Span
                     .SelectToArray(run => run.LevelWords.Span
                         .SelectToArray(word => new RoomLevelWord(word).VisualWord))
                     ))
             .ToArray();
-        RoomPlmStationVisualEntry first = entries.Single(entry => entry.Id == "map-frame-0");
+        RoomPlmVisualRunEntry first = entries.Single(entry => entry.Id == "map-frame-0");
         first.Runs[0][0] = 0x0053;
         var edited = new RoomPlmStationVisualCatalog(entries);
         first.Runs[0][0] = 0x0054;
@@ -41,7 +41,7 @@ internal static class StationVisualsVerification
             StationAnimationList.MapIdle, 0).DrawPointer;
         AssertEqual((ushort)0x0053, edited.GetWord(pointer, 0, 0),
             "station visual catalog copies author data");
-        (ushort physical, ushort immediate, ushort streamed) Render(
+        StationVisualsRenderResult Render(
             RoomPlmStationVisualCatalog visuals)
         {
             var bus = new TestAddressSpace();
@@ -61,22 +61,22 @@ internal static class StationVisualsVerification
             var plms = PlmFixtures.Unbound(new PlmShotBlockVisuals { RoomPlmStationVisuals = visuals });
             PlmFixtures.LoadPopulation(ref plms, new PlmRoom(level, BgArtworkFixtures.For(new SnesVram()), new Bank80SystemState(), AreaId.Crateria), RoomPlmPopulationImporter.Read(bus, population), new RoomPlmServices { Samus = new FixtureRoomSamus(() => new SamusState()), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } });
             plms.Step(level);
-            return (level.GetCollisionBlockByIndex(block).PackedWord.Raw,
+            return new StationVisualsRenderResult(level.GetCollisionBlockByIndex(block).PackedWord.Raw,
                 level.DisplayedBlockTiles(block).TopLeft.Raw,
                 level.DisplayedBlockTiles(block).TopLeft.Raw);
         }
 
         var native = Render(stock);
         var changed = Render(edited);
-        AssertEqual((ushort)0x810c, native.physical,
+        AssertEqual((ushort)0x810c, native.Physical,
             "stock map-station frame keeps its native physical level word");
-        AssertEqual(native.physical, changed.physical,
+        AssertEqual(native.Physical, changed.Physical,
             "station art cannot change collision or physical level data");
-        AssertEqual((ushort)0x000c, native.immediate,
+        AssertEqual((ushort)0x000c, native.Immediate,
             "stock station visual reaches the immediate redraw");
-        AssertEqual((ushort)0x0053, changed.immediate,
+        AssertEqual((ushort)0x0053, changed.Immediate,
             "edited station visual reaches the immediate redraw");
-        AssertEqual((ushort)0x0053, changed.streamed,
+        AssertEqual((ushort)0x0053, changed.Streamed,
             "edited station visual survives later camera streaming");
 
         var gameplayBus = new TestAddressSpace();

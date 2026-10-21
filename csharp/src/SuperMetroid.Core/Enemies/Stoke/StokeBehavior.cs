@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Enemies.Stoke.Artwork;
+﻿using SuperMetroid.Core.Enemies.Stoke.Artwork;
 using SuperMetroid.Core.Enemies.Cacatac;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Programs;
@@ -44,10 +42,10 @@ internal sealed class StokeBehavior : IEnemySpecies, IEnemyEntityFactory
                 SpawnStokeProjectile(slot, cue.FireballDirection);
                 break;
             case StokeCueKind.SetMovingLeft:
-                SetStokeMovingLeft(state);
+                SetStokeMoving(state, StokeDirection.Left);
                 break;
             case StokeCueKind.SetMovingRight:
-                SetStokeMovingRight(state);
+                SetStokeMoving(state, StokeDirection.Right);
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(StokeCueKind)} {cue.Kind}.");
@@ -77,7 +75,7 @@ internal sealed class StokeBehavior : IEnemySpecies, IEnemyEntityFactory
         {
             RightVelocity = right,
             LeftVelocity = left,
-            Function = StokeAiFunction.MovingLeft,
+            Function = StokeAiFunction.Moving,
             Direction = (StokeDirection)slot.Spawn.Population.Parameter1,
         };
         slot.SetSpeciesState(state, state.ClearWithRecord);
@@ -90,7 +88,6 @@ internal sealed class StokeBehavior : IEnemySpecies, IEnemyEntityFactory
         if (slot.Spawn.Population.Parameter1 != 0)
         {
             SetStokeProgram(slot, state, StokeProgram.MovingRight);
-            state.Function = StokeAiFunction.MovingRight;
         }
     }
 
@@ -105,22 +102,16 @@ internal sealed class StokeBehavior : IEnemySpecies, IEnemyEntityFactory
             case StokeAiFunction.IdleDuringAttack:
                 return;
 
-            case StokeAiFunction.MovingLeft:
+            case StokeAiFunction.Moving:
+                // A nonzero spawn direction other than one takes the native right-facing branch, so only the left
+                // word walks left.
+                bool left = state.Direction == StokeDirection.Left;
                 RunMovingStoke(
                     slot,
                     state,
                     level,
-                    state.LeftVelocity.RawValue,
-                    StokeProgram.AttackingLeft);
-                return;
-
-            case StokeAiFunction.MovingRight:
-                RunMovingStoke(
-                    slot,
-                    state,
-                    level,
-                    state.RightVelocity.RawValue,
-                    StokeProgram.AttackingRight);
+                    left ? state.LeftVelocity.RawValue : state.RightVelocity.RawValue,
+                    left ? StokeProgram.AttackingLeft : StokeProgram.AttackingRight);
                 return;
 
             default:
@@ -195,23 +186,11 @@ internal sealed class StokeBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Looks up initialized Stoke dispatch state, failing if a slot reached AI before initialization.</summary>
-    internal static StokeEnemyState RequireStokeState(RoomEnemySlot slot) =>
-        slot.SpeciesState<StokeEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Stoke state.");
-
-    /// <summary>Instruction <c>$A2:8990</c>: resume leftward movement.</summary>
-    private static void SetStokeMovingLeft(StokeEnemyState state)
+    /// <summary>Instructions <c>$A2:8990</c> (left) and <c>$A2:899D</c> (right): resume movement in <paramref name="direction"/>.</summary>
+    private static void SetStokeMoving(StokeEnemyState state, StokeDirection direction)
     {
-        state.Function = StokeAiFunction.MovingLeft;
-        state.Direction = StokeDirection.Left;
-    }
-
-    /// <summary>Instruction <c>$A2:899D</c>: resume rightward movement.</summary>
-    private static void SetStokeMovingRight(StokeEnemyState state)
-    {
-        state.Function = StokeAiFunction.MovingRight;
-        state.Direction = StokeDirection.Right;
+        state.Function = StokeAiFunction.Moving;
+        state.Direction = direction;
     }
 
     /// <summary>Connects the fireball's horizontal motion and viewport cull pre-instruction.</summary>
@@ -224,29 +203,17 @@ internal sealed class StokeBehavior : IEnemySpecies, IEnemyEntityFactory
         }, EnemyProjectilePreInstruction.StokeFireball);
     }
 
-    /// <summary>Ports Stoke's initialization AI.</summary>
-    internal static void RunStokeInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeStoke(slot);
-    }
-
     /// <summary>Ports Stoke's main AI.</summary>
     internal void RunStokeMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunStokeMain(slot, RequireStokeState(slot), frame.Level);
+        RunStokeMain(slot, slot.RequireSpeciesState<StokeEnemyState>(), frame.Level);
     }
 
     /// <summary>Advances Stoke's typed animation.</summary>
-    internal void AdvanceStokeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireStokeState(slot);
-        AnimationProgramCursor<StokeProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, StokeAnimations.Programs, ref cursor, StokeFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyStokeCue(slot, state, cue));
-        state.Program = cursor;
-    }
+    internal void AdvanceStokeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, StokeAnimations.Programs, StokeFrameDefinitions.ShownFrames.Of,
+            static (StokeEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyStokeCue(slot, state, cue));
 
     /// <summary>
     /// Ports <c>SpawnEnemyProjectileY_ParameterA_XGraphics</c> followed by Stoke projectile

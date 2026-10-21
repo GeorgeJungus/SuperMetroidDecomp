@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Tooling;
 using System.Text;
@@ -72,7 +73,6 @@ using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
@@ -91,9 +91,11 @@ using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Map.Artwork;
 using SuperMetroid.Core.Frontend.FileSelect;
 namespace SuperMetroid.Verification.Frontend.Map;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.Core.Enemies.Elevator;
 
 /// <summary>Checks editable map and related presentation assets while keeping exploration rules and live gameplay reads separate from artwork.</summary>
 internal static class MapPresentationVerification
@@ -225,7 +227,7 @@ internal static class MapPresentationVerification
         /// <summary>Initial CGRAM colors loaded when the fixture enters gameplay.</summary>
         public GameplayBasePaletteCatalog InitialPalettes { get; }
         /// <summary>Enemy character and sprite art bound alongside room art.</summary>
-        public EnemyTileArtworkCatalog EnemyTiles { get; }
+        public InstalledEnemyArtwork EnemyTiles { get; }
         /// <summary>Samus body art bound before gameplay drawing begins.</summary>
         public SamusBodyArtworkCatalog SamusBody { get; }
 
@@ -260,7 +262,9 @@ internal static class MapPresentationVerification
             runtime.Artwork.RoomLevelStreams = levelStreams;
             runtime.Artwork.RoomBackgroundTilemapArt = backgrounds;
             runtime.Artwork.RoomSkyTilemapArt = skies;
-            runtime.EnemySession.TileArtwork = EnemyTiles;
+            runtime.EnemySession.TileArtwork = EnemyTiles.Enemies;
+            runtime.BossArtwork.Artwork = EnemyTiles.Bosses;
+            runtime.AreaArtwork.Artwork = EnemyTiles.Areas;
             runtime.Artwork.BeamArtwork = beamTiles;
             runtime.Artwork.TrailArtwork = trails;
             runtime.Artwork.SamusBodyArt = SamusBody;
@@ -624,33 +628,33 @@ internal static class MapPresentationVerification
         var stockOutput = new SnesCgram();
         var editedOutput = new SnesCgram();
         original.MotherBrainRainbowPalette.ApplyRainbow(stockOutput, 0);
-        (runtime.EnemySession.MotherBrainRainbowColors ?? throw new InvalidOperationException("Verification requires runtime.EnemySession.MotherBrainRainbowColors.")).ApplyRainbow(editedOutput, 0);
+        (runtime.BossArtwork.MotherBrainRainbowColors ?? throw new InvalidOperationException("Verification requires runtime.BossArtwork.MotherBrainRainbowColors.")).ApplyRainbow(editedOutput, 0);
         AssertTrue(stockOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor] !=
             editedOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor],
             "installed rainbow override reaches the room-enemy binding");
         stockOutput.Clear();
         editedOutput.Clear();
         original.MotherBrainRainbowPalette.ApplyToGrey(stockOutput, 0);
-        runtime.EnemySession.MotherBrainRainbowColors.ApplyToGrey(editedOutput, 0);
+        runtime.BossArtwork.MotherBrainRainbowColors.ApplyToGrey(editedOutput, 0);
         AssertTrue(stockOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor] !=
             editedOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor],
             "drain override reaches the native body destination");
         stockOutput.Clear();
         editedOutput.Clear();
         original.MotherBrainRainbowPalette.ApplyFromGrey(stockOutput, 0);
-        runtime.EnemySession.MotherBrainRainbowColors.ApplyFromGrey(editedOutput, 0);
+        runtime.BossArtwork.MotherBrainRainbowColors.ApplyFromGrey(editedOutput, 0);
         AssertTrue(stockOutput.Colors[MotherBrainDrainedPaletteRomData.BackLegColor] !=
             editedOutput.Colors[MotherBrainDrainedPaletteRomData.BackLegColor],
             "revival override reaches the native rear-leg destination");
         foreach (bool toGrey in new[] { true, false })
         {
             var stockFade = CaptureFakeDeathPaletteFrame(original.MotherBrainRainbowPalette, toGrey);
-            var editedFade = CaptureFakeDeathPaletteFrame(runtime.EnemySession.MotherBrainRainbowColors, toGrey);
+            var editedFade = CaptureFakeDeathPaletteFrame(runtime.BossArtwork.MotherBrainRainbowColors, toGrey);
             AssertTrue(stockFade.Colors[MotherBrainFakeDeathPaletteRomData.BrainColor] !=
                 editedFade.Colors[MotherBrainFakeDeathPaletteRomData.BrainColor],
                 "fake-death edited color reaches the production fade path");
-            AssertEqual(1, stockFade.Colors.Zip(editedFade.Colors).Count(pair =>
-                pair.First != pair.Second),
+            AssertEqual(1, stockFade.Colors.Zip(editedFade.Colors, (first, second) =>
+                first != second).Count(differs => differs),
                 "fake-death edit changes only one CGRAM word");
             AssertEqual(stockFade.FunctionTimer, editedFade.FunctionTimer,
                 "fake-death edit preserves native frame timer");
@@ -660,7 +664,7 @@ internal static class MapPresentationVerification
         stockOutput.Clear();
         editedOutput.Clear();
         original.MotherBrainRainbowPalette.ApplyNormal(stockOutput);
-        runtime.EnemySession.MotherBrainRainbowColors.ApplyNormal(editedOutput);
+        runtime.BossArtwork.MotherBrainRainbowColors.ApplyNormal(editedOutput);
         AssertTrue(stockOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor] !=
             editedOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor],
             "normal-restoration override reaches the native body destination");
@@ -670,7 +674,7 @@ internal static class MapPresentationVerification
         };
         var editedBeam = new MotherBrainRainbowBeamHdmaState
         {
-            PresentationColors = runtime.EnemySession.MotherBrainRainbowColors,
+            PresentationColors = runtime.BossArtwork.MotherBrainRainbowColors,
         };
         stockBeam.Step(true, new(100, 95), SnesAngle.QuarterTurn, 0x4000);
         editedBeam.Step(true, new(100, 95), SnesAngle.QuarterTurn, 0x4000);
@@ -750,8 +754,8 @@ internal static class MapPresentationVerification
             MotherBrainHealthPalettePresentation.Load(new MemoryStream(
                 SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainHealthPaletteExtractor.Extract(bus),
                 writable: false));
-        foreach (var (health, state) in new (ushort, int)[]
-            { (36000, 0), (9000, 0), (8999, 1), (5400, 1), (5399, 2), (1800, 2), (1799, 3), (0, 3) })
+        foreach (var (health, state) in new VerifyMotherBrainHealthPaletteOverrideCase[]
+            { new VerifyMotherBrainHealthPaletteOverrideCase(36000, 0), new VerifyMotherBrainHealthPaletteOverrideCase(9000, 0), new VerifyMotherBrainHealthPaletteOverrideCase(8999, 1), new VerifyMotherBrainHealthPaletteOverrideCase(5400, 1), new VerifyMotherBrainHealthPaletteOverrideCase(5399, 2), new VerifyMotherBrainHealthPaletteOverrideCase(1800, 2), new VerifyMotherBrainHealthPaletteOverrideCase(1799, 3), new VerifyMotherBrainHealthPaletteOverrideCase(0, 3) })
         {
             var native = new SnesCgram();
             var installed = new SnesCgram();
@@ -788,7 +792,7 @@ internal static class MapPresentationVerification
         MotherBrainHealthPalette.Apply(stockOutput, 5399,
             original.MotherBrainHealthPalette);
         MotherBrainHealthPalette.Apply(output, 5399,
-            runtime.EnemySession.MotherBrainHealthColors);
+            runtime.BossArtwork.MotherBrainHealthColors);
         AssertTrue(output.Colors[MotherBrainRainbowPaletteRomData.BodyColor] !=
             stockOutput.Colors[MotherBrainRainbowPaletteRomData.BodyColor],
             "installed Mother Brain body edit reaches the live enemy binding");
@@ -1068,10 +1072,10 @@ internal static class MapPresentationVerification
         foreach ((string owner, ushort definitionPointer,
                      ushort colorByteIndex) in new[]
                  {
-                     ("BootLogo",
+                     new VerifyRoomPaletteFxOverrideCase("BootLogo",
                          NintendoLogoFadePaletteFxColorDefinitions.BootLogoDefinitionPointer,
                          NintendoLogoFadePaletteFxColorDefinitionsConstants.BootLogoColorByteIndex),
-                     ("Copyright",
+                     new VerifyRoomPaletteFxOverrideCase("Copyright",
                          NintendoLogoFadePaletteFxColorDefinitions.CopyrightDefinitionPointer,
                          NintendoLogoFadePaletteFxColorDefinitionsConstants.CopyrightColorByteIndex),
                  })
@@ -1089,12 +1093,12 @@ internal static class MapPresentationVerification
         foreach ((string owner, ushort definitionPointer,
                      ushort colorByteIndex) in new[]
                  {
-                     ("WideExplosionBackground",
+                     new VerifyRoomPaletteFxOverrideCase("WideExplosionBackground",
                          ZebesExplosionWhiteoutPaletteFxColorDefinitions
                              .WideExplosionBackgroundDefinitionPointer,
                          ZebesExplosionWhiteoutPaletteFxColorDefinitionsConstants
                              .WideExplosionBackgroundColorByteIndex),
-                     ("SpaceWhiteout",
+                     new VerifyRoomPaletteFxOverrideCase("SpaceWhiteout",
                          ZebesExplosionWhiteoutPaletteFxColorDefinitions
                              .SpaceWhiteoutDefinitionPointer,
                          ZebesExplosionWhiteoutPaletteFxColorDefinitionsConstants

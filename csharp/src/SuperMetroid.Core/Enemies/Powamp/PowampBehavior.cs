@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Powamp.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -103,16 +102,16 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
                 RunPowampInflating(slot, state, balloon);
                 return;
             case PowampEnemyFunction.InflatedRiseToTargetHeight:
-                RunPowampRise(slot, state, balloon, RequirePowampLevel(level), grappled: false);
+                RunPowampRise(slot, state, balloon, RequirePowampLevel(level), hold: PowampHold.Free);
                 return;
             case PowampEnemyFunction.InflatedFinishWiggle:
-                RunPowampFinishWiggle(slot, state, balloon, RequirePowampLevel(level), grappled: false);
+                RunPowampFinishWiggle(slot, state, balloon, RequirePowampLevel(level), hold: PowampHold.Free);
                 return;
             case PowampEnemyFunction.GrappledRiseToTargetHeight:
-                RunPowampRise(slot, state, balloon, RequirePowampLevel(level), grappled: true);
+                RunPowampRise(slot, state, balloon, RequirePowampLevel(level), hold: PowampHold.Grappled);
                 return;
             case PowampEnemyFunction.GrappledFinishWiggle:
-                RunPowampFinishWiggle(slot, state, balloon, RequirePowampLevel(level), grappled: true);
+                RunPowampFinishWiggle(slot, state, balloon, RequirePowampLevel(level), hold: PowampHold.Grappled);
                 return;
             case PowampEnemyFunction.GrappledResting:
                 RunPowampGrappledResting(slot, state, balloon);
@@ -173,29 +172,29 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         PowampEnemyState state,
         PowampBalloon balloon,
         RoomLevelData level,
-        bool grappled)
+        PowampHold hold)
     {
         // The ordinary rise changes dispatch and executes the grappled routine immediately
         // on the frame common grapple AI publishes bit one.
         bool grappleAiActive = (body.AiStates & EnemyAiStates.Grappled) != 0;
-        if (!grappled && grappleAiActive)
+        if (hold != PowampHold.Grappled && grappleAiActive)
         {
             state.Function = PowampEnemyFunction.GrappledRiseToTargetHeight;
-            RunPowampRise(body, state, balloon, level, grappled: true);
+            RunPowampRise(body, state, balloon, level, hold: PowampHold.Grappled);
             return;
         }
 
         // Releasing a grapple during either grappled rising state consumes the frame after
         // changing the function. In particular it does not realign the balloon on this path.
-        if (grappled && !grappleAiActive)
+        if (hold == PowampHold.Grappled && !grappleAiActive)
         {
             state.Function = PowampEnemyFunction.InflatedFinishWiggle;
             return;
         }
 
-        AdvancePowampWiggle(body, state, balloon, stopWhenCentered: false);
+        AdvancePowampWiggle(body, state, balloon, stop: PowampWiggleStop.Never);
         bool collided = _terrain.MoveEnemyVertically(level, body, ComposePowampVerticalDisplacement(state));
-        int travelDistance = grappled
+        int travelDistance = hold == PowampHold.Grappled
             ? balloon.State.BalloonGrappleTravelDistance
             : PowampUngrappledTravelDistance;
         ushort targetY = unchecked((ushort)(balloon.State.BalloonSpawn.Y - travelDistance));
@@ -207,14 +206,14 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         {
             if (IsPowampCentered(state.WiggleIndex))
             {
-                if (grappled)
+                if (hold == PowampHold.Grappled)
                     state.Function = PowampEnemyFunction.GrappledResting;
                 else
                     StartPowampDeflating(state, balloon);
             }
             else
             {
-                state.Function = grappled
+                state.Function = hold == PowampHold.Grappled
                     ? PowampEnemyFunction.GrappledFinishWiggle
                     : PowampEnemyFunction.InflatedFinishWiggle;
             }
@@ -228,19 +227,19 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         PowampEnemyState state,
         PowampBalloon balloon,
         RoomLevelData level,
-        bool grappled)
+        PowampHold hold)
     {
         bool grappleAiActive = (body.AiStates & EnemyAiStates.Grappled) != 0;
-        if (grappled && !grappleAiActive)
+        if (hold == PowampHold.Grappled && !grappleAiActive)
         {
             state.Function = PowampEnemyFunction.InflatedFinishWiggle;
             return;
         }
 
-        bool centered = AdvancePowampWiggle(body, state, balloon, stopWhenCentered: true);
+        bool centered = AdvancePowampWiggle(body, state, balloon, stop: PowampWiggleStop.WhenCentered);
         if (centered)
         {
-            if (grappled)
+            if (hold == PowampHold.Grappled)
                 state.Function = PowampEnemyFunction.GrappledResting;
             else
                 StartPowampDeflating(state, balloon);
@@ -299,6 +298,9 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         AlignPowampBalloonY(body, balloon);
     }
 
+    /// <summary>The program a fatally hit sinking balloon restarts, indexed by the poses it had shown less two.</summary>
+    private static readonly PowampProgram[] PowampDeathBalloonPrograms = [PowampProgram.BalloonInflate1, PowampProgram.BalloonInflate0];
+
     /// <summary>Selects a balloon inflation frame for fatal damage and primes the 32-frame death delay.</summary>
     private static void BeginPowampDeathSequence(
         RoomEnemySlot body,
@@ -310,13 +312,9 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         {
             // The native pointer table is indexed by the byte offset left in Y, twice the poses shown less one. Two
             // shown poses select inflate stage one and three restart stage zero; one pose (entry zero) is skipped.
-            PowampProgram replacement = shownPoses switch
-            {
-                2 => PowampProgram.BalloonInflate1,
-                3 => PowampProgram.BalloonInflate0,
-                _ => throw new InvalidDataException(
-                    $"Powamp death saw a sinking balloon with {shownPoses} poses shown."),
-            };
+            PowampProgram replacement = shownPoses - 2 is int entry && (uint)entry < (uint)PowampDeathBalloonPrograms.Length
+                ? PowampDeathBalloonPrograms[entry]
+                : throw new InvalidDataException($"Powamp death saw a sinking balloon with {shownPoses} poses shown.");
             SetPowampProgram(balloon.Slot, balloon.State, replacement);
         }
 
@@ -376,7 +374,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         }
         if (body.Health == 0)
         {
-            PowampEnemyState bodyState = RequirePowampState(body);
+            PowampEnemyState bodyState = body.RequireSpeciesState<PowampEnemyState>();
             bodyState.Function = PowampEnemyFunction.FatalDamage;
             bodyState.RefusesContact = true;
         }
@@ -404,7 +402,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot body,
         PowampEnemyState state,
         PowampBalloon balloon,
-        bool stopWhenCentered)
+        PowampWiggleStop stop)
     {
         state.WiggleTimer = state.WiggleTimer.Decrement().Remaining;
         if (!state.WiggleTimer.IsZero && !EnemyMath.IsNegative16(state.WiggleTimer.RawValue))
@@ -421,7 +419,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
             balloon.State.BalloonSpawn.X + PowampMotionDefinitions.WiggleOffset(state.WiggleIndex)));
         balloon.Slot.Position = balloon.Slot.Position.WithWholeX(x);
         body.Position = body.Position.WithWholeX(x);
-        if (stopWhenCentered && IsPowampCentered(state.WiggleIndex))
+        if (stop == PowampWiggleStop.WhenCentered && IsPowampCentered(state.WiggleIndex))
             return true;
 
         state.WiggleIndex++;
@@ -445,12 +443,12 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
     /// instruction pointer the AI reads is the sequence's first list plus four bytes per shown pose; the deflated and
     /// second inflate lists continue those sequences.
     /// </summary>
-    internal static (bool Sinking, int ShownPoses) PowampBalloonPhase(AnimationProgramCursor<PowampProgram> cursor) => cursor.Program switch
+    internal static PowampBalloonState PowampBalloonPhase(AnimationProgramCursor<PowampProgram> cursor) => cursor.Program switch
     {
-        PowampProgram.BalloonInflate0 => (false, cursor.Position),
-        PowampProgram.BalloonInflate1 => (false, 1 + cursor.Position),
-        PowampProgram.BalloonStartSinking => (true, cursor.Position),
-        PowampProgram.BalloonDeflated => (true, 2 + cursor.Position),
+        PowampProgram.BalloonInflate0 => new PowampBalloonState(false, cursor.Position),
+        PowampProgram.BalloonInflate1 => new PowampBalloonState(false, 1 + cursor.Position),
+        PowampProgram.BalloonStartSinking => new PowampBalloonState(true, cursor.Position),
+        PowampProgram.BalloonDeflated => new PowampBalloonState(true, 2 + cursor.Position),
         PowampProgram.BodyFast or
             PowampProgram.BodySlow => throw new InvalidOperationException($"Powamp balloon runs body animation {cursor.Program}."),
         _ => throw new InvalidOperationException($"Powamp balloon runs body animation {cursor.Program}."),
@@ -500,13 +498,8 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
             throw new InvalidDataException(
                 $"Powamp body slot {body.SlotIndex} is not preceded by its balloon half.");
         }
-        return new(balloon, RequirePowampState(balloon));
+        return new(balloon, balloon.RequireSpeciesState<PowampEnemyState>());
     }
-
-    /// <summary>Requires the per-slot state installed by Powamp initialization.</summary>
-    internal static PowampEnemyState RequirePowampState(RoomEnemySlot slot) =>
-        slot.SpeciesState<PowampEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Powamp state.");
 
     /// <summary>Routes bomb hits through common shot logic and mirrors damage state to the balloon.</summary>
     internal void RegisterPowampBombReactions(EnemySharedReactions table)
@@ -531,26 +524,14 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Advances Powamp's typed animation.</summary>
-    internal static void AdvancePowampTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequirePowampState(slot);
-        AnimationProgramCursor<PowampProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, PowampAnimations.Programs, ref cursor, PowampFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Powamp's initialization AI.</summary>
-    internal void RunPowampInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializePowamp(slot);
-    }
+    internal static void AdvancePowampTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, PowampAnimations.Programs, PowampFrameDefinitions.ShownFrames.Of,
+            static (PowampEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports Powamp's main AI.</summary>
     internal void RunPowampMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunPowampMain(slot, RequirePowampState(slot), frame.Level);
+        RunPowampMain(slot, slot.RequireSpeciesState<PowampEnemyState>(), frame.Level);
     }
 
     /// <summary>Propagates power-bomb reaction state from the body to its balloon.</summary>
@@ -576,9 +557,9 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
             // Powamp refuses contact as soon as a lethal shot starts its private 32-frame death. Later
             // overlaps return before common shot AI, so they must not consume or explode the projectile while the
             // body is still visibly deflating.
-            SkipsEnemy = enemy => RequirePowampState(enemy).RefusesContact,
+            SkipsEnemy = enemy => enemy.RequireSpeciesState<PowampEnemyState>().RefusesContact,
             ExemptFromGenericDeath = true,
-            AfterCommon = (c, _) => ResolvePowampShotAfterCommon(c.Enemy),
+            AfterCommon = c => ResolvePowampShotAfterCommon(c.Enemy),
         });
     }
 
@@ -591,7 +572,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.PowampTouch,
             context =>
             {
-                if (!RequirePowampState(context.Slot).RefusesContact)
+                if (!context.Slot.RequireSpeciesState<PowampEnemyState>().RefusesContact)
                     ResolvePowampTouch(context.Slot, context.Samus);
             });
     }
@@ -643,7 +624,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
 
         spike.Velocity = spike.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(
             unchecked((short)spike.Velocity.X.RawValue) + PowampMotionDefinitions.SpikeXAcceleration(direction)))));
-        if (EnemyProjectileEngine.MoveProjectileAxis(spike, level, horizontal: true))
+        if (EnemyProjectileEngine.MoveProjectileAxis(spike, level, axis: Axis.Horizontal))
         {
             BeginPowampSpikeDeletion(spike);
             return;
@@ -651,7 +632,7 @@ internal sealed class PowampBehavior : IEnemySpecies, IEnemyEntityFactory
 
         spike.Velocity = spike.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(
             unchecked((short)spike.Velocity.Y.RawValue) + PowampMotionDefinitions.SpikeYAcceleration(direction)))));
-        if (EnemyProjectileEngine.MoveProjectileAxis(spike, level, horizontal: false))
+        if (EnemyProjectileEngine.MoveProjectileAxis(spike, level, axis: Axis.Vertical))
             BeginPowampSpikeDeletion(spike);
     }
 

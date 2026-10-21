@@ -12,6 +12,7 @@ using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Mother Brain ceiling-tube projectile programs, sprites, and shared deletion.</summary>
 internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerification
@@ -44,25 +45,25 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
         Func<EnemyProjectileAnimation, ushort?> nativePointers =
             MotherBrainTopTubeAnimationsVerification.Family.NativePointers(CartridgeImportSource.Require(rom));
 
-        foreach ((RoomEnemyProjectileKind Kind, ushort Program, ushort X, ushort Y) item in
-                 new[]
+        foreach (TopTubeLaunchCase item in
+                 new TopTubeLaunchCase[]
                  {
-                     (RoomEnemyProjectileKind.MotherBrainTopRightTube,
+                     new(RoomEnemyProjectileKind.MotherBrainTopRightTube,
                          MotherBrainTopTubeInstructionProgramDefinitions.TopRight,
-                         (ushort)152, (ushort)47),
-                     (RoomEnemyProjectileKind.MotherBrainTopLeftTube,
+                         152, 47),
+                     new(RoomEnemyProjectileKind.MotherBrainTopLeftTube,
                          MotherBrainTopTubeInstructionProgramDefinitions.TopLeft,
-                         (ushort)104, (ushort)47),
-                     (RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube,
+                         104, 47),
+                     new(RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube,
                          MotherBrainTopTubeInstructionProgramDefinitions.TopMiddleLeft,
-                         (ushort)120, (ushort)59),
-                     (RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube,
+                         120, 59),
+                     new(RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube,
                          MotherBrainTopTubeInstructionProgramDefinitions.TopMiddleRight,
-                         (ushort)136, (ushort)59),
+                         136, 59),
                  })
         {
             RoomEnemySystem enemies = NewSystem();
-            enemies.MotherBrainBehavior.SpawnMotherBrainTopTube(item.Kind, new Position16<RoomPixels>(item.X, item.Y));
+            enemies.MotherBrainBehavior.FakeDeath.SpawnMotherBrainTopTube(item.Kind, new Position16<RoomPixels>(item.X, item.Y));
             RoomEnemyProjectileSlot tube = enemies.Projectiles.EnemyProjectiles.Single(
                 projectile => projectile.Kind == item.Kind);
             AssertEqual(item.Program, NativePointer(tube),
@@ -78,7 +79,7 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
         }
 
         RoomEnemySystem shotSystem = NewSystem();
-        shotSystem.MotherBrainBehavior.SpawnMotherBrainTopTube(RoomEnemyProjectileKind.MotherBrainTopRightTube, new Position16<RoomPixels>(152, 47));
+        shotSystem.MotherBrainBehavior.FakeDeath.SpawnMotherBrainTopTube(RoomEnemyProjectileKind.MotherBrainTopRightTube, new Position16<RoomPixels>(152, 47));
         RoomEnemyProjectileSlot shot = shotSystem.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainTopRightTube);
         shot.StartAnimation(EnemyProjectileDeleteAnimation.Instance);

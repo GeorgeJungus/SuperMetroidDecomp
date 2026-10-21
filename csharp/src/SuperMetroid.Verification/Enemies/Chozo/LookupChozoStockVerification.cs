@@ -1,8 +1,10 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Enemies.Chozo;
 
 namespace SuperMetroid.Verification.Enemies.Chozo;
 
@@ -13,7 +15,7 @@ internal static class LookupChozoStockVerification
     internal static void VerifyChozoStatueStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmChozoStatueVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0xa2b5,"lower-norfair-cleared-hand"),(0x9cc5,"wrecked-ship-clear-slope-access"),(0x9d0f,"wrecked-ship-block-slope-access")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0xa2b5,"lower-norfair-cleared-hand"),new LookupEscapeGateStockFrame(0x9cc5,"wrecked-ship-clear-slope-access"),new LookupEscapeGateStockFrame(0x9d0f,"wrecked-ship-block-slope-access")];
         var native = new Dictionary<ushort, ushort[][]>();
         foreach (var frame in frames)
         {
@@ -32,7 +34,7 @@ internal static class LookupChozoStockVerification
             }
             native.Add(frame.Pointer, runs.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmChozoStatueVisualEntry(frame.Id,
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id,
             native[frame.Pointer].SelectMany(run => run).ToArray())).ToArray();
         var flat = frames.ToDictionary(frame => frame.Pointer, frame => native[frame.Pointer].SelectMany(run => run).ToArray());
         var stock = RoomPlmChozoStatueVisualCatalog.Stock();

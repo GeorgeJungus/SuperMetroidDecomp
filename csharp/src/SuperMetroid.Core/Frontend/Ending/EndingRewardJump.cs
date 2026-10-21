@@ -16,7 +16,7 @@ internal sealed class EndingRewardJump
     /// <summary>Separate head actor present for the two suited ending rewards.</summary>
     private readonly IntroDiscoverySprite? head;
     /// <summary>Shared packed vertical velocity; each active actor movement applies gravity to it.</summary>
-    internal int velocity;
+    internal int Velocity { get; private set; }
     /// <summary>Number of landing graphics sheets already queued for upload.</summary>
     private int uploads;
     /// <summary>Whether the shooting instruction has requested the ending screen capture.</summary>
@@ -57,7 +57,7 @@ internal sealed class EndingRewardJump
             if (BodyY < EndingRewardJumpDefinitions.SheetSwitchY)
             {
                 FallingSheetSelected = true;
-                body.SetAttributes(SnesObjPalettes.Index6);
+                body.SetAttributes(SnesObjPalettes.Palette(6));
                 body.Start(CinematicSpriteProgram.Falling);
                 body.InstallPreInstruction(CinematicSpritePreInstruction.RewardLanding);
             }
@@ -87,8 +87,8 @@ internal sealed class EndingRewardJump
     /// <summary>Applies gravity to shared velocity and moves an actor using packed fixed-point height.</summary>
     private void Move(IntroDiscoverySprite actor)
     {
-        velocity = unchecked(velocity + EndingRewardJumpDefinitions.Gravity);
-        uint position = unchecked(IntroCinematicMotion.Packed(actor.Position.Y) + (uint)velocity);
+        Velocity = unchecked(Velocity + EndingRewardJumpDefinitions.Gravity);
+        uint position = unchecked(IntroCinematicMotion.Packed(actor.Position.Y) + (uint)Velocity);
         actor.Position = actor.Position.WithY(IntroCinematicMotion.Unpacked(position));
     }
 
@@ -98,7 +98,7 @@ internal sealed class EndingRewardJump
         switch (cue)
         {
             case CinematicSpriteCueKind.Launch:
-                velocity = EndingRewardJumpDefinitions.LaunchVelocity;
+                Velocity = EndingRewardJumpDefinitions.LaunchVelocity;
                 return;
             case CinematicSpriteCueKind.PrepareHead:
                 RequireHead().WholePosition = new((ushort)(helmeted ? 118 : 120), 120);
@@ -107,7 +107,7 @@ internal sealed class EndingRewardJump
                 RequireHead().WholePosition = new((ushort)(helmeted ? 120 : 121), (ushort)(helmeted ? 114 : 116));
                 return;
             case CinematicSpriteCueKind.Shoot:
-                body.SetAttributes(SnesObjPalettes.Index7);
+                body.SetAttributes(SnesObjPalettes.Palette(7));
                 ShotRequested = true;
                 return;
             case CinematicSpriteCueKind.SetPreInstruction:
@@ -153,11 +153,11 @@ internal sealed class EndingRewardJump
     private static IntroDiscoverySprite Spawn(EndingRewardActor definition)
     {
         EndingRewardActorDefinition record = EndingRewardActorDefinitions.Get(definition);
-        var (x, y, palette) =
+        EndingRewardActorInitializationDefinition initialization =
             EndingRewardActorDefinitions.GetInitialization(record.Initialization);
         var actor = new IntroDiscoverySprite(
-            new((ushort)x, (ushort)y),
-            (ushort)palette,
+            initialization.Position,
+            initialization.PaletteBits,
             record.Program);
         actor.InstallPreInstruction(record.PreInstruction);
         return actor;

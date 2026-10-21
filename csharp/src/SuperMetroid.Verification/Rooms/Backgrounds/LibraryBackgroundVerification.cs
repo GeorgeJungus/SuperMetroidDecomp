@@ -17,6 +17,7 @@ using SuperMetroid.TestSupport.VerificationImporters;
 using SuperMetroid.Core.Map.Artwork;
 namespace SuperMetroid.Verification.Rooms.Backgrounds;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks library-background command sources, native transfer behavior, and installed artwork boundaries.</summary>
 internal static class LibraryBackgroundVerification
@@ -62,7 +63,7 @@ internal static void VerifyLibraryBackgroundSourceInventory()
         $"{romTransfers.Length} direct ROM transfers, " +
         $"{workRamTransfers.Length} work-RAM transfers.");
     foreach (LibraryBackgroundSource transfer in romTransfers
-        .DistinctBy(source => (source.SourceAddress, source.TransferByteCount, source.VramDestination)))
+        .DistinctBy(source => new VerifyLibraryBackgroundSourceInventoryCase(source.SourceAddress, source.TransferByteCount, source.VramDestination)))
         Console.WriteLine($"    ROM ${transfer.SourceAddress:X6}: {transfer.TransferByteCount} bytes to " +
             $"VRAM ${transfer.VramDestination:X4} via {transfer.Command}");
 }

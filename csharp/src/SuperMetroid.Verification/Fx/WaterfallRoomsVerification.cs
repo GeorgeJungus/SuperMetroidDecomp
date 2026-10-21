@@ -10,6 +10,7 @@ using SuperMetroid.Core.Progression;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Fx;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 /// <summary>Checks installed waterfall room color math and combined BG2 subscreen capture.</summary>
@@ -23,7 +24,7 @@ internal static class WaterfallRoomsVerification
         var game=new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore());
         InstalledFixtures.BindGame(game);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
-        var runtime=game.Session.runtime;
+        var runtime = game.Session.GameplayRuntime;
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus();
         runtime.System.SetEvent(EventNumber.ZebesAwake);

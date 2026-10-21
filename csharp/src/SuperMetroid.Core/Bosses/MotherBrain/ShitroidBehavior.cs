@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies;
@@ -12,6 +13,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -20,7 +22,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    private readonly EnemyFrameResultBuilder _frameResults;
+    private readonly BossFrameResultBuilder _frameResults;
 
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.BabyMetroid];
@@ -37,10 +39,14 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Controls whether the normal membrane palette can advance during the Zebetite sequence.</summary>
     private readonly ZebetiteBehavior _zebetiteBehavior;
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork;
+
 
     /// <summary>Connects the Tourian Baby Metroid to room, victim, palette, and Zebetite owners.</summary>
-    internal ShitroidBehavior(EnemyRoomBinding room, EnemySlotTable slotTable, EnemyPresentation presentation, ZebetiteBehavior zebetiteBehavior, EnemyFrameResultBuilder frameResults)
+    internal ShitroidBehavior(EnemyRoomBinding room, EnemySlotTable slotTable, EnemyPresentation presentation, ZebetiteBehavior zebetiteBehavior, BossFrameResultBuilder frameResults, BossArtworkBinding bossArtwork)
     {
+        _bossArtwork = bossArtwork;
         _frameResults = frameResults;
         _zebetiteBehavior = zebetiteBehavior;
         _room = room;
@@ -53,7 +59,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
         [new(0, 0), new(-1, 1), new(0, -1), new(1, 1)];
 
     /// <summary>Single slot-zero actor's private velocity, palette, and cutscene state.</summary>
-    internal ShitroidEnemyState? Shitroid;
+    internal ShitroidEnemyState? Shitroid { get; private set; }
     /// <summary>Layer-one camera used by the offscreen acceleration and wall sequence.</summary>
     private Position16<RoomPixels> _shitroidCamera;
 
@@ -61,14 +67,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     public SoundEffectId? LastShitroidSoundEffectLibrary2 { get; private set; }
 
     /// <summary>Last delayed music command queued during this Shitroid frame.</summary>
-    public ShitroidMusicRequest? LastShitroidMusicRequest { get; private set; }
-
-    /// <summary>Clears frame-local wall, camera, sound, and music requests before AI dispatch.</summary>
-    internal void BeginShitroidFrame()
-    {
-        LastShitroidSoundEffectLibrary2 = null;
-        LastShitroidMusicRequest = null;
-    }
+    public DelayedMusicRequest? LastShitroidMusicRequest { get; private set; }
 
     /// <summary>Ports <c>Shitroid_Init</c> at <c>$A9:EF37</c>.</summary>
     internal void InitializeShitroid(RoomEnemySlot slot, ushort cameraX)
@@ -131,14 +130,14 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         for (int color = 0; color < ShitroidColorRomData.TargetColorCount; color++)
         {
-            Bgr555 value = (_room.Artwork?.ShitroidColors ?? throw new InvalidDataException(
+            Bgr555 value = (_bossArtwork.Artwork?.ShitroidColors ?? throw new InvalidDataException(
                 "Shitroid target palette requires installed artwork.")).TargetColor(target, color);
             state.MutableTargetPalette[destinationColor + color] = value;
 
             // This runtime currently presents completed room fades directly in CGRAM.
             // Keep the separate target copy above, but install the same completed value so
             // the encounter does not wait on an untranslated global palette-fade owner.
-            _presentation.BossPalettes.ShitroidTarget(target).Write(color, value);
+            _presentation.BossPalettes().ShitroidTarget(target).Write(color, value);
         }
     }
 
@@ -186,7 +185,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
             case ShitroidAiFunction.EntranceDelay:
                 if (PredecrementShitroidTimerBecameNegative(state))
                 {
-                    LastShitroidMusicRequest = new ShitroidMusicRequest(
+                    LastShitroidMusicRequest = new DelayedMusicRequest(
                         MusicCommand.SelectTrack(5),
                         MusicCommandDelay.EightFrames);
                     state.Function = ShitroidAiFunction.FlyToSidehopper;
@@ -223,7 +222,8 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
                 return;
 
             case ShitroidAiFunction.ActivateSidehopperCorpse:
-                DeadSidehopperBehavior.ActivateDeadSidehopperVictim(RequireShitroidVictim(slot), state);
+                DeadSidehopperBehavior.ActivateDeadSidehopperVictim(RequireShitroidVictim(slot));
+                state.VictimActivationFlag = true;
                 state.Function = ShitroidAiFunction.RiseAfterFeeding;
                 state.StateTimer = NativeCountdown.Start(192);
                 goto case ShitroidAiFunction.RiseAfterFeeding;
@@ -409,8 +409,8 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Requests the two room-column wall PLMs at the authored Tourian positions.</summary>
     private void QueueShitroidWallPlms(PlmHeaderId header)
     {
-        _frameResults.ShitroidPlms.Add(new ShitroidPlmRequest(new(48, 3), header));
-        _frameResults.ShitroidPlms.Add(new ShitroidPlmRequest(new(31, 3), header));
+        _frameResults.ShitroidPlms.Add(new PlmSpawnRequest(new(48, 3), header));
+        _frameResults.ShitroidPlms.Add(new PlmSpawnRequest(new(31, 3), header));
     }
 
     /// <summary>Accelerates to the Sidehopper's head and enters the latched feeding animation on arrival.</summary>
@@ -501,7 +501,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
             samus.SpecialSuperPaletteFlags = 0;
             samus.Drained.LetFall(samus);
             state.CryEnabled = false;
-            LastShitroidMusicRequest = new ShitroidMusicRequest(
+            LastShitroidMusicRequest = new DelayedMusicRequest(
                 MusicCommand.SelectTrack(7),
                 MusicCommandDelay.EightFrames);
             return;
@@ -609,23 +609,23 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
         ushort acceleration,
         Position16<RoomPixels> target)
     {
-        (bool xArrived, ushort xVelocity) = AccelerateShitroidAxis(
+        (bool xArrived, int xVelocity) = AccelerateShitroidAxis(
             state.Slot.Position.X.Whole,
             target.X,
             state.Velocity.X.RawValue,
             acceleration);
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(xVelocity));
-        (bool yArrived, ushort yVelocity) = AccelerateShitroidAxis(
+        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(checked((ushort)xVelocity)));
+        (bool yArrived, int yVelocity) = AccelerateShitroidAxis(
             state.Slot.Position.Y.Whole,
             target.Y,
             state.Velocity.Y.RawValue,
             acceleration);
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(yVelocity));
+        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(checked((ushort)yVelocity)));
         return xArrived && yArrived;
     }
 
     /// <summary>Clamps signed 8.8 speed to 1280 and zeroes it on predicted target crossing.</summary>
-    private static (bool Arrived, ushort Velocity) AccelerateShitroidAxis(
+    private static ShitroidAxisStep AccelerateShitroidAxis(
         ushort current,
         ushort target,
         ushort velocityWord,
@@ -633,7 +633,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         int delta = unchecked((short)(current - target));
         if (delta == 0)
-            return (true, velocityWord);
+            return new ShitroidAxisStep(true, velocityWord);
 
         int velocity = unchecked((short)velocityWord);
         velocity = delta >= 0
@@ -646,7 +646,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
         bool crossed = delta >= 0 ? predicted <= 0 : predicted >= 0;
         if (crossed)
             velocityWord = 0;
-        return (crossed, velocityWord);
+        return new ShitroidAxisStep(crossed, velocityWord);
     }
 
     /// <summary>Tests inclusive-radius overlap between two enemy rectangles using signed native coordinate deltas.</summary>
@@ -672,7 +672,7 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
             return;
 
         BreakReleasedShitroidFollow(state);
-        if (samus.PoseMetadata.ReadMovementType() == SamusMovementType.SpinJumping &&
+        if (SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.SpinJumping &&
             unchecked((short)(samus.Position.X.Whole - 512)) >= 0)
         {
             // The native expression `$80-angle+$80`, truncated to a byte, is simply the
@@ -779,9 +779,9 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
 
         for (int color = 0; color < ShitroidColorRomData.NormalColorsPerFrame; color++)
         {
-            Bgr555 value = (_room.Artwork?.ShitroidColors ?? throw new InvalidDataException(
+            Bgr555 value = (_bossArtwork.Artwork?.ShitroidColors ?? throw new InvalidDataException(
                 "Shitroid normal palette requires installed artwork.")).NormalColor(phase, color);
-            _presentation.BossPalettes.ShitroidMembrane.Write(color, value);
+            _presentation.BossPalettes().ShitroidMembrane.Write(color, value);
         }
     }
 
@@ -836,21 +836,15 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Ports Shitroid's initialization AI.</summary>
-    internal void RunShitroidInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort cameraX)
+    internal void RunShitroidInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeShitroid(slot, cameraX);
+        InitializeShitroid(slot, surroundings.Camera.X);
     }
 
     /// <summary>Ports Shitroid's main AI.</summary>
     internal void RunShitroidMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
         RunShitroidMain(slot, frame.Samus, frame.Camera, frame.SharedProjectiles);
-    }
-
-    /// <summary>Advances Shitroid's typed animation.</summary>
-    internal void AdvanceShitroidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        AdvanceShitroidAnimation(slot);
     }
 
     /// <summary>
@@ -874,10 +868,10 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
             (cue, continuation) => ApplyShitroidCue(cue));
         slot.Timer = counter;
         state.Cursor = cursor;
-        if (advance.Kind != AnimationProgramAdvanceKind.Show)
-            throw new InvalidOperationException($"The Shitroid's programs have no {advance.Kind} step.");
-        slot.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
-        slot.Frame = BabyMetroidVisualDefinitions.ShownFrames.Of(advance.Frame);
+        if (advance is not AnimationProgramAdvance<BabyMetroidFrame>.Show shown)
+            throw new InvalidOperationException($"The Shitroid's programs have no {advance} step.");
+        slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
+        slot.Frame = BabyMetroidVisualDefinitions.ShownFrames.Of(shown.Frame);
         slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
     }
 
@@ -938,7 +932,8 @@ internal sealed class ShitroidBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <inheritdoc/>
     public void BeginEnemyFrame(RoomEnemyFrame frame)
     {
-        BeginShitroidFrame();
+        LastShitroidSoundEffectLibrary2 = null;
+        LastShitroidMusicRequest = null;
     }
 
     /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>

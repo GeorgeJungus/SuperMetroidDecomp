@@ -2,7 +2,6 @@
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Torizo;
@@ -11,15 +10,15 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 [RoomLifetime]
 internal sealed class BombTorizoHandPlms
 {
-    /// <summary>Live room bindings used to inspect Samus's collected equipment during the hand's wake check.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>Samus as the room reads and changes her.</summary>
+    private readonly IRoomSamusAccess? _samus;
     /// <summary>Physical PLM slots searched for active native header pointers.</summary>
     private readonly PlmSlotTable _slotTable;
 
     /// <summary>Connects the statue-hand interpreter to the current room and PLM slot table.</summary>
-    internal BombTorizoHandPlms(PlmRoomBindings bindings, PlmSlotTable slotTable)
+    internal BombTorizoHandPlms(IRoomSamusAccess? samus, PlmSlotTable slotTable)
     {
-        _bindings = bindings;
+        _samus = samus;
         _slotTable = slotTable;
     }
     /// <summary>VRAM transfers queued by the hand's copy-from-RAM instruction for this frame.</summary>
@@ -28,7 +27,7 @@ internal sealed class BombTorizoHandPlms
     private readonly List<BombTorizoStatueProjectileRequest>
         _bombTorizoStatueProjectileRequests = [];
     /// <summary>Delayed track-selection commands queued by the hand program for this frame.</summary>
-    private readonly List<PlmMusicRequest> _musicRequests = [];
+    private readonly List<DelayedMusicRequest> _musicRequests = [];
 
     /// <summary>Raw seven-byte VRAM queue entries emitted during the latest PLM pass.</summary>
     public IReadOnlyList<PlmVramWriteRequest> VramWriteRequests => _vramWriteRequests;
@@ -38,7 +37,7 @@ internal sealed class BombTorizoHandPlms
         BombTorizoStatueProjectileRequests => _bombTorizoStatueProjectileRequests;
 
     /// <summary>Delayed music commands emitted during the latest PLM pass.</summary>
-    public IReadOnlyList<PlmMusicRequest> MusicRequests => _musicRequests;
+    public IReadOnlyList<DelayedMusicRequest> MusicRequests => _musicRequests;
 
     /// <summary>
     /// Tests the physical PLM header array exactly as enemy code such as
@@ -78,7 +77,7 @@ internal sealed class BombTorizoHandPlms
     /// </summary>
     internal void RunBombTorizoHandPreInstruction(PlmSlot slot)
     {
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException(
                 "A live Bomb Torizo hand PLM has no active Samus inventory owner.");
         if (!samus.CollectedItems.HasAny(SamusEquipmentFlags.Bombs))
@@ -108,7 +107,7 @@ internal sealed class BombTorizoHandPlms
     /// <c>$84:D3C7</c>: despite its name, always queues gameplay track six with the shared eight-frame delay.
     /// </summary>
     internal void QueueMusic() =>
-        _musicRequests.Add(new PlmMusicRequest(MusicCommand.SelectTrack(6), MusicCommandDelay.EightFrames));
+        _musicRequests.Add(new DelayedMusicRequest(MusicCommand.SelectTrack(6), MusicCommandDelay.EightFrames));
 
     /// <summary>Room width in blocks used to turn the hand's linear PLM block index into fragment spawn coordinates.</summary>
     private int _bombTorizoHandRoomWidth;

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -8,9 +9,10 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Verification.Runtime;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks a fired beam's lifetime against Samus movement, camera tracking, and a native trace.</summary>
 internal static class HeroShotRuntimeVerification
@@ -21,7 +23,7 @@ internal static class HeroShotRuntimeVerification
         Suite(nameof(VerifyPoseCollisionCameraCheckpoint), () => VerifyPoseCollisionCameraCheckpoint());
         var native = nativeTrace is null ? null : File.ReadLines(nativeTrace).Skip(1)
             .Select(line => line.Split(','))
-            .ToDictionary(row => (int.Parse(row[0]), int.Parse(row[1])), row => row.Skip(2)
+            .ToDictionary(row => new HeroShotRuntimeNative(int.Parse(row[0]), int.Parse(row[1])), row => row.Skip(2)
                 .Select(value => Convert.ToUInt16(value, 16)).ToArray());
         int compared = 0;
         int mismatches = 0;
@@ -49,8 +51,8 @@ internal static class HeroShotRuntimeVerification
             samus.Control.Unlock();
             samus.Pose = SamusPoseId.FacingRightNormalPose;
             samus.Position = samus.Position.WithWhole(new(512, 490));
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(400, 350));
             for (int frame = -64; frame < 0; frame++)
             {
@@ -69,7 +71,7 @@ internal static class HeroShotRuntimeVerification
                         runtime.Room.LoadedCamera.PixelPosition.X, runtime.Room.LoadedCamera.PixelPosition.Y,
                         shot.Position.X.Whole, shot.Position.X.Fraction, shot.Position.Y.Whole, shot.Position.Y.Fraction,
                         unchecked((ushort)shot.Velocity.X.SignedRawValue), unchecked((ushort)shot.Velocity.Y.SignedRawValue), shot.PackedType.Raw, checked((ushort)shot.InstructionPointer)];
-                    var expected = native[(walkAfterShot ? 1 : 0, frame)];
+                    var expected = native[new HeroShotRuntimeNative(walkAfterShot ? 1 : 0, frame)];
                     if (!actual.SequenceEqual(expected))
                     {
                         mismatches++;
@@ -129,12 +131,12 @@ internal static class HeroShotRuntimeVerification
         for (int x = 0; x < 16; x++) blocks[31 * 16 + x] = 0x8000;
         var level = CreateRoom(new(16, 32), blocks, new byte[blocks.Length]);
         var samus = new SamusState { Pose = SamusPoseId.FallingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 477)) };
-        samus.PoseMetadata.RefreshCollisionRadii();
-        AssertTrue(samus.PoseTransitions.TryApplyAerialLanding(level, false, 0, 0),
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        AssertTrue(SamusPoseTransitions.TryApplyAerialLanding(samus, level, false, 0, 0),
             "Constructed landing reaches actual larger-pose collision correction");
         AssertEqual((ushort)475, samus.Position.Y.Whole, "Landing correction preserves the old bottom boundary");
         AssertEqual(19, samus.Kinematics.Radius.Y, "landing commit retains falling radius");
-        samus.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
         AssertEqual(21, samus.Kinematics.Radius.Y, "next alpha publishes landing radius");
         AssertEqual(475, samus.Position.Y.Whole, "alpha does not repeat landing correction");
         var previous = FixedPosition<RoomPixels>.FromWords(120, 0x1234, 477, 0xabcd);
@@ -143,8 +145,8 @@ internal static class HeroShotRuntimeVerification
         AssertEqual(previous, samus.ApplyPreviousPositionWrites(previous),
             "Checkpoint event is consumed once before normal scrolling replaces it");
         var unobstructed = new SamusState { Pose = SamusPoseId.FallingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 400)) };
-        unobstructed.PoseMetadata.RefreshCollisionRadii();
-        AssertTrue(unobstructed.PoseTransitions.TryApplyAerialLanding(level, false, 0, 0),
+        SamusPoseMetadata.RefreshCollisionRadii(unobstructed);
+        AssertTrue(SamusPoseTransitions.TryApplyAerialLanding(unobstructed, level, false, 0, 0),
             "Unobstructed pose expansion takes the no-correction branch");
         AssertEqual(previous, unobstructed.ApplyPreviousPositionWrites(previous),
             "No-collision pose expansion leaves the existing camera checkpoint untouched");

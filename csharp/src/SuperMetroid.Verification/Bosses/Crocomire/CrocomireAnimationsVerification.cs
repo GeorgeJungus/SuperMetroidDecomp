@@ -13,6 +13,7 @@ using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>
 /// #1282: Crocomire's typed body, tongue and projectile programs against the retail cartridge. Minimal readers walk
@@ -60,8 +61,8 @@ internal static class CrocomireAnimationsVerification
             string at = $"Crocomire {program} step {index}";
             if (index > 0 && BodyProgramAt(cursor) is { } next)
             {
-                AssertEqual(AnimationProgramStepKind.FallInto, step.Kind, $"{at}: runs on into the next authored program");
-                AssertEqual(next, step.Target, $"{at}: fall-through target");
+                var fallInto = AssertIs<AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.FallIntoStep>(step, $"{at}: runs on into the next authored program");
+                AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
                 AssertEqual(steps.Count, index + 1, $"{at}: fall-through ends the program");
                 return steps.Count;
             }
@@ -71,27 +72,27 @@ internal static class CrocomireAnimationsVerification
             {
                 case NativeEnemyListDefinitions.WordKind.Frame:
                 {
-                    AssertEqual(AnimationProgramStepKind.Show, step.Kind, $"{at}: frame");
-                    AssertEqual(word, step.Duration, $"{at}: duration");
+                    var show = AssertIs<AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.ShowStep>(step, $"{at}: frame");
+                    AssertEqual(word, show.Duration, $"{at}: duration");
                     ushort spritemap = cartridge.ReadCartridgeWord(BodyBank | (cursor + 2));
-                    AssertEqual(spritemap, CrocomireBodyFrameSpritemapsTooling.Spritemap(step.Frame), $"{at}: spritemap");
+                    AssertEqual(spritemap, CrocomireBodyFrameSpritemapsTooling.Spritemap(show.Frame), $"{at}: spritemap");
                     drawn.Add(spritemap);
                     cursor = unchecked((ushort)(cursor + 4));
                     continue;
                 }
                 case NativeEnemyListDefinitions.WordKind.GoTo:
-                    AssertEqual(AnimationProgramStepKind.GoTo, step.Kind, $"{at}: goto");
-                    AssertEqual(BodyProgramAt(cartridge.ReadCartridgeWord(BodyBank | (cursor + 2))), step.Target, $"{at}: goto target");
+                    var goTo = AssertIs<AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.GoToStep>(step, $"{at}: goto");
+                    AssertEqual(BodyProgramAt(cartridge.ReadCartridgeWord(BodyBank | (cursor + 2))), goTo.Target, $"{at}: goto target");
                     AssertEqual(steps.Count, index + 1, $"{at}: goto ends the program");
                     return steps.Count;
                 case NativeEnemyListDefinitions.WordKind.Sleep:
-                    AssertEqual(AnimationProgramStepKind.Hold, step.Kind, $"{at}: sleep");
+                    AssertTrue(step is AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.HoldStep, $"{at}: sleep");
                     AssertEqual(steps.Count, index + 1, $"{at}: sleep ends the program");
                     return steps.Count;
                 case NativeEnemyListDefinitions.WordKind.Callback:
                     AssertTrue(BodyCallbacks.TryGetValue(word, out CrocomireBodyCue cue), $"{at}: native callback ${word:X4} is a known Crocomire callback");
-                    AssertEqual(AnimationProgramStepKind.Cue, step.Kind, $"{at}: callback");
-                    AssertEqual(cue, step.Cue, $"{at}: cue");
+                    var cueStep = AssertIs<AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.CueStep>(step, $"{at}: callback");
+                    AssertEqual(cue, cueStep.Cue, $"{at}: cue");
                     cursor = unchecked((ushort)(cursor + 2));
                     continue;
                 case NativeEnemyListDefinitions.WordKind.Stop:
@@ -107,18 +108,18 @@ internal static class CrocomireAnimationsVerification
     }
 
     /// <summary>Creates a Crocomire body with its encounter state in a fresh enemy system.</summary>
-    private static (RoomEnemySystem Enemies, CrocomireEnemyState State) NewCrocomire()
+    private static NewCrocomireResult NewCrocomire()
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         RoomEnemySlot body = enemies.SlotTable.Slots[0];
         body.Bind(EnemyDefinitionId.Crocomire, body.Definition);
         body.Position = body.Position.WithWhole(new(576, 144));
         var state = new CrocomireEnemyState(body);
-        enemies.CrocomireBehavior.Crocomire = state;
-        enemies.CrocomireBehavior.CrocomireDeath = new CrocomireDeathState();
+        enemies.CrocomireBehavior.Access.Crocomire = state;
+        enemies.CrocomireBehavior.Access.CrocomireDeath = new CrocomireDeathState();
         enemies.VerificationServices().ReadRandom = () => ushort.MaxValue;
         enemies.VerificationServices().NextRandom = () => ushort.MaxValue;
-        return (enemies, state);
+        return new NewCrocomireResult(enemies, state);
     }
 
     /// <summary>Starts <paramref name="program"/> on the body as a native list install does.</summary>
@@ -153,7 +154,7 @@ internal static class CrocomireAnimationsVerification
             AssertEqual(native.Timer, state.Body.InstructionTimer.RawValue, $"{at}: timer");
             AssertEqual(native.Spritemap, state.Body.SpritemapPointer, $"{at}: frame");
             AssertEqual(native.NewFrame, state.Body.ExtraProperties.HasAny(EnemyExtraProperties.NewInstructionFrame), $"{at}: new-frame flag");
-            AssertEqual(callbacks.Select(BodySound).LastOrDefault(sound => sound is not null), enemies.CrocomireBehavior.LastCrocomireSoundEffect,
+            AssertEqual(callbacks.Select(BodySound).LastOrDefault(sound => sound is not null), enemies.CrocomireBehavior.Access.LastCrocomireSoundEffect,
                 $"{at}: sound");
             AssertEqual(HasReached(native, CrocomireBodyProgram.SkeletonStable), state.BodyResidentProgram >= CrocomireBodyProgram.SkeletonStable,
                 $"{at}: the stable-skeleton test reads the native cursor");
@@ -195,7 +196,7 @@ internal static class CrocomireAnimationsVerification
         (RoomEnemySystem enemies, CrocomireEnemyState state) = NewCrocomire();
         state.FightFunction = CrocomireFightFunction.WaitingForFirstDamage;
         Start(state, CrocomireBodyProgram.RoarCloseMouth);
-        (int Frame, int Duration)[] expected = [(26, 32), (25, 5), (25, 8), (24, 2), (24, 1), (24, 48)];
+        CrocomireAnimationsExpected[] expected = [new CrocomireAnimationsExpected(26, 32), new CrocomireAnimationsExpected(25, 5), new CrocomireAnimationsExpected(25, 8), new CrocomireAnimationsExpected(24, 2), new CrocomireAnimationsExpected(24, 1), new CrocomireAnimationsExpected(24, 48)];
         for (int index = 0; index < expected.Length; index++)
         {
             state.Body.InstructionTimer = NativeCountdown.Start(1);
@@ -245,19 +246,19 @@ internal static class CrocomireAnimationsVerification
         IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
 
         (RoomEnemySystem mouthSystem, CrocomireEnemyState mouthState) = NewCrocomire();
-        mouthSystem.CrocomireBehavior.SpawnCrocomireProjectile(mouthState.Body, 2);
+        mouthSystem.CrocomireBehavior.Fight.SpawnCrocomireProjectile(mouthState.Body, 2);
         RoomEnemyProjectileSlot mouth = mouthSystem.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.CrocomireProjectile);
         CompareProjectile(cartridge, mouthSystem, mouth, RoomEnemyProjectileKind.CrocomireProjectile, shot: false, "mouth");
 
         (RoomEnemySystem bridgeSystem, _) = NewCrocomire();
-        bridgeSystem.CrocomireBehavior.SpawnNextCrocomireBridgeFragment();
+        bridgeSystem.CrocomireBehavior.BridgeCollapse.SpawnNextCrocomireBridgeFragment();
         RoomEnemyProjectileSlot bridge = bridgeSystem.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.CrocomireBridgeCrumbling);
         CompareProjectile(cartridge, bridgeSystem, bridge, RoomEnemyProjectileKind.CrocomireBridgeCrumbling, shot: false, "bridge");
 
         (RoomEnemySystem spikeSystem, _) = NewCrocomire();
-        spikeSystem.CrocomireBehavior.SpawnCrocomireSpikeWallPieces();
+        spikeSystem.CrocomireBehavior.Skeleton.SpawnCrocomireSpikeWallPieces();
         RoomEnemyProjectileSlot[] spikes = [.. spikeSystem.Projectiles.EnemyProjectiles.Where(
             projectile => projectile.Kind == RoomEnemyProjectileKind.CrocomireSpikeWallPieces)];
         AssertEqual(8, spikes.Length, "the spike wall breaks into eight pieces");
@@ -266,7 +267,7 @@ internal static class CrocomireAnimationsVerification
 
         (RoomEnemySystem shotSystem, CrocomireEnemyState shotState) = NewCrocomire();
         shotSystem.DeathsAndDrops.BindSamus(new SamusState { Health = 99, MaxHealth = 99 });
-        shotSystem.CrocomireBehavior.SpawnCrocomireProjectile(shotState.Body, 2);
+        shotSystem.CrocomireBehavior.Fight.SpawnCrocomireProjectile(shotState.Body, 2);
         RoomEnemyProjectileSlot exploding = shotSystem.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.CrocomireProjectile);
         exploding.StartAnimation(new CrocomireProjectileAnimation(CrocomireProjectileFrameKind.Shot));
@@ -320,7 +321,7 @@ internal static class CrocomireAnimationsVerification
     internal static IEnumerable<ushort> TypedBodySpritemaps(CrocomireBodyFrameSet set) =>
         Enum.GetValues<CrocomireBodyProgram>()
             .SelectMany(program => CrocomireBodyAnimations.Programs.Steps(program))
-            .Where(step => step.Kind == AnimationProgramStepKind.Show && step.Frame.Set == set)
+            .OfType<AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.ShowStep>().Where(step => step.Frame.Set == set)
             .Select(step => CrocomireBodyFrameSpritemapsTooling.Spritemap(step.Frame))
             .Distinct();
 

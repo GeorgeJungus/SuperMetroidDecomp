@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -13,7 +13,10 @@ using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Metroids;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 
 /// <summary>Checks a placed bomb detaching a Metroid and its subsequent escape motion.</summary>
 internal static class MetroidBombPlacementVerification
@@ -32,8 +35,8 @@ internal static class MetroidBombPlacementVerification
         var samus = new SamusState { Health = 999, MaxHealth = 999, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
             Pose = SamusPoseId.MorphBallGroundRightPose,
             EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs) };
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         var target = enemies.SlotTable.Slots[0];
         target.Position = target.Position.WithWhole(new(samus.Position.X.Whole, (ushort)(samus.Position.Y.Whole - 8)));
         enemies.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus, Level = assets.LevelData });
@@ -102,9 +105,9 @@ internal static class MetroidBombPlacementVerification
         samus.Health = samus.MaxHealth = 999;
         samus.Position = samus.Position.WithWhole(new(128, 153));
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0).WithFractionY(0);
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
-        samus.Presentation.SetAnimationFrameFromSpecialHandler(0, 1);
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
+        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, 0, 1);
         samus.PoseHistory.PreviousPose = samus.Pose;
         samus.PoseHistory.PreviousDirectionAndMovement =
             SnesLittleEndian.Word((byte)SamusFacingDirection.Right, (byte)SamusMovementType.MorphBallGround);
@@ -118,14 +121,14 @@ internal static class MetroidBombPlacementVerification
 
         // Exact native rows 61..66, case right/travel2/single. The complete 40-case
         // trace is enforced by DebugRunner; these boundaries run in the core suite.
-        (ushort X, ushort Y, MetroidAiFunction State, ushort Timer, ushort Health)[] expected =
+        MetroidBombPlacementExpected[] expected =
         [
-            (149, 145, MetroidAiFunction.AttachedToSamus, 0, 952),
-            (151, 145, MetroidAiFunction.PowerBombEscape, 3, 952),
-            (151, 147, MetroidAiFunction.PowerBombEscape, 2, 952),
-            (149, 147, MetroidAiFunction.PowerBombEscape, 1, 952),
-            (149, 145, MetroidAiFunction.Homing, 0, 952),
-            (149, 145, MetroidAiFunction.AttachedToSamus, 0, 951),
+            new MetroidBombPlacementExpected(149, 145, MetroidAiFunction.AttachedToSamus, 0, 952),
+            new MetroidBombPlacementExpected(151, 145, MetroidAiFunction.PowerBombEscape, 3, 952),
+            new MetroidBombPlacementExpected(151, 147, MetroidAiFunction.PowerBombEscape, 2, 952),
+            new MetroidBombPlacementExpected(149, 147, MetroidAiFunction.PowerBombEscape, 1, 952),
+            new MetroidBombPlacementExpected(149, 145, MetroidAiFunction.Homing, 0, 952),
+            new MetroidBombPlacementExpected(149, 145, MetroidAiFunction.AttachedToSamus, 0, 951),
         ];
         for (int frame = 0; frame <= 66; frame++)
         {
@@ -134,7 +137,7 @@ internal static class MetroidBombPlacementVerification
             runtime.StepFrame(input);
             if (frame < 61) continue;
             AssertEqual(expected[frame - 61],
-                (target.Position.X.Whole, target.Position.Y.Whole, (state ?? throw new InvalidOperationException("Verification requires state.")).Function, state.EscapeTimer.RawValue, samus.Health),
+                new MetroidBombPlacementExpected(target.Position.X.Whole, target.Position.Y.Whole, (state ?? throw new InvalidOperationException("Verification requires state.")).Function, state.EscapeTimer.RawValue, checked((ushort)samus.Health)),
                 $"native bomb/EnemyMain detach trajectory at frame {frame}");
             AssertEqual(0x00950000u, samus.Kinematics.Position.X.RawValue, "Samus remains at native release X");
             AssertEqual(0x0099ffffu, samus.Kinematics.Position.Y.RawValue, "Samus stays on the floor during detach");

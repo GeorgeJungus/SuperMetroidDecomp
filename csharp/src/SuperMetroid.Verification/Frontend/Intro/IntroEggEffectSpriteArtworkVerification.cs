@@ -25,7 +25,7 @@ internal static class IntroEggEffectSpriteArtworkVerification
     {
         const ushort x = 120;
         ushort palette = IntroCinematicRomData.Objects.DiscoveryPalette.Raw;
-        foreach (IntroEggEffectSpriteFrameDefinition definition in
+        foreach (SpritemapFrameDefinition definition in
             IntroEggEffectSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
@@ -103,7 +103,7 @@ internal static class IntroEggEffectSpriteArtworkVerification
             state.SetupFirstIllustratedPage();
             state.SetupMotherBrainFlashback();
             state.SetupBabyDiscoveryCrossfade();
-            var discovery = state.babyDiscovery;
+            var discovery = state.CurrentBabyDiscovery;
             var particles = (discovery ?? throw new InvalidOperationException("Verification requires discovery.")).eggParticles;
             particles.Add(fragment);
         }

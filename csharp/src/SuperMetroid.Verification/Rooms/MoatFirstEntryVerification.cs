@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
@@ -11,6 +12,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Rooms;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Fx;
@@ -23,8 +25,8 @@ internal static class MoatFirstEntryVerification
     internal static void VerifyMoatFirstEntry()
     {
 
-        var unpausedFrames = new Dictionary<(ushort Source, int Frame), Rgba32[]>();
-        var unpausedTransitionFrames = new Dictionary<(ushort Source, int Frame), Rgba32[]>();
+        var unpausedFrames = new Dictionary<UnpausedFrame, Rgba32[]>();
+        var unpausedTransitionFrames = new Dictionary<UnpausedFrame, Rgba32[]>();
         foreach (ushort source in new ushort[] { 0x948c, 0x93fe })
         foreach (bool pauseBeforeEntry in new[] { false, true })
         {
@@ -43,7 +45,7 @@ internal static class MoatFirstEntryVerification
             {
                 var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
                 if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-                var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose, false);
+                var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose.ForRoomCollision(), false);
                 if (door.Door?.DestinationRoom != RoomHeaderDefinitions.Moat) continue;
                 doorX = x; doorY = y; behavior = block.Bts.Value;
                 break;
@@ -55,8 +57,8 @@ internal static class MoatFirstEntryVerification
             samus.Control.Unlock();
             samus.PoseId = SamusPoseId.FacingRightNormalPose;
             samus.Position = samus.Position.WithWhole(new((ushort)(doorX * 16 + 8), (ushort)(doorY * 16 + 8)));
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             runtime.FrameBoundary.BeginAcceptedFrame(0);
             if (pauseBeforeEntry)
             {
@@ -69,14 +71,14 @@ internal static class MoatFirstEntryVerification
                 pause.Step(SnesButton.R,
                     SnesButton.R);
                 for (int frame = 0; frame < 64; frame++) pause.Step(0, 0);
-                AssertEqual(1, pause.ScreenMode, "pause fixture reaches equipment graphics");
+                AssertEqual(PauseScreenMode.Equipment, pause.ScreenMode, "pause fixture reaches equipment graphics");
                 _ = pause.Render();
                 AssertTrue(runtime.Vram.Bytes.SequenceEqual(gameplayBeforePause),
                     "pause graphics do not mutate gameplay VRAM");
                 runtime.SamusPhases.UpdateGameplayBeamTilesAndPalette(samus.EquippedBeams);
                 runtime.FrameBoundary.BeginAcceptedFrame(0);
             }
-            runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose, true);
+            runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose.ForRoomCollision(), true);
             var transition = new DoorTransitionState();
             var audio = new CartridgeAudioState();
             transition.Begin(runtime);
@@ -90,8 +92,8 @@ internal static class MoatFirstEntryVerification
                 // not just the already-completed destination used by older probes.
                 var snapshot = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
                 var pixels = SoftwareLayeredSnapshotRenderer.Render(snapshot);
-                if (!pauseBeforeEntry) unpausedTransitionFrames[(source, frame)] = pixels;
-                else AssertTrue(pixels.SequenceEqual(unpausedTransitionFrames[(source, frame)]),
+                if (!pauseBeforeEntry) unpausedTransitionFrames[new UnpausedFrame(source, frame)] = pixels;
+                else AssertTrue(pixels.SequenceEqual(unpausedTransitionFrames[new UnpausedFrame(source, frame)]),
                     $"pause/equipment history leaves identical transition pixels at {phase}, frame {frame}");
 
                 transitionFrames++;
@@ -103,8 +105,8 @@ internal static class MoatFirstEntryVerification
                 runtime.StepFrame(0);
                 var snapshot = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
                 var pixels = SoftwareLayeredSnapshotRenderer.Render(snapshot);
-                if (!pauseBeforeEntry) unpausedFrames[(source, frame)] = pixels;
-                else AssertTrue(pixels.SequenceEqual(unpausedFrames[(source, frame)]),
+                if (!pauseBeforeEntry) unpausedFrames[new UnpausedFrame(source, frame)] = pixels;
+                else AssertTrue(pixels.SequenceEqual(unpausedFrames[new UnpausedFrame(source, frame)]),
                     "pause/equipment history leaves identical first-entry water and scene pixels");
 
             }

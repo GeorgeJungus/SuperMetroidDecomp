@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Poses;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Rooms;
@@ -6,6 +7,7 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Doors;
 namespace SuperMetroid.Verification.Bosses.Draygon;
+
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Checks cannon processing and door exit after Draygon has already been defeated.</summary>
@@ -21,12 +23,12 @@ internal static class DraygonDefeatedRoomVerification
         runtime.RoomLoader.InitializeCeresStartSamus();
         runtime.System.SetBossBits(AreaId.Maridia, BossBits.AreaBoss);
         runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Draygon);
-        AssertTrue(runtime.Enemies.DraygonBehavior.Draygon is null, "defeated retail state has no Draygon actor");
+        AssertTrue(runtime.Enemies.DraygonBehavior.Parts.Draygon is null, "defeated retail state has no Draygon actor");
         for (int frame = 0; frame < 121; frame++) runtime.StepFrame(0);
-        AssertTrue(runtime.Enemies.DraygonBehavior.Draygon is null, "cannon processing must not recreate defeated boss");
+        AssertTrue(runtime.Enemies.DraygonBehavior.Parts.Draygon is null, "cannon processing must not recreate defeated boss");
         Console.WriteLine("Defeated Draygon room: pre-destroyed cannon and 121 gameplay frames pass without boss actor.");
         runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.SpaceJump);
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(0, runtime.Player.IntroducedSamus.Pose);
+        runtime.Room.LoadedLevelData.ResolveDoorCollision(0, runtime.Player.IntroducedSamus.Pose.ForRoomCollision());
         var transition = new DoorTransitionState();
         var audio = new CartridgeAudioState();
         transition.Begin(runtime);

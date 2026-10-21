@@ -1,8 +1,18 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Bosses.Torizo.Artwork;
+using SuperMetroid.Core.Bosses.Crocomire.Artwork;
+using SuperMetroid.Core.Bosses.Draygon.Artwork;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core.Areas.Tourian.Artwork;
+using SuperMetroid.Core.Enemies.Chozo;
+using SuperMetroid.Core.Enemies.Elevator;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Every room PLM visual catalog whose contents form the PLM presentation identity (#633).</summary>
+[ArchitectureReview("context-bag", "The extracted PLM visual catalogs, one per object family; every member is immutable artwork data, not a service.")]
 public sealed record RoomPlmVisualCatalogSet
 {
     /// <summary>Shot block.</summary>

@@ -17,6 +17,8 @@ using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.VerificationOracles;
 namespace SuperMetroid.Verification.Fx.PaletteFx;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks compiled palette-FX instruction vocabularies and program mechanics against retail bank $8D.</summary>
 internal static class PaletteFxInstructionCodesVerification
@@ -131,11 +133,11 @@ internal static class PaletteFxInstructionCodesVerification
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
-        (string Owner, ushort DefinitionPointer)[] nintendoLogoEntries =
+        NintendoLogoEntry[] nintendoLogoEntries =
         [
-            ("BootLogo",
+            new NintendoLogoEntry("BootLogo",
                 NintendoLogoFadePaletteFxColorDefinitions.BootLogoDefinitionPointer),
-            ("Copyright",
+            new NintendoLogoEntry("Copyright",
                 NintendoLogoFadePaletteFxColorDefinitions.CopyrightDefinitionPointer),
         ];
         AssertEqual(nintendoLogoEntries.Length, NintendoLogoFadePaletteFxColorDefinitionsTooling.All.Count,
@@ -160,7 +162,7 @@ internal static class PaletteFxInstructionCodesVerification
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{owner} fade avoids mechanics ROM reads");
             AssertEqual(
-                NintendoLogoFadePaletteFxColorDefinitions.FrameCount *
+                NintendoLogoFadePaletteFxColorDefinitionsConstants.FrameCount *
                 NintendoLogoFadePaletteFxColorDefinitions.ColorsPerFrame *
                 sizeof(ushort),
                 guardedPresentationReads.Value,
@@ -196,7 +198,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "title-logo fade avoids mechanics ROM reads");
         AssertEqual(
-            TitleLogoFadePaletteFxColorDefinitions.FrameCount *
+            TitleLogoFadePaletteFxColorDefinitionsConstants.FrameCount *
             TitleLogoFadePaletteFxColorDefinitions.ColorsPerFrame * sizeof(ushort),
             guardedPresentationReads.Value,
             "title-logo fade retains every live color");
@@ -263,7 +265,7 @@ internal static class PaletteFxInstructionCodesVerification
         for (int index = 0; index < 3; index++)
             AssertTrue(ReferenceEquals(programs[index], programs.ElementAt(index)), "Indexed and enumerated named owner agree");
         foreach (int invalid in new[] { -1, 3, int.MinValue, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = programs[invalid], "Loading roster retains index bounds");
+            AssertThrows<IndexOutOfRangeException>(() => _ = programs[invalid], "Loading roster retains index bounds");
     }
 
     /// <summary>Checks the unused cinematic fade's compiled program through its delete instruction.</summary>
@@ -290,7 +292,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "unused cinematic fade avoids mechanics ROM reads");
         AssertEqual(
-            UnusedCinematicFadePaletteFxColorDefinitions.FrameCount *
+            UnusedCinematicFadePaletteFxColorDefinitionsConstants.FrameCount *
             UnusedCinematicFadePaletteFxColorDefinitions.ColorsPerFrame *
             sizeof(ushort),
             guardedPresentationReads.Value,
@@ -351,11 +353,11 @@ internal static class PaletteFxInstructionCodesVerification
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
-        (string Owner, ushort DefinitionPointer)[] whiteoutEntries =
+        NintendoLogoEntry[] whiteoutEntries =
         [
-            ("WideExplosionBackground",
+            new NintendoLogoEntry("WideExplosionBackground",
                 ZebesExplosionWhiteoutPaletteFxColorDefinitions.WideExplosionBackgroundDefinitionPointer),
-            ("SpaceWhiteout",
+            new NintendoLogoEntry("SpaceWhiteout",
                 ZebesExplosionWhiteoutPaletteFxColorDefinitions.SpaceWhiteoutDefinitionPointer),
         ];
         AssertEqual(whiteoutEntries.Length, ZebesExplosionWhiteoutPaletteFxColorDefinitionsTooling.All.Count,
@@ -377,7 +379,7 @@ internal static class PaletteFxInstructionCodesVerification
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{owner} whiteout avoids mechanics ROM reads");
             AssertEqual(
-                ZebesExplosionWhiteoutPaletteFxColorDefinitions.FrameCount *
+                ZebesExplosionWhiteoutPaletteFxColorDefinitionsConstants.FrameCount *
                 ZebesExplosionWhiteoutPaletteFxColorDefinitions.ColorsPerFrame *
                 sizeof(ushort),
                 guardedPresentationReads.Value,
@@ -409,7 +411,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "Zebes explosion finale avoids mechanics ROM reads");
         AssertEqual(
-            ZebesExplosionFinalePaletteFxColorDefinitions.FrameCount *
+            ZebesExplosionFinalePaletteFxColorDefinitionsConstants.FrameCount *
             ZebesExplosionFinalePaletteFxColorDefinitions.ColorsPerFrame *
             sizeof(ushort),
             guardedPresentationReads.Value,
@@ -440,7 +442,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "Zebes explosion foreground avoids mechanics ROM reads");
         AssertEqual(
-            ZebesExplosionForegroundPaletteFxColorDefinitions.FrameCount *
+            ZebesExplosionForegroundPaletteFxColorDefinitionsConstants.FrameCount *
             ZebesExplosionForegroundPaletteFxColorDefinitions.ColorsPerFrame *
             sizeof(ushort),
             guardedPresentationReads.Value,
@@ -471,7 +473,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "exploding-Zebes fade avoids mechanics ROM reads");
         AssertEqual(
-            ExplodingZebesFadePaletteFxColorDefinitions.FrameCount *
+            ExplodingZebesFadePaletteFxColorDefinitionsConstants.FrameCount *
             ExplodingZebesFadePaletteFxColorDefinitions.ColorsPerFrame *
             sizeof(ushort),
             guardedPresentationReads.Value,
@@ -486,13 +488,13 @@ internal static class PaletteFxInstructionCodesVerification
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
-        (CeresCinematicLightPaletteFxProgramOwner Owner, ushort DefinitionPointer)[] ceresLightEntries =
+        CeresLightEntry[] ceresLightEntries =
         [
-            (CeresCinematicLightPaletteFxProgramOwner.GunshipEngine,
+            new CeresLightEntry(CeresCinematicLightPaletteFxProgramOwner.GunshipEngine,
                 CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineDefinitionPointer),
-            (CeresCinematicLightPaletteFxProgramOwner.SpriteNavigationLights,
+            new CeresLightEntry(CeresCinematicLightPaletteFxProgramOwner.SpriteNavigationLights,
                 CeresCinematicLightPaletteFxColorDefinitions.SpriteNavigationLightsDefinitionPointer),
-            (CeresCinematicLightPaletteFxProgramOwner.BackgroundNavigationLights,
+            new CeresLightEntry(CeresCinematicLightPaletteFxProgramOwner.BackgroundNavigationLights,
                 CeresCinematicLightPaletteFxColorDefinitions.BackgroundNavigationLightsDefinitionPointer),
         ];
         AssertEqual(ceresLightEntries.Length, CeresCinematicLightPaletteFxColorDefinitionsTooling.All.Count,
@@ -507,9 +509,9 @@ internal static class PaletteFxInstructionCodesVerification
                 : CeresCinematicLightPaletteFxColorDefinitions
                     .NavigationLightsCycleFrames;
             int frameCount = isGunship
-                ? CeresCinematicLightPaletteFxColorDefinitions
+                ? CeresCinematicLightPaletteFxColorDefinitionsConstants
                     .GunshipEngineFrameCount
-                : CeresCinematicLightPaletteFxColorDefinitions
+                : CeresCinematicLightPaletteFxColorDefinitionsConstants
                     .NavigationLightsFrameCount;
             int colorsPerFrame = isGunship
                 ? CeresCinematicLightPaletteFxColorDefinitions
@@ -549,7 +551,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertTrue(paletteFx.IsDefinitionActive(UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer),
             "upper-Crateria escape flash completes and repeats its cycle");
         AssertEqual(0, guarded.ForbiddenReadAttempts, "upper-Crateria escape flash avoids mechanics ROM reads");
-        AssertEqual((UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.FrameCount + 1) *
+        AssertEqual((UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConstants.FrameCount + 1) *
             UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.ColorsPerFrame * sizeof(ushort),
             guardedPresentationReads.Value, "upper-Crateria escape flash retains every live color");
     }
@@ -580,7 +582,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "old-Tourian red flash avoids mechanics ROM reads");
         AssertEqual(
-            (OldTourianEscapeRedFlashPaletteFxColorDefinitions.FrameCount + 1) *
+            (OldTourianEscapeRedFlashPaletteFxColorDefinitionsConstants.FrameCount + 1) *
                 OldTourianEscapeRedFlashPaletteFxColorDefinitions.ColorsPerFrame *
                 sizeof(ushort),
             guardedPresentationReads.Value,
@@ -612,7 +614,7 @@ internal static class PaletteFxInstructionCodesVerification
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{definition.Owner} avoids mechanics ROM reads");
             AssertEqual(
-                (TourianEscapeSharedRedFlashPaletteFxColorDefinitions.FrameCount + 1) *
+                (TourianEscapeSharedRedFlashPaletteFxColorDefinitionsConstants.FrameCount + 1) *
                     TourianEscapeSharedRedFlashPaletteFxColorDefinitions.ColorsPerFrame *
                     sizeof(ushort),
                 guardedPresentationReads.Value,
@@ -662,7 +664,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "beacon avoids mechanics ROM reads");
         AssertEqual(
-            (BeaconPaletteFxColorDefinitions.FrameCount + 1) *
+            (BeaconPaletteFxColorDefinitionsConstants.FrameCount + 1) *
                 BeaconPaletteFxColorDefinitions.ColorsPerFrame * 2,
             guardedPresentationReads.Value,
             "beacon retains every live color read through its complete cycle");
@@ -706,7 +708,7 @@ internal static class PaletteFxInstructionCodesVerification
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"Tourian glow definition $8D:{definition:X4} avoids mechanics ROM reads");
             AssertEqual(
-                (TourianGlowPaletteFxColorDefinitions.FrameCount + 1) *
+                (TourianGlowPaletteFxColorDefinitionsConstants.FrameCount + 1) *
                     TourianGlowPaletteFxColorDefinitions.ColorsPerFrame * 2,
                 guardedPresentationReads.Value,
                 $"Tourian glow definition $8D:{definition:X4} retains all live colors");
@@ -748,8 +750,8 @@ internal static class PaletteFxInstructionCodesVerification
         const ushort definition =
             RedBrinstarGlowPaletteFxColorDefinitionsConstants.DefinitionPointer;
         paletteFx.SpawnDefinition(definition, equippedItems: 0);
-        const int cycleFrames =
-            RedBrinstarGlowPaletteFxColorDefinitions.FrameCount * 10;
+        int cycleFrames =
+            RedBrinstarGlowPaletteFxColorDefinitionsConstants.FrameCount * 10;
         for (int step = 0; step <= cycleFrames; step++)
         {
             paletteFx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
@@ -760,7 +762,7 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "Red Brinstar glow program avoids mechanics ROM reads");
         AssertEqual(
-            (RedBrinstarGlowPaletteFxColorDefinitions.FrameCount + 1) *
+            (RedBrinstarGlowPaletteFxColorDefinitionsConstants.FrameCount + 1) *
                 RedBrinstarGlowPaletteFxColorDefinitions.ColorsPerFrame *
                 sizeof(ushort),
             guardedPresentationReads.Value,
@@ -817,7 +819,7 @@ internal static class PaletteFxInstructionCodesVerification
             var cgram = new SnesCgram();
             paletteFx.SpawnDefinition(definition, equippedItems: 0);
             int steps = 1 +
-                WreckedShipGreenLightPaletteFxColorDefinitions.FrameCount * 10;
+                WreckedShipGreenLightPaletteFxColorDefinitionsConstants.FrameCount * 10;
             for (int step = 0; step <= steps; step++)
             {
                 paletteFx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
@@ -826,7 +828,7 @@ internal static class PaletteFxInstructionCodesVerification
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"palette-FX definition $8D:{definition:X4} avoids green-light mechanics ROM reads");
             AssertEqual(
-                (WreckedShipGreenLightPaletteFxColorDefinitions.FrameCount + 1) *
+                (WreckedShipGreenLightPaletteFxColorDefinitionsConstants.FrameCount + 1) *
                     WreckedShipGreenLightPaletteFxColorDefinitions.ColorsPerFrame *
                     sizeof(ushort),
                 guardedPresentationReads.Value,
@@ -841,11 +843,11 @@ internal static class PaletteFxInstructionCodesVerification
     {
         // Native LDA operands select each original table, independently of production
         // source-address helpers and the replacement program-stride calculation.
-        var sources = new (PaletteFxHeatSuit Suit, int Operand)[]
+        var sources = new PaletteFxInstructionCodesSource[]
         {
-            (PaletteFxHeatSuit.Power, 0x8de3d6),
-            (PaletteFxHeatSuit.Varia, 0x8de3d1),
-            (PaletteFxHeatSuit.Gravity, 0x8de3c7),
+            new PaletteFxInstructionCodesSource(PaletteFxHeatSuit.Power, 0x8de3d6),
+            new PaletteFxInstructionCodesSource(PaletteFxHeatSuit.Varia, 0x8de3d1),
+            new PaletteFxInstructionCodesSource(PaletteFxHeatSuit.Gravity, 0x8de3c7),
         };
         foreach (var (suit, operand) in sources)
         {
@@ -900,9 +902,9 @@ internal static class PaletteFxInstructionCodesVerification
         int damageSoundCount = 0;
         for (ushort frame = 0; frame <= 17; frame++)
         {
-            paletteFx.Step(cgram, new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = samus.Position.Y.Whole, EquippedItems = samus.EquippedItems, EnemyZeroIsDead = false, AreaMiniBossDefeated = false, Samus = samus, NmiFrameCounter = frame });
+            paletteFx.Step(cgram, new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = samus.Position.Y.Whole, EquippedItems = samus.EquippedItems, EnemyZeroIsDead = false, AreaMiniBossDefeated = false, Samus = samus.RoomView, NmiFrameCounter = frame });
             damageSoundCount += paletteFx.SoundRequests.Count;
-            foreach (PaletteFxSoundRequest request in paletteFx.SoundRequests)
+            foreach (SoundRequest request in paletteFx.SoundRequests)
             {
                 AssertEqual(SoundEffectLibrary3Sounds.EnvironmentalDamage,
                     request.SoundEffect,
@@ -946,7 +948,7 @@ internal static class PaletteFxInstructionCodesVerification
     /// Classifies one palette-FX bus read: the failure message for a compiled mechanic or an
     /// unclassified bank-$8D byte, and how many live presentation color tables the byte belongs to.
     /// </summary>
-    private static (string? Forbidden, int PresentationReads) ClassifyPaletteFxRead(int address)
+    private static ClassifyPaletteFxReadResult ClassifyPaletteFxRead(int address)
     {
         int presentationReads = 0;
         int presentationReadsBefore = presentationReads;
@@ -970,7 +972,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < NintendoLogoFadePaletteFxColorDefinitions.FrameCount;
+                 frame < NintendoLogoFadePaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
@@ -986,7 +988,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < TitleLogoFadePaletteFxColorDefinitions.FrameCount;
+                 frame < TitleLogoFadePaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
@@ -1002,7 +1004,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < CeresCinematicLightPaletteFxColorDefinitions
+                 frame < CeresCinematicLightPaletteFxColorDefinitionsConstants
                      .GunshipEngineFrameCount;
                  frame++)
             {
@@ -1019,7 +1021,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < CeresCinematicLightPaletteFxColorDefinitions
+                 frame < CeresCinematicLightPaletteFxColorDefinitionsConstants
                      .NavigationLightsFrameCount;
                  frame++)
             {
@@ -1058,7 +1060,7 @@ internal static class PaletteFxInstructionCodesVerification
                      CinematicGlowPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < CinematicGlowPaletteFxColorDefinitions.FrameCount;
+                     frame < CinematicGlowPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     int offset = source.Offset - unchecked((ushort)(
@@ -1072,7 +1074,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < ExplodingZebesFadePaletteFxColorDefinitions.FrameCount;
+                 frame < ExplodingZebesFadePaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
@@ -1088,7 +1090,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < ZebesExplosionForegroundPaletteFxColorDefinitions
+                 frame < ZebesExplosionForegroundPaletteFxColorDefinitionsConstants
                      .FrameCount;
                  frame++)
             {
@@ -1105,7 +1107,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < ZebesExplosionFinalePaletteFxColorDefinitions.FrameCount;
+                 frame < ZebesExplosionFinalePaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
@@ -1121,7 +1123,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < ZebesExplosionWhiteoutPaletteFxColorDefinitions
+                 frame < ZebesExplosionWhiteoutPaletteFxColorDefinitionsConstants
                      .FrameCount;
                  frame++)
             {
@@ -1156,7 +1158,7 @@ internal static class PaletteFxInstructionCodesVerification
                      ZebesExplosionLayerFadePaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < ZebesExplosionLayerFadePaletteFxColorDefinitions
+                     frame < ZebesExplosionLayerFadePaletteFxColorDefinitionsConstants
                          .FrameCount;
                      frame++)
                 {
@@ -1190,7 +1192,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < UnusedCinematicFadePaletteFxColorDefinitions
+                 frame < UnusedCinematicFadePaletteFxColorDefinitionsConstants
                      .FrameCount;
                  frame++)
             {
@@ -1210,7 +1212,7 @@ internal static class PaletteFxInstructionCodesVerification
                      SamusLoadingSuitPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < SamusLoadingSuitPaletteFxColorDefinitions.FrameCount;
+                     frame < SamusLoadingSuitPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     int offset = source.Offset - unchecked((ushort)(
@@ -1258,7 +1260,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < WreckedShipGreenLightPaletteFxColorDefinitions.FrameCount;
+                 frame < WreckedShipGreenLightPaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 ushort firstColor = unchecked((ushort)(
@@ -1295,7 +1297,7 @@ internal static class PaletteFxInstructionCodesVerification
                      TorizoBellyPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < TorizoBellyPaletteFxColorDefinitions.FrameCount;
+                     frame < TorizoBellyPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     ushort firstColor = definition.ColorPointer(frame, 0);
@@ -1314,7 +1316,7 @@ internal static class PaletteFxInstructionCodesVerification
                      BrinstarBlueSporePaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < BrinstarBlueSporePaletteFxColorDefinitions.FrameCount;
+                     frame < BrinstarBlueSporePaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     ushort firstColor = definition.ColorPointer(frame, 0);
@@ -1330,7 +1332,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < RedBrinstarGlowPaletteFxColorDefinitions.FrameCount;
+                 frame < RedBrinstarGlowPaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 ushort firstColor =
@@ -1380,7 +1382,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < TourianGlowPaletteFxColorDefinitions.FrameCount;
+                 frame < TourianGlowPaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 bool presentationByte = false;
@@ -1402,7 +1404,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < BeaconPaletteFxColorDefinitions.FrameCount;
+                 frame < BeaconPaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 ushort framePointer =
@@ -1425,7 +1427,7 @@ internal static class PaletteFxInstructionCodesVerification
                      NorfairEnvironmentalPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < NorfairEnvironmentalPaletteFxColorDefinitions.FrameCount;
+                     frame < NorfairEnvironmentalPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     bool presentationByte = false;
@@ -1449,7 +1451,7 @@ internal static class PaletteFxInstructionCodesVerification
                      TourianEscapeRedFlashPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < TourianEscapeRedFlashPaletteFxColorDefinitions.FrameCount;
+                     frame < TourianEscapeRedFlashPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     int offset = source.Offset - unchecked((ushort)(
@@ -1463,7 +1465,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < TourianEscapeSharedRedFlashPaletteFxColorDefinitions.FrameCount;
+                 frame < TourianEscapeSharedRedFlashPaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 ushort framePointer =
@@ -1485,7 +1487,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < OldTourianEscapeRedFlashPaletteFxColorDefinitions.FrameCount;
+                 frame < OldTourianEscapeRedFlashPaletteFxColorDefinitionsConstants.FrameCount;
                  frame++)
             {
                 ushort framePointer =
@@ -1506,7 +1508,7 @@ internal static class PaletteFxInstructionCodesVerification
                      OldTourianEscapeAccentPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < OldTourianEscapeAccentPaletteFxColorDefinitions.FrameCount;
+                     frame < OldTourianEscapeAccentPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     int offset = source.Offset - unchecked((ushort)(
@@ -1521,7 +1523,7 @@ internal static class PaletteFxInstructionCodesVerification
                 }
             }
 
-            for (int frame = 0; frame < UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.FrameCount; frame++)
+            for (int frame = 0; frame < UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConstants.FrameCount; frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
                     UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.FramePointer(frame) + sizeof(ushort)));
@@ -1535,7 +1537,7 @@ internal static class PaletteFxInstructionCodesVerification
             foreach (CrateriaEscapeLightningPaletteFxColorDefinition definition in
                      CrateriaEscapeLightningPaletteFxColorDefinitions.All)
             {
-                for (int frame = 0; frame < CrateriaEscapeLightningPaletteFxColorDefinitions.FrameCount; frame++)
+                for (int frame = 0; frame < CrateriaEscapeLightningPaletteFxColorDefinitionsConstants.FrameCount; frame++)
                 {
                     int offset = source.Offset - unchecked((ushort)(definition.FramePointer(frame) + sizeof(ushort)));
                     if ((uint)offset < definition.ColorsPerFrame * sizeof(ushort))
@@ -1549,11 +1551,11 @@ internal static class PaletteFxInstructionCodesVerification
             bool livePayloadRead = presentationReads != presentationReadsBefore;
             if (!livePayloadRead)
             {
-                return ($"Production read unclassified palette-FX byte ${address:X6}.", presentationReads);
+                return new ClassifyPaletteFxReadResult($"Production read unclassified palette-FX byte ${address:X6}.", presentationReads);
             }
         }
 
-        return (null, presentationReads);
+        return new ClassifyPaletteFxReadResult(null, presentationReads);
     }
 
     /// <summary>
@@ -1569,7 +1571,7 @@ internal static class PaletteFxInstructionCodesVerification
         paletteFx.SpawnDefinition(definition: 0xf781, equippedItems: 0);
 
         int soundFrame = -1;
-        PaletteFxSoundRequest soundRequest = default;
+        SoundRequest soundRequest = default;
         for (int frame = 0; frame < 256; frame++)
         {
             paletteFx.Step(cgram, new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });

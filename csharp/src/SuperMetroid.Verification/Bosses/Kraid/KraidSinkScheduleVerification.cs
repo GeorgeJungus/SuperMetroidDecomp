@@ -7,6 +7,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Kraid's sinking Y schedule, platform PLM callbacks, and spawned rocks against the native program.</summary>
 internal static class KraidSinkScheduleVerification
@@ -35,7 +36,7 @@ internal static class KraidSinkScheduleVerification
 
     /// <summary>Compares one inline PLM field across the six mutating callbacks and excludes the empty RTS.</summary>
     private static void VerifyKraidSinkPlmField(SuperMetroidAddressSpace rom, IEnumerable<ushort> callbacks,
-        int offset, Func<KraidPlmRequest, ushort> field)
+        int offset, Func<PlmSpawnRequest, ushort> field)
     {
         int count = 0;
         foreach (ushort callback in callbacks.Distinct())
@@ -44,7 +45,7 @@ internal static class KraidSinkScheduleVerification
             var request = KraidPlmDefinitions.ForSinkCallback(KraidNativeListAddresses.NativeSinkCallbacks[callback]);
             if (KraidSinkPlmFieldRomByte(rom, code) == 0x60)
             {
-                AssertEqual<KraidPlmRequest?>(null, request, "Native empty RTS emits no request");
+                AssertEqual<PlmSpawnRequest?>(null, request, "Native empty RTS emits no request");
                 continue;
             }
             ushort expected = offset == 19
@@ -70,8 +71,8 @@ internal static class KraidSinkScheduleVerification
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         var state = new KraidEnemyState();
         enemies.VerificationServices().ReadRandom = () => 0;
-        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.ProcessKraidSinkTable;
-        var requests = enemies.FrameResults.KraidPlms;
+        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.Death.ProcessKraidSinkTable;
+        var requests = enemies.BossFrameResults.KraidPlms;
         foreach (var entry in callbacks.DistinctBy(entry => entry.Value))
         {
             foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Clear();
@@ -119,8 +120,8 @@ internal static class KraidSinkScheduleVerification
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         var state = new KraidEnemyState();
         enemies.VerificationServices().ReadRandom = () => 0;
-        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.ProcessKraidSinkTable;
-        var requests = enemies.FrameResults.KraidPlms;
+        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.Death.ProcessKraidSinkTable;
+        var requests = enemies.BossFrameResults.KraidPlms;
         var body = enemies.SlotTable.Slots[0];
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
@@ -136,7 +137,7 @@ internal static class KraidSinkScheduleVerification
             AssertEqual(crumble ? 1 : 0, enemies.Projectiles.EnemyProjectiles.Count(p => p.Kind != RoomEnemyProjectileKind.None), "Exact native rock count");
             if (!crumble) continue;
             int code = 0xa70000 | callback;
-            AssertEqual(new KraidPlmRequest(new(KraidSinkScheduleRomByte(rom, code + 17), KraidSinkScheduleRomByte(rom, code + 18)), (PlmHeaderId)Word(code + 19)), requests[0], "Native callback inline PLM arguments");
+            AssertEqual(new PlmSpawnRequest(new(KraidSinkScheduleRomByte(rom, code + 17), KraidSinkScheduleRomByte(rom, code + 18)), (PlmHeaderId)Word(code + 19)), requests[0], "Native callback inline PLM arguments");
         }
         Console.WriteLine("Kraid sink schedule: all 65536 Y coordinates, native callbacks, emitted rocks and inline PLM arguments match with schedule reads forbidden.");
     }

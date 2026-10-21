@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
@@ -8,13 +7,10 @@ using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerifica
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Frontend.Pause;
 
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Progression;
 
 /// <summary>Checks pause-menu reserve input and HUD DMA timing through the real frontend dispatcher.</summary>
@@ -44,11 +40,11 @@ internal static class PauseReserveHudVerification
         var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = samus, System = runtime.System, AreaIndex = AreaId.Crateria, RoomMapPosition = new(0, 0), GameplayLayer3 = runtime.AcceptedLayer3Plane });
         EnterPauseEquipment(pause);
         pause.Step(0, SnesButton.Up);
-        var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, renderGameplayFrames: true, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
+        var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
         // Construct just the paused dispatcher boundary. Input, HUD updates, queued
         // DMA and presentation below are real production calls, not a fake refill.
         game.AdoptRuntime(runtime);
-        game.Session.pauseMenu = pause;
+        game.Session.Show(pause);
         game.GameState = SuperMetroidGameState.PausedB;
         SnesVram Displayed() => PauseScreenFixtures.Vram(pause.screen);
         ushort originalAuto = Displayed().ReadWord(HudState.VramDestination + 8);
@@ -78,7 +74,7 @@ internal static class PauseReserveHudVerification
             beforeRefill[y * 256 + x] != afterRefill[y * 256 + x])), "actual rendered health digits change during refill");
         Step(SnesButton.A); Step();
         AssertTrue(!samus.HealthWarning.IsActive, "paused input does not invoke ordinary low-health beta check");
-        foreach ((int index, int offset) in new[] { (8, 0), (9, 2), (40, 4), (41, 6), (72, 8), (73, 10) })
+        foreach ((int index, int offset) in new[] { new VerifyPauseReserveHudCase(8, 0), new VerifyPauseReserveHudCase(9, 2), new VerifyPauseReserveHudCase(40, 4), new VerifyPauseReserveHudCase(41, 6), new VerifyPauseReserveHudCase(72, 8), new VerifyPauseReserveHudCase(73, 10) })
             AssertEqual(bus.ReadCartridgeWord((0x809997 + offset)), Displayed().ReadWord(HudState.VramDestination + index), "empty AUTO uses native table");
         foreach (int index in Enumerable.Range(0, HudState.MutableTileCount).Except(ReserveDisplayCells))
             AssertEqual(SnesLittleEndian.Word(initialHud[index * 2], initialHud[index * 2 + 1]),

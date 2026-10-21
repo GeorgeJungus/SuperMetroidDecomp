@@ -6,24 +6,25 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Kraid's second-phase target and think-timer selection against native tables.</summary>
 internal static class KraidMovementChoicesVerification
 {
     /// <summary>Compares the selected destination X for every RNG word and position row.</summary>
     private static void VerifyKraidMovementTargets(ushort[] positions,
-        Func<ushort, ushort, (ushort TargetX, ushort ThinkTimer)> expected) =>
+        Func<ushort, ushort, KraidMovementChoice> expected) =>
         Suite(nameof(VerifyKraidMovementField), () => VerifyKraidMovementField(positions, expected, value => value.TargetX));
 
     /// <summary>Compares the selected think delay for every RNG word and position row.</summary>
     private static void VerifyKraidMovementTimers(ushort[] positions,
-        Func<ushort, ushort, (ushort TargetX, ushort ThinkTimer)> expected) =>
+        Func<ushort, ushort, KraidMovementChoice> expected) =>
         Suite(nameof(VerifyKraidMovementField), () => VerifyKraidMovementField(positions, expected, value => value.ThinkTimer));
 
     /// <summary>Exercises all weighted choices, including the fallback position row.</summary>
     private static void VerifyKraidMovementField(ushort[] positions,
-        Func<ushort, ushort, (ushort TargetX, ushort ThinkTimer)> expected,
-        Func<(ushort TargetX, ushort ThinkTimer), ushort> field)
+        Func<ushort, ushort, KraidMovementChoice> expected,
+        Func<KraidMovementChoice, int> field)
     {
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
@@ -59,12 +60,12 @@ internal static class KraidMovementChoicesVerification
                 timers[row, choice] = Word(pointer + choice * 4 + 2);
             }
         }
-        (ushort TargetX, ushort ThinkTimer) Expected(ushort x, ushort random)
+        KraidMovementChoice Expected(ushort x, ushort random)
         {
             int row = Array.IndexOf(positions, x);
             if (row < 0) row = 1;
             int choice = Math.Min((random & 28) / 4, 4);
-            return (targets[row, choice], timers[row, choice]);
+            return new(targets[row, choice], timers[row, choice]);
         }
         Suite(nameof(VerifyKraidMovementTargets), () => VerifyKraidMovementTargets(positions, Expected));
         Suite(nameof(VerifyKraidMovementTimers), () => VerifyKraidMovementTimers(positions, Expected));
@@ -79,12 +80,12 @@ internal static class KraidMovementChoicesVerification
         body.Bind(EnemyDefinitionId.Kraid, body.Definition);
         var foot = enemies.SlotTable.Slots[5];
         var part = new KraidPartState();
-        enemies.KraidBehavior.Kraid = state;
+        enemies.KraidBehavior.Access.Kraid = state;
         ushort rng = 0;
         int reads = 0;
         enemies.VerificationServices().ReadRandom = () => { reads++; return rng; };
         enemies.VerificationServices().NextRandom = () => throw new InvalidOperationException("Movement choice must not advance RNG.");
-        Action<RoomEnemySlot, RoomEnemySlot, KraidPartState> think = enemies.KraidBehavior.RunKraidSecondPhaseThinking;
+        Action<RoomEnemySlot, RoomEnemySlot, KraidPartState> think = enemies.KraidBehavior.Limbs.RunKraidSecondPhaseThinking;
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
             body.Position = body.Position.WithWholeX((ushort)raw);

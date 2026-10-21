@@ -1,3 +1,5 @@
+using SuperMetroid.Verification.Fx.Artwork;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Verification.Enemies.MaridiaSnails;
@@ -44,15 +46,11 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Areas.Escape.Artwork;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
-using SuperMetroid.Core.Bosses.Torizo.Artwork;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.Core.Fx.Artwork;
@@ -71,6 +69,11 @@ using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.VerificationImporters;
 using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Map;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>Compares stream-four imported definitions and runtime consumers with pinned cartridge data.</summary>
@@ -89,7 +92,7 @@ internal static class LookupStream4Verification
         ushort nativeProgram = rom.ReadCartridgeWord(0x8de1ca);
         AssertEqual(nativeProgram, ZebesExplosionForegroundPaletteFxColorDefinitions.ProgramStart, "Native foreground entry");
         int destination = rom.ReadCartridgeWord((0x8d0000 | nativeProgram + 2)) / 2;
-        var rows = new List<(ushort Duration, ushort[] Colors)>();
+        var rows = new List<LookupStream4Row>();
         int cursor = nativeProgram + 4;
         while (rom.ReadCartridgeWord((0x8d0000 | cursor)) < 0x8000)
         {
@@ -104,7 +107,7 @@ internal static class LookupStream4Verification
             }
             AssertEqual((ushort)PaletteFxInstruction.Wait, rom.ReadCartridgeWord((0x8d0000 | cursor)), "Native foreground wait");
             cursor += 2;
-            rows.Add((duration, colors.ToArray()));
+            rows.Add(new LookupStream4Row(duration, colors.ToArray()));
         }
         AssertEqual((ushort)PaletteFxInstruction.Delete, rom.ReadCartridgeWord((0x8d0000 | cursor)), "Native foreground delete");
         AssertEqual(cursor, (int)ZebesExplosionForegroundPaletteFxColorDefinitionsConstants.DeleteInstructionPointer, "Derived foreground terminal address");
@@ -128,7 +131,12 @@ internal static class LookupStream4Verification
             ticks++;
         }
         AssertEqual(rom.ReadCartridgeWord(0x8beb71), ticks, "Native stars handoff matches complete foreground exposure");
-        AssertEqual(rom.ReadCartridgeWord(0x8beb71), CinematicSpriteAnimations.Programs.Steps(CinematicSpriteProgram.ZebesExplosionRightStars)[0].Duration, "Actual actor program retains the shared native handoff");
+        AssertEqual(rom.ReadCartridgeWord(0x8beb71), CinematicSpriteAnimations.Programs.Steps(CinematicSpriteProgram.ZebesExplosionRightStars)[0] switch
+        {
+            AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.ShowStep show => show.Duration,
+            AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.WaitStep wait => wait.Duration,
+            var other => throw new InvalidOperationException($"The stars' first step {other} lasts no updates."),
+        }, "Actual actor program retains the shared native handoff");
         AssertEqual(ticks, ZebesExplosionForegroundPaletteFxColorDefinitionsConstants.CycleFrames, "Derived complete exposure");
         fx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
         AssertTrue(!fx.IsDefinitionActive(ZebesExplosionForegroundPaletteFxColorDefinitions.DefinitionPointer), "Foreground deletes immediately after final hold");
@@ -183,7 +191,7 @@ internal static class LookupStream4Verification
             AssertEqual(Pack(supplied), value, "independent title ambient edit and every unchanged neighbor preserved");
         }
         foreach (int invalid in new[] { -1, 2, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = TitleScreenAmbientPaletteFxColorDefinitions.All[invalid],
+            AssertThrows<IndexOutOfRangeException>(() => _ = TitleScreenAmbientPaletteFxColorDefinitions.All[invalid],
                 "title ambient owner list domain");
     }
 
@@ -198,7 +206,7 @@ internal static class LookupStream4Verification
             ushort nativeProgram = rom.ReadCartridgeWord((0x8d0000 | definition.DefinitionPointer + 2));
             AssertEqual(nativeProgram, definition.ProgramStart, "Native ambient definition selects calculated program");
             int destination = rom.ReadCartridgeWord((0x8d0000 | nativeProgram + 2)) / 2;
-            var nativeRows = new List<(ushort Duration, ushort[] Colors)>();
+            var nativeRows = new List<LookupStream4Row>();
             int cursor = nativeProgram + 4;
             while (rom.ReadCartridgeWord((0x8d0000 | cursor)) < 0x8000)
             {
@@ -212,7 +220,7 @@ internal static class LookupStream4Verification
                 }
                 AssertEqual((ushort)PaletteFxInstruction.Wait, rom.ReadCartridgeWord((0x8d0000 | cursor)), "Native ambient record wait");
                 cursor += 2;
-                nativeRows.Add((duration, colors.ToArray()));
+                nativeRows.Add(new LookupStream4Row(duration, colors.ToArray()));
             }
             AssertEqual((ushort)PaletteFxInstruction.Goto, rom.ReadCartridgeWord((0x8d0000 | cursor)), "Native ambient terminal loop");
             AssertEqual((ushort)(nativeProgram + 4), rom.ReadCartridgeWord((0x8d0000 | cursor + 2)), "Native ambient loop target");
@@ -352,13 +360,13 @@ internal static class LookupStream4Verification
         AssertTrue(native.SequenceEqual(EndingFontAtlas.FromPlanarBytes(native).Transfer.Span), "legacy native import uses same calculated representation");
         AssertEqual((ushort)0x4F, EndingTextDefinitions.CompileGlyph(' ', EndingTextStyle.ResultSmall), "native small text space selects blank tile4F");
         AssertEqual((ushort)0x7F, EndingTextDefinitions.CompileGlyph(' ', EndingTextStyle.CopyrightLarge), "native large text space selects blank tile7F");
-        var largeDeviations = new HashSet<(int Tile, int X, int Y)>
+        var largeDeviations = new HashSet<LargeDeviation>
         {
-            (0x21,5,2),(0x21,6,3),(0x21,7,4),(0x21,7,7),(0x21,7,8),(0x21,7,13),(0x21,6,14),
-            (0x23,6,3),(0x23,7,5),(0x23,7,11),(0x23,6,13),(0x23,5,14),
-            (0x26,4,6),(0x26,4,10),(0x29,0,13),(0x29,7,13),(0x29,1,14),(0x29,6,14),
-            (0x2A,5,2),(0x2A,4,3),(0x2A,5,8),(0x2A,6,9),(0x2A,7,10),
-            (0x40,7,3),(0x41,7,10),(0x41,7,11),(0x42,7,13),(0x42,1,14),(0x42,6,14),(0x45,6,11),(0x45,2,14),
+            new LargeDeviation(0x21,5,2),new LargeDeviation(0x21,6,3),new LargeDeviation(0x21,7,4),new LargeDeviation(0x21,7,7),new LargeDeviation(0x21,7,8),new LargeDeviation(0x21,7,13),new LargeDeviation(0x21,6,14),
+            new LargeDeviation(0x23,6,3),new LargeDeviation(0x23,7,5),new LargeDeviation(0x23,7,11),new LargeDeviation(0x23,6,13),new LargeDeviation(0x23,5,14),
+            new LargeDeviation(0x26,4,6),new LargeDeviation(0x26,4,10),new LargeDeviation(0x29,0,13),new LargeDeviation(0x29,7,13),new LargeDeviation(0x29,1,14),new LargeDeviation(0x29,6,14),
+            new LargeDeviation(0x2A,5,2),new LargeDeviation(0x2A,4,3),new LargeDeviation(0x2A,5,8),new LargeDeviation(0x2A,6,9),new LargeDeviation(0x2A,7,10),
+            new LargeDeviation(0x40,7,3),new LargeDeviation(0x41,7,10),new LargeDeviation(0x41,7,11),new LargeDeviation(0x42,7,13),new LargeDeviation(0x42,1,14),new LargeDeviation(0x42,6,14),new LargeDeviation(0x45,6,11),new LargeDeviation(0x45,2,14),
         };
         AssertEqual(31, largeDeviations.Count, "precise native large-glyph deviation domain");
         var edits = new List<int> { image.Pixels.Length - 1 };
@@ -371,9 +379,9 @@ internal static class LookupStream4Verification
             bool large = tile is >= 0x20 and <= 0x3F or >= 0x40 and <= 0x49 or >= 0x50 and <= 0x59
                 or >= 0x60 and <= 0x69 or >= 0x70 and <= 0x79;
             int top = tile & ~0x10, glyphY = y + ((tile & 0x10) != 0 ? 8 : 0);
-            bool largeDeviation = large && largeDeviations.Contains((top, x, glyphY));
+            bool largeDeviation = large && largeDeviations.Contains(new LargeDeviation(top, x, glyphY));
             bool outlined = small || large;
-            bool cutout = (tile, x, y) is (0x0A, 3, 0) or (0x0A, 7, 4) or (0x0C, 4, 1) or (0x19, 7, 3);
+            bool cutout = new Cutout(tile, x, y) is (0x0A, 3, 0) or (0x0A, 7, 4) or (0x0C, 4, 1) or (0x19, 7, 3);
             AssertEqual(space, EndingFontAtlasFormat.IsSpacePixel(pixel), "only the two native semantic blank cells");
             AssertEqual(small, EndingFontAtlasFormat.IsSmallAlphabetPixel(pixel), "only the native small alphabet cells");
             AssertEqual(cutout, EndingFontAtlasFormat.IsRequiredSmallGlyphCutout(pixel), "exact four unresolved native cutouts");
@@ -412,7 +420,7 @@ internal static class LookupStream4Verification
         byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
         var stock = RoomPaletteFxPresentation.Load(new MemoryStream(json));
         var stored = stock.colors;
-        var sites = new List<(int Owner, int Frame, int Color, ushort Pointer)>();
+        var sites = new List<LookupStream4Site>();
         for (int owner = 0; owner < 3; owner++)
         {
             int frames = owner == 2 ? 8 : 4, colors = owner == 1 ? 4 : 8;
@@ -421,7 +429,7 @@ internal static class LookupStream4Verification
             for (int color = 0; color < colors; color++)
             {
                 ushort pointer = (ushort)(first + frame * (colors + 2) * 2 + color * 2);
-                sites.Add((owner, frame, color, pointer));
+                sites.Add(new LookupStream4Site(owner, frame, color, pointer));
                 AssertTrue(MaridiaEnvironmentalColorDefinitions.TrySourcePointer(pointer, out ushort source), "native rotation domain");
                 AssertEqual(rom.ReadCartridgeWordFixedBank(0x8D0000 | pointer), rom.ReadCartridgeWordFixedBank(0x8D0000 | source), "direct native color rotation relationship");
                 AssertEqual(owner != 1 && frame == 0, stored.ContainsKey(pointer), "exact16 required first-row source keys and zero stock fallbacks");
@@ -657,11 +665,11 @@ internal static class LookupStream4Verification
             }
             if (edit is -1 or 0 or 143)
             {
-                var enemies = new RoomEnemySystem(new EnemySession()) { Presentation = { CeresRidleyColors = selected } };
+                var enemies = new RoomEnemySystem(new EnemySession()) { BossArtworkBinding = { CeresRidleyColors = selected } };
                 var cgram = new SnesCgram();
                 for (int color = 0; color < 256; color++) cgram.SetColor(color, Bgr555.FromWord(0x1234));
                 enemies.Presentation.BindCgram(cgram);
-                Action<RidleyEnemyState, int> update = enemies.CeresRidleyBehavior.UpdateCeresSelfDestructPalette;
+                Action<RidleyEnemyState, int> update = enemies.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette;
                 var state = new RidleyEnemyState { CeresEscapePaletteFrame = 15 };
                 for (ushort nmi = 0; nmi < 64; nmi++)
                 {
@@ -778,10 +786,10 @@ internal static class LookupStream4Verification
         {
             int count = fast ? 16 : 8, address = fast ? 0x8BDD02 : 0x8BDDAD;
             var state = new EndingCreditsState(new SuperMetroid.Core.Audio.CartridgeAudioState(), new EndingCreditsSetup { GameTimeHours = 0, GameTimeMinutes = 0 });
-            state.mode7 = state.mode7.WithWholeX(100).WithFractionX(0xC000);
-            state.mode7Zoom = 0xC00; state.phaseTimer = 100;
-            state.Phase = fast ? EndingCreditsPhase.PlanetEscapeFast : EndingCreditsPhase.PlanetEscapeSlow;
-            Action step = fast ? state.StepPlanetEscapeFast : state.StepPlanetEscapeSlow;
+            state.Stage.Mode7 = state.Stage.Mode7.WithWholeX(100).WithFractionX(0xC000);
+            state.Stage.Mode7Zoom = 0xC00; state.Stage.PhaseTimer = 100;
+            state.Stage.Phase = fast ? EndingCreditsPhase.PlanetEscapeFast : EndingCreditsPhase.PlanetEscapeSlow;
+            Action step = fast ? state.Flyaway.StepPlanetEscapeFast : state.Flyaway.StepPlanetEscapeSlow;
             uint expected = 100u << 16 | 0xC000;
             int expectedAngle = 0, expectedZoom = 0xC00;
             for (int frame = 0; frame <= count; frame++)
@@ -790,25 +798,25 @@ internal static class LookupStream4Verification
                 if (fast || expectedAngle != 0xe0) expectedAngle = unchecked((byte)(expectedAngle - (fast ? 4 : 1)));
                 expectedZoom -= fast ? 8 : 2;
                 step();
-                AssertEqual(SnesAngle.FromTableIndex((byte)expectedAngle), state.mode7Angle, "rotation context advances independently of selected signs");
-                AssertEqual((ushort)expectedZoom, state.mode7Zoom, "zoom context advances independently of selected signs");
-                AssertEqual(SnesFixedPosition.WholeOf(unchecked((int)expected)), state.mode7.X.Whole, "production shake whole position follows native indexed values");
-                AssertEqual((ushort)expected, state.mode7.X.Fraction, "production shake fraction preserves carry/borrow");
-                AssertEqual((ushort)((frame + 1) % count), state.planetMotionIndex, "production shake advances after selection and wraps native mask");
+                AssertEqual(SnesAngle.FromTableIndex((byte)expectedAngle), state.Stage.Mode7Angle, "rotation context advances independently of selected signs");
+                AssertEqual((ushort)expectedZoom, state.Stage.Mode7Zoom, "zoom context advances independently of selected signs");
+                AssertEqual(SnesFixedPosition.WholeOf(unchecked((int)expected)), state.Stage.Mode7.X.Whole, "production shake whole position follows native indexed values");
+                AssertEqual((ushort)expected, state.Stage.Mode7.X.Fraction, "production shake fraction preserves carry/borrow");
+                AssertEqual((ushort)((frame + 1) % count), state.Flyaway.PlanetMotionIndex, "production shake advances after selection and wraps native mask");
             }
-            state.mode7Zoom = fast ? EndingCreditsRomData.Motion.PlanetFastEndScale : EndingCreditsRomData.Motion.PlanetSlowEndScale;
-            state.planetMotionIndex = (ushort)(count - 1);
-            state.mode7 = state.mode7.WithWholeX(0).WithFractionX(0x4000);
+            state.Stage.Mode7Zoom = fast ? EndingCreditsRomData.Motion.PlanetFastEndScale : EndingCreditsRomData.Motion.PlanetSlowEndScale;
+            state.Flyaway.PlanetMotionIndex = (ushort)(count - 1);
+            state.Stage.Mode7 = state.Stage.Mode7.WithWholeX(0).WithFractionX(0x4000);
             step();
             uint finalPosition = unchecked(0x4000u + (uint)Native(address + (count - 1) * 4));
-            AssertEqual(SnesFixedPosition.WholeOf(unchecked((int)finalPosition)), state.mode7.X.Whole, "terminal negative sample wraps whole position before handoff");
-            AssertEqual((ushort)finalPosition, state.mode7.X.Fraction, "terminal fraction is preserved before handoff");
-            AssertEqual(fast ? EndingCreditsPhase.PlanetEscapeSlow : EndingCreditsPhase.PlanetEscapeAccelerating, state.Phase, "native zoom boundary chooses next phase after selected motion");
-            AssertEqual(0, state.planetMotionIndex, "handoff preserves wrapped/reset index");
+            AssertEqual(SnesFixedPosition.WholeOf(unchecked((int)finalPosition)), state.Stage.Mode7.X.Whole, "terminal negative sample wraps whole position before handoff");
+            AssertEqual((ushort)finalPosition, state.Stage.Mode7.X.Fraction, "terminal fraction is preserved before handoff");
+            AssertEqual(fast ? EndingCreditsPhase.PlanetEscapeSlow : EndingCreditsPhase.PlanetEscapeAccelerating, state.Stage.Phase, "native zoom boundary chooses next phase after selected motion");
+            AssertEqual(0, state.Flyaway.PlanetMotionIndex, "handoff preserves wrapped/reset index");
             if (!fast)
             {
-                AssertEqual((short)0, state.planetVelocity.WholePixels, "slow handoff initializes independent acceleration whole");
-                AssertEqual((ushort)0x8000, state.planetVelocity.Fraction, "slow handoff initializes independent acceleration fraction");
+                AssertEqual((short)0, state.Flyaway.PlanetVelocity.WholePixels, "slow handoff initializes independent acceleration whole");
+                AssertEqual((ushort)0x8000, state.Flyaway.PlanetVelocity.Fraction, "slow handoff initializes independent acceleration fraction");
             }
         }
         foreach (int index in new[] { -1, 16, int.MinValue, int.MaxValue })
@@ -961,7 +969,7 @@ internal static class LookupStream4Verification
             }
         }
         Verify(stock, -1, -1);
-        foreach (var selected in new[] { (Frame: 6, Color: 3), (Frame: 2, Color: 3), (Frame: 1, Color: 0), (Frame: 3, Color: 7), (Frame: 4, Color: 11), (Frame: 5, Color: 15) })
+        foreach (var selected in new[] { new Coordinate(Frame:6, Color:3), new Coordinate(Frame:2, Color:3), new Coordinate(Frame:1, Color:0), new Coordinate(Frame:3, Color:7), new Coordinate(Frame:4, Color:11), new Coordinate(Frame:5, Color:15) })
         {
             var document = RequiredJson.Deserialize<SporeSpawnColorDocument>(source,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -1028,7 +1036,7 @@ internal static class LookupStream4Verification
                     "Direct background calculation matches every original word independently of catalog loading");
             }
         Verify(stock, -1, -1);
-        foreach (var selected in new[] { (Frame: 6, Color: 1), (Frame: 6, Color: 12), (Frame: 0, Color: 1), (Frame: 3, Color: 13) })
+        foreach (var selected in new[] { new Coordinate(Frame:6, Color:1), new Coordinate(Frame:6, Color:12), new Coordinate(Frame:0, Color:1), new Coordinate(Frame:3, Color:13) })
         {
             var document = RequiredJson.Deserialize<SporeSpawnColorDocument>(source,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -1095,7 +1103,7 @@ internal static class LookupStream4Verification
         var criticalEdit = SporeSpawnColorCatalog.Load(new MemoryStream(SporeSpawnColorCatalog.Write(criticalDocument)));
         Verify(criticalEdit, -1, -1, criticalEdit: true);
         Verify(stock, -1, -1);
-        foreach (var selected in new[] { (Frame: 0, Color: 1), (Frame: 7, Color: 15), (Frame: 3, Color: 6) })
+        foreach (var selected in new[] { new Coordinate(Frame:0, Color:1), new Coordinate(Frame:7, Color:15), new Coordinate(Frame:3, Color:6) })
         {
             var document = RequiredJson.Deserialize<SporeSpawnColorDocument>(source,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -1229,8 +1237,8 @@ internal static class LookupStream4Verification
             AssertEqual((ushort)0x5678, copied[^1], "Subtitle copy leaves the destination suffix untouched");
             ushort[] tilemap = Enumerable.Repeat((ushort)0x2222, EndingCreditsRomData.Rendering.TilemapWords).ToArray();
             var state = new EndingBackgroundTextState(new EndingBackgroundTextSetup { Tilemap = tilemap, Inventory = default, JapaneseText = true, Presentation = presentation, InstalledSequence = EndingTextSequence.ItemPercentage });
-            state.installedInitialMarkerPending = false;
-            state.installedCharacterIndex = presentation.Compile(EndingTextSequence.ItemPercentage).Length;
+            state.InstalledInitialMarkerPending = false;
+            state.InstalledCharacterIndex = presentation.Compile(EndingTextSequence.ItemPercentage).Length;
             var screen = new EndingScreen();
             state.Step(screen);
             SnesVram vram = EndingScreenFixtures.Vram(screen);
@@ -1241,7 +1249,7 @@ internal static class LookupStream4Verification
                 int address = (EndingCreditsRomData.Rendering.PostCreditsTilemapWord + destination + cell) * 2;
                 AssertEqual(expected[cell], SnesLittleEndian.Word(vram.Bytes[address], vram.Bytes[address + 1]), "Actual subtitle reaches VRAM unchanged");
             }
-            state.instructionTimer = NativeCountdown.Start(1);
+            state.InstructionTimer = NativeCountdown.Start(1);
             state.Step(screen);
             AssertTrue(tilemap.AsSpan(destination, expected.Length).All(word => word == EndingCreditsRomData.Rendering.BlankTile), "Actual ending state clears the subtitle at its hold boundary");
             AssertTrue(state.Completed && state.RequestedItemPercentageScroll, "Subtitle clear preserves completion and scroll handoff");
@@ -1306,12 +1314,12 @@ internal static class LookupStream4Verification
         foreach (int invalid in new[] { int.MinValue, -1, 4, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => CeresMode7TransferDefinitions.BabyFrameForPhase(invalid), "Baby transfer phase preserves bounded selection");
         var colors = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(CeresRidleyMode7ColorExtractor.Extract(rom)));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyMode7Colors = colors } };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyMode7Colors = colors } };
         var vram = new SnesVram();
         enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
         enemies.Presentation.BindCgram(new SnesCgram());
-        enemies.Room.Session.Mode7QueueResidue = new SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue();
-        Action<RidleyEnemyState, SamusState?, int> tick = enemies.CeresRidleyBehavior.TickCeresRidleyMode7Getaway;
+        enemies.Room.Session.Mode7QueueResidue = new SuperMetroid.Core.Hardware.Mode7TransferQueueResidue();
+        Action<RidleyEnemyState, SamusState?, int> tick = enemies.CeresRidleyBehavior.Getaway.TickCeresRidleyMode7Getaway;
         var state = new RidleyEnemyState { Mode7TableIndex = 1 };
         byte[] untouched = new byte[SnesVram.ByteCount];
         Array.Fill(untouched, (byte)0x5a);
@@ -1720,7 +1728,7 @@ internal static class LookupStream4Verification
             AssertEqual(frame, RidleyCollisionDefinitions.FramePointers[ordinal++], "Frame identity indexing preserves order");
             var components = RidleyCollisionDefinitions.ComponentsAt(frame);
             foreach (int invalid in new[] { -1, components.Length })
-                AssertThrows<ArgumentOutOfRangeException>(() => _ = components[invalid], "Calculated component view rejects out-of-range indices");
+                AssertThrows<IndexOutOfRangeException>(() => _ = components[invalid], "Calculated component view rejects out-of-range indices");
         }
         for (int pointer = 0; pointer <= ushort.MaxValue; pointer++)
             AssertEqual(nativeFrames.Contains((ushort)pointer), RidleyCollisionDefinitions.HasFrame((ushort)pointer), "Calculated frame membership preserves complete native identity domain");
@@ -1734,7 +1742,7 @@ internal static class LookupStream4Verification
             .Count();
         AssertEqual(nativeLists.Count, compiledLists, "Components select one compiled list per distinct native hitbox list");
         foreach (int invalid in new[] { -1, nativeFrames.Count })
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = RidleyCollisionDefinitions.FramePointers[invalid], "Calculated frame view rejects out-of-range indices");
+            AssertThrows<IndexOutOfRangeException>(() => _ = RidleyCollisionDefinitions.FramePointers[invalid], "Calculated frame view rejects out-of-range indices");
     }
 
     /// <summary>Checks beam palette relations and installed CGRAM and VRAM output against native data.</summary>
@@ -1803,17 +1811,17 @@ internal static class LookupStream4Verification
                 RidleySamusInteractionDefinitions.ReleaseIntangibilityFrames(movement), "Named movement policy preserves each movement type's release duration");
         }
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Func<SamusState?, bool> canGrab = RidleyBehavior.SamusMovementUsesRidleyGrab;
-        Action<RidleyEnemyState, SamusState?> release = RidleyBehavior.ReleaseNorfairRidleyGrab;
+        Func<SamusState?, bool> canGrab = NorfairRidleyCombat.SamusMovementUsesRidleyGrab;
+        Action<RidleyEnemyState, SamusState?> release = NorfairRidleyDeath.ReleaseNorfairRidleyGrab;
         for (int pose = 0; pose <= 0xfc; pose++)
         {
             var samus = new SamusState { Pose = (SamusPoseId)pose };
             byte flags = rom.ReadCartridgeByte(0xa6bd04 + rom.ReadCartridgeByte(0x91b62a + pose * 8));
             AssertEqual((flags & 0x80) != 0, canGrab(samus), "Actual grab policy preserves each native real-pose classification");
-            var state = new RidleyEnemyState { GrabState = 1, TailWhipRequest = 0, TailFunctionIndex = RidleyTailFunction.Pogo, IntangibilityTimer = NativeCountdown.Start(99) };
+            var state = new RidleyEnemyState { GrabState = RidleyGrabState.CarryingSamus, TailWhipRequest = 0, TailFunctionIndex = RidleyTailFunction.Pogo, IntangibilityTimer = NativeCountdown.Start(99) };
             release(state, samus);
             AssertEqual((flags & 0x40) != 0 ? morphedFrames : ordinaryFrames, state.IntangibilityTimer.RawValue, "Actual release preserves native movement-dependent intangibility");
-            AssertEqual(0, state.GrabState, "Actual release clears grab");
+            AssertEqual(RidleyGrabState.Released, state.GrabState, "Actual release clears grab");
             AssertEqual(1, state.TailWhipRequest, "Actual release requests tail whip");
             AssertEqual(RidleyTailFunction.Neutral, state.TailFunctionIndex, "Actual release resets tail controller");
         }
@@ -1904,12 +1912,12 @@ internal static class LookupStream4Verification
         foreach (var id in GameplayMessageNoticeDefinitions.MessageIds)
         {
             var notice = document.Notices[id.ToString()];
-            (int Row, int Column, int Width)[] expectedRegions = GameplayMessageNoticeDefinitions.IsSaveConfirmation(id)
-                ? [(0, 8, 14), (1, 8, 8), (3, 10, 3), (3, 19, 2)]
-                : [(0, 8, id == GameplayMessageId.MissileRechargeCompleted ? 14 : 15), (2, 10, 10)];
-            AssertTrue(expectedRegions.SequenceEqual(notice.Text.Select(region => (region.Row, region.Column, region.Width))),
+            ExpectedRegion[] expectedRegions = GameplayMessageNoticeDefinitions.IsSaveConfirmation(id)
+                ? [new ExpectedRegion(0, 8, 14), new ExpectedRegion(1, 8, 8), new ExpectedRegion(3, 10, 3), new ExpectedRegion(3, 19, 2)]
+                : [new ExpectedRegion(0, 8, id == GameplayMessageId.MissileRechargeCompleted ? 14 : 15), new ExpectedRegion(2, 10, 10)];
+            AssertTrue(expectedRegions.SequenceEqual(notice.Text.Select(region => new ExpectedRegion(region.Row, region.Column, region.Width))),
                 "Calculated notice rectangles preserve every original row/column/width");
-            AssertTrue(notice.Text.All(region => region.Alignment == GameplayMessageNoticeDefinitions.LeftAlignment),
+            AssertTrue(notice.Text.All(region => region.Alignment == GameplayMessageTextAlignment.Left),
                 "Calculated notice regions retain left alignment");
             int source = 0x850000 | CartridgeImportSource.Require(rom).ReadCartridgeWord((0x85869f + ((byte)id - 1) * 6));
             var expected = new ushort[(notice.RowCount + 2) * 32];
@@ -2067,8 +2075,8 @@ internal static class LookupStream4Verification
             var actual = RidleyPogoDefinitions.Read(pattern, stage);
             int x = 0xa60000 | CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa6b965 + 2 * pattern));
             int y = 0xa60000 | CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa6b96d + 2 * pattern));
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((x + 2 * stage)), actual.X, "stream4 native pogo horizontal magnitude");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((y + 2 * stage)), actual.Y, "stream4 native pogo signed vertical speed");
+            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((x + 2 * stage)), actual.Velocity.X.RawValue, "stream4 native pogo horizontal magnitude");
+            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((y + 2 * stage)), actual.Velocity.Y.RawValue, "stream4 native pogo signed vertical speed");
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa6b94d + 2 * stage)), actual.UpwardAcceleration, "stream4 native pogo upward acceleration");
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa6b959 + 2 * stage)), actual.DownwardAcceleration, "stream4 native pogo downward acceleration");
         }
@@ -2108,7 +2116,7 @@ internal static class LookupStream4Verification
             AssertEqual(frame == 0, stored.ContainsKey(pointer), "dark lightning stores only unresolved base row");
             AssertEqual(1, original.ColorPointers.Count(p => p == pointer), "dark lightning audit identity enumerates once");
         }
-        foreach ((int frame, int index) in new[] { (0, 0), (4, 6), (9, 2), (13, 5) })
+        foreach ((int frame, int index) in new[] { new VerifyLookupStream4DarkLightningColorsCase(0, 0), new VerifyLookupStream4DarkLightningColorsCase(4, 6), new VerifyLookupStream4DarkLightningColorsCase(9, 2), new VerifyLookupStream4DarkLightningColorsCase(13, 5) })
         {
             var document = RequiredJson.Deserialize<RoomPaletteFxPresentationDocument>(originalJson, ArtworkJson.Options);
             var source = document.CrateriaUnusedDarkLightning[frame][index];
@@ -2150,7 +2158,7 @@ internal static class LookupStream4Verification
             AssertTrue(!stored.ContainsKey(pointer), "surface lightning stock words are not stored");
             AssertEqual(1, original.ColorPointers.Count(p => p == pointer), "surface lightning audit identity enumerates once");
         }
-        foreach ((int frame, int index) in new[] { (0, 0), (4, 7), (8, 2), (12, 6) })
+        foreach ((int frame, int index) in new[] { new VerifyLookupStream4DarkLightningColorsCase(0, 0), new VerifyLookupStream4DarkLightningColorsCase(4, 7), new VerifyLookupStream4DarkLightningColorsCase(8, 2), new VerifyLookupStream4DarkLightningColorsCase(12, 6) })
         {
             var document = RequiredJson.Deserialize<RoomPaletteFxPresentationDocument>(originalJson, ArtworkJson.Options);
             var source = document.CrateriaSurfaceLightning[frame][index];
@@ -2247,11 +2255,11 @@ internal static class LookupStream4Verification
         ushort[] keys = original.ColorPointers.Where(native.ContainsKey).ToArray();
         AssertEqual(64, keys.Length, "stream4 all statue pointers enumerable");
         AssertEqual(64, keys.Distinct().Count(), "stream4 statue pointer enumeration has no duplicates");
-        foreach (var edit in new[] { (0, 0), (7, 0), (0, 2), (7, 3), (3, 4), (4, 0) })
+        foreach (var edit in new[] { new VerifyLookupStream4DarkLightningColorsCase(0, 0), new VerifyLookupStream4DarkLightningColorsCase(7, 0), new VerifyLookupStream4DarkLightningColorsCase(0, 2), new VerifyLookupStream4DarkLightningColorsCase(7, 3), new VerifyLookupStream4DarkLightningColorsCase(3, 4), new VerifyLookupStream4DarkLightningColorsCase(4, 0) })
         {
             var document = RequiredJson.Deserialize<RoomPaletteFxPresentationDocument>(originalJson, ArtworkJson.Options);
-            var source = document.TourianStatueGrey[edit.Item1][edit.Item2];
-            document.TourianStatueGrey[edit.Item1][edit.Item2] = source with { Red = (source.Red + 9) & 31, Blue = (source.Blue + 5) & 31 };
+            var source = document.TourianStatueGrey[edit.Frame][edit.Index];
+            document.TourianStatueGrey[edit.Frame][edit.Index] = source with { Red = (source.Red + 9) & 31, Blue = (source.Blue + 5) & 31 };
             using var json = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options));
             var edited = RoomPaletteFxPresentation.Load(json);
             for (int frame = 0; frame < 8; frame++)
@@ -2314,7 +2322,7 @@ internal static class LookupStream4Verification
             for (int index = 0; index < count; index++)
             {
                 int address = PowerBombFixedColorFormat.SourceAddress(sequence) + index * 3;
-                var native = (rom.ReadCartridgeByte(address), rom.ReadCartridgeByte(address + 1), rom.ReadCartridgeByte(address + 2));
+                var native = new Bgr555(rom.ReadCartridgeByte(address), rom.ReadCartridgeByte(address + 1), rom.ReadCartridgeByte(address + 2));
                 AssertEqual(native, catalog.Resolve(sequence, index), "installed Power Bomb native RGB channels");
                 bool calculated = PowerBombFixedColorFormat.TryCalculateStock(sequence, index, out var color);
                 AssertEqual(sequence == PowerBombFixedColorSequence.PreExplosion || index <= 20, calculated,
@@ -2325,23 +2333,23 @@ internal static class LookupStream4Verification
                 AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve(sequence, invalid), "Power Bomb color index domain");
         }
         AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve((PowerBombFixedColorSequence)2, 0), "Power Bomb sequence domain");
-        foreach (var edit in new[] { (PowerBombFixedColorSequence.PreExplosion, 0), (PowerBombFixedColorSequence.PreExplosion, 12),
-            (PowerBombFixedColorSequence.Explosion, 0), (PowerBombFixedColorSequence.Explosion, 18), (PowerBombFixedColorSequence.Explosion, 31) })
+        foreach (var edit in new[] { new VerifyLookupStream4PowerBombColorsCase(PowerBombFixedColorSequence.PreExplosion, 0), new VerifyLookupStream4PowerBombColorsCase(PowerBombFixedColorSequence.PreExplosion, 12),
+            new VerifyLookupStream4PowerBombColorsCase(PowerBombFixedColorSequence.Explosion, 0), new VerifyLookupStream4PowerBombColorsCase(PowerBombFixedColorSequence.Explosion, 18), new VerifyLookupStream4PowerBombColorsCase(PowerBombFixedColorSequence.Explosion, 31) })
         {
             var document = RequiredJson.Deserialize<PowerBombFixedColorDocument>(original, ArtworkJson.Options);
-            var rows = edit.Item1 == PowerBombFixedColorSequence.PreExplosion ? document.PreExplosion : document.Explosion;
-            var before = rows[edit.Item2];
-            rows[edit.Item2] = before with { Red = (before.Red + 3) & 31, Green = (before.Green + 7) & 31, Blue = (before.Blue + 11) & 31 };
+            var rows = edit.First == PowerBombFixedColorSequence.PreExplosion ? document.PreExplosion : document.Explosion;
+            var before = rows[edit.Second];
+            rows[edit.Second] = before with { Red = (before.Red + 3) & 31, Green = (before.Green + 7) & 31, Blue = (before.Blue + 11) & 31 };
             var installed = PowerBombFixedColorCatalog.Load(new MemoryStream(PowerBombFixedColorCatalog.Write(document)));
             foreach (var sequence in Enum.GetValues<PowerBombFixedColorSequence>())
             for (int index = 0; index < PowerBombFixedColorFormat.Count(sequence); index++)
             {
                 var source = (sequence == PowerBombFixedColorSequence.PreExplosion ? document.PreExplosion : document.Explosion)[index];
-                AssertEqual(((byte)source.Red, (byte)source.Green, (byte)source.Blue), installed.Resolve(sequence, index),
+                AssertEqual(new Bgr555(source.Red, source.Green, source.Blue), installed.Resolve(sequence, index),
                     "Power Bomb supplied JSON color edits remain independent");
             }
-            AssertEqual(edit.Item1 == PowerBombFixedColorSequence.PreExplosion ? 1 : 0, installed.preExplosion.Count, "only changed pre-explosion content stays stored");
-            AssertEqual(edit.Item1 == PowerBombFixedColorSequence.Explosion && edit.Item2 <= 20 ? 12 : 11, installed.explosion.Count, "only changed calculated explosion content joins unresolved tail");
+            AssertEqual(edit.First == PowerBombFixedColorSequence.PreExplosion ? 1 : 0, installed.preExplosion.Count, "only changed pre-explosion content stays stored");
+            AssertEqual(edit.First == PowerBombFixedColorSequence.Explosion && edit.Second <= 20 ? 12 : 11, installed.explosion.Count, "only changed calculated explosion content joins unresolved tail");
         }
     }
 
@@ -2451,13 +2459,14 @@ internal static class LookupStream4Verification
             for(int color=0;color<256;color++)AssertEqual(color is >=144 and <169?Pack(document.Intro[color-144]):(ushort)0x1234,cgram.Colors[color],"Full intro target copy");
             if(edit is -1 or 0 or 48 or 74)
             {
-                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), DraygonColors = selected });
-                var enemies=new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance){TileArtwork=artwork}; var actual=new SnesCgram(); var vram=new SnesVram();
+                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { DraygonColors = selected };
+                var enemies=new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance){TileArtwork=artwork, BossArtwork = artworkBosses}; var actual=new SnesCgram(); var vram=new SnesVram();
                 enemies.Presentation.BindCgram(actual); enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
-                new Action<RoomEnemySlot>(enemies.DraygonBehavior.InitializeDraygonBody)(enemies.SlotTable.Slots[0]);
+                new Action<RoomEnemySlot>(enemies.DraygonBehavior.Parts.InitializeDraygonBody)(enemies.SlotTable.Slots[0]);
                 for(int color=0;color<256;color++)AssertEqual(color is >=144 and <169?Pack(document.Intro[color-144]):(ushort)0,actual.Colors[color],"Actual initializer full CGRAM copy");
-                AssertEqual(true,(enemies.DraygonBehavior.Draygon ?? throw new InvalidOperationException("Verification requires enemies.DraygonBehavior.Draygon.")).BackgroundTilemapPrepared,"Actual initializer continues BG2 preparation");
-                AssertEqual(DraygonAiFunction.IntroInitialDelay,enemies.DraygonBehavior.Draygon.Function,"Actual initializer phase");
+                AssertEqual(true,(enemies.DraygonBehavior.Parts.Draygon ?? throw new InvalidOperationException("Verification requires enemies.DraygonBehavior.Draygon.")).BackgroundTilemapPrepared,"Actual initializer continues BG2 preparation");
+                AssertEqual(DraygonAiFunction.IntroInitialDelay,enemies.DraygonBehavior.Parts.Draygon.Function,"Actual initializer phase");
             }
         }
         ushort[] escape=Enumerable.Range(0,15).Select(index=>CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa6f50e+index*2))).ToArray();
@@ -2519,10 +2528,11 @@ internal static class LookupStream4Verification
             }
             if(edit is -1 or 0 or 47)
             {
-                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), DraygonColors = selected });
-                var enemies=new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance){TileArtwork=artwork}; var cgram=new SnesCgram();
+                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { DraygonColors = selected };
+                var enemies=new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance){TileArtwork=artwork, BossArtwork = artworkBosses}; var cgram=new SnesCgram();
                 enemies.Presentation.BindCgram(cgram);                var body=enemies.SlotTable.Slots[0]; var state=new DraygonEnemyState(body){HealthPaletteBand=5};
-                Action<RoomEnemySlot,DraygonEnemyState,SamusState?> hurt = enemies.DraygonBehavior.ApplyDraygonHurt;
+                Action<RoomEnemySlot,DraygonEnemyState,SamusState?> hurt = enemies.DraygonBehavior.Combat.ApplyDraygonHurt;
                 foreach(ushort timer in new ushort[]{2,0})
                 {
                     body.FlashTimer=NativeCountdown.FromRaw(timer); hurt(body,state,null);
@@ -2582,11 +2592,12 @@ internal static class LookupStream4Verification
             }
             if(edit is -1 or 0 or 47)
             {
-                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), DraygonColors = selected });
-                var enemies=new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance){TileArtwork=artwork}; var cgram=new SnesCgram();
+                var artwork=EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { DraygonColors = selected };
+                var enemies=new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance){TileArtwork=artwork, BossArtwork = artworkBosses}; var cgram=new SnesCgram();
                 enemies.Presentation.BindCgram(cgram);
                 var body=enemies.SlotTable.Slots[0]; var state=new DraygonEnemyState(body){HealthPaletteBand=3};
-                Action<RoomEnemySlot,DraygonEnemyState,SamusState?> hurt = enemies.DraygonBehavior.ApplyDraygonHurt;
+                Action<RoomEnemySlot,DraygonEnemyState,SamusState?> hurt = enemies.DraygonBehavior.Combat.ApplyDraygonHurt;
                 foreach(ushort timer in new ushort[]{2,0})
                 {
                     body.FlashTimer=NativeCountdown.FromRaw(timer); hurt(body,state,null);
@@ -2635,13 +2646,14 @@ internal static class LookupStream4Verification
             }
             if (edit is -1 or 0 or 95)
             {
-                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), DraygonColors = selected });
-                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { DraygonColors = selected };
+                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork, BossArtwork = artworkBosses };
                 var cgram = new SnesCgram();
                 enemies.Presentation.BindCgram(cgram);
                 RoomEnemySlot body = enemies.SlotTable.Slots[0]; var state = new DraygonEnemyState(body);
-                Action<DraygonEnemyState> update = enemies.DraygonBehavior.UpdateDraygonHealthPalette;
-                Action<RoomEnemySlot,DraygonEnemyState,SamusState?> hurt = enemies.DraygonBehavior.ApplyDraygonHurt;
+                Action<DraygonEnemyState> update = enemies.DraygonBehavior.Combat.UpdateDraygonHealthPalette;
+                Action<RoomEnemySlot,DraygonEnemyState,SamusState?> hurt = enemies.DraygonBehavior.Combat.ApplyDraygonHurt;
                 for (int band = 0; band < 8; band++)
                 {
                     body.Health = (ushort)((7 - band) * 750); state.HealthPaletteBand = null;
@@ -2772,17 +2784,18 @@ internal static class LookupStream4Verification
             }
             if (edit is -1 or 0 or 629)
             {
-                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), NorfairRidleyColors = selected });
-                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { NorfairRidleyColors = selected };
+                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork, BossArtwork = artworkBosses };
                 var cgram = new SnesCgram();
                 for (int color = 0; color < 256; color++) cgram.SetColor(color, Bgr555.FromWord(0x1234));
                 enemies.Presentation.BindCgram(cgram);
                 enemies.VerificationServices().IsAreaBossDefeated = () => false;
                 RoomEnemySlot slot = enemies.SlotTable.Slots[0]; slot.Bind(EnemyDefinitionId.Ridley, slot.Definition);
-                new Action<RoomEnemySlot>(enemies.RidleyBehavior.InitializeNorfairRidley)(slot);
+                new Action<RoomEnemySlot>(enemies.RidleyBehavior.Combat.InitializeNorfairRidley)(slot);
                 RidleyEnemyState state = (enemies.RidleyEncounter.Ridley ?? throw new InvalidOperationException("Verification requires enemies.RidleyEncounter.Ridley."));
                 state.Function = RidleyAiFunction.WaitBeforeLiftoff; state.FunctionTimer = NativeCountdown.Start(0);
-                Action<RoomEnemySlot, RidleyEnemyState> tick = enemies.RidleyBehavior.TickNorfairRidleyArenaReveal;
+                Action<RoomEnemySlot, RidleyEnemyState> tick = enemies.RidleyBehavior.Combat.TickNorfairRidleyArenaReveal;
                 for (int call = 0; call < 46; call++)
                 {
                     tick(slot, state);
@@ -2864,14 +2877,15 @@ internal static class LookupStream4Verification
                 AssertEqual(Pack(original.Reveal[row][color]), selected.ResolveReveal(row, color), "Independent reveal remains unchanged");
             if (edit is -1 or 0 or 95)
             {
-                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), NorfairRidleyColors = selected });
-                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { NorfairRidleyColors = selected };
+                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork, BossArtwork = artworkBosses };
                 var guard = NewProjectileCompositionForbiddenBus();
                 enemies.Presentation.BindCgram(cgram);
                 enemies.VerificationServices().IsAreaBossDefeated = () => false;
                 RoomEnemySlot slot = enemies.SlotTable.Slots[0];
                 slot.Bind(EnemyDefinitionId.Ridley, slot.Definition);
-                new Action<RoomEnemySlot>(enemies.RidleyBehavior.InitializeNorfairRidley)(slot);
+                new Action<RoomEnemySlot>(enemies.RidleyBehavior.Combat.InitializeNorfairRidley)(slot);
                 for (int color = 0; color < 256; color++)
                     AssertEqual(color is >= 160 and < 192 ? Pack(document.Initial[color - 160])
                         : color is >= 113 and <= 127 or >= 241 and <= 255 ? (ushort)0 : (ushort)0x1234,
@@ -2945,8 +2959,9 @@ internal static class LookupStream4Verification
             }
             if (edit is -1 or 0 or 383)
             {
-                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), BotwoonColors = catalog });
-                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+                var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
+                var artworkBosses = new BossArtworkCatalog { BotwoonColors = catalog };
+                var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork, BossArtwork = artworkBosses };
                 var cgram = new SnesCgram();
                 var guard = NewBotwoonColorReadGuard(rom);
                 enemies.Presentation.BindCgram(cgram);
@@ -3040,7 +3055,7 @@ internal static class LookupStream4Verification
             for (int index = 1; index <= freeSlots; index++) enemies.SlotTable.Slots[index].Clear();
             int randomCalls = 0;
             enemies.VerificationServices().NextRandom = () => (ushort)(0x100 + 0x10 * randomCalls++);
-            Action<RidleyEnemyState> spawn = enemies.RidleyBehavior.SpawnNorfairRidleyBreakupActors;
+            Action<RidleyEnemyState> spawn = enemies.RidleyBehavior.Death.SpawnNorfairRidleyBreakupActors;
             var state = new RidleyEnemyState
             {
                 TailSegments = Enumerable.Range(0, 7).Select(index => new RidleyTailSegment
@@ -3273,7 +3288,7 @@ internal static class LookupStream4Verification
             int address = 0xa6e464 + color * 2;
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(address), Native(0, color + 4), "Exact native membrane/organ source identities");
         }
-        foreach (var source in new[] { (Address: 0xa994e6, Color: 9), (Address: 0xa994ea, Color: 11) })
+        foreach (var source in new[] { new VerifyLookupStream4CeresBabyCase(Address:0xa994e6, Color:9), new VerifyLookupStream4CeresBabyCase(Address:0xa994ea, Color:11) })
             AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(source.Address), Native(0, source.Color), "Exact native shared fang source identities");
         byte[] legacyJson = JsonSerializer.SerializeToUtf8Bytes(document with { Version = (int)CeresRidleyColorVersion.PreBaby, Baby = null }, ArtworkJson.Options);
         var legacy = CeresRidleyColorCatalog.Load(new MemoryStream(legacyJson), stock);
@@ -3321,9 +3336,9 @@ internal static class LookupStream4Verification
             if (variation == 1) bodyRows[15][9] = bodyRows[15][9] with { Green = bodyRows[15][9].Green ^ 1 };
             var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Baby = babyRows, BodyFade = bodyRows })));
             var cgram = new SnesCgram();
-            var enemies = new RoomEnemySystem(new EnemySession()) { Presentation = { CeresRidleyColors = selected } };
+            var enemies = new RoomEnemySystem(new EnemySession()) { BossArtworkBinding = { CeresRidleyColors = selected } };
             enemies.Presentation.BindCgram(cgram);
-            Func<RidleyEnemyState, ushort> advance = baby => EnemyFrames.Spritemap(enemies.CeresRidleyBehavior.AdvanceCeresBabyDrawInstruction(baby));
+            Func<RidleyEnemyState, ushort> advance = baby => EnemyFrames.Installed.Spritemap(enemies.CeresRidleyBehavior.BabyScene.AdvanceCeresBabyDrawInstruction(baby));
             for (int phase = 0; phase < 12; phase++)
             {
                 int cursor = 0xbf5d + phase * 8;
@@ -3411,9 +3426,9 @@ internal static class LookupStream4Verification
             if (edit >= 0) rows[edit / 15][edit % 15] = Change(rows[edit / 15][edit % 15], channel);
             var selected = CeresRidleyMode7ColorCatalog.Load(new MemoryStream(CeresRidleyMode7ColorCatalog.Write(zoomDocument with { ZoomRows = rows })));
             var cgram = new SnesCgram();
-            var enemies = new RoomEnemySystem(new EnemySession()) { Presentation = { CeresRidleyMode7Colors = selected } };
+            var enemies = new RoomEnemySystem(new EnemySession()) { BossArtworkBinding = { CeresRidleyMode7Colors = selected } };
             enemies.Presentation.BindCgram(cgram);
-            Action<ushort> apply = enemies.CeresRidleyBehavior.UpdateCeresRidleyMode7Palette;
+            Action<ushort> apply = enemies.CeresRidleyBehavior.Getaway.UpdateCeresRidleyMode7Palette;
             for (int row = 0; row < 9; row++)
             {
                 for (int color = 0; color < 256; color++) cgram.SetColor(color, Bgr555.FromWord(0x1234));
@@ -3513,11 +3528,11 @@ internal static class LookupStream4Verification
             if (variation == 0) rows[1][5] = Change(rows[1][5], 2);
             if (variation == 1) body[15][9] = Change(body[15][9], 1);
             var selected = CeresRidleyColorCatalog.Load(new MemoryStream(CeresRidleyColorCatalog.Write(document with { Health = rows, BodyFade = body })));
-            var enemies = new RoomEnemySystem(new EnemySession()) { Presentation = { CeresRidleyColors = selected } };
+            var enemies = new RoomEnemySystem(new EnemySession()) { BossArtworkBinding = { CeresRidleyColors = selected } };
             var cgram = new SnesCgram();
             enemies.Presentation.BindCgram(cgram);
-            Action<RoomEnemySlot, RidleyEnemyState> norfair = enemies.RidleyBehavior.UpdateNorfairRidleyHealthPalette;
-            Action<RidleyEnemyState> ceres = enemies.CeresRidleyBehavior.UpdateCeresRidleyHealthPalette;
+            Action<RoomEnemySlot, RidleyEnemyState> norfair = enemies.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette;
+            Action<RidleyEnemyState> ceres = enemies.CeresRidleyBehavior.Hits.UpdateCeresRidleyHealthPalette;
             void Fill() { for (int color = 0; color < 256; color++) cgram.SetColor(color, Bgr555.FromWord(0x1234)); }
             void Check(int row)
             {
@@ -3584,10 +3599,18 @@ internal static class LookupStream4Verification
         for (int cell = 0; cell < 6; cell++)
             AssertEqual(stock.Blank, tiles[GameplayHudDefinitions.AutoReserveCellIndex(cell)], "native AUTO clear destination");
 
-        (document.EnergyTanks.Anchors[0], document.EnergyTanks.Anchors[1]) =
-            (document.EnergyTanks.Anchors[1], document.EnergyTanks.Anchors[0]);
-        (document.AutoReserve.Anchors[0], document.AutoReserve.Anchors[1]) =
-            (document.AutoReserve.Anchors[1], document.AutoReserve.Anchors[0]);
+        {
+            var held0 = document.EnergyTanks.Anchors[1];
+            var held1 = document.EnergyTanks.Anchors[0];
+            document.EnergyTanks.Anchors[0] = held0;
+            document.EnergyTanks.Anchors[1] = held1;
+        }
+        {
+            var held0 = document.AutoReserve.Anchors[1];
+            var held1 = document.AutoReserve.Anchors[0];
+            document.AutoReserve.Anchors[0] = held0;
+            document.AutoReserve.Anchors[1] = held1;
+        }
         using var editedJson = new MemoryStream();
         GameplayHudPresentation.Write(editedJson, document);
         editedJson.Position = 0;

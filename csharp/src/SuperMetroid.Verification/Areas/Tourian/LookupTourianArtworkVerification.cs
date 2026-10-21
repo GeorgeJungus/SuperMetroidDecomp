@@ -1,8 +1,8 @@
+using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 
 namespace SuperMetroid.Verification.Areas.Tourian;
 
@@ -10,17 +10,17 @@ namespace SuperMetroid.Verification.Areas.Tourian;
 internal static class LookupTourianArtworkVerification
 {
     /// <summary>Enumerates native timed statue frames and their bank-$87 artwork source addresses.</summary>
-    internal static IEnumerable<(ushort Operand, int Source)> OriginalTourianFrames(
+    internal static IEnumerable<OriginalTourianFramesResult> OriginalTourianFrames(
         ISnesAddressSpace rom, ushort header)
     {
         foreach (var instruction in OriginalTourianInstructions(rom, header))
             if (instruction.Code < 0x8000)
-                yield return ((ushort)(instruction.Cursor + 2),
+                yield return new OriginalTourianFramesResult((ushort)(instruction.Cursor + 2),
                     0x870000 | ReadVerificationWord(rom, 0x870000 | (instruction.Cursor + 2)));
     }
 
     /// <summary>Decodes native statue instruction widths through both delete commands, rejecting unknown opcodes.</summary>
-    internal static IEnumerable<(ushort Cursor, ushort Code, int Width)> OriginalTourianInstructions(
+    internal static IEnumerable<LookupTourianArtworkInstruction> OriginalTourianInstructions(
         ISnesAddressSpace rom, ushort header)
     {
         int cursor = ReadVerificationWord(rom, 0x870000 | header);
@@ -31,7 +31,7 @@ internal static class LookupTourianArtworkVerification
             ushort code = ReadVerificationWord(rom, 0x870000 | cursor);
             if (code < 0x8000)
             {
-                yield return ((ushort)cursor, code, 4);
+                yield return new LookupTourianArtworkInstruction((ushort)cursor, code, 4);
                 cursor += 4;
                 continue;
             }
@@ -44,7 +44,7 @@ internal static class LookupTourianArtworkVerification
                     0x8349 or 0x8352 or 0x835b or 0x8372 or 0x837f => 4,
                 _ => throw new InvalidDataException($"Unexpected native statue instruction {code:X4}."),
             };
-            yield return ((ushort)cursor, code, width);
+            yield return new LookupTourianArtworkInstruction((ushort)cursor, code, width);
             cursor += width;
         }
     }
@@ -65,8 +65,8 @@ internal static class LookupTourianArtworkVerification
                 throw new InvalidOperationException("Verification requires definition.");
             int[] native = [.. OriginalTourianFrames(rom, header).Select(frame => frame.Source)];
             AssertEqual(9, native.Length, "Nine original timed statue frames");
-            int[] produced = [.. TourianStatueAnimatedTileProgramDefinition.Pictures.Select(picture =>
-                TourianStatueAnimatedTileArtworkDefinitions.SourceAddress(resolved, picture))];
+            int[] produced = [.. TourianStatueTileStripDefinitions.Pictures.Select(picture =>
+                TourianStatueTileStripDefinitions.SourceAddress(resolved.ObjectPointer, picture))];
             AssertEqual(produced.Length, produced.Distinct().Count(), "Each statue picture is its own artwork window");
             AssertTrue(native.ToHashSet().SetEquals(produced),
                 "Every native frame source is one statue picture and every picture is shown");

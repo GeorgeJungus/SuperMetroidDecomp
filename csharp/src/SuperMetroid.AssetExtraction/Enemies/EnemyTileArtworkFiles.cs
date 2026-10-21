@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World.Artwork;
 using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,12 +23,15 @@ using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
 using SuperMetroid.Core.Bosses.Torizo.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Ceres;
 using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Bosses.Ridley;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.Core.Escape.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
@@ -176,7 +180,7 @@ public static class EnemyTileArtworkFiles
         File.WriteAllBytes(Path.Combine(directory, EnemyExtendedFrameDefinitions.FileName),
             extendedJson);
         var torizoInstructionHashes = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (TorizoInstructionTileSheetDefinition page in
+        foreach (TileSheetDefinition page in
                  TorizoInstructionVramArtworkDefinitions.All)
         {
             byte[] png = ExtractTorizoInstructionPage(bus, page);
@@ -185,7 +189,7 @@ public static class EnemyTileArtworkFiles
                 Convert.ToHexString(SHA256.HashData(png)));
         }
         var ceresEscapeTileHashes = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (CeresEscapeTileSheetDefinition page in
+        foreach (TileSheetDefinition page in
                  CeresEscapeTileArtworkDefinitions.All)
         {
             byte[] png = IndexedTilePageExtractor.Extract(bus, page.SourceAddress,
@@ -255,8 +259,8 @@ public static class EnemyTileArtworkFiles
         // The following bank-$B7 pages are a different visual owner: the escape
         // typewriter characters. Keep their override separate from corpse decay.
         byte[] escapeTextPlanar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            MotherBrainEscapeTextArtworkDefinitions.SourceAddress,
-            MotherBrainEscapeTextArtworkDefinitions.ByteCount);
+            EscapeTextArtworkDefinitions.SourceAddress,
+            EscapeTextArtworkDefinitions.ByteCount);
         byte[] escapeTextPixels = SnesGraphics.DecodePlanarTiles(escapeTextPlanar, 4,
             RoomCharacterAtlasFormat.TileColumns,
             out Extent16<ImagePixels> escapeTextSize);
@@ -266,12 +270,12 @@ public static class EnemyTileArtworkFiles
         byte[] escapeTextPng = escapeTextStream.ToArray();
         RoomCharacterAtlas escapeTextRoundtrip = RoomCharacterAtlas.Load(
             new MemoryStream(escapeTextPng, writable: false),
-            MotherBrainEscapeTextArtworkDefinitions.ByteCount);
+            EscapeTextArtworkDefinitions.ByteCount);
         if (!escapeTextRoundtrip.Transfer.Span.SequenceEqual(escapeTextPlanar))
             throw new InvalidDataException(
                 "Mother Brain escape-text PNG changed native pixels during extraction.");
         File.WriteAllBytes(Path.Combine(directory,
-            MotherBrainEscapeTextArtworkDefinitions.FileName), escapeTextPng);
+            EscapeTextArtworkDefinitions.FileName), escapeTextPng);
         var motherBrainSpecialHashes = new Dictionary<int, string>();
         foreach (MotherBrainSpecialSpriteSheetDefinition sheet in
                  MotherBrainSpecialSpriteArtworkDefinitions.All)
@@ -401,8 +405,8 @@ public static class EnemyTileArtworkFiles
             JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions));
     }
 
-    /// <summary>Checks stock hashes, then compiles selected PNGs without reading a cartridge.</summary>
-    public static EnemyTileArtworkCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>Checks stock hashes, then compiles selected PNGs into the enemy, boss and area catalogs without reading a cartridge.</summary>
+    public static InstalledEnemyArtwork Load(string stockDirectory, string? overrideDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
         string manifestPath = Path.Combine(stockDirectory, EnemyTileArtworkFormat.ManifestFileName);
@@ -587,10 +591,10 @@ public static class EnemyTileArtworkFiles
             // compiled once; without an override that compiled stock is the selection.
             byte[] stockComposition = ReadVerifiedStock(
                 EnemySpritemapDefinitions.FileName, manifest.EnemyCompositionsSha256);
-            EnemySpritemapCatalog stockSpritemaps = EnemySpritemapCatalog.Load(
+            EnemySpritemapCatalog stockSpritemaps = EnemySpritemapDocuments.Load(
                 new MemoryStream(stockComposition, writable: false));
             spritemaps = OverridePath(EnemySpritemapDefinitions.FileName) is { } compositionOverride
-                ? EnemySpritemapCatalog.Load(
+                ? EnemySpritemapDocuments.Load(
                     new MemoryStream(File.ReadAllBytes(compositionOverride), writable: false), stockSpritemaps)
                 : stockSpritemaps;
         }
@@ -625,10 +629,10 @@ public static class EnemyTileArtworkFiles
             // newly added Ninja art cannot discard the user's existing edits.
             byte[] stockExtendedJson = ReadVerifiedStock(
                 EnemyExtendedFrameDefinitions.FileName, manifest.EnemyExtendedCompositionsSha256);
-            EnemyExtendedFrameCatalog stockExtended = EnemyExtendedFrameCatalog.Load(
+            EnemyExtendedFrameCatalog stockExtended = EnemyExtendedFrameDocuments.Load(
                 new MemoryStream(stockExtendedJson, writable: false));
             extendedFrames = OverridePath(EnemyExtendedFrameDefinitions.FileName) is { } extendedOverride
-                ? EnemyExtendedFrameCatalog.Load(
+                ? EnemyExtendedFrameDocuments.Load(
                     new MemoryStream(File.ReadAllBytes(extendedOverride), writable: false), stockExtended)
                 : stockExtended;
         }
@@ -722,7 +726,7 @@ public static class EnemyTileArtworkFiles
             TorizoInstructionVramArtworkDefinitions.All.Length];
         for (int index = 0; index < torizoPages.Length; index++)
         {
-            TorizoInstructionTileSheetDefinition page =
+            TileSheetDefinition page =
                 TorizoInstructionVramArtworkDefinitions.All[index];
             if (!manifest.TorizoInstructionTilesSha256.TryGetValue(page.FileName,
                     out string? expectedHash) || string.IsNullOrWhiteSpace(expectedHash))
@@ -746,7 +750,7 @@ public static class EnemyTileArtworkFiles
             CeresEscapeTileArtworkDefinitions.All.Length];
         for (int index = 0; index < ceresEscapePages.Length; index++)
         {
-            CeresEscapeTileSheetDefinition page =
+            TileSheetDefinition page =
                 CeresEscapeTileArtworkDefinitions.All[index];
             if (!manifest.CeresEscapeTilesSha256.TryGetValue(page.FileName,
                     out string? expectedHash) || string.IsNullOrWhiteSpace(expectedHash))
@@ -800,16 +804,16 @@ public static class EnemyTileArtworkFiles
         try
         {
             byte[] selected = ReadStockOrOverride(
-                MotherBrainEscapeTextArtworkDefinitions.FileName,
+                EscapeTextArtworkDefinitions.FileName,
                 manifest.MotherBrainEscapeTextSha256);
             motherBrainEscapeText = RoomCharacterAtlas.Load(
                 new MemoryStream(selected, writable: false),
-                MotherBrainEscapeTextArtworkDefinitions.ByteCount);
+                EscapeTextArtworkDefinitions.ByteCount);
         }
         catch (InvalidDataException error)
         {
             throw new InvalidDataException(
-                $"Invalid Mother Brain escape-text PNG {MotherBrainEscapeTextArtworkDefinitions.FileName}: {error.Message}",
+                $"Invalid Mother Brain escape-text PNG {EscapeTextArtworkDefinitions.FileName}: {error.Message}",
                 error);
         }
         var motherBrainSpecialSheets = new Dictionary<int, RoomCharacterAtlas>();
@@ -1111,8 +1115,33 @@ public static class EnemyTileArtworkFiles
         }
         var auxiliaryColors = EnemyAuxiliaryColorCatalog.Load(new MemoryStream(
             ReadStockOrOverride(EnemyAuxiliaryColorFormat.FileName, manifest.AuxiliaryColorsSha256), writable: false));
-        return EnemyTileArtworkCatalog.FromInstalledArtwork(new EnemyTileArtworkParts { Sheets = sheets, Palettes = palettes, CrocomireMelting = crocomire, Spritemaps = spritemaps, ExtendedFrames = extendedFrames, KraidBackground = new KraidBackgroundArtwork(upperKraid, lowerKraid,
-                kraidHeads, roomBackground), KraidColors = kraidColors, GunshipLiftoff = gunshipLiftoff, CeresDoorVisual = ceresDoorVisual, DmaSources = dmaSources, ProjectileSpritemaps = projectileSpritemaps, MagdollitePaletteCycle = magdollitePaletteCycle, WorkRobotPaletteCycle = workRobotPaletteCycle, CrocomireColors = crocomireColors, DraygonColors = draygonColors, PhantoonColors = phantoonColors, ChozoAndTubeColors = chozoAndTubeColors, SporeSpawnColors = sporeSpawnColors, DachoraColors = dachoraColors, ShitroidColors = shitroidColors, BabyMetroidCutsceneColors = babyMetroidCutsceneColors, BotwoonColors = botwoonColors, MotherBrainDeathColors = motherBrainDeathColors, ZebetiteColors = zebetiteColors, NorfairRidleyColors = norfairRidleyColors, TourianStatueColors = tourianStatueColors, PhantoonBg2Frames = phantoonBg2Frames, DraygonBg2Frames = draygonBg2Frames, MotherBrainCorpse = motherBrainCorpse, MotherBrainEscapeText = motherBrainEscapeText, MotherBrainSpecialSprites = motherBrainSpecialSprites, CrocomireSkeleton = skeleton, CrocomireBg2Frames = crocomireBg2Frames, TorizoInstructionVram = torizoInstructionVram, CeresEscapeTiles = ceresEscapeTiles, CeresEscapeOverlayTilemaps = ceresEscapeOverlay, AuxiliaryColors = auxiliaryColors, MotherBrainBodyBg2Frames = motherBrainBodyBg2Frames });
+        return new InstalledEnemyArtwork(
+            EnemyTileArtworkCatalog.FromInstalledArtwork(new EnemyTileArtworkParts
+            {
+                Sheets = sheets, Palettes = palettes, Spritemaps = spritemaps, ExtendedFrames = extendedFrames,
+                GunshipLiftoff = gunshipLiftoff, DmaSources = dmaSources, ProjectileSpritemaps = projectileSpritemaps,
+                MagdollitePaletteCycle = magdollitePaletteCycle, WorkRobotPaletteCycle = workRobotPaletteCycle,
+                ChozoAndTubeColors = chozoAndTubeColors, DachoraColors = dachoraColors, AuxiliaryColors = auxiliaryColors,
+            }),
+            BossArtworkCatalog.FromInstalledArtwork(new BossArtworkCatalog
+            {
+                CrocomireMelting = crocomire, CrocomireSkeleton = skeleton, CrocomireBg2Frames = crocomireBg2Frames,
+                CrocomireColors = crocomireColors, TorizoInstructionVram = torizoInstructionVram,
+                PhantoonBg2Frames = phantoonBg2Frames, PhantoonColors = phantoonColors,
+                DraygonBg2Frames = draygonBg2Frames, DraygonColors = draygonColors,
+                KraidBackground = new KraidBackgroundArtwork(upperKraid, lowerKraid, kraidHeads, roomBackground),
+                KraidColors = kraidColors, MotherBrainBodyBg2Frames = motherBrainBodyBg2Frames,
+                MotherBrainCorpse = motherBrainCorpse, MotherBrainEscapeText = motherBrainEscapeText,
+                MotherBrainSpecialSprites = motherBrainSpecialSprites, MotherBrainDeathColors = motherBrainDeathColors,
+                BabyMetroidCutsceneColors = babyMetroidCutsceneColors, ShitroidColors = shitroidColors,
+                ZebetiteColors = zebetiteColors, SporeSpawnColors = sporeSpawnColors, BotwoonColors = botwoonColors,
+                NorfairRidleyColors = norfairRidleyColors,
+            }),
+            AreaArtworkCatalog.FromInstalledArtwork(new AreaArtworkCatalog
+            {
+                CeresDoorVisual = ceresDoorVisual, CeresEscapeTiles = ceresEscapeTiles,
+                CeresEscapeOverlayTilemaps = ceresEscapeOverlay, TourianStatueColors = tourianStatueColors,
+            }));
 
         RoomBackgroundTilemapAtlas LoadKraidTilemap(string fileName, string expectedSha256)
         {
@@ -1253,7 +1282,7 @@ public static class EnemyTileArtworkFiles
 
     /// <summary>Exports one Torizo instruction tile page with its definition's source range.</summary>
     private static byte[] ExtractTorizoInstructionPage(ISnesAddressSpace bus,
-        TorizoInstructionTileSheetDefinition page) =>
+        TileSheetDefinition page) =>
         IndexedTilePageExtractor.Extract(bus, page.SourceAddress, page.ByteCount,
             $"Torizo instruction page {page.FileName}");
 

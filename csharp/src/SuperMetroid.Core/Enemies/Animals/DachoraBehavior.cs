@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -340,9 +339,9 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
         state.Function = DachoraAiFunction.Shinesparking;
 
         RoomEnemySlot[] echoes = RequireDachoraEchoSlots(slot);
-        RequireDachoraState(echoes[0]).EchoPositionTimer = NativeCountdown.Start(0);
+        echoes[0].RequireSpeciesState<DachoraEnemyState>().EchoPositionTimer = NativeCountdown.Start(0);
         foreach (RoomEnemySlot echo in echoes)
-            RequireDachoraState(echo).EchoLifetime = NativeCountdown.Start(0);
+            echo.RequireSpeciesState<DachoraEnemyState>().EchoLifetime = NativeCountdown.Start(0);
         state.VerticalAcceleration = SnesSignedSixteenSixteen.Zero;
         slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - 8)));
         LastDachoraSoundEffect = DachoraLaunchSound;
@@ -351,7 +350,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
             ? DachoraProgram.EchoRight
             : DachoraProgram.EchoLeft;
         foreach (RoomEnemySlot echo in echoes)
-            InstallDachoraInstruction(echo, RequireDachoraState(echo), echoList);
+            InstallDachoraInstruction(echo, echo.RequireSpeciesState<DachoraEnemyState>(), echoList);
     }
 
     /// <summary>Ports upward acceleration, trail placement, and ceiling collision at $A7:F806.</summary>
@@ -429,7 +428,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
     private void UpdateDachoraEchoPositions(RoomEnemySlot body)
     {
         RoomEnemySlot[] echoes = RequireDachoraEchoSlots(body);
-        DachoraEnemyState first = RequireDachoraState(echoes[0]);
+        DachoraEnemyState first = echoes[0].RequireSpeciesState<DachoraEnemyState>();
         if (!first.EchoPositionTimer.IsZero)
         {
             first.EchoPositionTimer = first.EchoPositionTimer.Decrement().Remaining;
@@ -439,7 +438,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
         first.EchoPositionTimer = NativeCountdown.Start(DachoraEchoPositionInterval);
         foreach (RoomEnemySlot echo in echoes)
         {
-            DachoraEnemyState echoState = RequireDachoraState(echo);
+            DachoraEnemyState echoState = echo.RequireSpeciesState<DachoraEnemyState>();
             if (!echoState.EchoLifetime.IsZero)
                 continue;
 
@@ -501,7 +500,7 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Finds the four consecutive Dachora echoes following the body and rejects a malformed formation.</summary>
     private RoomEnemySlot[] RequireDachoraEchoSlots(RoomEnemySlot body)
     {
-        if (body.SlotIndex + 4 >= RoomEnemySystem.MaximumEnemyCount)
+        if (body.SlotIndex + 4 >= EnemySlotTable.MaximumEnemyCount)
             throw new InvalidDataException("Dachora body does not have four following physical echo slots.");
 
         var echoes = new RoomEnemySlot[4];
@@ -518,11 +517,6 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
         return echoes;
     }
 
-    /// <summary>Finds initialized Dachora state for a body or echo callback.</summary>
-    internal static DachoraEnemyState RequireDachoraState(RoomEnemySlot slot) =>
-        slot.SpeciesState<DachoraEnemyState>() ?? throw new InvalidOperationException(
-            $"Dachora slot {slot.SlotIndex} has no initialized native state.");
-
     /// <summary>Starts an authored Dachora animation at its first tick.</summary>
     private static void InstallDachoraInstruction(RoomEnemySlot slot, DachoraEnemyState state, DachoraProgram program)
     {
@@ -533,10 +527,10 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>The faster clone of a run loop, where native's 28-byte speed-up jump lands at the same pose.</summary>
     private static DachoraProgram FasterDachoraRun(DachoraProgram program) => program switch
     {
-        DachoraProgram.RunningLeft => DachoraProgram.RunningLeftFast,
-        DachoraProgram.RunningLeftFast => DachoraProgram.RunningLeftVeryFast,
-        DachoraProgram.RunningRight => DachoraProgram.RunningRightFast,
-        DachoraProgram.RunningRightFast => DachoraProgram.RunningRightVeryFast,
+        DachoraProgram.RunningLeft
+            or DachoraProgram.RunningLeftFast
+            or DachoraProgram.RunningRight
+            or DachoraProgram.RunningRightFast => EnumOrder.Next(program),
         DachoraProgram.RunningLeftVeryFast or
             DachoraProgram.IdleLeft or
             DachoraProgram.BlinkLeft or
@@ -562,28 +556,16 @@ internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
             samus.Kinematics.YAcceleration.Fraction);
 
     /// <summary>Advances Dachora's typed animation.</summary>
-    internal static void AdvanceDachoraTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireDachoraState(slot);
-        AnimationProgramCursor<DachoraProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, DachoraAnimations.Programs, ref cursor, DachoraFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Dachora's initialization AI.</summary>
-    internal static void RunDachoraInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeDachora(slot);
-    }
+    internal static void AdvanceDachoraTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, DachoraAnimations.Programs, DachoraFrameDefinitions.ShownFrames.Of,
+            static (DachoraEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports Dachora's main AI.</summary>
     internal void RunDachoraMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
         RunDachoraMain(
             slot,
-            RequireDachoraState(slot),
+            slot.RequireSpeciesState<DachoraEnemyState>(),
             frame.Samus,
             frame.Level,
             frame.Clock.Counter8);

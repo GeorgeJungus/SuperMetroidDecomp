@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Frontend.Pause.PauseEquipmentRulesVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
@@ -6,7 +5,6 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Frontend.Pause;
 using SuperMetroid.Verification.Harness;
@@ -86,7 +84,7 @@ internal static class PauseReserveManualVerification
                     DebuggerObjectGraphSerializer.Serialize(state, pause);
                     state.Position = 0;
                     var restored = DebuggerObjectGraphSerializer.Deserialize<PauseMenuState>(state);
-                    AssertEqual((ushort)15, restored.reserveTransferSoundDelay.RawValue, "debugger state preserves pending transfer delay");
+                    AssertEqual((ushort)15, restored.ReserveTransferSoundDelay.RawValue, "debugger state preserves pending transfer delay");
                 }
             }
             AssertEqual(0, samus.ReserveEnergy, "retail consumes all reserves on exhaustion or max health");

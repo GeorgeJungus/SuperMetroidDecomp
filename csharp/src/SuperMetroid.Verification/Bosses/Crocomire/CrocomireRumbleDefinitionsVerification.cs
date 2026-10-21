@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Crocomire;
@@ -10,6 +11,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Crocomire's wall-rumble cursor records and death-sequence timing against retail data.</summary>
 internal static class CrocomireRumbleDefinitionsVerification
@@ -68,7 +70,7 @@ internal static class CrocomireRumbleDefinitionsVerification
             new MemoryStream(CrocomireColorExtractor.Extract(rom), writable: false));
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
         {
-            TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CrocomireColors = colors }),
+            TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), BossArtwork = new BossArtworkCatalog { CrocomireColors = colors },
         };
         var cgram = new SnesCgram();
         var death = new CrocomireDeathState
@@ -84,7 +86,7 @@ internal static class CrocomireRumbleDefinitionsVerification
             RumbleTableOffset = 4,
         };
         enemies.Presentation.BindCgram(cgram);
-        enemies.CrocomireBehavior.CrocomireDeath = death;
+        enemies.CrocomireBehavior.Access.CrocomireDeath = death;
 
         // The reference model keeps the cartridge's words; production keeps signed pixel quantities, which the
         // comparisons read back as words.
@@ -104,7 +106,7 @@ internal static class CrocomireRumbleDefinitionsVerification
                 ref referenceCooldown,
                 ref referenceDelta,
                 ref referenceDeathIndex);
-            enemies.CrocomireBehavior.RunCrocomireWallRumble(state);
+            enemies.CrocomireBehavior.Skeleton.RunCrocomireWallRumble(state);
             frames++;
 
             AssertEqual(referenceIndex, state.RumbleTableOffset,

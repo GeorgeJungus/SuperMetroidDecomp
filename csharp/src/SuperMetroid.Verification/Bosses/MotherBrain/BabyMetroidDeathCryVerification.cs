@@ -8,6 +8,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Baby Metroid's fatal blackout, palette recovery, and one-shot SPC death cry.</summary>
 internal static class BabyMetroidDeathCryVerification
@@ -20,7 +21,7 @@ internal static class BabyMetroidDeathCryVerification
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var enemies = new RoomEnemySystem(new EnemySession());
         var installation = RepositoryInstallation.Installation;
-        enemies.Presentation.MotherBrainRoomColors = InstalledFixtures.Maps.MotherBrainRoomColors;
+        enemies.BossArtworkBinding.MotherBrainRoomColors = InstalledFixtures.Maps.MotherBrainRoomColors;
         var cgram = new SnesCgram();
         for (int index = 0; index < 256; index++) cgram.SetColor(index, Bgr555.FromWord((ushort)(index + 1)));
         enemies.Presentation.BindCgram(cgram);
@@ -71,14 +72,14 @@ internal static class BabyMetroidDeathCryVerification
         var audio = new CartridgeAudioState();
         var renderer = CartridgeAudioSessionAccess.CreateSynthesizing(installation.LoadAudio());
         renderer.RenderFrame(audio.AdvanceFrame(renderer.Acknowledgements));
-        renderer.RenderFrame([CartridgeAudioCommand.Upload(AudioBank.MotherBrain)]);
+        renderer.RenderFrame([new CartridgeAudioCommand.Upload(AudioBank.MotherBrain)]);
         audio.QueueSound(request.SoundEffect, request.MaximumQueued);
         // The CPU rewrites the port each update until the SPC echoes it ($82:8A55); the SPC starts a
         // sound only when its poll latches a changed value, so the starts it publishes are what it received.
         var starts = new List<SoundEffectId>();
         for (int frame = 0; frame < 8; frame++)
             starts.AddRange(renderer.Advance(audio.AdvanceFrame(renderer.Acknowledgements))
-                .Where(audioEvent => audioEvent.Kind == AudioEventKind.StartSoundEffect).Select(audioEvent => audioEvent.SoundEffect));
+                .OfType<AudioEvent.StartSoundEffect>().Select(audioEvent => audioEvent.SoundEffect));
         AssertEqual(1, starts.Count(sound => sound == request.SoundEffect), "SPC receives exactly one library-three death cry");
         AssertEqual(0, starts.Count(sound => sound.Library != SoundEffectLibrary.Library3), "Death cry never reaches the wrong library");
         Console.WriteLine("Baby Metroid fatal blow: exact 28-color blackout, seven cartridge recovery rows, untouched sprite palettes, one-shot death cry and SPC publication passed.");

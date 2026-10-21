@@ -3,6 +3,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Powamp;
 namespace SuperMetroid.Verification.Enemies.Powamp;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the Powamp state each half owns: the balloon's spawn and grapple rise, the body's velocity, and the cleared record.</summary>
 internal static class PowampOwnedStateVerification
@@ -25,8 +26,8 @@ internal static class PowampOwnedStateVerification
         body.Bind(EnemyDefinitionId.Powamp, body.Definition);
         enemies.PowampBehavior.InitializePowamp(body);
 
-        PowampEnemyState balloonState = PowampBehavior.RequirePowampState(balloon);
-        PowampEnemyState bodyState = PowampBehavior.RequirePowampState(body);
+        PowampEnemyState balloonState = balloon.RequireSpeciesState<PowampEnemyState>();
+        PowampEnemyState bodyState = body.RequireSpeciesState<PowampEnemyState>();
         AssertTrue(balloonState.IsBalloon && !bodyState.IsBalloon, "parameter one selects the balloon half");
         AssertEqual(new Position16<RoomPixels>(0x0180, 0x0020), balloonState.BalloonSpawn, "the balloon keeps its spawn");
         AssertEqual(65535, balloonState.BalloonGrappleTravelDistance, "the grapple rise keeps parameter two's full word");

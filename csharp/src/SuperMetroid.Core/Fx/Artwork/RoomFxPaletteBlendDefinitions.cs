@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Fx.Artwork;
@@ -12,24 +11,24 @@ public static class RoomFxPaletteBlendDefinitions
     public const int Version = 1;
 
     /// <summary>Stock blue-channel fixed-color amplitude for Ceres haze.</summary>
-    public static PaletteRgb5 StockCeresHazeBlue => StockCeresHaze(false);
+    public static PaletteRgb5 StockCeresHazeBlue => StockCeresHaze(CeresHazeColor.Blue);
     /// <summary>Stock red-channel fixed-color amplitude after Ceres Ridley.</summary>
-    public static PaletteRgb5 StockCeresHazeRed => StockCeresHaze(true);
+    public static PaletteRgb5 StockCeresHazeRed => StockCeresHaze(CeresHazeColor.Red);
 
     /// <summary>
     /// Native $88:DE10/DE15 selects COLDATA blue/red; DE42 stops fade-in at counter16,
     /// after counter15 was the final written amplitude. Calculate that selected RGB
     /// axis directly instead of retaining two default tint records.
     /// </summary>
-    public static PaletteRgb5 StockCeresHaze(bool ridleyIsDead)
+    public static PaletteRgb5 StockCeresHaze(CeresHazeColor color)
     {
-        var tint = StockCeresHazeComponents(ridleyIsDead);
+        Bgr555 tint = StockCeresHazeTint(color == CeresHazeColor.Red);
         return new() { Red = tint.Red, Green = tint.Green, Blue = tint.Blue };
     }
 
-    /// <summary>The same native tint as scalar components, without constructing a per-scanline record.</summary>
-    internal static (int Red, int Green, int Blue) StockCeresHazeComponents(bool ridleyIsDead) =>
-        (ridleyIsDead ? CeresHazeDefinitions.FadeSteps - 1 : 0, 0,
+    /// <summary>The same native tint as a colour value, without constructing a per-scanline record.</summary>
+    internal static Bgr555 StockCeresHazeTint(bool ridleyIsDead) =>
+        new(ridleyIsDead ? CeresHazeDefinitions.FadeSteps - 1 : 0, 0,
             ridleyIsDead ? 0 : CeresHazeDefinitions.FadeSteps - 1);
 
     /// <summary>The eight named retail blend resources in document order, without stored identities.</summary>

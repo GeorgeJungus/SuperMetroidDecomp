@@ -6,6 +6,8 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Enemies.EyeDoor;
 
 namespace SuperMetroid.Verification.Rooms.Doors;
 

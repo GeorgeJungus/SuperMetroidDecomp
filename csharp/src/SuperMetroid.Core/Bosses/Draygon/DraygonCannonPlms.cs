@@ -1,7 +1,7 @@
 ﻿using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
@@ -16,13 +16,13 @@ internal sealed class DraygonCannonPlms : IPlmFamilySource
         table.Register(PlmFamily.DraygonCannon, static (_, _) => PlmStepOutcome.Shared);
     }
 
-    /// <summary>Enemy control-word writer notified when a cannon is destroyed.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>The enemy effects room objects trigger.</summary>
+    private readonly IRoomPlmEnemyEffects? _enemies;
 
     /// <summary>Connects cannon PLM instruction handling to the active room's enemy services.</summary>
-    internal DraygonCannonPlms(PlmRoomBindings bindings)
+    internal DraygonCannonPlms(IRoomPlmEnemyEffects? enemies)
     {
-        _bindings = bindings;
+        _enemies = enemies;
     }
 
     /// <summary>Recognizes the active right, pre-destroyed right, and left retail cannon headers.</summary>
@@ -336,12 +336,12 @@ internal sealed class DraygonCannonPlms : IPlmFamilySource
             // Setup $DF4C only moves the original argument to PLM_Variable and seeds three.
             // Its list begins at the damage instruction, which owns the terrain mutation.
             slot.RoomArgument = DraygonCannonRomData.HitsToDestroy;
-            slot.StartAnimation(new DraygonCannonPlmAnimation(DraygonCannonPlmProgramDefinitions.FirstProgram(orientation, destroyed: true)));
+            slot.StartAnimation(new DraygonCannonPlmAnimation(DraygonCannonPlmProgramDefinitions.DestroyProgram(orientation)));
             return;
         }
 
         slot.RoomArgument = 0;
-        slot.StartAnimation(new DraygonCannonPlmAnimation(DraygonCannonPlmProgramDefinitions.FirstProgram(orientation, destroyed: false)));
+        slot.StartAnimation(new DraygonCannonPlmAnimation(DraygonCannonPlmProgramDefinitions.StartProgram(orientation)));
         WriteDraygonCannonTypeAndBts(
             level,
             slot.BlockIndex,
@@ -396,7 +396,7 @@ internal sealed class DraygonCannonPlms : IPlmFamilySource
     {
         DraygonCannonPlmState state = (slot.Family as DraygonCannonPlmState)
             ?? throw new InvalidOperationException("Draygon cannon damage reached a slot without cannon state.");
-        (_bindings.Enemies ?? throw new InvalidOperationException(
+        (_enemies ?? throw new InvalidOperationException(
             "Draygon cannon bytecode has no enemy-control-word writer.")).DisableDraygonCannon(
                 state.ControlWord);
         WriteDraygonCannonTypeAndBts(
@@ -425,7 +425,7 @@ internal sealed class DraygonCannonPlms : IPlmFamilySource
 
     /// <summary>Per-slot cannon enemy control-word identity, destruction state, and queued hit flag.</summary>
     internal sealed class DraygonCannonPlmState(
-        DraygonCannonControlWord controlWord) : PlmFamilyState
+        DraygonCannonControlWord controlWord) : PlmFamilyState, IShotTriggeredPlm
     {
         /// <inheritdoc/>
         internal override PlmFamily Family => PlmFamily.DraygonCannon;
@@ -436,5 +436,8 @@ internal sealed class DraygonCannonPlms : IPlmFamilySource
         public bool Destroyed { get; set; }
         /// <summary>Indicates a projectile collision awaiting missile-family filtering.</summary>
         public bool HasPendingHit { get; set; }
+
+        /// <inheritdoc/>
+        public void RecordShot() => HasPendingHit = true;
     }
 }

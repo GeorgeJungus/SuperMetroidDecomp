@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Skultera.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms;
@@ -101,16 +99,16 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
         switch (state.Function)
         {
             case SkulteraEnemyFunction.SwimmingLeft:
-                SwimSkultera(slot, state, level, movingLeft: true);
+                SwimSkultera(slot, state, level, direction: HorizontalDirection.Left);
                 return;
             case SkulteraEnemyFunction.SwimmingRight:
-                SwimSkultera(slot, state, level, movingLeft: false);
+                SwimSkultera(slot, state, level, direction: HorizontalDirection.Right);
                 return;
             case SkulteraEnemyFunction.TurningRight:
-                FinishSkulteraTurn(slot, state, nowMovingLeft: false);
+                FinishSkulteraTurn(slot, state, direction: HorizontalDirection.Right);
                 return;
             case SkulteraEnemyFunction.TurningLeft:
-                FinishSkulteraTurn(slot, state, nowMovingLeft: true);
+                FinishSkulteraTurn(slot, state, direction: HorizontalDirection.Left);
                 return;
             default:
                 throw new InvalidDataException(
@@ -123,9 +121,9 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         SkulteraEnemyState state,
         RoomLevelData level,
-        bool movingLeft)
+        HorizontalDirection direction)
     {
-        int horizontalDisplacement = (movingLeft
+        int horizontalDisplacement = (direction == HorizontalDirection.Left
             ? state.LeftVelocity
             : state.RightVelocity).RawValue;
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
@@ -133,7 +131,7 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
                 slot,
                 horizontalDisplacement))
         {
-            BeginSkulteraTurn(slot, state, currentlyMovingLeft: movingLeft);
+            BeginSkulteraTurn(slot, state, currentlyMovingLeft: direction == HorizontalDirection.Left);
             // Horizontal collision jumps directly to the native merge label. Consequently
             // CurrentYOffset remains the preceding frame's word and is copied below again.
             state.PreviousYOffset = state.CurrentYOffset;
@@ -147,7 +145,7 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
         int yDifference = state.CurrentYOffset - state.PreviousYOffset;
         if (_terrain.MoveEnemyVertically(level, slot, SnesSixteenSixteen.FromWhole(yDifference)))
         {
-            BeginSkulteraTurn(slot, state, currentlyMovingLeft: movingLeft);
+            BeginSkulteraTurn(slot, state, currentlyMovingLeft: direction == HorizontalDirection.Left);
         }
         else
         {
@@ -180,49 +178,32 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
     private static void FinishSkulteraTurn(
         RoomEnemySlot slot,
         SkulteraEnemyState state,
-        bool nowMovingLeft)
+        HorizontalDirection direction)
     {
         if (!state.TurnFinished)
             return;
 
         state.TurnFinished = false;
-        state.Function = nowMovingLeft
+        state.Function = direction == HorizontalDirection.Left
             ? SkulteraEnemyFunction.SwimmingLeft
             : SkulteraEnemyFunction.SwimmingRight;
         state.AngleDelta = -state.AngleDelta;
         slot.InstructionTimer = NativeCountdown.Start(1);
         slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<SkulteraProgram>.Start(nowMovingLeft
+        state.Program = AnimationProgramCursor<SkulteraProgram>.Start(direction == HorizontalDirection.Left
             ? SkulteraProgram.SwimmingLeft
             : SkulteraProgram.SwimmingRight);
-    }
-
-    /// <summary>Gets the initialized state for a Skultera slot, rejecting calls before its setup.</summary>
-    internal static SkulteraEnemyState RequireSkulteraState(RoomEnemySlot slot) =>
-        slot.SpeciesState<SkulteraEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Skultera state.");
-
-    /// <summary>Ports Skultera's initialization AI.</summary>
-    internal static void RunSkulteraInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeSkultera(slot);
     }
 
     /// <summary>Ports Skultera's main AI.</summary>
     internal void RunSkulteraMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunSkulteraMain(slot, RequireSkulteraState(slot), frame.Level);
+        RunSkulteraMain(slot, slot.RequireSpeciesState<SkulteraEnemyState>(), frame.Level);
     }
 
     /// <summary>Advances Skultera's typed animation.</summary>
-    internal static void AdvanceSkulteraTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireSkulteraState(slot);
-        AnimationProgramCursor<SkulteraProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, SkulteraAnimations.Programs, ref cursor, SkulteraFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplySkulteraCue(slot, state, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceSkulteraTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, SkulteraAnimations.Programs, SkulteraFrameDefinitions.ShownFrames.Of,
+            static (SkulteraEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplySkulteraCue(slot, state, cue));
 }

@@ -8,7 +8,6 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using System.Diagnostics;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Diagnostics.SaveStates;
 using SuperMetroid.RenderVerification.Harness;
 using SuperMetroid.RenderVerification.Rooms;
@@ -19,6 +18,7 @@ namespace SuperMetroid.RenderVerification.Device;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Hidden-window checks for D3D11 swapchain presentation, worker recovery and bounded frame publication.</summary>
 internal static partial class SwapchainTests
@@ -372,7 +372,7 @@ internal static partial class SwapchainTests
                 paused |= actual.Frame.GameState is SuperMetroidGameState.PausedA or SuperMetroidGameState.PausedB;
                 if (tick % 40 == 39) CompareRuntimeGraphs($"room slice tick {tick}");
             }
-            var positions = new HashSet<(ushort?, ushort?)>();
+            var positions = new HashSet<OptionalScreenPosition>();
             var poses = new HashSet<SamusPoseId?>();
             var roomBeforeMovement = legacy.GameplayActiveRoomIdentity;
             // Bounded room-local inputs: held movement, single-tick direction taps,
@@ -390,7 +390,7 @@ internal static partial class SwapchainTests
                 };
                 var actual = Step(input);
                 worker.Publish(actual.Snapshot);
-                positions.Add((legacy.GameplaySamusX, legacy.GameplaySamusY));
+                positions.Add(new OptionalScreenPosition(legacy.GameplaySamusX, legacy.GameplaySamusY));
                 poses.Add(legacy.GameplaySamusPose);
                 if (legacy.GameplayActiveRoomIdentity != roomBeforeMovement)
                     throw new InvalidOperationException("Movement scheduling fixture crossed a room boundary.");

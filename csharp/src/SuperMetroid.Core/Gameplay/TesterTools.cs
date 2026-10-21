@@ -1,7 +1,5 @@
 ﻿using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Gameplay;
 
@@ -41,17 +39,27 @@ internal sealed class TesterTools
         _system.LoadOpenedDoorBytes(doors);
     }
     /// <summary>Tracks the Samus instance already granted full inventory to avoid reapplying it after ammo use.</summary>
-    internal SamusState? testerInventoryRecipient;
+    private SamusState? testerInventoryRecipient;
+
+    /// <summary>Carries the grant over to <paramref name="replacement"/> when it replaces the Samus already granted, so the grant is not repeated.</summary>
+    internal void CarryInventoryGrant(SamusState carried, SamusState replacement)
+    {
+        if (ReferenceEquals(testerInventoryRecipient, carried))
+            testerInventoryRecipient = replacement;
+    }
+
+    /// <summary>Forgets which Samus was granted, so the next initialization grants again; turning the option on does this.</summary>
+    internal void ForgetInventoryGrant() => testerInventoryRecipient = null;
     /// <summary>Whether the host's tester option grants the configured full inventory once to each initialized or restored Samus actor.</summary>
     public bool GrantAllEquipmentEnabled { get; internal set; }
     /// <summary>Whether the host's tester option bypasses the Tourian statue unlock event while preserving the room sequence's authored setup and scrolling effects.</summary>
     public bool UnlockTourianEnabled { get; internal set; }
 
     /// <summary>Grant once per initialized player, preserving later damage, ammo use and equipment selections.</summary>
-    internal void ApplyTesterInventory(bool restoredInventory = false)
+    internal void ApplyTesterInventory(TesterInventoryTarget target = TesterInventoryTarget.NewSamus)
     {
         if (!GrantAllEquipmentEnabled || _player.Samus is null ||
-            (!restoredInventory && ReferenceEquals(testerInventoryRecipient, _player.Samus))) return;
+            (target != TesterInventoryTarget.RestoredInventory && ReferenceEquals(testerInventoryRecipient, _player.Samus))) return;
         testerInventoryRecipient = _player.Samus;
         _player.Samus.CollectedItems = _player.Samus.EquippedItems = TesterInventoryDefinitions.Equipment;
         _player.Samus.CollectedBeams = TesterInventoryDefinitions.Beams;
@@ -64,6 +72,6 @@ internal sealed class TesterTools
         _player.Samus.PowerBombs = _player.Samus.MaxPowerBombs = TesterInventoryDefinitions.PowerBombs;
         for (int bit = 0; bit < Bank80SystemState.ItemBitByteCount * 8; bit++)
             _system.SetCollectedItemBit(bit);
-        _player.Samus.Presentation.LoadSuitPalette(_cgram);
+        _player.Samus.Presentation.LoadSuitPalette(_player.Samus, _cgram);
     }
 }

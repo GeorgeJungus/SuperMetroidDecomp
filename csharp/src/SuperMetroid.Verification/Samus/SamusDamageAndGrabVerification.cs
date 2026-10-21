@@ -1,13 +1,13 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Samus.Abilities.DrainedPoseHistoryVerification;
 using static SuperMetroid.Verification.Fx.PaletteFx.HyperBeamPaletteFxColorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SyntheticSamusCartridgeVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
-using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
@@ -108,8 +108,8 @@ internal static void VerifySamusDrainedController()
         Pose = SamusPoseId.CrouchingRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 75)),
     };
-    right.PoseMetadata.RefreshCollisionRadii();
-    right.Presentation.InitializeAnimation();
+    SamusPoseMetadata.RefreshCollisionRadii(right);
+    SamusPresentation.InitializeAnimation(right);
     right.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(3, 0x4444);
     right.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(2, 0x2222);
 
@@ -129,7 +129,7 @@ internal static void VerifySamusDrainedController()
     // Index two lasts two ticks; index three lasts sixteen. Expiration reaches `$F7` at
     // index four, which installs the handler and advances again to index five's delay one.
     for (int tick = 0; tick < 18; tick++)
-        right.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(right, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual(DrainedSamusPhase.Falling, right.Drained.Phase,
         "F7 installs drained movement handler");
     AssertEqual(5, right.AnimationFrame, "F7 performs its second frame increment");
@@ -170,10 +170,10 @@ level, right, unchecked((ushort)(frame + 1))),
     AssertEqual(4, right.AnimationFrame, "standing release writes byte index four");
     AssertEqual(1, right.AnimationFrameTimer.RawValue, "standing release writes timer one");
     for (int tick = 0; tick < 8 && right.PendingTransitionalPose is null; tick++)
-        right.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(right, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual<SamusPoseId?>(SamusPoseId.FacingRightNormalPose, right.PendingTransitionalPose,
         "standing drained release reaches ROM FD operand");
-    AssertTrue(right.PoseTransitions.ApplyPendingVerifiedAnimationTransition(),
+    AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(right),
         "right drained release applies standing transition");
     AssertEqual(DrainedSamusPhase.Inactive, right.Drained.Phase,
         "right drained release clears host handler marker");
@@ -183,8 +183,8 @@ level, right, unchecked((ushort)(frame + 1))),
         Pose = SamusPoseId.CrouchingLeftPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 75)),
     };
-    left.PoseMetadata.RefreshCollisionRadii();
-    left.Presentation.InitializeAnimation();
+    SamusPoseMetadata.RefreshCollisionRadii(left);
+    SamusPresentation.InitializeAnimation(left);
     left.Drained.PutCrouchingOrFalling(left);
     AssertEqual(SamusPoseId.DrainedCrouchingLeftPose, left.Pose,
         "controller four selects left crouching/falling pose");
@@ -194,10 +194,10 @@ level, right, unchecked((ushort)(frame + 1))),
     AssertEqual(13, left.AnimationFrame,
         "crouched release preserves literal operand-adjacent byte index thirteen");
     for (int tick = 0; tick < 64 && left.PendingTransitionalPose is null; tick++)
-        left.Presentation.AnimateNoFx(new SamusAnimationStep { Random = new CartridgeRandom() });
+        SamusPresentation.AnimateNoFx(left, new SamusAnimationStep { Random = new CartridgeRandom() });
     AssertEqual<SamusPoseId?>(SamusPoseId.FacingLeftNormalPose, left.PendingTransitionalPose,
         "left crouched release reaches asymmetric FD operand");
-    AssertTrue(left.PoseTransitions.ApplyPendingVerifiedAnimationTransition(),
+    AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(left),
         "left drained release applies standing transition");
 
     left.Drained.EnableHyperBeam(left);
@@ -252,8 +252,8 @@ level, right, unchecked((ushort)(frame + 1))),
         Pose = SamusPoseId.FacingRightNormalPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 75)),
     };
-    able.PoseMetadata.RefreshCollisionRadii();
-    able.Presentation.InitializeAnimation();
+    SamusPoseMetadata.RefreshCollisionRadii(able);
+    SamusPresentation.InitializeAnimation(able);
     able.Drained.SetupForRainbowBeamAbleToStand(able);
     AssertEqual(SamusPoseId.KnockbackLeftPose, able.Pose,
         "rainbow command five unconditionally selects left knockback pose $54");
@@ -279,8 +279,8 @@ level, right, unchecked((ushort)(frame + 1))),
         Pose = SamusPoseId.FacingRightNormalPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 75)),
     };
-    unable.PoseMetadata.RefreshCollisionRadii();
-    unable.Presentation.InitializeAnimation();
+    SamusPoseMetadata.RefreshCollisionRadii(unable);
+    SamusPresentation.InitializeAnimation(unable);
     unable.Drained.SetupForRainbowBeamUnableToStand(unable);
     unable.Drained.PutCrouchingOrFalling(unable);
     AssertEqual(DrainedGetUpHandler.UnableToStand, unable.Drained.GetUpHandler,
@@ -343,7 +343,7 @@ level, right, unchecked((ushort)(frame + 1))),
 /// locates the perpendicular one. Each probe uses a copy of Samus because exact contact
 /// clears her Y subposition.
 /// </summary>
-static (ushort X, ushort Y) ObserveSolidEnemyProbeTarget(
+static MotherBrainRinkaDoorSpawnExpected ObserveSolidEnemyProbeTarget(
     SamusKinematicsState samus,
     SamusCollisionDirection direction,
     ushort distance,
@@ -363,8 +363,8 @@ static (ushort X, ushort Y) ObserveSolidEnemyProbeTarget(
                 Radius = new(samus.Radius.X, samus.Radius.Y),
             };
             var enemy = new SolidEnemyCollisionBody(
-                Index: 0x0040, Position: new(unchecked((ushort)enemyX), unchecked((ushort)enemyY)),
-                Radius: new(1, 1), Frozen: false, Properties: EnemyPropertyWord.FromNativeWord(0x8000));
+                Slot: 1, Index: 0x0040, Position: new(unchecked((ushort)enemyX), unchecked((ushort)enemyY)),
+                Radius: new(1, 1), Solid: true);
             if (!SamusSolidEnemyCollision.Probe(
                     probeState, [enemy], direction, distance, distanceSubposition).Collided)
                 continue;
@@ -398,7 +398,7 @@ static (ushort X, ushort Y) ObserveSolidEnemyProbeTarget(
             SamusCollisionDirection.NonDirectionalProbe => (minY + maxY) / 2,
         _ => (minY + maxY) / 2,
     };
-    return (unchecked((ushort)targetX), unchecked((ushort)targetY));
+    return new MotherBrainRinkaDoorSpawnExpected(unchecked((ushort)targetX), unchecked((ushort)targetY));
 }
 
 /// <summary>
@@ -426,30 +426,30 @@ internal static void VerifySamusSolidEnemyCollision()
     // `$A0:A90A-$A0:A9B7` has asymmetric-looking but literal carry/borrow rounding. Test all
     // four jump-table entries, including fractional underflow and overflow, so a later
     // refactor cannot replace this with ordinary truncation or Math.Round.
-    (ushort X, ushort Y) left = ObserveSolidEnemyProbeTarget(
+    MotherBrainRinkaDoorSpawnExpected left = ObserveSolidEnemyProbeTarget(
         samus, SamusCollisionDirection.Left, distance: 0, distanceSubposition: 0x8000);
     AssertEqual(98, left.X, "left fractional borrow plus outward decrement");
     AssertEqual(100, left.Y, "left probe preserves target Y");
 
     samus.Position = samus.Position.WithFractionX(0xf000);
-    (ushort X, ushort Y) rightCarry = ObserveSolidEnemyProbeTarget(
+    MotherBrainRinkaDoorSpawnExpected rightCarry = ObserveSolidEnemyProbeTarget(
         samus, SamusCollisionDirection.Right, distance: 0, distanceSubposition: 0x2000);
     AssertEqual(102, rightCarry.X, "right fractional carry plus outward increment");
 
     samus.Position = samus.Position.WithFractionY(0);
-    (ushort X, ushort Y) up = ObserveSolidEnemyProbeTarget(
+    MotherBrainRinkaDoorSpawnExpected up = ObserveSolidEnemyProbeTarget(
         samus, SamusCollisionDirection.Up, distance: 1, distanceSubposition: 0x8000);
     AssertEqual(97, up.Y, "up target shares negative-direction rounding");
 
     samus.Position = samus.Position.WithFractionY(0xf000);
-    (ushort X, ushort Y) down = ObserveSolidEnemyProbeTarget(
+    MotherBrainRinkaDoorSpawnExpected down = ObserveSolidEnemyProbeTarget(
         samus, SamusCollisionDirection.Down, distance: 1, distanceSubposition: 0x2000);
     AssertEqual(103, down.Y, "down target shares positive-direction rounding");
 
     // #1269: after a carry the INC sets Z from the target word, so `$A0:A9A7` rounds a
     // second pixel even when the carried fraction is exactly zero.
     samus.Position = samus.Position.WithFractionY(0x9800);
-    (ushort X, ushort Y) exactCarry = ObserveSolidEnemyProbeTarget(
+    MotherBrainRinkaDoorSpawnExpected exactCarry = ObserveSolidEnemyProbeTarget(
         samus, SamusCollisionDirection.Down, distance: 2, distanceSubposition: 0x6800);
     AssertEqual(104, exactCarry.Y, "an exact fractional carry still rounds two pixels outward");
 
@@ -460,8 +460,8 @@ internal static void VerifySamusSolidEnemyCollision()
         Position = new(new(0x00c5, 0), new(0x0085, 0x9800)), Radius = new(5, 0x13),
     };
     var frozenRinka = new SolidEnemyCollisionBody(
-        Index: 0x00c0, Position: new(0x00c8, 0x00a3), Radius: new(8, 8),
-        Frozen: true, Properties: EnemyPropertyWord.FromNativeWord(0x2800));
+        Slot: 3, Index: 0x00c0, Position: new(0x00c8, 0x00a3), Radius: new(8, 8),
+        Solid: true);
     SolidEnemyCollisionResult landing = SamusSolidEnemyCollision.Probe(
         falling, [frozenRinka], SamusCollisionDirection.Down, distance: 2, distanceSubposition: 0x6800);
     AssertTrue(landing.Collided, "a falling Samus lands on the frozen Rinka");
@@ -469,8 +469,8 @@ internal static void VerifySamusSolidEnemyCollision()
 
     samus.Position = samus.Position.WithFractionX(0).WithFractionY(0x7777);
     var decorative = new SolidEnemyCollisionBody(
-        Index: 0x0040, Position: new(110, 100), Radius: new(5, 5),
-        Frozen: false, Properties: EnemyPropertyWord.FromNativeWord(0));
+        Slot: 1, Index: 0x0040, Position: new(110, 100), Radius: new(5, 5),
+        Solid: false);
     SolidEnemyCollisionResult ignored = SamusSolidEnemyCollision.Probe(
         samus, [decorative], SamusCollisionDirection.Right, distance: 2, distanceSubposition: 0);
     AssertTrue(!ignored.Collided, "non-solid unfrozen enemy is ignored");
@@ -479,9 +479,10 @@ internal static void VerifySamusSolidEnemyCollision()
     // the future box overlaps and the routine clips the requested distance to exactly one.
     SolidEnemyCollisionBody frozen = decorative with
     {
+        Slot = 2,
         Index = 0x0080,
         Position = decorative.Position.WithX(111),
-        Frozen = true,
+        Solid = true,
     };
     SolidEnemyCollisionResult frozenHit = SamusSolidEnemyCollision.Probe(
         samus, [frozen], SamusCollisionDirection.Right, distance: 2, distanceSubposition: 0);
@@ -495,8 +496,9 @@ internal static void VerifySamusSolidEnemyCollision()
     // whose STZ $0AFC bug clears Y subposition even though this is a horizontal probe.
     SolidEnemyCollisionBody solidTouch = decorative with
     {
+        Slot = 3,
         Index = 0x00c0,
-        Properties = EnemyPropertyWord.FromNativeWord(0x8000),
+        Solid = true,
     };
     SolidEnemyCollisionResult touching = SamusSolidEnemyCollision.Probe(
         samus, [solidTouch], SamusCollisionDirection.Right, distance: 1, distanceSubposition: 0);
@@ -563,7 +565,7 @@ internal static void VerifySamusSolidEnemyCollision()
         Radius = new(5, 10),
         InteractiveEnemies = [frozen],
     };
-    BlockMoveResult integratedHorizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = airRoom }, integrated, new HorizontalBlockMove { Displacement = 2 << 16 });
+    BlockMoveResult integratedHorizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = airRoom }, integrated, null, new HorizontalBlockMove { Displacement = 2 << 16 });
     AssertTrue(integratedHorizontal.Collided, "ordinary horizontal mover reports enemy collision");
     AssertEqual(101, integrated.Position.X.Whole, "ordinary horizontal mover clips to enemy gap");
     AssertTrue(integratedHorizontal.EnemyCollision is not null,
@@ -575,7 +577,7 @@ internal static void VerifySamusSolidEnemyCollision()
 
     integrated.Position = integrated.Position.WithWholeY(100);
     integrated.InteractiveEnemies = [below];
-    BlockMoveResult integratedVertical = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = airRoom }, integrated, new VerticalBlockMove { Displacement = 2 << 16, ScanLeftToRight = true });
+    BlockMoveResult integratedVertical = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = airRoom }, integrated, null, new VerticalBlockMove { Displacement = 2 << 16, ScanLeftToRight = true });
     AssertTrue(integratedVertical.Collided, "ordinary vertical mover reports enemy collision");
     AssertEqual(101, integrated.Position.Y.Whole, "ordinary vertical mover clips to enemy gap");
     AssertEqual(0x01c0, integratedVertical.EnemyCollision?.EnemyIndex,
@@ -586,7 +588,7 @@ internal static void VerifySamusSolidEnemyCollision()
     integrated.Position = integrated.Position.WithWholeX(100).WithWholeY(100).WithFractionY(0x4321);
     integrated.InteractiveEnemies = [solidTouch];
     BlockMoveResult wallProbe = SamusBlockCollision.ProbeWallHorizontal(
-airRoom, integrated, signedDistance: 1 << 16);
+airRoom, integrated, null, signedDistance: 1 << 16);
     AssertTrue(wallProbe.EnemyCollision is { WasTouching: true },
         "wall probe detects touching enemy before blocks");
     AssertEqual(100, integrated.Position.X.Whole, "wall probe does not commit X motion");
@@ -675,16 +677,16 @@ internal static void VerifySamusGrabbedByDraygon()
     WriteAnimationDelayStream(bus, 0xc001, [0x0a]);
 
     SyntheticSamusCartridge.WritePoseTransitionList(bus, 0xae18, [
-        (0x0000, 0x0a40, 0x00bb), (0x0000, 0x0640, 0x00bd), (0x0000, 0x0240, 0x00bc),
-        (0x0000, 0x0010, 0x00bb), (0x0000, 0x0020, 0x00bd), (0x0000, 0x0040, 0x00bc),
-        (0x0000, 0x0200, 0x00be), (0x0000, 0x0100, 0x00be), (0x0000, 0x0800, 0x00be),
-        (0x0000, 0x0400, 0x00be),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0a40, 0x00bb), new SyntheticSamusCartridgeRecord(0x0000, 0x0640, 0x00bd), new SyntheticSamusCartridgeRecord(0x0000, 0x0240, 0x00bc),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0010, 0x00bb), new SyntheticSamusCartridgeRecord(0x0000, 0x0020, 0x00bd), new SyntheticSamusCartridgeRecord(0x0000, 0x0040, 0x00bc),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0200, 0x00be), new SyntheticSamusCartridgeRecord(0x0000, 0x0100, 0x00be), new SyntheticSamusCartridgeRecord(0x0000, 0x0800, 0x00be),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0400, 0x00be),
     ]);
     SyntheticSamusCartridge.WritePoseTransitionList(bus, 0xae56, [
-        (0x0000, 0x0940, 0x00ed), (0x0000, 0x0540, 0x00ef), (0x0000, 0x0140, 0x00ee),
-        (0x0000, 0x0010, 0x00ed), (0x0000, 0x0020, 0x00ef), (0x0000, 0x0040, 0x00ee),
-        (0x0000, 0x0200, 0x00f0), (0x0000, 0x0100, 0x00f0), (0x0000, 0x0800, 0x00f0),
-        (0x0000, 0x0400, 0x00f0),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0940, 0x00ed), new SyntheticSamusCartridgeRecord(0x0000, 0x0540, 0x00ef), new SyntheticSamusCartridgeRecord(0x0000, 0x0140, 0x00ee),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0010, 0x00ed), new SyntheticSamusCartridgeRecord(0x0000, 0x0020, 0x00ef), new SyntheticSamusCartridgeRecord(0x0000, 0x0040, 0x00ee),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0200, 0x00f0), new SyntheticSamusCartridgeRecord(0x0000, 0x0100, 0x00f0), new SyntheticSamusCartridgeRecord(0x0000, 0x0800, 0x00f0),
+        new SyntheticSamusCartridgeRecord(0x0000, 0x0400, 0x00f0),
     ]);
 
     foreach (bool facingRight in new[] { false, true })
@@ -739,14 +741,14 @@ internal static void VerifySamusGrabbedByDraygon()
         samus.Pose, canonicalHeldInput: SnesButton.Up | SnesButton.Right | SnesButton.X, canonicalNewInput: 0) ?? throw new InvalidOperationException("Verification requires SamusPoseTransitionTable.Find( bus, samus.Pose, canonicalHeldInput: 0x0940, canonicalNe...."));
     AssertEqual(SamusPoseId.DraygonGrabbedAimUpRightPose,
         rightUpShoot.ProspectivePose, "right grabbed transition priority");
-    samus.PoseMetadata.ApplyDraygonGrabbedPoseChange(rightUpShoot.ProspectivePose);
+    SamusPoseMetadata.ApplyDraygonGrabbedPoseChange(samus, rightUpShoot.ProspectivePose);
     AssertEqual(SamusPoseId.DraygonGrabbedAimUpRightPose, samus.Pose,
         "right grabbed aim transition applies");
     AssertEqual(SamusPoseId.DraygonGrabbedNeutralRightPose,
-        samus.PoseMetadata.ReadNoInputFallbackPose(), "right grabbed aim fallback is $EC");
-    samus.PoseMetadata.ApplyDraygonGrabbedPoseChange(samus.PoseMetadata.ReadNoInputFallbackPose());
+        SamusPoseMetadata.ReadNoInputFallbackPose(samus), "right grabbed aim fallback is $EC");
+    SamusPoseMetadata.ApplyDraygonGrabbedPoseChange(samus, SamusPoseMetadata.ReadNoInputFallbackPose(samus));
     AssertThrows<InvalidOperationException>(
-        () => samus.PoseMetadata.ApplyDraygonGrabbedPoseChange(
+        () => SamusPoseMetadata.ApplyDraygonGrabbedPoseChange(samus, 
             SamusPoseId.DraygonGrabbedNeutralLeftPose),
         "Draygon input table cannot cross owner-controlled facing families");
     AssertEqual(SamusPoseId.DraygonGrabbedNeutralRightPose, samus.Pose,
@@ -768,7 +770,7 @@ internal static void VerifySamusGrabbedByDraygon()
 
     samus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(3, 0x4000);
     samus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(2, 0x8000);
-    samus.HorizontalSpeed.AccelerationMode = 2;
+    samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
     samus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(4, 0xc000);
     samus.Kinematics.YDirection = SamusVerticalDirection.Down;
     samus.MorphBallBounceState = SamusBallBounceState.SecondRebound;
@@ -793,7 +795,7 @@ internal static void VerifySamusGrabbedByDraygon()
     AssertEqual(0, samus.Kinematics.YSpeed.Fraction, "release clears Y subspeed");
     AssertEqual(SamusVerticalDirection.None, samus.Kinematics.YDirection, "release clears Y direction");
     AssertEqual(SamusBallBounceState.None, samus.MorphBallBounceState, "release clears bounce state");
-    AssertEqual(0, samus.HorizontalSpeed.AccelerationMode,
+    AssertEqual(SamusAccelerationMode.Accelerating, samus.HorizontalSpeed.AccelerationMode,
         "release clears X acceleration mode");
     AssertTrue(samus.DraygonGrabbed.ConsumeOwnerReleaseSignal(),
         "release publishes one owner-consumed bit");

@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Alcoon.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -56,9 +55,11 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
             case AlcoonCueKind.StartWalking:
                 return StartAlcoonWalking(state);
             case AlcoonCueKind.Step:
-                return MoveAlcoonHorizontally(slot, state, level, decrementStepCounter: true);
+                if (!state.StepCounter.IsZero)
+                    state.StepCounter = state.StepCounter.Decrement().Remaining;
+                return MoveAlcoonHorizontally(slot, state, level);
             case AlcoonCueKind.Move:
-                return MoveAlcoonHorizontally(slot, state, level, decrementStepCounter: false);
+                return MoveAlcoonHorizontally(slot, state, level);
             default:
                 throw new InvalidOperationException($"Undefined {nameof(AlcoonCueKind)} {cue.Kind}.");
         }
@@ -365,14 +366,10 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
     private AlcoonProgram? MoveAlcoonHorizontally(
         RoomEnemySlot slot,
         AlcoonEnemyState state,
-        RoomLevelData? level,
-        bool decrementStepCounter)
+        RoomLevelData? level)
     {
         if (level is null)
             throw new InvalidOperationException("Alcoon movement instruction requires room collision data.");
-
-        if (decrementStepCounter && !state.StepCounter.IsZero)
-            state.StepCounter = state.StepCounter.Decrement().Remaining;
 
         int displacement = state.Velocity.X.RawValue;
         if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
@@ -388,11 +385,6 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
             : AlcoonProgram.WalkingRightLoop;
     }
 
-    /// <summary>Requires per-slot state created by the Alcoon initializer.</summary>
-    internal static AlcoonEnemyState RequireAlcoonState(RoomEnemySlot slot) =>
-        slot.SpeciesState<AlcoonEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Alcoon state.");
-
     /// <summary>Connects Alcoon fireballs to their bank-$86 movement pre-instruction.</summary>
     internal static void RegisterAlcoonProjectiles(EnemyProjectileHandlerTable table)
     {
@@ -403,28 +395,22 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Ports Alcoon's initialization AI.</summary>
-    internal void RunAlcoonInitializationAi(RoomEnemySlot slot, RoomLevelData? level, SamusState? _, SnesButton _1, ushort _2)
+    internal void RunAlcoonInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeAlcoon(slot, level);
+        InitializeAlcoon(slot, surroundings.Level);
     }
 
     /// <summary>Ports Alcoon's main AI.</summary>
     internal void RunAlcoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunAlcoonMain(slot, RequireAlcoonState(slot), frame.Samus, frame.Level);
+        RunAlcoonMain(slot, slot.RequireSpeciesState<AlcoonEnemyState>(), frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Alcoon's typed animation.</summary>
-    internal void AdvanceAlcoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireAlcoonState(slot);
-        AnimationProgramCursor<AlcoonProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, AlcoonAnimations.Programs, ref cursor, AlcoonFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyAlcoonCue(slot, state, context.Level, cue));
-        state.Program = cursor;
-    }
+    internal void AdvanceAlcoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
+        EnemyProgramAnimation.Advance(slot, AlcoonAnimations.Programs, AlcoonFrameDefinitions.ShownFrames.Of,
+            static (AlcoonEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyAlcoonCue(slot, state, context.Level, cue));
 
     /// <summary>Initial horizontal fireball speed in native 8.8 units.</summary>
     private const ushort AlcoonFireballGraphicsHorizontalSpeed = 1024;
@@ -449,7 +435,7 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
         if (projectile is null)
             return;
 
-        AlcoonEnemyState state = RequireAlcoonState(alcoon);
+        AlcoonEnemyState state = alcoon.RequireSpeciesState<AlcoonEnemyState>();
         bool movingLeft = state.Velocity.X.WholePixels < 0;
 
         // SpawnEnemyProjectileY_ParameterA_XGraphics copies the complete seven-word $9E90
@@ -475,8 +461,8 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
         // Unlike Ridley's fireball, this definition checks vertical collision first. If
         // either axis collides, the native routine clears the projectile ID immediately and
         // never applies horizontal deceleration on that frame.
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false) ||
-            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical) ||
+            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
             projectile.Clear();
             return;

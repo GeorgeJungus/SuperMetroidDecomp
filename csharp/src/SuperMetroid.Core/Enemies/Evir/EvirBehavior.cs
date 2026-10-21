@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Evir.Artwork;
 using SuperMetroid.Core.Samus;
@@ -81,7 +79,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
             // The second record is not a second creature. Its nonzero parameter selects the
             // arms role, which always reads facing and position from the immediately prior
             // body record. Retail gives it layer four so the two maps compose correctly.
-            PositionEvirArms(slot, state, initializing: true);
+            PositionEvirArms(slot, state, update: EvirArmsUpdate.Initialization);
             slot.Layer = 4;
         }
         else
@@ -179,7 +177,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
             2,
             EnemyDefinitionId.EvirProjectile,
             "body projectile");
-        EvirEnemyState projectileState = RequireEvirState(projectile);
+        EvirEnemyState projectileState = projectile.RequireSpeciesState<EvirEnemyState>();
 
         // Direction is allowed to follow Samus only while the projectile is fully present.
         // During regeneration the mouth, arms, and projectile retain their launch facing.
@@ -266,10 +264,10 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Places the arms at a facing-dependent offset from the preceding body record.</summary>
-    private void PositionEvirArms(RoomEnemySlot arms, EvirEnemyState state, bool initializing = false)
+    private void PositionEvirArms(RoomEnemySlot arms, EvirEnemyState state, EvirArmsUpdate update = EvirArmsUpdate.Main)
     {
-        RoomEnemySlot body = RequireEvirRelativeSlot(arms, -1, EnemyDefinitionId.Evir, "arms body", initializing);
-        EvirEnemyState bodyState = RequireEvirState(body);
+        RoomEnemySlot body = RequireEvirRelativeSlot(arms, -1, EnemyDefinitionId.Evir, "arms body", update == EvirArmsUpdate.Initialization);
+        EvirEnemyState bodyState = body.RequireSpeciesState<EvirEnemyState>();
         state.Facing = bodyState.Facing;
         arms.Position = arms.Position.WithWhole(new(unchecked((ushort)(
             body.Position.X.Whole + (state.Facing == EvirFacing.Left ? -4 : 4))), unchecked((ushort)(body.Position.Y.Whole + 10))));
@@ -289,7 +287,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
             -2,
             EnemyDefinitionId.Evir,
             "projectile body");
-        EvirEnemyState bodyState = RequireEvirState(body);
+        EvirEnemyState bodyState = body.RequireSpeciesState<EvirEnemyState>();
         state.Facing = bodyState.Facing;
         projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(
             body.Position.X.Whole + (state.Facing == EvirFacing.Left ? -4 : 4))), unchecked((ushort)(body.Position.Y.Whole + 18))));
@@ -479,11 +477,6 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
         return _slotTable.Slots[targetIndex];
     }
 
-    /// <summary>Requires an initialized extension at the given physical slot.</summary>
-    private static EvirEnemyState RequireEvirState(RoomEnemySlot slot) =>
-        slot.SpeciesState<EvirEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Evir state.");
-
     /// <summary>
     /// Ports $A8:8B16 after common touch/shot/power-bomb damage. Native applies its +$40
     /// and +$80 physical-slot aliases relative to whichever $E63F record received the
@@ -534,21 +527,15 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Ports Evir's initialization AI.</summary>
-    internal void RunEvirInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? samus, SnesButton _1, ushort _2)
+    internal void RunEvirInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeEvir(slot, samus);
-    }
-
-    /// <summary>Ports EvirProjectile's initialization AI.</summary>
-    internal void RunEvirProjectileInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeEvirProjectile(slot);
+        InitializeEvir(slot, surroundings.Samus);
     }
 
     /// <summary>Ports Evir's main AI.</summary>
     internal void RunEvirMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunEvirMain(slot, RequireEvirState(slot), frame.Samus);
+        RunEvirMain(slot, slot.RequireSpeciesState<EvirEnemyState>(), frame.Samus);
     }
 
     /// <summary>Ports EvirProjectile's main AI.</summary>
@@ -556,7 +543,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         RunEvirProjectileMain(
             slot,
-            RequireEvirState(slot),
+            slot.RequireSpeciesState<EvirEnemyState>(),
             frame.Samus,
             frame.Camera);
     }
@@ -566,7 +553,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if (!EnemyProgramAnimation.Expire(slot))
             return;
-        var state = RequireEvirState(slot);
+        var state = slot.RequireSpeciesState<EvirEnemyState>();
         AnimationProgramCursor<EvirProgram> cursor = state.Program ??
             throw new InvalidOperationException($"Evir slot {slot.SlotIndex} has no installed animation.");
         EnemyProgramAnimation.Run(slot, EvirAnimations.Programs, ref cursor, EvirFrameDefinitions.ShownFrames.Of,
@@ -596,7 +583,7 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
                                                      enemy.Spawn.Population.Parameter1 == 0 &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.EvirShot)
         {
-            AfterCommon = (c, _) => ResolveEvirCombatAfterCommon(c.Enemy),
+            AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy),
         });
     }
 

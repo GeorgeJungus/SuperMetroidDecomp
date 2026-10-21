@@ -7,6 +7,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Kraid foot frame collision and touch/shot callbacks against native extended hitboxes.</summary>
 internal static class KraidFootCollisionDefinitionsVerification
@@ -43,23 +44,23 @@ internal static class KraidFootCollisionDefinitionsVerification
             AssertTrue(KraidFootCollisionDefinitions.TryGetComponents(selectedFrame, out _),
                 $"Kraid foot frame $A7:{selectedFrame:X4} is a compiled physical frame");
 
-        KraidFootHitboxSequence hitboxes =
+        System.Collections.Immutable.ImmutableArray<KraidCollisionHitbox> hitboxes =
             KraidFootCollisionDefinitionsConstants.HitboxesAt(KraidFootCollisionDefinitionsConstants.HitboxList);
-        KraidFootCollisionHitbox box = hitboxes[0];
+        KraidCollisionHitbox box = hitboxes[0];
 
         int probes = 0;
         // A foot shows only installed frames; the catalog's stride also spans $8F35, which no composition shows.
         foreach (ushort frame in frames.Where(frame => RoomEnemySlotFrameAccess.Shows(0xa7, frame)))
         foreach ((ushort originX, ushort originY) in
-                 new (ushort, ushort)[]
+                 new VerifyKraidFootCollisionDefinitionsCase[]
                  {
-                     (0x0100, 0x0100), (0x0004, 0x0006), (0xfffc, 0xfffa),
+                     new VerifyKraidFootCollisionDefinitionsCase(0x0100, 0x0100), new VerifyKraidFootCollisionDefinitionsCase(0x0004, 0x0006), new VerifyKraidFootCollisionDefinitionsCase(0xfffc, 0xfffa),
                  })
         {
             installedFoot.SpritemapPointer = frame;
             installedFoot.Position = installedFoot.Position.WithWhole(new(originX, originY));
             KraidFootCollisionDefinitions.TryGetComponents(frame, out var components);
-            foreach (KraidFootCollisionComponent component in components)
+            foreach (KraidCollisionComponent component in components)
             {
                 ushort componentX = unchecked((ushort)(originX + component.Offset.X));
                 ushort componentY = unchecked((ushort)(originY + component.Offset.Y));

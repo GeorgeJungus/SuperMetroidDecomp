@@ -1,11 +1,8 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Corpses.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 
@@ -71,7 +68,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
 
     /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
     private static DeadSidehopperExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, RoomEnemySystem.MaximumEnemyCount).Select(_ => new DeadSidehopperExtensionWords())];
+        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new DeadSidehopperExtensionWords())];
 
     /// <summary>Remembers level data for the private power-bomb callback, which has no level argument.</summary>
     private RoomLevelData? _deadSidehopperLevel;
@@ -80,12 +77,6 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
 
     /// <summary>The living victim activates once the camera's left edge is left of this room pixel column.</summary>
     private static readonly Position16<RoomPixels> VictimActivationCamera = new(513, 0);
-
-    /// <summary>Clears the per-frame corpse DMA and sound records before enemy AI runs.</summary>
-    internal void BeginDeadSidehopperFrame()
-    {
-        _deadMonsters.Clear();
-    }
 
     /// <summary>Ports <c>DeadSidehopper_Init</c> at <c>$A9:D7B6</c>.</summary>
     internal void InitializeDeadSidehopper(RoomEnemySlot slot)
@@ -279,7 +270,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
         {
             MoveDeadSidehopperAxisDirect(
                 slot,
-                horizontal: true,
+                axis: Axis.Horizontal,
                 state.Velocity.X.RawValue);
         }
         else
@@ -301,7 +292,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
         {
             MoveDeadSidehopperAxisDirect(
                 slot,
-                horizontal: false,
+                axis: Axis.Vertical,
                 state.Velocity.Y.RawValue);
             return unchecked((short)(slot.Position.Y.Whole - 184)) >= 0;
         }
@@ -316,15 +307,15 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
     /// <summary>Applies signed 8.8 scripted motion to one 16.16 axis before terrain collision takes over.</summary>
     private static void MoveDeadSidehopperAxisDirect(
         RoomEnemySlot slot,
-        bool horizontal,
+        Axis axis,
         ushort velocity)
     {
-        ushort position = horizontal ? slot.Position.X.Whole : slot.Position.Y.Whole;
-        ushort subposition = horizontal ? slot.Position.X.Fraction : slot.Position.Y.Fraction;
+        ushort position = axis == Axis.Horizontal ? slot.Position.X.Whole : slot.Position.Y.Whole;
+        ushort subposition = axis == Axis.Horizontal ? slot.Position.X.Fraction : slot.Position.Y.Fraction;
         SnesFixedPosition moved = new SnesFixedPosition(position, subposition).AddEightEightToHighFraction(velocity);
         position = moved.Whole;
         subposition = moved.Fraction;
-        if (horizontal)
+        if (axis == Axis.Horizontal)
         {
             slot.Position = slot.Position.WithX(new(position, subposition));
         }
@@ -353,7 +344,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
             "Dead-sidehopper palette transformation requires installed artwork.");
         for (int color = 0; color < 15; color++)
         {
-            _presentation.BossPalettes.DeadSidehopper.Write(
+            _presentation.Palettes.DeadSidehopper.Write(
                 color,
                 colors.Resolve(SuperMetroid.Core.Enemies.Artwork.EnemyAuxiliaryPalette.DeadSidehopper,
                     state.PaletteStage - 1, color));
@@ -383,12 +374,8 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
     }
 
     /// <summary>Writes Shitroid state 11's victim-owned extended word 08.</summary>
-    internal static void ActivateDeadSidehopperVictim(RoomEnemySlot victim, ShitroidEnemyState state)
-    {
-        DeadSidehopperEnemyState victimState = RequireDeadSidehopperState(victim);
-        victimState.PaletteStage = 1;
-        state.VictimActivationFlag = true;
-    }
+    internal static void ActivateDeadSidehopperVictim(RoomEnemySlot victim) =>
+        RequireDeadSidehopperState(victim).PaletteStage = 1;
 
     /// <summary>Ports shot callback <c>$A9:DD1D</c>.</summary>
     private static void ResolveDeadSidehopperShot(RoomEnemySlot slot)
@@ -457,7 +444,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
             state.RotTable,
             state.YLimit,
             state.LateMoveEntryIndex,
-            (yOffset, move) => CopyOrMoveDeadSidehopperPixelRow(state, yOffset, move),
+            (yOffset, operation) => CopyOrMoveDeadSidehopperPixelRow(state, yOffset, operation),
             entryIndex => FinishDeadSidehopperCorpseRow(slot, state));
         if (!stillRotting)
             state.Function = DeadSidehopperAiFunction.WaitForSamusCollision;
@@ -487,7 +474,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
     internal void CopyOrMoveDeadSidehopperPixelRow(
         DeadSidehopperEnemyState state,
         ushort yOffset,
-        bool move)
+        CorpseRowOperation operation)
     {
         ushort sourceOffset = unchecked((ushort)(
             DeadMonsterRottingDefinitions.RotationOffset(CorpseRotationTable.Sidehopper, yOffset) + (yOffset & 7) * 2));
@@ -511,7 +498,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
                     _deadMonsters.ReadWorkWord(sourceWord + 8));
             }
 
-            if (move)
+            if (operation == CorpseRowOperation.Move)
             {
                 _deadMonsters.WriteWorkWord(sourceWord, 0);
                 _deadMonsters.WriteWorkWord(sourceWord + 8, 0);
@@ -525,13 +512,8 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
         DeadSidehopperEnemyState state)
     {
         state.FinishedEntryCount++;
-        int random = _room.Random.Read();
-        _projectiles.SpawnRoomGraphicsDustExplosion(
-            new(unchecked((ushort)(slot.Position.X.Whole + (random & CorpseDustDefinitions.SpreadBits) - 14)), unchecked((ushort)(slot.Position.Y.Whole + 16))),
-            MiscDustAnimation.CorpseDustCloud);
+        _deadMonsters.SpawnCorpseRowDust(slot, _room.Random.Read(), _projectiles, _frameContext.RandomEnemyCounter);
         state.DustSpawnCount++;
-        if ((_frameContext.RandomEnemyCounter & 7) == 0)
-            _deadMonsters.LastSoundEffect = SoundEffectLibrary2Sounds.DeadMonsterDust;
     }
 
     /// <summary>Appends the variant's corpse tile uploads after a rotting step.</summary>
@@ -576,7 +558,7 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
     /// <inheritdoc/>
     public void BeginEnemyFrame(RoomEnemyFrame frame)
     {
-        BeginDeadSidehopperFrame();
+        _deadMonsters.Clear();
     }
 
     /// <summary>Routes bomb-special hits on the corpse shot callback to its decay check.</summary>
@@ -585,12 +567,6 @@ internal sealed class DeadSidehopperBehavior : IEnemySpecies, IEnemyEntityFactor
         table.AddBombSpecialAfterNoOp(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.CorpseSidehopper &&
                                            c.SelectedShotAi == EnemyInteractionCallback.DeadSidehopperShot,
             c => ResolveDeadSidehopperShot(c.Enemy));
-    }
-
-    /// <summary>Ports DeadSidehopper's initialization AI.</summary>
-    internal void RunDeadSidehopperInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeDeadSidehopper(slot);
     }
 
     /// <summary>Ports DeadSidehopper's main AI.</summary>

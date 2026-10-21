@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -22,7 +23,7 @@ internal static class NativeEnemyProgramOracle
     internal static int CompareAll<TProgram, TFrame, TCue>(
         IImportCartridgeSource cartridge,
         byte bank,
-        (TProgram Program, ushort Entry)[] entries,
+        NativeProgramEntry<TProgram>[] entries,
         AnimationProgramSet<TProgram, TFrame, TCue> programs,
         Func<TFrame, ushort> spritemap,
         Func<ushort, int?> operandWords,
@@ -42,7 +43,7 @@ internal static class NativeEnemyProgramOracle
     internal static int CompareAll<TProgram, TFrame, TCue>(
         IImportCartridgeSource cartridge,
         byte bank,
-        (TProgram Program, ushort Entry)[] entries,
+        NativeProgramEntry<TProgram>[] entries,
         AnimationProgramSet<TProgram, TFrame, TCue> programs,
         Func<TFrame, ushort> spritemap,
         NativeEnemyCueRules<TCue> rules)
@@ -52,13 +53,13 @@ internal static class NativeEnemyProgramOracle
         StepAddresses(cartridge, bank, entries, programs, spritemap, rules).Values.Sum(addresses => addresses.Length);
 
     /// <summary>
-    /// Compares every program with its native list, as <see cref="CompareAll{TProgram, TFrame, TCue}(IImportCartridgeSource, byte, ValueTuple{TProgram, ushort}[], AnimationProgramSet{TProgram, TFrame, TCue}, Func{TFrame, ushort}, Func{ushort, int?}, Action{ushort, ushort[], TCue, string})"/> does, and returns the native address of
+    /// Compares every program with its native list, as <see cref="CompareAll{TProgram, TFrame, TCue}(IImportCartridgeSource, byte, NativeProgramEntry{TProgram}[], AnimationProgramSet{TProgram, TFrame, TCue}, Func{TFrame, ushort}, Func{ushort, int?}, Action{ushort, ushort[], TCue, string})"/> does, and returns the native address of
     /// each program's steps. A typed cursor at a step and the native pointer at that address stand for the same state.
     /// </summary>
     internal static Dictionary<TProgram, ushort[]> StepAddresses<TProgram, TFrame, TCue>(
         IImportCartridgeSource cartridge,
         byte bank,
-        (TProgram Program, ushort Entry)[] entries,
+        NativeProgramEntry<TProgram>[] entries,
         AnimationProgramSet<TProgram, TFrame, TCue> programs,
         Func<TFrame, ushort> spritemap,
         Func<ushort, int?> operandWords,
@@ -72,7 +73,7 @@ internal static class NativeEnemyProgramOracle
     internal static Dictionary<TProgram, ushort[]> StepAddresses<TProgram, TFrame, TCue>(
         IImportCartridgeSource cartridge,
         byte bank,
-        (TProgram Program, ushort Entry)[] entries,
+        NativeProgramEntry<TProgram>[] entries,
         AnimationProgramSet<TProgram, TFrame, TCue> programs,
         Func<TFrame, ushort> spritemap,
         NativeEnemyCueRules<TCue> rules)
@@ -83,7 +84,7 @@ internal static class NativeEnemyProgramOracle
         AssertEqual(Enum.GetValues<TProgram>().Length, entries.Length, $"every typed {typeof(TProgram).Name} has a native entry");
         for (int index = 0; index < entries.Length; index++)
             AssertEqual(Enum.GetValues<TProgram>()[index], entries[index].Program, $"the {typeof(TProgram).Name} values are declared in authored order");
-        AssertTrue(entries.Zip(entries.Skip(1)).All(pair => pair.First.Entry < pair.Second.Entry), $"native {typeof(TProgram).Name} entries ascend");
+        AssertTrue(entries.Zip(entries.Skip(1), (first, second) => first.Entry < second.Entry).All(ascends => ascends), $"native {typeof(TProgram).Name} entries ascend");
         var family = new Family<TProgram, TFrame, TCue>(cartridge, bank, entries, programs, spritemap, rules);
         return entries.ToDictionary(item => item.Program, item => Compare(family, item.Program, item.Entry));
     }
@@ -98,7 +99,7 @@ internal static class NativeEnemyProgramOracle
     private sealed record Family<TProgram, TFrame, TCue>(
         IImportCartridgeSource Cartridge,
         byte Bank,
-        (TProgram Program, ushort Entry)[] Entries,
+        NativeProgramEntry<TProgram>[] Entries,
         AnimationProgramSet<TProgram, TFrame, TCue> Programs,
         Func<TFrame, ushort> Spritemap,
         NativeEnemyCueRules<TCue> Rules)
@@ -107,12 +108,12 @@ internal static class NativeEnemyProgramOracle
         where TCue : notnull;
 
     /// <summary>The native entry of <paramref name="program"/>.</summary>
-    internal static ushort EntryOf<TProgram>((TProgram Program, ushort Entry)[] entries, TProgram program)
+    internal static ushort EntryOf<TProgram>(NativeProgramEntry<TProgram>[] entries, TProgram program)
         where TProgram : struct, Enum =>
         entries.Single(item => EqualityComparer<TProgram>.Default.Equals(item.Program, program)).Entry;
 
     /// <summary>The program whose native list starts at <paramref name="address"/>, if one does.</summary>
-    private static TProgram? ProgramAt<TProgram>((TProgram Program, ushort Entry)[] entries, ushort address)
+    private static TProgram? ProgramAt<TProgram>(NativeProgramEntry<TProgram>[] entries, ushort address)
         where TProgram : struct, Enum =>
         entries.Any(item => item.Entry == address) ? entries.Single(item => item.Entry == address).Program : null;
 
@@ -122,7 +123,7 @@ internal static class NativeEnemyProgramOracle
         where TFrame : struct
         where TCue : notnull
     {
-        (IImportCartridgeSource cartridge, byte bank, (TProgram Program, ushort Entry)[] entries, AnimationProgramSet<TProgram, TFrame, TCue> programs,
+        (IImportCartridgeSource cartridge, byte bank, NativeProgramEntry<TProgram>[] entries, AnimationProgramSet<TProgram, TFrame, TCue> programs,
             Func<TFrame, ushort> spritemap, NativeEnemyCueRules<TCue> rules) = family;
         (Func<ushort, int?> operandWords, Action<ushort, ushort[], TCue, string> compareCue, Func<TCue, bool>? endsList) = rules;
         var steps = programs.Steps(program);
@@ -141,8 +142,8 @@ internal static class NativeEnemyProgramOracle
             if (cursor != entry && ProgramAt(entries, cursor) is { } following)
             {
                 var fall = Next("fall-through");
-                AssertEqual(AnimationProgramStepKind.FallInto, fall.Kind, $"{at}: runs on into the next authored program");
-                AssertEqual(following, fall.Target, $"{at}: fall-through target");
+                var fallInto = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.FallIntoStep>(fall, $"{at}: runs on into the next authored program");
+                AssertEqual(following, fallInto.Target, $"{at}: fall-through target");
                 break;
             }
             int address = (int)new SnesAddress(bank, cursor);
@@ -151,8 +152,7 @@ internal static class NativeEnemyProgramOracle
             NativeEnemyListDefinitions.WordKind kind = NativeEnemyListDefinitions.Classify(word);
             if (kind == NativeEnemyListDefinitions.WordKind.Frame)
             {
-                var show = Next("frame");
-                AssertEqual(AnimationProgramStepKind.Show, show.Kind, $"{at}: frame");
+                var show = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.ShowStep>(Next("frame"), $"{at}: frame");
                 AssertEqual(word, show.Duration, $"{at}: duration");
                 AssertEqual(operand, spritemap(show.Frame), $"{at}: spritemap");
                 cursor = unchecked((ushort)(cursor + 4));
@@ -161,38 +161,36 @@ internal static class NativeEnemyProgramOracle
             switch (kind)
             {
                 case NativeEnemyListDefinitions.WordKind.Sleep:
-                    AssertEqual(AnimationProgramStepKind.Hold, Next("sleep").Kind, $"{at}: sleep");
+                    AssertTrue(Next("sleep") is AnimationProgramStep<TProgram, TFrame, TCue>.HoldStep, $"{at}: sleep");
                     break;
                 case NativeEnemyListDefinitions.WordKind.Stop:
-                    AssertEqual(AnimationProgramStepKind.Stop, Next("stop").Kind, $"{at}: stop");
+                    AssertTrue(Next("stop") is AnimationProgramStep<TProgram, TFrame, TCue>.StopStep, $"{at}: stop");
                     break;
                 case NativeEnemyListDefinitions.WordKind.GoTo:
                 {
                     var jump = Next("goto");
-                    AssertEqual(AnimationProgramStepKind.GoTo, jump.Kind, $"{at}: goto");
-                    AssertEqual(operand, EntryOf(entries, jump.Target), $"{at}: goto target");
+                    var goTo = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.GoToStep>(jump, $"{at}: goto");
+                    AssertEqual(operand, EntryOf(entries, goTo.Target), $"{at}: goto target");
                     break;
                 }
                 case NativeEnemyListDefinitions.WordKind.SetCounter:
                 {
                     var load = Next("counter load");
-                    AssertEqual(AnimationProgramStepKind.SetCounter, load.Kind, $"{at}: counter load");
-                    AssertEqual(operand, load.Duration, $"{at}: counter");
+                    var setCounter = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.SetCounterStep>(load, $"{at}: counter load");
+                    AssertEqual(operand, setCounter.Count, $"{at}: counter");
                     cursor = unchecked((ushort)(cursor + 4));
                     continue;
                 }
                 case NativeEnemyListDefinitions.WordKind.RepeatWhileCounting:
                 {
-                    var repeat = Next("counted repeat");
-                    AssertEqual(AnimationProgramStepKind.RepeatWhileCounting, repeat.Kind, $"{at}: counted repeat");
+                    var repeat = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.RepeatWhileCountingStep>(Next("counted repeat"), $"{at}: counted repeat");
                     AssertEqual(operand, EntryOf(entries, repeat.Target), $"{at}: repeat target");
                     cursor = unchecked((ushort)(cursor + 4));
                     continue;
                 }
                 case NativeEnemyListDefinitions.WordKind.Wait:
                 {
-                    var wait = Next("wait");
-                    AssertEqual(AnimationProgramStepKind.Wait, wait.Kind, $"{at}: wait");
+                    var wait = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.WaitStep>(Next("wait"), $"{at}: wait");
                     AssertEqual(operand, wait.Duration, $"{at}: wait length");
                     cursor = unchecked((ushort)(cursor + 4));
                     continue;
@@ -202,14 +200,13 @@ internal static class NativeEnemyProgramOracle
                     AssertTrue(operandWords(word) is not null, $"{at}: native instruction ${word:X4} is known");
                     int count = operandWords(word) ?? 0;
                     var step = Next("instruction");
-                    AssertEqual(AnimationProgramStepKind.Cue, step.Kind, $"{at}: instruction");
+                    var cueStep = AssertIs<AnimationProgramStep<TProgram, TFrame, TCue>.CueStep>(step, $"{at}: instruction");
                     ushort[] operands = [.. Enumerable.Range(0, count).Select(item => cartridge.ReadCartridgeWord(address + 2 + 2 * item))];
-                    compareCue(word, operands, step.PublishedCue, at);
+                    compareCue(word, operands, cueStep.Cue, at);
                     cursor = unchecked((ushort)(cursor + 2 + 2 * count));
-                    if (endsList?.Invoke(step.PublishedCue) != true)
+                    if (endsList?.Invoke(cueStep.Cue) != true)
                         continue;
-                    AssertEqual(AnimationProgramStepKind.Hold, Next("end after a cue that always continues elsewhere").Kind,
-                        $"{at}: the program ends at its cue");
+                    AssertTrue(Next("end after a cue that always continues elsewhere") is AnimationProgramStep<TProgram, TFrame, TCue>.HoldStep, $"{at}: the program ends at its cue");
                     break;
                 }
                 case NativeEnemyListDefinitions.WordKind.Frame:

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -10,9 +11,10 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Frontend.Intro;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks Crystal Flash movement, palette and input ownership across Mother Brain, Super Metroid and Ceres interruptions.</summary>
 internal static class CinematicCrystalFlashVerification
@@ -33,7 +35,7 @@ internal static class CinematicCrystalFlashVerification
             ushort yBefore = samus.Position.Y.Whole;
 
             var rainbow = new MotherBrainRainbowBeamAttackSequence();
-            rainbow.StartActiveBeam(samus);
+            rainbow.RainbowAttack.StartActiveBeam(samus);
             AssertEqual(DrainedSamusPhase.RainbowBeamLocked, samus.Drained.Phase,
                 $"Mother Brain command $18 installs drained lock after {movementCalls} Flash calls");
             AssertEqual(phaseBefore, samus.CrystalFlash.Phase,
@@ -57,15 +59,15 @@ internal static class CinematicCrystalFlashVerification
         motherSamus.MaxHealth = 9999;
         motherSamus.Health = 699;
         var motherRainbow = new MotherBrainRainbowBeamAttackSequence();
-        motherRainbow.StartActiveBeam(motherSamus);
+        motherRainbow.RainbowAttack.StartActiveBeam(motherSamus);
         bool motherUnlocked = false;
         for (ushort frame = 0; frame < 700; frame++)
         {
             MotherBrainRainbowBeamAttackStepResult step = motherRainbow.Step(motherSamus, new RainbowBeamAttackFrame { EnemyFrameCounter = frame, MainEnemyExecutionCounter = frame });
             // `$90:F117` command one clears the input lock as the beam installs LetSamusFall.
             bool unlockedSamus = !motherSamus.Control.AlphaLocked &&
-                step.PhaseBefore != MotherBrainRainbowBeamAttackPhase.LetSamusFall &&
-                step.PhaseAfter == MotherBrainRainbowBeamAttackPhase.LetSamusFall;
+                step.PhaseBefore != MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall &&
+                step.PhaseAfter == MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall;
             motherRuntime.StepFrame(0);
             if (!unlockedSamus)
                 continue;
@@ -146,7 +148,7 @@ internal static class CinematicCrystalFlashVerification
         }
         AssertEqual(DrainedSamusPhase.Inactive, superSamus.Drained.Phase,
             "Super Metroid release reaches an ordinary posture");
-        SamusMovementType releasedMovement = superSamus.PoseMetadata.ReadMovementType();
+        SamusMovementType releasedMovement = SamusPoseMetadata.ReadMovementType(superSamus);
         bool xrayAdmitted = superSamus.Xray.TryBegin(superSamus, releasedMovement, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay });
         AssertTrue(xrayAdmitted, "X-Ray admits from the released immobile suit posture");
         AssertTrue(!superSamus.InputSnapshot.CrystalFlashPoseInputLocked,
@@ -248,7 +250,7 @@ internal static class CinematicCrystalFlashVerification
     }
 
     /// <summary>Creates a retail-backed runtime with controlled resources and advances Flash to the selected movement-call boundary.</summary>
-    private static (SuperMetroidAddressSpace Bus, SuperMetroidRuntime Runtime, SamusState Samus)
+    private static CreateCinematicFlashRuntimeResult
         CreateCinematicFlashRuntime(int movementCalls, bool admitFlash = true)
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -268,8 +270,8 @@ internal static class CinematicCrystalFlashVerification
         samus.SuperMissiles = samus.MaxSuperMissiles = 10;
         samus.PowerBombs = samus.MaxPowerBombs = 10;
         samus.Kinematics.YSpeed = default;
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
 
         bool admitted = samus.CrystalFlash.TryBegin(
             samus,
@@ -279,7 +281,7 @@ internal static class CinematicCrystalFlashVerification
         AssertEqual(admitFlash, admitted, "cinematic Flash fixture admission");
         for (ushort frame = 0; frame < movementCalls; frame++)
             samus.CrystalFlash.Step(samus, frame);
-        return (bus, runtime, samus);
+        return new CreateCinematicFlashRuntimeResult(bus, runtime, samus);
     }
 
     /// <summary>Runs cinematic Flash ownership verification against the pinned native trace.</summary>

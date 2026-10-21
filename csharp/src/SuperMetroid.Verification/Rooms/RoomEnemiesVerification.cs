@@ -1,3 +1,6 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.Core.Areas;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Verification.Samus.Projectiles;
@@ -13,7 +16,6 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Hardware.SignedSineFixtureVerification;
 using static SuperMetroid.Verification.Harness.SyntheticEnemyCartridgeFixturesVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
-using SuperMetroid.Core.Areas.Escape;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -24,7 +26,6 @@ using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Areas.Escape.Artwork;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -36,6 +37,10 @@ namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Escape;
+using SuperMetroid.Core.Escape.Artwork;
 
 /// <summary>
 /// Focused room-enemy loading and actor verifications that use cartridge-shaped
@@ -111,8 +116,8 @@ internal static void VerifyRoomEnemyLoading()
     var stockColors = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>();
     foreach ((EnemyDefinitionId pointer, byte[] planar, byte[] paletteBytes) in new[]
              {
-                 (primaryDefinitionPointer, primaryTileBytes, primaryPaletteBytes),
-                 (specialDefinitionPointer, specialTileBytes, specialPaletteBytes),
+                 new VerifyRoomEnemyLoadingCase(primaryDefinitionPointer, primaryTileBytes, primaryPaletteBytes),
+                 new VerifyRoomEnemyLoadingCase(specialDefinitionPointer, specialTileBytes, specialPaletteBytes),
              })
     {
         int byteCount = planar.Length;
@@ -143,22 +148,22 @@ internal static void VerifyRoomEnemyLoading()
     enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(vram), cgram));
 
     AssertEqual(1, enemies.SlotTable.EnemyCount, "enemy population count");
-    AssertEqual(RoomEnemySystem.NativeSlotSize, enemies.SlotTable.FirstFreeEnemyIndex,
+    AssertEqual(EnemySlotTable.NativeSlotSize, enemies.SlotTable.FirstFreeEnemyIndex,
         "first free enemy keeps native byte offset");
     AssertEqual(1, enemies.PopulationLoader.DeathQuota, "population terminator death quota");
     AssertEqual(0, enemies.RoomStatus.EnemiesKilled, "room load clears killed-enemy count");
     AssertEqual(0x1234, enemies.RoomStatus.BossId, "nonzero definition publishes room boss ID");
-    AssertEqual(2, enemies.GraphicsSet.Count, "terminated enemy graphics-set count");
+    AssertEqual(2, enemies.GraphicsSet.Entries.Count, "terminated enemy graphics-set count");
 
-    RoomEnemyGraphicsSetEntry ordinaryGraphics = enemies.GraphicsSet[0];
-    RoomEnemyGraphicsSetEntry specialGraphics = enemies.GraphicsSet[1];
+    RoomEnemyGraphicsSetEntry ordinaryGraphics = enemies.GraphicsSet.Entries[0];
+    RoomEnemyGraphicsSetEntry specialGraphics = enemies.GraphicsSet.Entries[1];
     AssertEqual(0x0800, ordinaryGraphics.StagingOffset, "ordinary enemy staging offset");
     AssertEqual(0x0200, specialGraphics.StagingOffset, "high-bit enemy encoded staging offset");
     AssertEqual(2, specialGraphics.VramTilesIndex,
         "second enemy tile index includes first definition size");
     // Room load stages the tiles; they reach VRAM, and the OBJ characters' record, through the NMI queue.
     var tileQueue = new VramWriteQueue();
-    enemies.PopulationLoader.QueueGraphicsUploads(tileQueue);
+    enemies.GraphicsSet.QueueGraphicsUploads(tileQueue);
     var seededTiles = new SeededEnemyTileTransfers(new Dictionary<int, byte[]>
     {
         [0xa29100] = primaryTileBytes,
@@ -214,7 +219,7 @@ internal static void VerifyRoomEnemyLoading()
     var installedCgram = new SnesCgram();
     installedEnemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(installedVram), installedCgram));
     var installedQueue = new VramWriteQueue();
-    installedEnemies.PopulationLoader.QueueGraphicsUploads(installedQueue);
+    installedEnemies.GraphicsSet.QueueGraphicsUploads(installedQueue);
     installedQueue.DrainTo(installedVram, seededTiles, installedEnemies.Room.Session.ObjCharacters, BgArtworkFixtures.For(installedVram));
     AssertTrue(vram.ImageEquals(installedVram),
         "installed enemy PNGs preserve both native ordinary and high-bit VRAM placements");
@@ -231,7 +236,7 @@ internal static void VerifyRoomEnemyLoading()
             .LoadTo(primaryDefinitionPointer, 0x40, new VramStore(new SnesVram()).All, 0xe000),
         "missing installed enemy sheet fails at its actual upload");
     AssertThrows<InvalidDataException>(() =>
-        installedEnemies.TileArtwork.LoadTo(primaryDefinitionPointer, 0x20, new VramStore(new SnesVram()).All, 0xe000),
+        (installedEnemies.TileArtwork ?? throw new InvalidOperationException("Verification requires installed enemy artwork.")).LoadTo(primaryDefinitionPointer, 0x20, new VramStore(new SnesVram()).All, 0xe000),
         "wrong-size enemy sheet cannot silently truncate its native transfer");
 
     // Load the next room's enemies, over the same session, with an empty population and a deliberately invalid
@@ -245,8 +250,8 @@ internal static void VerifyRoomEnemyLoading()
     enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(emptyPopulationPointer), TestAddressSpace.UnusedGraphicsSet, BgArtworkFixtures.For(vram), cgram));
 
     AssertEqual(0, enemies.SlotTable.EnemyCount, "empty population clears enemy count");
-    AssertEqual(0, enemies.GraphicsSet.Count, "empty population skips graphics set");
-    AssertEqual(RoomEnemySystem.NativeSlotSize, enemies.SlotTable.FirstFreeEnemyIndex,
+    AssertEqual(0, enemies.GraphicsSet.Entries.Count, "empty population skips graphics set");
+    AssertEqual(EnemySlotTable.NativeSlotSize, enemies.SlotTable.FirstFreeEnemyIndex,
         "empty population preserves native first-free quirk");
     AssertEqual(1, enemies.PopulationLoader.DeathQuota, "empty population preserves native death-quota quirk");
     AssertEqual(0, enemies.RoomStatus.BossId, "room load clears boss ID before empty population");
@@ -272,7 +277,7 @@ internal sealed class EnemyTileSourceReadGuard(TestAddressSpace source) :
         source.ReadEnemyDefinition(pointer);
 
     /// <summary>Uses the compiled falling-tube placement; this fixture constructs none.</summary>
-    public RoomEnemyPopulationRecord ReadFallingTubePopulation(SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTubePiece piece) =>
+    public RoomEnemyPopulationRecord ReadFallingTubePopulation(SuperMetroid.Core.Enemies.MotherBrainTubePiece piece) =>
         CompiledRoomEnemyDefinitions.Instance.ReadFallingTubePopulation(piece);
 
     /// <summary>Rejects tile-source reads before forwarding other memory bytes.</summary>
@@ -352,7 +357,7 @@ internal static void VerifyEnemyProjectileCollisionLifecycle()
     eyeShot.Kind = RoomEnemyProjectileKind.EyeDoorProjectile;
     eyeShot.Position = eyeShot.Position.WithWhole(new(0x01b5, 0x0180));
     eyeShot.BlocksSamusProjectiles = true;
-    eyeShot.CollisionOption = 0;
+    eyeShot.CollisionOption = EnemyProjectileCollisionOption.RunShotList;
     SeedEnemyProjectileDefinitionWord(bus, eyeShot.Kind, 12, 0xb5fb);
 
     var shots = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
@@ -578,7 +583,7 @@ internal static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool 
     };
     using var spriteJson = new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
         spriteDocument, CamelCaseJson));
-    enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = sheets, Palettes = palettes, Spritemaps = EnemySpritemapCatalog.Load(spriteJson) });
+    enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = sheets, Palettes = palettes, Spritemaps = EnemySpritemapDocuments.Load(spriteJson) });
     var shakenOam = new OamBuffer();
     ripper.FrameCounter = 0;
     ripper.ShakeTimer = NativeCountdown.Start(2);
@@ -688,8 +693,8 @@ internal static void VerifyRipperEnemy(bool verifyDeferredContact = false, bool 
         "vulnerabilities, freeze, damage, and death agree.");
 }
 
-/// <summary>Extracts fixture Ceres-door tiles and colors into an installed enemy artwork catalog.</summary>
-private static EnemyTileArtworkCatalog CreateCeresDoorFixtureArtwork(TestAddressSpace bus)
+/// <summary>Extracts fixture Ceres-door tiles and colors into an installed Ceres-door visual catalog.</summary>
+private static CeresDoorVisualCatalog CreateCeresDoorFixtureVisuals(TestAddressSpace bus)
 {
     using var directoryScratch = new TestScratchDirectory("ceres-door-fixture");
     string directory = directoryScratch.Root;
@@ -697,7 +702,7 @@ private static EnemyTileArtworkCatalog CreateCeresDoorFixtureArtwork(TestAddress
     var visuals = SuperMetroid.AssetExtraction.Areas.Ceres.CeresDoorVisualFiles.Load(
         File.ReadAllBytes(Path.Combine(directory, CeresDoorVisualFormat.TilesFileName)),
         File.ReadAllBytes(Path.Combine(directory, CeresDoorVisualFormat.ColorsFileName)));
-    return EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), CeresDoorVisual = visuals });
+    return visuals;
 }
 
 /// <summary>
@@ -731,7 +736,7 @@ internal static void VerifyCeresElevatorPlatformAnimation()
 
     // The platform frames are written into the room's Mode 7 map (#1349).
     var map = new Mode7Map(new byte[Mode7Map.Cells], default);
-    var enemies = new RoomEnemySystem(new EnemySession(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0) { Mode7Map = map }) { TileArtwork = CreateCeresDoorFixtureArtwork(bus) };
+    var enemies = new RoomEnemySystem(new EnemySession(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0) { Mode7Map = map }) { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = CreateCeresDoorFixtureVisuals(bus) } };
     enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(vram), cgram));
     enemies.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = false });
     for (int index = 0; index < 4; index++)
@@ -786,7 +791,7 @@ internal static void VerifyCeresDoorBossBranch()
         {
             areaBossReads++;
             return areaBossDefeated;
-        } } }) { TileArtwork = CreateCeresDoorFixtureArtwork(bus) };
+        } } }) { TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = CreateCeresDoorFixtureVisuals(bus) } };
     enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(vram), cgram) { Samus = samus });
     RoomEnemySlot door = enemies.SlotTable.Slots[0];
     door.CurrentInstruction = 0xf55e;
@@ -894,8 +899,8 @@ internal static void VerifyCeresRidleyRoomEntry()
             {
                 [definitionPointer] = EnemyPaletteSheet.Load(new MemoryStream(
                     EnemyPaletteSheet.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = fixturePalette }))),
-            }, Spritemaps = EnemySpritemapCatalog.Load(fixtureSpriteJson), CeresDoorVisual = CreateCeresDoorFixtureArtwork(bus).CeresDoorVisual, CeresEscapeTiles = InstalledFixtures.EnemyTiles.CeresEscapeTiles, CeresEscapeOverlayTilemaps = InstalledFixtures.EnemyTiles.CeresEscapeOverlayTilemaps }),
-        Presentation =
+            }, Spritemaps = EnemySpritemapDocuments.Load(fixtureSpriteJson) }), AreaArtwork = new AreaArtworkCatalog { CeresDoorVisual = CreateCeresDoorFixtureVisuals(bus), CeresEscapeTiles = InstalledFixtures.AreaArtwork.CeresEscapeTiles, CeresEscapeOverlayTilemaps = InstalledFixtures.AreaArtwork.CeresEscapeOverlayTilemaps },
+        BossArtworkBinding =
         {
             CeresRidleyColors = CeresRidleyColorCatalog.Load(new MemoryStream(
                 SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Extract(bus))),
@@ -905,7 +910,7 @@ internal static void VerifyCeresRidleyRoomEntry()
     };
     using (var escapeText = new MemoryStream(
         SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Extract(bus), writable: false))
-        enemies.Room.Session.EscapeTypewriterPresentation = EscapeTypewriterPresentation.Load(escapeText);
+        enemies.BossArtworkBinding.EscapeTypewriterPresentation = EscapeTypewriterPresentation.Load(escapeText);
     ClearCeresEscapeTypewriterSource(bus);
     enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(vram), cgram));
 
@@ -935,14 +940,14 @@ internal static void VerifyCeresRidleyRoomEntry()
     overlayDoor.SetSpeciesState(overlayDoorState, overlayDoorState.ClearWithRecord);
     overlayDoor.Position = overlayDoor.Position.WithWhole(new(100, 80));
     enemies.RidleyEncounter.CeresStatus = CeresEscapeStatus.RidleyEscaped; // Skip the unrelated private Baby list in this draw fixture.
-    enemies.Room.Session.Mode7QueueResidue = new SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue();
+    enemies.Room.Session.Mode7QueueResidue = new SuperMetroid.Core.Hardware.Mode7TransferQueueResidue();
     short[] expectedDoorOffsets = [0, 0, -4, -1];
     for (ushort timer = 0; timer < expectedDoorOffsets.Length; timer++)
     {
         enemies.Earthquake.EarthquakeTimer = NativeCountdown.FromRaw(timer);
         var doorOam = new OamBuffer();
         doorOam.BeginFrame();
-        doorOam.AppendDrawn(frame => enemies.CeresRidleyBehavior.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
+        doorOam.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
         doorOam.FinalizeFrame();
         AssertEqual(100 + expectedDoorOffsets[timer], doorOam.GetEntry(0).Position.X,
             $"Ceres private door hook byte-indexed quake phase {timer}");
@@ -979,7 +984,7 @@ internal static void VerifyCeresRidleyRoomEntry()
     // composite animation, all seven inactive segments share the tail-root position
     // and stay there through the body fade until liftoff.
     AssertEqual(1, state.TailSegments
-            .Select(segment => (segment.Position.X, segment.Position.Y))
+            .Select(segment => new MotherBrainRinkaDoorSpawnExpected(segment.Position.X, segment.Position.Y))
             .Distinct()
             .Count(),
         "Ceres Ridley resting tail segments share the tail root before liftoff");
@@ -993,7 +998,7 @@ internal static void VerifyCeresRidleyRoomEntry()
         "Ceres Ridley final body-fade row reaches OBJ palette one");
     AssertTrue(!ridley.Properties.HasAny(EnemyProperties.IgnoreSamusCollision),
         "Ceres Ridley becomes tangible after body fade");
-    AssertTrue(enemies.Audio.MusicRequests.Contains(new EnemyMusicRequest(
+    AssertTrue(enemies.Audio.MusicRequests.Contains(new DelayedMusicRequest(
             MusicCommand.SelectTrack(5),
             MusicCommandDelay.EightFrames)),
         "Ceres Ridley final body fade queues battle/escape track five");
@@ -1012,7 +1017,7 @@ internal static void VerifyCeresRidleyRoomEntry()
     {
         enemies.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus });
         observedRoarSound |= enemies.Audio.SoundRequests.Contains(
-            new EnemySoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x59), MaximumQueued: 6));
+            new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x59), MaximumQueued: 6));
         battleEntryFrames++;
     }
     AssertEqual((ushort)RidleyAiFunction.CeresHovering, (ushort)state.Function,
@@ -1119,7 +1124,7 @@ internal static void VerifyCeresRidleyRoomEntry()
             $"Ceres Ridley hit {hit + 1} allocates the power-beam slot");
         AssertTrue(projectiles.Slots[0].Position.X.Whole - projectiles.Slots[0].Radius.X > ridley.Position.X.Whole + 8,
             $"Ceres Ridley hit {hit + 1} is outside the header collision radius");
-        AssertEqual(1, enemies.CeresRidleyBehavior.ResolveCeresRidleyProjectileHits(
+        AssertEqual(1, enemies.CeresRidleyBehavior.Hits.ResolveCeresRidleyProjectileHits(
             projectiles, sharedProjectiles),
             $"Ceres Ridley hit {hit + 1} reaches enemy shot AI");
         observedNormalRidleyPalette |= state.CommonDrawPaletteIndex.PaletteBits == 0x0e00;
@@ -1167,7 +1172,7 @@ internal static void VerifyCeresRidleyRoomEntry()
         if (state.Function == RidleyAiFunction.CeresPublishEscapeHandoff)
             retreatBackgroundColor ??= cgram.Colors[0x51];
         // Room main follows enemy AI, so the handoff frame also takes getaway step zero.
-        enemies.CeresRidleyBehavior.RunCeresRidleyGetawayRoomMain(samus, 0);
+        enemies.CeresRidleyBehavior.Getaway.RunCeresRidleyGetawayRoomMain(samus, 0);
         observedFakeRetreat |= state.Function is
             RidleyAiFunction.CeresFakeRetreatMoveToPosition or
             RidleyAiFunction.CeresFakeRetreatRising or
@@ -1204,15 +1209,15 @@ internal static void VerifyCeresRidleyRoomEntry()
             new byte[EscapeTimerTileAtlasFormat.Width * EscapeTimerTileAtlasFormat.Height],
             SnesGraphics.DiagnosticPalette(EscapeTimerTileAtlasFormat.ColorCount));
         timerPng.Position = 0;
-        enemies.Presentation.EscapeTimerArtwork = EscapeTimerTileAtlas.Load(timerPng);
+        enemies.BossArtworkBinding.EscapeTimerArtwork = EscapeTimerTileAtlas.Load(timerPng);
     }
     AssertTrue(enemies.Audio.SoundRequests.Contains(
-            new EnemySoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4e), MaximumQueued: 6)),
+            new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4e), MaximumQueued: 6)),
         "handoff frame's first Mode-7 getaway entry publishes QueueSfx2_Max6($4E)");
     void GetawayFrame()
     {
         enemies.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus, VramWriteQueue = escapeWrites });
-        enemies.CeresRidleyBehavior.RunCeresRidleyGetawayRoomMain(samus, 0);
+        enemies.CeresRidleyBehavior.Getaway.RunCeresRidleyGetawayRoomMain(samus, 0);
     }
     ushort expectedX = 0xff80, expectedY = 0x20;
     for (int curveIndex = 0; curveIndex < 112; curveIndex++)
@@ -1280,7 +1285,7 @@ internal static void VerifyCeresRidleyRoomEntry()
     AssertEqual(VramAssetId.EscapeTimerSecondTiles, escapeWrites.Entries[1].AssetId,
         "Ceres second timer record selects installed artwork");
     CeresEscapeOverlayTilemapDefinition emergency = CeresEscapeOverlayTilemapDefinitions.Emergency;
-    AssertTrue((InstalledFixtures.EnemyTiles.CeresEscapeOverlayTilemaps ?? throw new InvalidOperationException(
+    AssertTrue((InstalledFixtures.AreaArtwork.CeresEscapeOverlayTilemaps ?? throw new InvalidOperationException(
             "Verification requires installed Ceres overlay tilemaps.")).TryResolve(0xa6c164, emergency.WordCount * sizeof(ushort),
             out ReadOnlyMemory<byte> emergencyBytes),
         "Ceres EMERGENCY text resolves the cartridge tilemap words");
@@ -1486,14 +1491,14 @@ static void SeedCeresDoorQuakeOverlay(TestAddressSpace bus)
 
 /// <summary>Reads back the seeded Ceres Ridley palette words ($A6:E14F) and one planar tile ($A6:9000) as installed fixture artwork.</summary>
 [CpuBusBoundary("exact bus test: reads back the synthetic cartridge's seeded Ceres Ridley palette and tile bytes")]
-static (ushort[] PaletteWords, byte[] Planar) ReadCeresRidleyFixtureArtwork(TestAddressSpace bus)
+static ReadCeresRidleyFixtureArtworkResult ReadCeresRidleyFixtureArtwork(TestAddressSpace bus)
 {
     ushort[] paletteWords = Enumerable.Range(0, EnemyPaletteSheet.ColorCount)
         .Select(color => SnesLittleEndian.Word(bus.ReadByte(0xa6e14f + color * 2), bus.ReadByte(0xa6e150 + color * 2)))
         .ToArray();
     byte[] planar = Enumerable.Range(0, 0x20)
         .Select(offset => bus.ReadByte(0xa69000 + offset)).ToArray();
-    return (paletteWords, planar);
+    return new ReadCeresRidleyFixtureArtworkResult(paletteWords, planar);
 }
 
 /// <summary>Writes one complete fixture header while keeping pointer-bearing fields valid.</summary>
@@ -1659,12 +1664,12 @@ static void SeedCeresRidleyRoomEntryCartridge(
     // Populate the sixteen cardinal/intercardinal samples touched by the initialized
     // $4000,$4010... tail angles; an all-zero synthetic bus would otherwise make correct
     // polar-to-Cartesian code appear to leave every tail piece at the same coordinate.
-    (byte Angle, short Value)[] sineSamples =
+    SineSample[] sineSamples =
     [
-        (0x00, 0), (0x10, 98), (0x20, 181), (0x30, 237),
-        (0x40, 256), (0x50, 237), (0x60, 181), (0x70, 98),
-        (0x80, 0), (0x90, -98), (0xa0, -181), (0xb0, -237),
-        (0xc0, -256), (0xd0, -237), (0xe0, -181), (0xf0, -98),
+        new SineSample(0x00, 0), new SineSample(0x10, 98), new SineSample(0x20, 181), new SineSample(0x30, 237),
+        new SineSample(0x40, 256), new SineSample(0x50, 237), new SineSample(0x60, 181), new SineSample(0x70, 98),
+        new SineSample(0x80, 0), new SineSample(0x90, -98), new SineSample(0xa0, -181), new SineSample(0xb0, -237),
+        new SineSample(0xc0, -256), new SineSample(0xd0, -237), new SineSample(0xe0, -181), new SineSample(0xf0, -98),
     ];
     SeedSignedSineTable(bus, sineSamples);
 

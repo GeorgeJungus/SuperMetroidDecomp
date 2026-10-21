@@ -6,6 +6,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -32,7 +33,7 @@ internal static class MotherBrainDeathExplosionDefinitionsVerification
                 Offset: new(-7, 9),
                 ProjectileParameter: parameter,
                 SoundEffect: MotherBrainSoundDefinitions.Explosion);
-            enemies.MotherBrainBehavior.SpawnMotherBrainDeathExplosion(request);
+            enemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDeathExplosion(request);
 
             RoomEnemyProjectileSlot projectile =
                 enemies.Projectiles.EnemyProjectiles.Single(candidate => candidate.IsActive);

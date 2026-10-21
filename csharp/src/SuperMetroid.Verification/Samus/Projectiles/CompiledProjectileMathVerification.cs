@@ -7,12 +7,13 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Flies;
 using SuperMetroid.Core.Enemies.Rios;
 using SuperMetroid.Core.Enemies.Shaktool;
-using SuperMetroid.Core.Rooms.Doors;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Enemies;
+using SuperMetroid.Core.Enemies.EyeDoor;
+using SuperMetroid.Core.Enemies.NoobTube;
+using SuperMetroid.Core.Spatial;
 
 /// <summary>Checks compiled projectile trigonometry across production consumers against cartridge samples.</summary>
 internal static class CompiledProjectileMathVerification
@@ -42,13 +43,13 @@ internal static class CompiledProjectileMathVerification
         var baby = new Func<ushort, byte, ushort>(BabyMetroidCutsceneState.CalculateVelocityComponent);
         var rainbow = new Func<ushort, SnesAngle, ushort>(MotherBrainRainbowBeamSamusMovement.CalculateYVelocity);
         var fly = new Func<int, short>(FliesBehavior.ReadSignedSineCosine);
-        var glass = new Func<int, ushort>(MotherBrainBehavior.ReadSignedSineSample);
+        var glass = new Func<int, ushort>(MotherBrainProjectiles.ReadSignedSineSample);
         var eye = new Func<int, short>(EyeDoorBehavior.ReadEyeDoorAcceleration);
         var rio = new Func<byte, ushort>(angle => RioBehavior.ReadRioSignedSineCosineSample(new SnesByteAngle(angle)));
         var shaktool = new Func<int, ushort>(ShaktoolBehavior.ReadShaktoolCommonSineSample);
-        var phantoon = new Func<ushort, ushort, int>((angle, radius) => PhantoonBehavior.ReadPhantoonFlameComponent(new SnesByteAngle(unchecked((byte)angle)), radius));
+        var phantoon = new Func<ushort, ushort, int>((angle, radius) => PhantoonCombat.ReadPhantoonFlameComponent(new SnesByteAngle(unchecked((byte)angle)), radius));
         var arc = new Action<RoomEnemyProjectileSlot, ushort>(NoobTubeBehavior.MoveNoobTubeProjectileHorizontallyAlongArc);
-        var crocomire = new Func<byte, EightEightVector<RoomPixels>>(bearing => CrocomireBehavior.CalculateCrocomireProjectileVelocity(new SnesBearing(bearing)));
+        var crocomire = new Func<byte, EightEightVector<RoomPixels>>(bearing => CrocomireCombat.CalculateCrocomireProjectileVelocity(new SnesBearing(bearing)));
         var echo = new Func<SnesAngle, byte, Offset16<RoomPixels>>(SamusShinesparkState.ProjectileSinLookup);
 
         // Every angle high byte (with zero, mid and saturated fractions, which the reader

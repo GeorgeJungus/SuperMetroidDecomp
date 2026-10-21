@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -8,8 +9,8 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Abilities;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
 
@@ -24,7 +25,7 @@ internal static class XrayGameStateVerification
     /// </summary>
     internal static void VerifyXrayGameState()
     {
-        (SuperMetroidGame Game, SuperMetroidRuntime Runtime, SamusState Samus) CreateWithXraySelected()
+        CreateWithXraySelectedResult CreateWithXraySelected()
         {
             var random = new CartridgeRandom();
             SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(random: random);
@@ -35,22 +36,22 @@ internal static class XrayGameStateVerification
             SamusState samus = runtime.Player.IntroducedSamus;
             samus.Control.Unlock();
             samus.Pose = SamusPoseId.FacingRightNormalPose;
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             // Open floor in the Scope chamber, as used by the X-ray input fixture.
             samus.Position = samus.Position.WithWhole(new(128, 139));
             samus.EquippedItems = SamusEquipmentFlags.XrayScope;
             samus.Missiles = samus.SuperMissiles = samus.PowerBombs = 0;
             var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
             game.AdoptRuntime(runtime);
-            game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
+            game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
             game.GameState = SuperMetroidGameState.MainGameplay;
             game.Step(0);
             game.Step(SnesButton.Select);
             AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "selecting X-ray stays in state eight");
             AssertEqual(HudItem.XRay, samus.SelectedHudItem, "Select reaches the equipped X-ray");
             AssertTrue(!samus.Xray.IsActive, "selection alone does not activate X-ray");
-            return (game, runtime, samus);
+            return new CreateWithXraySelectedResult(game, runtime, samus);
         }
 
         var (game, runtime, samus) = CreateWithXraySelected();
@@ -67,7 +68,7 @@ internal static class XrayGameStateVerification
 
         // State $12: the unpause fade also runs the state-eight routine.
         {
-            game.Session.pauseBrightness = 0;
+            game.Session.PauseBrightness = 0;
             game.GameState = SuperMetroidGameState.Unpausing;
             game.Step(runtime.Options.ControllerBindings.Dash);
             AssertEqual(SuperMetroidGameState.Unpausing, game.GameState, "the held-Run frame is an unpausing gameplay frame");

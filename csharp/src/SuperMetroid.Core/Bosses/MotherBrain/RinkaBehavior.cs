@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Deaths;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies;
@@ -106,7 +104,7 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Ports <c>Rinka_Init</c> at $A2:B602.</summary>
-    private void InitializeRinka(RoomEnemySlot slot)
+    internal void InitializeRinka(RoomEnemySlot slot)
     {
         var state = new RinkaEnemyState();
         slot.SetSpeciesState(state, state.ClearWithRecord);
@@ -284,7 +282,7 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
         if (slot.Health != 0)
             return;
 
-        RinkaEnemyState state = RequireRinkaState(slot);
+        RinkaEnemyState state = slot.RequireSpeciesState<RinkaEnemyState>();
         ReleaseSpecialRinkaSpawn(state);
         if (!IsSpecialRinka(slot))
         {
@@ -310,7 +308,7 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
         if (!_rinkaTerminationFlag)
             return false;
 
-        ReleaseSpecialRinkaSpawn(RequireRinkaState(slot));
+        ReleaseSpecialRinkaSpawn(slot.RequireSpeciesState<RinkaEnemyState>());
         RunRinkaDeathAnimation(slot);
         return true;
     }
@@ -472,11 +470,6 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Distinguishes Mother Brain's parameterized spawn-sharing actors from ordinary room Rinkas.</summary>
     private static bool IsSpecialRinka(RoomEnemySlot slot) => slot.Spawn.Population.Parameter1 != 0;
 
-    /// <summary>Requires an initialized per-slot Rinka state before running its lifecycle.</summary>
-    private static RinkaEnemyState RequireRinkaState(RoomEnemySlot slot) =>
-        slot.SpeciesState<RinkaEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Rinka state.");
-
     /// <summary>Runs the private lethal-health tail after common bomb damage without generic death.</summary>
     internal void RegisterRinkaBombReactions(EnemySharedReactions table)
     {
@@ -488,29 +481,17 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
         });
     }
 
-    /// <summary>Ports Rinka's initialization AI.</summary>
-    internal void RunRinkaInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeRinka(slot);
-    }
-
     /// <summary>Ports Rinka's main AI.</summary>
     internal void RunRinkaMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunRinkaMain(slot, RequireRinkaState(slot), frame.Samus);
+        RunRinkaMain(slot, slot.RequireSpeciesState<RinkaEnemyState>(), frame.Samus);
     }
 
     /// <summary>Advances Rinka's typed animation.</summary>
-    internal void AdvanceRinkaTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireRinkaState(slot);
-        AnimationProgramCursor<RinkaProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, RinkaAnimations.Programs, ref cursor, RinkaFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyRinkaCue(slot, state, cue));
-        state.Program = cursor;
-    }
+    internal void AdvanceRinkaTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, RinkaAnimations.Programs, RinkaFrameDefinitions.ShownFrames.Of,
+            static (RinkaEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyRinkaCue(slot, state, cue));
 
     /// <summary>Skips invisible actors and applies the private death lifecycle after power-bomb damage.</summary>
     internal void RegisterRinkaPowerBombReactions(EnemySharedReactions table)
@@ -532,9 +513,9 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.RinkaShot)
         {
             ExemptFromGenericDeath = true,
-            AfterCommon = (c, froze) =>
+            AfterCommon = c =>
             {
-                if (!froze)
+                if (!c.Froze)
                     ResolveRinkaCombatAfterCommon(c.Enemy);
             },
         });
@@ -547,7 +528,7 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.RinkaTouch,
             context =>
             {
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, skipDeathAnimation: true);
+                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
                 ResolveRinkaCombatAfterCommon(context.Slot);
             });
     }
@@ -576,7 +557,7 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
         if (projectile is not null)
         {
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
+            MotherBrainProjectileStarts.Initialize(
                 projectile,
                 RoomEnemyProjectileKind.EnemyDeathExplosion,
                 graphicsIndex: 0);

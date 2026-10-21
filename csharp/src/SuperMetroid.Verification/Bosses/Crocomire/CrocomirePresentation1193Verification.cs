@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
@@ -36,13 +37,13 @@ internal static class CrocomirePresentation1193Verification
         var projectiles=InstalledFixtures.Projectiles;
         InstalledFixtures.BindGame(game);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
-        var runtime=game.Session.runtime;
+        var runtime = game.Session.GameplayRuntime;
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus();
         runtime.System.SetEvent(EventNumber.ZebesAwake);
         runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Crocomire);
-        var boss = runtime.Enemies.CrocomireBehavior.Crocomire;
-        var death = runtime.Enemies.CrocomireBehavior.CrocomireDeath;
+        var boss = runtime.Enemies.CrocomireBehavior.Access.Crocomire;
+        var death = runtime.Enemies.CrocomireBehavior.Access.CrocomireDeath;
         var samus = runtime.Player.IntroducedSamus;
         PlaceSamusInArena();
 
@@ -51,8 +52,8 @@ internal static class CrocomirePresentation1193Verification
             samus.Pose = SamusPoseId.FacingRightNormalPose;
             samus.Health = samus.MaxHealth = 999;
             samus.Position = samus.Position.WithWhole(new(600, 120));
-            samus.PoseMetadata.RefreshCollisionRadii();
-            samus.Presentation.InitializeAnimation();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
+            SamusPresentation.InitializeAnimation(samus);
             samus.CommitPoseHistory();
             samus.Control.Unlock();
             runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(512, 0));

@@ -1,15 +1,17 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Beetom;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.Beetom;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.Artwork;
 
 /// <summary>Checks the Beetom's typed crawl, hop and drain animations and its distant-action choice.</summary>
 internal static class BeetomInstructionProgramDefinitionsVerification
@@ -27,13 +29,13 @@ internal static class BeetomInstructionProgramDefinitionsVerification
     /// exactly the installed Beetom frames, with optional installed artwork; the program oracle matches bank $A8.
     /// </summary>
     internal static void VerifyBeetomInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom, EnemyTileArtworkCatalog? artwork = null)
+        SuperMetroidAddressSpace rom, InstalledEnemyArtwork? artwork = null)
     {
         Suite(nameof(VerifyBeetomNativeMaps), () => VerifyBeetomNativeMaps(rom));
         Suite(nameof(VerifyBeetomDistantActionMapping), () => VerifyBeetomDistantActionMapping(rom));
         Suite(nameof(VerifyBeetomDistantDirectionMapping), () => VerifyBeetomDistantDirectionMapping());
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork?.Enemies, BossArtwork = artwork?.Bosses, AreaArtwork = artwork?.Areas };
         enemies.VerificationServices().SeedRandom = _ => { };
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.Beetom, slot.Definition);
@@ -49,14 +51,14 @@ internal static class BeetomInstructionProgramDefinitionsVerification
         RunBeetomLoop(processArguments, slot, state, BeetomProgram.CrawlingLeftLoop, callsThroughGoto: 5);
         AssertTrue(!slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), "left crawl stops off-screen processing");
 
-        BeetomBehavior.StartBeetomCrawling(slot, state, false);
+        BeetomBehavior.StartBeetomCrawling(slot, state, HorizontalDirection.Right);
         AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(BeetomProgram.CrawlingRight), state.Program, "right crawl is installed");
         RunBeetomLoop(processArguments, slot, state, BeetomProgram.CrawlingRightLoop, callsThroughGoto: 5);
         AssertTrue(!slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), "right crawl stops off-screen processing");
 
-        foreach ((bool left, BeetomProgram hop) in new[] { (true, BeetomProgram.HopLeft), (false, BeetomProgram.HopRight) })
+        foreach ((bool left, BeetomProgram hop) in new[] { new BeetomInstructionProgramDefinitionsVerifyBeetomInstructionProgramDefinitionsCase(true, BeetomProgram.HopLeft), new BeetomInstructionProgramDefinitionsVerifyBeetomInstructionProgramDefinitionsCase(false, BeetomProgram.HopRight) })
         {
-            BeetomBehavior.StartBeetomHop(slot, state, 0, left, longHop: false);
+            BeetomBehavior.StartBeetomHop(slot, state, 0, left ? HorizontalDirection.Left : HorizontalDirection.Right, BeetomHopLength.Short);
             AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(hop), state.Program, $"{hop} is installed");
             RunBeetomCalls(processArguments, slot, 5);
             AnimationProgramCursor<BeetomProgram> held = state.Program;
@@ -67,9 +69,9 @@ internal static class BeetomInstructionProgramDefinitionsVerification
         }
 
         foreach ((bool left, BeetomProgram drain, BeetomProgram loop) in new[]
-                 { (true, BeetomProgram.DrainingLeft, BeetomProgram.DrainingLeftLoop), (false, BeetomProgram.DrainingRight, BeetomProgram.DrainingRightLoop) })
+                 { new VerifyBeetomInstructionProgramDefinitionsCase(true, BeetomProgram.DrainingLeft, BeetomProgram.DrainingLeftLoop), new VerifyBeetomInstructionProgramDefinitionsCase(false, BeetomProgram.DrainingRight, BeetomProgram.DrainingRightLoop) })
         {
-            BeetomBehavior.StartBeetomDrain(slot, state, left);
+            BeetomBehavior.StartBeetomDrain(slot, state, left ? HorizontalDirection.Left : HorizontalDirection.Right);
             AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(drain), state.Program, $"{drain} is installed");
             RunBeetomLoop(processArguments, slot, state, loop, callsThroughGoto: 9);
         }
@@ -86,7 +88,7 @@ internal static class BeetomInstructionProgramDefinitionsVerification
     }
 
     /// <summary>Initializes a Beetom with an injected RNG so distant-action selection can be checked for each seed.</summary>
-    private static (RoomEnemySystem Enemies, BeetomEnemyState State, Action<BeetomEnemyState> Choose)
+    private static CreateBeetomDistantSelectionFixtureResult
         CreateBeetomDistantSelectionFixture(Func<ushort> nextRandom)
     {
         var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
@@ -97,7 +99,7 @@ internal static class BeetomInstructionProgramDefinitionsVerification
         slot.Bind(EnemyDefinitionId.Beetom, slot.Definition);
         initialize(slot, new SamusState(), 0);
         Action<BeetomEnemyState> choose = enemies.BeetomBehavior.ChooseDistantBeetomAction;
-        return (enemies, (enemies.BeetomStates[0] ?? throw new InvalidOperationException("Verification requires the initialized Beetom state.")), choose);
+        return new CreateBeetomDistantSelectionFixtureResult(enemies, (enemies.BeetomStates[0] ?? throw new InvalidOperationException("Verification requires the initialized Beetom state.")), choose);
     }
 
     /// <summary>Checks every RNG word against the native eight-pointer action table and verifies one random consumption per choice.</summary>

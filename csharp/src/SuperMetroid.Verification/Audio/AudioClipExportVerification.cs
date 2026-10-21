@@ -80,8 +80,8 @@ internal static class AudioClipExportVerification
         short[] independent = RenderIndependently(
             catalog,
             AudioBank.GreenBrinstar,
-            CartridgeAudioCommand.WritePort(ApuPort.Music, unchecked((byte)track)),
-            player => player.musicPortToSnes == track,
+            new CartridgeAudioCommand.WritePort(ApuPort.Music, unchecked((byte)track)),
+            player => player.Music.musicPortToSnes == track,
             byte.MaxValue,
             frames + (frames - loopStart));
         AssertSequenceEqual(clip, independent[..(int)(frames * 2)], $"track {track} clip equals the independent render");
@@ -103,7 +103,7 @@ internal static class AudioClipExportVerification
             short[] independent = RenderIndependently(
                 catalog,
                 AudioBank.GreenBrinstar,
-                CartridgeAudioCommand.WritePort(PortOf(effect.Library), effect.Value),
+                new CartridgeAudioCommand.WritePort(PortOf(effect.Library), effect.Value),
                 player => player.soundLibraries[libraryIndex].CurrentSound == effect.Value,
                 layer.Voices.ToVoiceMask(),
                 rendered);
@@ -115,13 +115,7 @@ internal static class AudioClipExportVerification
     }
 
     /// <summary>The input port that carries <paramref name="library"/>'s requests.</summary>
-    private static ApuPort PortOf(SoundEffectLibrary library) => library switch
-    {
-        SoundEffectLibrary.Library1 => ApuPort.SoundLibrary1,
-        SoundEffectLibrary.Library2 => ApuPort.SoundLibrary2,
-        SoundEffectLibrary.Library3 => ApuPort.SoundLibrary3,
-        _ => throw new ArgumentOutOfRangeException(nameof(library), library, "Unknown sound library."),
-    };
+    private static ApuPort PortOf(SoundEffectLibrary library) => ApuPorts.ForLibrary(library);
 
     /// <summary>A tampered clip, an escaping path and a wrong format version are each rejected.</summary>
     private static void VerifyLoaderRejections(string directory, ClipAudioCatalog clips)
@@ -169,12 +163,12 @@ internal static class AudioClipExportVerification
         var backend = new ManagedSpcAudioBackend(catalog);
         backend.Player.dsp.OutputVoices = voices;
         var observer = new StartObserver(backend.Player, started);
-        backend.Player.observer = observer;
+        backend.Player.Music.observer = observer;
         short[] frame = new short[ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 2];
         var pcm = new List<short>();
         IReadOnlyList<CartridgeAudioCommand>[] script =
         [
-            [CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank), CartridgeAudioCommand.Upload(context)],
+            [new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank), new CartridgeAudioCommand.Upload(context)],
             [request],
         ];
         for (int index = 0; pcm.Count < frames * 2; index++)

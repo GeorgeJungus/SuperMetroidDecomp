@@ -18,7 +18,9 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Palettes;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks extracted suit palettes and edited installed colors through Samus's normal palette paths.</summary>
 internal static class SamusSuitColorsVerification
@@ -33,7 +35,7 @@ internal static class SamusSuitColorsVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cartridge.Rom)), "Normal suit sharing oracle revision");
         byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(cartridge);
         SamusSuitColorCatalog colors = SamusSuitColorCatalog.Load(new MemoryStream(extracted));
-        foreach (var (differences, source) in new[] { (colors.varia, 0x9b9520), (colors.gravity, 0x9b9800) })
+        foreach (var (differences, source) in new[] { new VerifyNormalSuitCatalogBoundaryCase(colors.varia, 0x9b9520), new VerifyNormalSuitCatalogBoundaryCase(colors.gravity, 0x9b9800) })
         {
             AssertEqual(4, differences.Count, "Only four differing native colors per secondary suit remain stored");
             for (int color = 0; color < 16; color++)
@@ -161,7 +163,7 @@ internal static class SamusSuitColorsVerification
         for (int suit = 0; suit < equipment.Length; suit++)
         {
             samus.EquippedItems = (SamusEquipmentFlags)equipment[suit];
-            samus.Presentation.LoadSuitPalette(cgram);
+            samus.Presentation.LoadSuitPalette(samus, cgram);
             AssertEqual(edited.SamusSuitColors.Resolve(offsets[suit], 1),
                 cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],
                 $"edited suit {suit} reaches live Samus CGRAM");

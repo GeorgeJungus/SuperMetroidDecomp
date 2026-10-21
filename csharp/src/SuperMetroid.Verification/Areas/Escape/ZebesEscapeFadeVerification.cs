@@ -1,9 +1,10 @@
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Areas.Escape;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks the gunship takeoff fade while state $26 continues normal gameplay updates.</summary>
 internal static class ZebesEscapeFadeVerification
@@ -14,7 +15,7 @@ internal static class ZebesEscapeFadeVerification
     {
         var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
-        var runtime = game.Session.runtime;
+        var runtime = game.Session.GameplayRuntime;
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
         runtime.RoomLoader.InitializeCeresStartSamus();

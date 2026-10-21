@@ -17,7 +17,7 @@ internal static class GrappleFiringDefinitions
     /// Angle is (0x8000+0x2000*q) modulo 65536, q=d for d&lt;=4 else d-1.
     /// throw ArgumentOutOfRangeException for unsupported directions.
     /// </remarks>
-    internal static (short XVelocity, short YVelocity, ushort Angle) Launch(byte direction)
+    internal static GrappleLaunchDefinition Launch(byte direction)
     {
         if (direction >= 10) throw new ArgumentOutOfRangeException(nameof(direction));
         short x = direction switch
@@ -37,14 +37,14 @@ internal static class GrappleFiringDefinitions
             _ => 0,
         };
         int octant = direction <= 4 ? direction : direction - 1;
-        return (x, y, unchecked((ushort)(0x8000 + 0x2000 * octant)));
+        return new(new EightEightVector<RoomPixels>(x, y), SnesAngle.FromRaw(unchecked((ushort)(0x8000 + 0x2000 * octant))));
     }
 
     /// <summary>$9B:C122/$C172 X and $C136/$C186 Y hand anchors selected by firing pose.
     /// Up/down facings remain distinct; down-left X is -4 versus down-right +3.
     /// Running raises only horizontal anchors by four pixels. All native words
     /// independently match; subsequent graphics/pose corrections stay with callers.</summary>
-    internal static (short X, short Y) Origin(byte direction, bool running)
+    internal static Offset16<RoomPixels> Origin(byte direction, bool running)
     {
         if (direction >= 10)
         {
@@ -71,6 +71,6 @@ internal static class GrappleFiringDefinitions
             GrappleOriginDirection.DownFacingRight or GrappleOriginDirection.DownFacingLeft => 6,
             _ => throw new InvalidOperationException($"Undefined GrappleOriginDirection {aim}."),
         };
-        return (x, y);
+        return new Offset16<RoomPixels>(x, y);
     }
 }

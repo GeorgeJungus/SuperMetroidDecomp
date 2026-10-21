@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Chozo.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
@@ -126,26 +125,21 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
         if (state.IsWreckedShip)
         {
             state.Program = AnimationProgramCursor<ChozoStatueProgram>.Start(ChozoStatueProgram.WreckedShipInitial);
-            LoadChozoStatuePalette(wreckedShip: true);
+            ChozoStatueColors().ApplyWreckedShip(_presentation.Cgram);
             PublishHardcodedChozoPlm(PlmHeaderId.WreckedShipChozoHand, ChozoStatuePlmRomData.WreckedShipHandBlock);
             PublishHardcodedChozoPlm(PlmHeaderId.BlockSlopeAccessForWreckedShipChozo, ChozoStatuePlmRomData.WreckedShipSlopeAccessBlock);
         }
         else
         {
             state.Program = AnimationProgramCursor<ChozoStatueProgram>.Start(ChozoStatueProgram.LowerNorfairInitial);
-            LoadChozoStatuePalette(wreckedShip: false);
+            ChozoStatueColors().ApplyLowerNorfair(_presentation.Cgram);
             PublishHardcodedChozoPlm(PlmHeaderId.LowerNorfairChozoHand, ChozoStatuePlmRomData.LowerNorfairHandBlock);
         }
     }
 
     /// <summary>Applies the installed Wrecked Ship or Lower Norfair statue palette to live CGRAM.</summary>
-    private void LoadChozoStatuePalette(bool wreckedShip)
-    {
-        var colors = _room.Artwork?.ChozoAndTubeColors ?? throw new InvalidDataException(
-            "Chozo statue colors require installed artwork.");
-        if (wreckedShip) colors.ApplyWreckedShip(_presentation.Cgram);
-        else colors.ApplyLowerNorfair(_presentation.Cgram);
-    }
+    private ChozoAndTubeColorCatalog ChozoStatueColors() =>
+        _room.Artwork?.ChozoAndTubeColors ?? throw new InvalidDataException("Chozo statue colors require installed artwork.");
 
     /// <summary>
     /// Represents the exact enemy-slot side effect produced by the bank-$84 Chozo hand
@@ -160,7 +154,7 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
         if (statue.EnemyDefinitionPointer != EnemyDefinitionId.Chozo)
             throw new InvalidOperationException("Chozo hand trigger requires statue $F0FF in enemy slot zero.");
 
-        ChozoStatueState state = RequireChozoStatueState(statue);
+        ChozoStatueState state = statue.RequireSpeciesState<ChozoStatueState>();
         int triggerBlockX = state.IsWreckedShip ? ChozoStatuePlmRomData.WreckedShipHandBlock.X : ChozoStatuePlmRomData.LowerNorfairTriggerX;
         int triggerBlockY = state.IsWreckedShip ? ChozoStatuePlmRomData.WreckedShipHandBlock.Y : ChozoStatuePlmRomData.LowerNorfairTriggerY;
         int triggerBlockIndex = collisionBlockIndex ?? level.GetBlockIndex(new(unchecked((ushort)triggerBlockX), unchecked((ushort)triggerBlockY)));
@@ -172,7 +166,7 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
             triggerBlockIndex,
             triggerBlock.PackedWord.VisualWord);
         state.HandTriggered = true;
-        SetChozoStatueSamusControls(enabled: false);
+        DisableChozoStatueSamusControls();
         if (!state.IsWreckedShip)
         {
             // Lower Norfair's $84:D18F trigger records event $0C before waking the actor.
@@ -238,18 +232,18 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
         SamusState? samus,
         RoomLevelData? level)
     {
-        ChozoStatueState state = RequireChozoStatueState(statue);
-        switch (cue.Kind)
+        ChozoStatueState state = statue.RequireSpeciesState<ChozoStatueState>();
+        switch (cue)
         {
-            case ChozoStatueCueKind.SetPreInstruction:
-                state.PreInstruction = cue.PreInstruction;
+            case ChozoStatueCue.SetPreInstruction setPreInstruction:
+                state.PreInstruction = setPreInstruction.PreInstruction;
                 return null;
 
-            case ChozoStatueCueKind.ClearPreInstruction:
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.ClearPreInstruction }:
                 state.PreInstruction = ChozoStatuePreInstruction.Cleared;
                 return null;
 
-            case ChozoStatueCueKind.StartLoweringAcid:
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.StartLoweringAcid }:
                 ChozoStatueAcidLoweringStarted = true;
                 // Native AI writes the FX words consumed by the liquid handler once, at
                 // instruction execution; the FX owns them from then on.
@@ -257,46 +251,46 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
                     timer: ChozoStatueFxData.LoweringDelay, packedYVelocity: ChozoStatueFxData.LoweringVelocity);
                 return null;
 
-            case ChozoStatueCueKind.SetLoweredAcidPosition:
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.SetLoweredAcidPosition }:
                 _roomFx.Layer3Fx?.ApplyCartridgeMotionWrites(baseYPosition: ChozoStatuePlmRomData.LoweredAcidY);
                 return null;
 
-            case ChozoStatueCueKind.UnlockSamus:
-                SetChozoStatueSamusControls(enabled: true);
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.UnlockSamus }:
+                EnableChozoStatueSamusControls();
                 return null;
 
-            case ChozoStatueCueKind.PlayGrabSound:
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.PlayGrabSound }:
                 LastChozoStatueSoundEffect = ChozoGrabsSamusSound;
                 _audio.QueueEnemySound(ChozoGrabsSamusSound, maximumQueued: 6);
                 return null;
 
-            case ChozoStatueCueKind.PlayFootstepSound:
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.PlayFootstepSound }:
                 LastChozoStatueSoundEffect = ChozoFootstepsSound;
                 _audio.QueueEnemySound(ChozoFootstepsSound, maximumQueued: 6);
                 return null;
 
-            case ChozoStatueCueKind.Footstep:
+            case ChozoStatueCue.Footstep footstep:
                 ProcessChozoStatueFootstep(
                     statue,
                     RequireChozoLevel(level),
-                    cue.FootstepOffset);
+                    footstep.Offset);
                 return null;
 
-            case ChozoStatueCueKind.Move:
+            case ChozoStatueCue.Move move:
                 ProcessChozoStatueMovement(
                     statue,
                     state,
                     RequireChozoSamus(samus),
                     RequireChozoLevel(level),
-                    cue.CarryRecord);
+                    move.CarryRecord);
                 return null;
 
-            case ChozoStatueCueKind.ReleaseSamus:
+            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.ReleaseSamus }:
                 FinishWreckedShipChozoSequence();
                 return null;
 
             default:
-                throw new InvalidOperationException($"Undefined {nameof(ChozoStatueCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(ChozoStatueCueKind)} {cue}.");
         }
     }
 
@@ -326,7 +320,7 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
 
         // The two 32-word tables are joint offsets indexed by the same record.
         // Writing Samus after collision reproduces the native cutscene's absolute ownership.
-        samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(statue.Position.X.Whole + motion.SamusX)), unchecked((ushort)(statue.Position.Y.Whole + motion.SamusY))));
+        samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(statue.Position.X.Whole + motion.SamusOffset.X)), unchecked((ushort)(statue.Position.Y.Whole + motion.SamusOffset.Y))));
     }
 
     /// <summary>Spawns a plug-crumble PLM and spike-footstep only when the offset floor block has the native special type.</summary>
@@ -369,7 +363,7 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Restores Samus controls, publishes the native overlapping scroll writes and queues slope-access terrain.</summary>
     private void FinishWreckedShipChozoSequence()
     {
-        SetChozoStatueSamusControls(enabled: true);
+        EnableChozoStatueSamusControls();
 
         // The assembly performs overlapping 16-bit stores at raw scroll indexes 6, 8, 9,
         // and 13. Publish the resulting bytes (6..10 = 0, 13 = 1, 14 = 0) exactly.
@@ -383,11 +377,18 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
             ChozoStatuePlmRomData.WreckedShipSlopeAccessBlock);
     }
 
-    /// <summary>Publishes the statue's control lock to both the room service and observable state.</summary>
-    private void SetChozoStatueSamusControls(bool enabled)
+    /// <summary>Gives Samus her controls back, in both the room service and observable state.</summary>
+    private void EnableChozoStatueSamusControls()
     {
-        ChozoStatueSamusControlsEnabled = enabled;
-        _room.Services.SamusControls.SetControlsEnabled(enabled);
+        ChozoStatueSamusControlsEnabled = true;
+        _room.Services.SamusControls.EnableControls();
+    }
+
+    /// <summary>Takes Samus's controls away while the statue holds her, in both the room service and observable state.</summary>
+    private void DisableChozoStatueSamusControls()
+    {
+        ChozoStatueSamusControlsEnabled = false;
+        _room.Services.SamusControls.DisableControls();
     }
 
     /// <summary>Queues an authored bank-$84 PLM spawn at its fixed room block.</summary>
@@ -396,11 +397,6 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
             header,
             block,
             IsHardcoded: true));
-
-    /// <summary>Requires initialized bank-$AA state before statue AI dispatch.</summary>
-    private static ChozoStatueState RequireChozoStatueState(RoomEnemySlot statue) =>
-        statue.SpeciesState<ChozoStatueState>() ?? throw new InvalidOperationException(
-            $"Chozo statue slot {statue.SlotIndex} has no initialized bank-$AA state.");
 
     /// <summary>Requires the live Samus actor for cutscene carry movement.</summary>
     private static SamusState RequireChozoSamus(SamusState? samus) =>
@@ -412,33 +408,15 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
         level ?? throw new InvalidOperationException(
             "Chozo statue movement requires the active room level.");
 
-    /// <summary>Ports NoobTubeCrack's initialization AI.</summary>
-    internal void RunNoobTubeCrackInitializationAi(RoomEnemySlot _, RoomLevelData? _1, SamusState? _2, SnesButton _3, ushort _4)
-    {
-        InitializeN00bTubeCracks();
-    }
-
-    /// <summary>Ports Chozo's initialization AI.</summary>
-    internal void RunChozoInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeChozoStatue(slot);
-    }
-
     /// <summary>Ports ChozoStatue's main AI.</summary>
     internal void RunChozoStatueMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
-        RunChozoStatueMain(slot, RequireChozoStatueState(slot));
+        RunChozoStatueMain(slot, slot.RequireSpeciesState<ChozoStatueState>());
     }
 
     /// <summary>Advances ChozoStatue's typed animation.</summary>
-    internal void AdvanceChozoStatueTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireChozoStatueState(slot);
-        AnimationProgramCursor<ChozoStatueProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ChozoStatueAnimations.Programs, ref cursor, ChozoStatueFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyChozoStatueCue(slot, cue, context.Samus, context.Level));
-        state.Program = cursor;
-    }
+    internal void AdvanceChozoStatueTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
+        EnemyProgramAnimation.Advance(slot, ChozoStatueAnimations.Programs, ChozoStatueFrameDefinitions.ShownFrames.Of,
+            static (ChozoStatueState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyChozoStatueCue(slot, cue, context.Samus, context.Level));
 }

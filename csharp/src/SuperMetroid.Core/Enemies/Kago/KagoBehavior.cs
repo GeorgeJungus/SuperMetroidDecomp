@@ -1,11 +1,8 @@
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Kago.Artwork;
-using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.Kago;
 
@@ -112,18 +109,13 @@ internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
             state.SpawnedBugCount++;
     }
 
-    /// <summary>Rejects a shot or main callback that arrived before the shell initialized its slot state.</summary>
-    internal static KagoEnemyState RequireKagoState(RoomEnemySlot slot) =>
-        slot.SpeciesState<KagoEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Kago state.");
-
     /// <summary>Routes bomb hits through common shot AI before applying Kago's quake, counter, and bug spawn.</summary>
     internal void RegisterKagoBombReactions(EnemySharedReactions table)
     {
         table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Kago &&
                                                        c.SelectedShotAi == EnemyInteractionCallback.KagoShot)
         {
-            AfterCommon = c => ResolveKagoShotAfterCommon(c.Enemy, RequireKagoState(c.Enemy)),
+            AfterCommon = c => ResolveKagoShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<KagoEnemyState>()),
         });
     }
 
@@ -180,22 +172,16 @@ internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if (!EnemyProgramAnimation.Expire(slot))
             return;
-        KagoEnemyState state = RequireKagoState(slot);
+        KagoEnemyState state = slot.RequireSpeciesState<KagoEnemyState>();
         AnimationProgramCursor<KagoProgram> cursor = state.Program;
         EnemyProgramAnimation.Run(slot, KagoAnimations.Programs, ref cursor, KagoFrameDefinitions.ShownFrames.Of);
         state.Program = cursor;
     }
 
-    /// <summary>Ports Kago's initialization AI.</summary>
-    internal static void RunKagoInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeKago(slot);
-    }
-
     /// <summary>Ports Kago's main AI.</summary>
     internal static void RunKagoMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
-        RunKagoMain(RequireKagoState(slot));
+        RunKagoMain(slot.RequireSpeciesState<KagoEnemyState>());
     }
 
     /// <summary>Applies Kago's shell response after the common projectile-shot callback has resolved damage.</summary>
@@ -204,7 +190,7 @@ internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Kago &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.KagoShot)
         {
-            AfterCommon = (c, _) => ResolveKagoShotAfterCommon(c.Enemy, RequireKagoState(c.Enemy)),
+            AfterCommon = c => ResolveKagoShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<KagoEnemyState>()),
         });
     }
     /// <summary>Signed eight-eight acceleration added to a bug's vertical velocity each unobstructed airborne frame.</summary>
@@ -294,7 +280,7 @@ internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
         StepKagoBugSound(projectile);
         EnableKagoBugShotCollisionWhenSeparated(projectile);
 
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
             // A wall ends the rising phase immediately in the cartridge: both X velocity
             // and the upward component are replaced before selecting the falling list.
@@ -303,7 +289,7 @@ internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
             return;
         }
 
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
             projectile.Velocity = projectile.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(256));
             BeginKagoBugFall(projectile);
@@ -323,13 +309,13 @@ internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
 
         // The native routine is an if/else-if chain. A wall consumes this frame, zeros X,
         // and deliberately postpones both vertical motion and gravity until the next frame.
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
             projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(0));
             return;
         }
 
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
             projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_86D0EB;
             projectile.StartAnimation(new KagoBugProjectileAnimation(KagoBugProjectileProgram.Landed));

@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Areas;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Gameplay;
@@ -5,9 +7,17 @@ using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Rooms.Xray;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Bosses.Torizo.Artwork;
+using SuperMetroid.Core.Bosses.Crocomire.Artwork;
+using SuperMetroid.Core.Bosses.Draygon.Artwork;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core.Areas.Tourian.Artwork;
+using SuperMetroid.Core.Enemies.Chozo;
+using SuperMetroid.Core.Enemies.Elevator;
+using SuperMetroid.Core.Samus.Abilities;
 
 namespace SuperMetroid.Core.Runtime;
 
@@ -160,4 +170,10 @@ internal interface IGameplayArtwork
 
     /// <summary>Enemy sprite sheets, palettes and enemy-projectile spritemaps.</summary>
     EnemyTileArtworkCatalog? EnemyTileArtwork { get; }
+
+    /// <summary>The bosses' melts, skeletons, BG2 frames, special pages and colors.</summary>
+    BossArtworkCatalog? BossArtwork { get; }
+
+    /// <summary>The Ceres door and escape artwork and the Tourian statues' colors.</summary>
+    AreaArtworkCatalog? AreaArtwork { get; }
 }

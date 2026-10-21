@@ -15,6 +15,7 @@ using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks named enemy ROM ranges and compiled instruction selectors against their cartridge sources.</summary>
 internal static class EnemyRomTablePointersVerification
@@ -76,20 +77,20 @@ internal static class EnemyRomTablePointersVerification
     /// Uses one nontrivial range from every represented storage shape: byte arrays,
     /// word arrays, palettes, pointer arrays, interleaved records, and transfer tables.
     /// </summary>
-    private static (int Start, int ByteLength)[] RepresentativeEnemyRomRanges() =>
+    private static RepresentativeEnemyRomRangesResult[] RepresentativeEnemyRomRanges() =>
     [
-        (EnemyRomTablePointersCommon.SignedSineCosineWords, 512),
-        (EnemyRomTablePointersTorizo.WakeXPositions, 4),
-        (EnemyRomTablePointersChozoStatue.CarryVelocityWords, 64),
-        (EnemyRomTablePointersGunship.DustInstructionPointers, 12),
-        (EnemyRomTablePointersCrocomire.DeathGraphicsSourceWords, 14),
-        (EnemyRomTablePointersDeadSidehopper.HorizontalVelocityWords, 8),
-        (EnemyRomTablePointersGunship.LiftoffVramDestinationWords, 10),
-        (EnemyRomTablePointers.Kraid.RoomBackgroundPaletteWords, 32),
-        (EnemyRomTablePointersPhantoon.FirstRoundHidingTimerWords, 16),
-        (EnemyRomTablePointers.Ridley.HealthPaletteWords, 84),
-        (EnemyRomTablePointers.TourianStatue.StatuePaletteWords, 32),
-        (EnemyRomTablePointers.WorkRobot.InitialInstructionListWords, 4),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersCommon.SignedSineCosineWords, 512),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersTorizo.WakeXPositions, 4),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersChozoStatue.CarryVelocityWords, 64),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersGunship.DustInstructionPointers, 12),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersCrocomire.DeathGraphicsSourceWords, 14),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersDeadSidehopper.HorizontalVelocityWords, 8),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersGunship.LiftoffVramDestinationWords, 10),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.Kraid.RoomBackgroundPaletteWords, 32),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersPhantoon.FirstRoundHidingTimerWords, 16),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.Ridley.HealthPaletteWords, 84),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.TourianStatue.StatuePaletteWords, 32),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.WorkRobot.InitialInstructionListWords, 4),
     ];
 
     /// <summary>Compares Golden Torizo, Work Robot, and Tourian statue selectors with cartridge words and production initializers.</summary>
@@ -118,7 +119,7 @@ internal static class EnemyRomTablePointersVerification
         Type type = typeof(RoomEnemySystem);
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
         {
-            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles };
+            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
             system.Presentation.BindCgram(new SnesCgram());
             var slot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
             slot.SetSpawnParameter1(parameter);
@@ -132,13 +133,13 @@ internal static class EnemyRomTablePointersVerification
 
         foreach (bool facingRight in new[] { false, true })
         {
-            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles };
+            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
             var torizo = new RoomEnemySlot(0, EnemySlotFixtures.Registry)
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
             };
             system.BombTorizoBehavior.BindFixtureState(torizo, facingRight ? 0x8000 : 0, isGolden: true);
-            system.BombTorizoBehavior.SpawnGoldenTorizoSuperMissile(torizo);
+            system.BombTorizoBehavior.Attacks.SpawnGoldenTorizoSuperMissile(torizo);
             RoomEnemyProjectileSlot projectile = system.Projectiles.EnemyProjectiles.Single(
                 candidate => candidate.IsActive);
             AssertEqual(

@@ -8,7 +8,7 @@ namespace SuperMetroid.Core.Frontend.Pause.Artwork;
 public sealed class PauseReserveUiPresentation
 {
     /// <summary>Mode, Reserve Tank, Manual, and Auto strips retaining only departures from stock artwork.</summary>
-    private readonly Dictionary<string, ReserveLabel> labels;
+    private readonly Dictionary<PauseReserveLabel, ReserveLabel> labels;
     /// <summary>Byte position of the leftmost reserve-supply digit in the equipment tilemap.</summary>
     private readonly int digitOffset;
     /// <summary>Optional authored digit words; null reuses the consecutive stock glyph sequence.</summary>
@@ -20,9 +20,9 @@ public sealed class PauseReserveUiPresentation
     /// <summary>Two bevel colors shown when AUTO pulse animation is inactive.</summary>
     private readonly Bgr555 solidColor6, solidColor11;
     /// <summary>Only pulse starting colors that differ from the reversed solid bevel colors.</summary>
-    private readonly (Bgr555? Color6, Bgr555? Color11) arrowStartEdits;
+    private readonly ReserveArrowColorEdits arrowStartEdits;
     /// <summary>Grey midpoint levels from which each mirrored pulse ramp is calculated.</summary>
-    private readonly (int Color6, int Color11) arrowGreyLevels;
+    private readonly ReserveArrowGreyLevels arrowGreyLevels;
     /// <summary>Independently edited pulse colors that depart from the mirrored ramp.</summary>
     internal readonly Dictionary<int, Bgr555> arrowColorEdits = [];
 
@@ -41,16 +41,16 @@ public sealed class PauseReserveUiPresentation
         this.enabledPalette = parts.EnabledPalette;
         this.disabledPalette = parts.DisabledPalette; this.solidColor6 = parts.SolidColor6;
         this.solidColor11 = parts.SolidColor11;
-        arrowStartEdits = (parts.ArrowFrames[0].Item1 == parts.SolidColor11 ? null : parts.ArrowFrames[0].Item1,
-            parts.ArrowFrames[0].Item2 == parts.SolidColor6 ? null : parts.ArrowFrames[0].Item2);
+        arrowStartEdits = new ReserveArrowColorEdits(parts.ArrowFrames[0].Color6 == parts.SolidColor11 ? null : parts.ArrowFrames[0].Color6,
+            parts.ArrowFrames[0].Color11 == parts.SolidColor6 ? null : parts.ArrowFrames[0].Color11);
         var middle = parts.ArrowFrames[PauseReserveUiDefinitions.ArrowFrames / 2 - 1];
-        arrowGreyLevels = (middle.Item1.Red, middle.Item2.Red);
+        arrowGreyLevels = new ReserveArrowGreyLevels(middle.Color6.Red, middle.Color11.Red);
         for (int frame = 0; frame < parts.ArrowFrames.Length; frame++)
         {
-            if (parts.ArrowFrames[frame].Item1 != CalculateArrowColor(frame, false))
-                arrowColorEdits.Add(frame * 2, parts.ArrowFrames[frame].Item1);
-            if (parts.ArrowFrames[frame].Item2 != CalculateArrowColor(frame, true))
-                arrowColorEdits.Add(frame * 2 + 1, parts.ArrowFrames[frame].Item2);
+            if (parts.ArrowFrames[frame].Color6 != CalculateArrowColor(frame, ReserveArrowColorSlot.Color6))
+                arrowColorEdits.Add(frame * 2, parts.ArrowFrames[frame].Color6);
+            if (parts.ArrowFrames[frame].Color11 != CalculateArrowColor(frame, ReserveArrowColorSlot.Color11))
+                arrowColorEdits.Add(frame * 2 + 1, parts.ArrowFrames[frame].Color11);
         }
     }
 
@@ -66,11 +66,11 @@ public sealed class PauseReserveUiPresentation
         : PauseReserveUiDefinitions.HorizontalStartCell + cell - PauseReserveUiDefinitions.VerticalCount);
     /// <summary>Writes one selected label's native BG words into its authored equipment-page location.</summary>
     /// <param name="tilemap">Mutable little-endian equipment tilemap bytes, large enough for the entire authored label range.</param>
-    /// <param name="name">Case-sensitive label identity: Mode, ReserveTank, Manual, or Auto.</param>
-    /// <param name="preserveAttributes">When true, preserves each destination word's palette, priority, and flip bits while replacing only its ten-bit character selector; used for MANUAL/AUTO replacement.</param>
-    /// <exception cref="InvalidDataException"><paramref name="name"/> is not an installed label identity.</exception>
+    /// <param name="name">The label to write.</param>
+    /// <param name="attributes">When true, preserves each destination word's palette, priority, and flip bits while replacing only its ten-bit character selector; used for MANUAL/AUTO replacement.</param>
+    /// <exception cref="InvalidDataException"><paramref name="name"/> is not a reserve label.</exception>
     /// <exception cref="ArgumentException">The destination span does not contain the authored label range.</exception>
-    public void ApplyLabel(Span<byte> tilemap, string name, bool preserveAttributes = false)
+    public void ApplyLabel(Span<byte> tilemap, PauseReserveLabel name, LabelAttributes attributes = LabelAttributes.Replace)
     {
         if (!labels.TryGetValue(name, out var label)) throw new InvalidDataException($"Unknown reserve label {name}.");
         if (label.Offset < 0 || label.Offset + label.WordCount * sizeof(ushort) > tilemap.Length)
@@ -78,7 +78,7 @@ public sealed class PauseReserveUiPresentation
         for (int index = 0; index < label.WordCount * sizeof(ushort); index += sizeof(ushort))
         {
             ushort word = label.Word(index / sizeof(ushort));
-            if (preserveAttributes)
+            if (attributes == LabelAttributes.Preserve)
                 word = (ushort)((BinaryPrimitives.ReadUInt16LittleEndian(tilemap.Slice(label.Offset + index)) &
                     PauseReserveUiDefinitions.TileAttributeMask) | (word & ~PauseReserveUiDefinitions.TileAttributeMask));
             BinaryPrimitives.WriteUInt16LittleEndian(tilemap.Slice(label.Offset + index), word);
@@ -124,8 +124,8 @@ public sealed class PauseReserveUiPresentation
     [PpuLayoutBoundary("codec: reserve-arrow colours at their native CGRAM index operands")]
     public void ApplyArrowColors(IPaletteColors cgram, bool animated, int frame, int color6Index, int color11Index)
     {
-        var colors = animated ? (ArrowColor(frame, false), ArrowColor(frame, true)) : (solidColor6, solidColor11);
-        new CgramPalettes(cgram).All.Write(color6Index, colors.Item1); new CgramPalettes(cgram).All.Write(color11Index, colors.Item2);
+        var colors = animated ? new ReserveArrowColors(ArrowColor(frame, ReserveArrowColorSlot.Color6), ArrowColor(frame, ReserveArrowColorSlot.Color11)) : new ReserveArrowColors(solidColor6, solidColor11);
+        new CgramPalettes(cgram).All.Write(color6Index, colors.Color6); new CgramPalettes(cgram).All.Write(color11Index, colors.Color11);
     }
 
     /// <summary>
@@ -137,11 +137,12 @@ public sealed class PauseReserveUiPresentation
     /// different choices paint a different pulse. Held magnitudes derive from the prior shade;
     /// independently supplied differences stay sparse.
     /// </summary>
-    private Bgr555 CalculateArrowColor(int frame, bool second)
+    private Bgr555 CalculateArrowColor(int frame, ReserveArrowColorSlot slot)
     {
         int last = PauseReserveUiDefinitions.ArrowFrames - 1;
         int phase = Math.Min(frame, last - frame);
         int steps = last / 2;
+        bool second = slot == ReserveArrowColorSlot.Color11;
         Bgr555 start = second ? arrowStartEdits.Color11 ?? solidColor6 : arrowStartEdits.Color6 ?? solidColor11;
         int grey = second ? arrowGreyLevels.Color11 : arrowGreyLevels.Color6;
         if (phase == steps) return new(grey, grey, grey);
@@ -162,11 +163,11 @@ public sealed class PauseReserveUiPresentation
     }
 
     /// <summary>Uses the supplied independent bevel shade when present; otherwise mirrors the calculated 32-phase ramp.</summary>
-    private Bgr555 ArrowColor(int frame, bool second)
+    private Bgr555 ArrowColor(int frame, ReserveArrowColorSlot slot)
     {
         frame &= PauseReserveUiDefinitions.ArrowFrames - 1;
-        return arrowColorEdits.TryGetValue(frame * 2 + (second ? 1 : 0), out Bgr555 supplied)
-            ? supplied : CalculateArrowColor(frame, second);
+        return arrowColorEdits.TryGetValue(frame * 2 + (slot == ReserveArrowColorSlot.Color11 ? 1 : 0), out Bgr555 supplied)
+            ? supplied : CalculateArrowColor(frame, slot);
     }
     /// <summary>Compiles editable reserve labels, digit words, arrow placements, and RGB5 pulse colors into a selected presentation.</summary>
     /// <param name="json">Caller-owned readable JSON stream, consumed from its current position without being disposed.</param>
@@ -186,20 +187,21 @@ public sealed class PauseReserveUiPresentation
             document.Arrow.Frames is null || document.Arrow.Frames.Length != PauseReserveUiDefinitions.ArrowFrames ||
             (uint)document.Arrow.EnabledPalette > 7 || (uint)document.Arrow.DisabledPalette > 7)
             throw new InvalidDataException("Pause reserve UI requires four labels, ten digits, ten arrow cells, and 32 arrow frames.");
-        var labels = new Dictionary<string, ReserveLabel>();
-        foreach (var expected in new[] { "Mode", "ReserveTank", "Manual", "Auto" })
+        var labels = new Dictionary<PauseReserveLabel, ReserveLabel>();
+        foreach (PauseReserveLabel expected in PauseReserveUiDefinitions.Labels)
         {
-            if (!document.Labels.TryGetValue(expected, out var label) || label is null || label.Cells is null ||
-                label.Cells.Length != (expected is "Manual" or "Auto" ? PauseReserveUiDefinitions.ModeWords : PauseReserveUiDefinitions.LabelWords))
-                throw new InvalidDataException($"Pause reserve UI label {expected} has the wrong shape.");
-            labels.Add(expected, ReserveLabel.Load(expected, Offset(label.Anchor, expected),
-                PauseTileGrid.Compile(label.Cells, $"Reserve.{expected}")));
+            string name = PauseReserveUiDefinitions.Name(expected);
+            if (!document.Labels.TryGetValue(name, out var label) || label is null || label.Cells is null ||
+                label.Cells.Length != PauseReserveUiDefinitions.StockLabelWords(expected))
+                throw new InvalidDataException($"Pause reserve UI label {name} has the wrong shape.");
+            labels.Add(expected, ReserveLabel.Load(expected, Offset(label.Anchor, name),
+                PauseTileGrid.Compile(label.Cells, $"Reserve.{name}")));
         }
         var digits = document.Digits.Cells.Select((cell, index) => PauseTileGrid.Compile([cell], $"Reserve.Digit{index}")).ToArray();
         int[] arrowOffsets = document.Arrow.Cells.Select((point, index) => Offset(point, $"Arrow.{index}")).ToArray();
         if (arrowOffsets.Distinct().Count() != arrowOffsets.Length) throw new InvalidDataException("Reserve arrow cells must be unique.");
         var frames = document.Arrow.Frames.Select((frame, index) =>
-            (Color(frame?.Color6, $"arrow frame {index} color 6"), Color(frame?.Color11, $"arrow frame {index} color 11"))).ToArray();
+            new ReserveArrowColors(Color(frame?.Color6, $"arrow frame {index} color 6"), Color(frame?.Color11, $"arrow frame {index} color 11"))).ToArray();
         return new(new PauseReserveUiParts { Labels = labels, DigitOffset = Offset(document.Digits.Anchor, "Digits"), Digits = digits, ArrowOffsets = arrowOffsets, EnabledPalette = document.Arrow.EnabledPalette, DisabledPalette = document.Arrow.DisabledPalette, SolidColor6 = Color(document.Arrow.SolidColor6, "solid color 6"), SolidColor11 = Color(document.Arrow.SolidColor11, "solid color 11"), ArrowFrames = frames });
 
         // Converts a bounded equipment-page cell coordinate to its little-endian byte offset.
@@ -220,7 +222,7 @@ public sealed class PauseReserveUiPresentation
     }
 
     /// <summary>Resolves unchanged reserve-label cells from stock and stores only edited placement or tile words.</summary>
-    private sealed class ReserveLabel(string name, int? offsetEdit, Dictionary<int, ushort> edits)
+    private sealed class ReserveLabel(PauseReserveLabel name, int? offsetEdit, Dictionary<int, ushort> edits)
     {
         /// <summary>Uses an authored placement when changed, otherwise the native label anchor.</summary>
         internal int Offset => offsetEdit ?? PauseReserveUiDefinitions.StockLabelOffset(name);
@@ -231,7 +233,7 @@ public sealed class PauseReserveUiPresentation
             ? selected : PauseReserveUiDefinitions.StockLabelWord(name, index);
 
         /// <summary>Compares every supplied little-endian word and destination with stock, retaining only differences.</summary>
-        internal static ReserveLabel Load(string name, int offset, ReadOnlySpan<byte> bytes)
+        internal static ReserveLabel Load(PauseReserveLabel name, int offset, ReadOnlySpan<byte> bytes)
         {
             var edits = new Dictionary<int, ushort>();
             for (int index = 0; index < bytes.Length / sizeof(ushort); index++)
@@ -258,7 +260,7 @@ public sealed class PauseReserveUiPresentation
     private sealed record PauseReserveUiParts
     {
         /// <summary>The four compiled strips with stock-equivalent cells omitted.</summary>
-        public required Dictionary<string, ReserveLabel> Labels { get; init; }
+        public required Dictionary<PauseReserveLabel, ReserveLabel> Labels { get; init; }
 
         /// <summary>Byte anchor of the three-place reserve supply in the equipment tilemap.</summary>
         public required int DigitOffset { get; init; }
@@ -282,6 +284,6 @@ public sealed class PauseReserveUiPresentation
         public required Bgr555 SolidColor11 { get; init; }
 
         /// <summary>Two RGB5 bevel colors for each of the 32 mirrored pulse phases.</summary>
-        public required (Bgr555, Bgr555)[] ArrowFrames { get; init; }
+        public required ReserveArrowColors[] ArrowFrames { get; init; }
     }
 }

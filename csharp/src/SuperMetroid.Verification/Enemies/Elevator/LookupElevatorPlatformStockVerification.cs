@@ -1,8 +1,10 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Enemies.Elevator;
 
 namespace SuperMetroid.Verification.Enemies.Elevator;
 
@@ -13,7 +15,7 @@ internal static class LookupElevatorPlatformStockVerification
     internal static void VerifyElevatorPlatformStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmElevatorPlatformVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0xaa97,"first-frame"),(0xaaaf,"second-frame"),(0xaac7,"third-frame")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0xaa97,"first-frame"),new LookupEscapeGateStockFrame(0xaaaf,"second-frame"),new LookupEscapeGateStockFrame(0xaac7,"third-frame")];
         var native = new Dictionary<ushort, ushort[][]>();
         foreach (var frame in frames)
         {
@@ -32,7 +34,7 @@ internal static class LookupElevatorPlatformStockVerification
             }
             native.Add(frame.Pointer, runs.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmElevatorPlatformVisualEntry(frame.Id,
+        var entries = frames.Select(frame => new RoomPlmVisualRunEntry(frame.Id,
             native[frame.Pointer].Select(run => run.ToArray()).ToArray())).ToArray();
         var original = frames.ToDictionary(frame => frame.Pointer, frame => native[frame.Pointer].Select(run => run.ToArray()).ToArray());
         var stock = RoomPlmElevatorPlatformVisualCatalog.Stock();

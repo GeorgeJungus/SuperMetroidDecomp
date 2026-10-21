@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World.Artwork;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
 using SuperMetroid.Verification.Enemies.PipeBugs;
@@ -47,6 +48,8 @@ using SuperMetroid.AssetExtraction.Frontend.Pause;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>Cartridge-oracle checks for the second set of gameplay, artwork, and pause-screen catalogs.</summary>
@@ -97,7 +100,7 @@ internal static class LookupStream2Verification
                 };
             }).ToArray();
         }
-        EnemySpritemapCatalog Load() => EnemySpritemapCatalog.Load(new MemoryStream(
+        EnemySpritemapCatalog Load() => EnemySpritemapDocuments.Load(new MemoryStream(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
         void Check(EnemySpritemapCatalog catalog)
         {
@@ -295,91 +298,91 @@ internal static class LookupStream2Verification
         var frames = (System.Collections.IDictionary)selected.frames;
         int calculatedCompositions = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.SingleBeamParts)
+            if (ProjectileSpritePartDefinitions.SingleBeamPoses.Any(pose => ReferenceEquals(pose, composition.parts)))
                 calculatedCompositions++;
         AssertEqual(12, calculatedCompositions, "Eight Power and four Ice compositions calculate without cached part arrays");
         int calculatedQuads = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.ChargedBeamParts)
+            if (composition.parts is ChargedBeamParts)
                 calculatedQuads++;
         AssertEqual(19, calculatedQuads, "Nineteen charged Power/Ice quadrant compositions calculate without cached part arrays");
         int calculatedWaves = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.WaveParts)
+            if (ProjectileSpritePartDefinitions.WavePoses.Any(pose => ReferenceEquals(pose, composition.parts)))
                 calculatedWaves++;
         AssertEqual(33, calculatedWaves, "All33 stock Wave compositions share directional geometry without cached parts");
         int calculatedLobes = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.VerticalChargedWaveParts)
+            if (composition.parts is VerticalChargedWaveParts)
                 calculatedLobes++;
         AssertEqual(20, calculatedLobes, "Both charged-Wave families share centered/vertical lobe geometry without cached parts");
         int calculatedMissiles = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.AxialSuperMissileParts)
+            if (composition.parts is AxialSuperMissileParts)
                 calculatedMissiles++;
         AssertEqual(4, calculatedMissiles, "Four SuperMissile axial poses share centered strip geometry without cached parts");
         int calculatedDiagonalMissiles = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.DiagonalMissileParts)
+            if (composition.parts is DiagonalMissileParts)
                 calculatedDiagonalMissiles++;
         AssertEqual(8, calculatedDiagonalMissiles, "Eight diagonal missile poses share reflected footprint geometry without cached part arrays");
         int calculatedSimpleEffects = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.SimpleEffectParts)
+            if (composition.parts is SimpleEffectParts)
                 calculatedSimpleEffects++;
         AssertEqual(8, calculatedSimpleEffects, "Four centered Bomb poses and four mirrored beam explosions calculate without cached parts");
         int calculatedHorizontalLobes = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.HorizontalChargedWaveParts)
+            if (composition.parts is HorizontalChargedWaveParts)
                 calculatedHorizontalLobes++;
         AssertEqual(16, calculatedHorizontalLobes, "Sixteen horizontal charged Wave lobes calculate geometry with exact native corner order");
         int calculatedSpazerSeeds = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.SpazerSeedParts)
+            if (composition.parts is SpazerSeedParts)
                 calculatedSpazerSeeds++;
         AssertEqual(8, calculatedSpazerSeeds, "Eight Spazer seed poses share tile/reflection geometry and one required diagonal origin");
         int calculatedSpazerSpreads = 0;
         foreach (SpriteComposition composition in frames.Values)
-            if (composition.parts is ProjectileSpriteDefinitions.SpazerDiagonalSpreadParts)
+            if (composition.parts is SpazerDiagonalSpreadParts)
                 calculatedSpazerSpreads++;
         AssertEqual(16, calculatedSpazerSpreads, "Sixteen diagonal Spazer spreads calculate repeated seed lanes");
         int calculatedAxialSpreads = 0;
         foreach (var composition in frames.Values)
-            if (((SpriteComposition)composition).parts is ProjectileSpriteDefinitions.SpazerAxialSpreadParts)
+            if (((SpriteComposition)composition).parts is SpazerAxialSpreadParts)
                 calculatedAxialSpreads++;
         AssertEqual(19, calculatedAxialSpreads, "Nineteen axial Spazer spreads calculate repeated lanes with exact traversal");
         int calculatedChargedSpazer = 0;
         foreach (var composition in frames.Values)
-            if (((SpriteComposition)composition).parts is ProjectileSpriteDefinitions.HorizontalChargedSpazerParts)
+            if (((SpriteComposition)composition).parts is HorizontalChargedSpazerParts)
                 calculatedChargedSpazer++;
         AssertEqual(6, calculatedChargedSpazer, "Six horizontal charged Spazer compositions calculate strip adjacency and lane geometry");
         int calculatedVerticalSpazer = 0;
         foreach (var composition in frames.Values)
-            if (((SpriteComposition)composition).parts is ProjectileSpriteDefinitions.VerticalChargedSpazerSpreadParts)
+            if (((SpriteComposition)composition).parts is VerticalChargedSpazerSpreadParts)
                 calculatedVerticalSpazer++;
         AssertEqual(4, calculatedVerticalSpazer, "Four vertical charged Spazer spreads calculate cell adjacency and mirrored side columns");
         int calculatedSpazerStartup = 0;
         foreach (var composition in frames.Values)
-            if (((SpriteComposition)composition).parts is ProjectileSpriteDefinitions.SpazerAxialStartupParts)
+            if (((SpriteComposition)composition).parts is SpazerAxialStartupParts)
                 calculatedSpazerStartup++;
         AssertEqual(12, calculatedSpazerStartup, "Twelve axial Spazer startup poses calculate centered single/pair geometry");
         int calculatedDiagonalStartup = 0;
         foreach (var composition in frames.Values)
-            if (((SpriteComposition)composition).parts is ProjectileSpriteDefinitions.SpazerDiagonalStartupParts)
+            if (((SpriteComposition)composition).parts is SpazerDiagonalStartupParts)
                 calculatedDiagonalStartup++;
         AssertEqual(6, calculatedDiagonalStartup, "Six diagonal Spazer startup poses calculate centered pair-strip geometry");
         int calculatedAlternateStartup = 0, calculatedPlasmaCores = 0;
         foreach (var composition in frames.Values)
         {
             object? parts = ((SpriteComposition)composition).parts;
-            if (parts is ProjectileSpriteDefinitions.AlternateDiagonalStartupParts) calculatedAlternateStartup++;
-            if (parts is ProjectileSpriteDefinitions.PlasmaStartupCoreParts) calculatedPlasmaCores++;
+            if (parts is AlternateDiagonalStartupParts) calculatedAlternateStartup++;
+            if (parts is PlasmaStartupCoreParts) calculatedPlasmaCores++;
         }
         AssertEqual(4, calculatedAlternateStartup, "Four alternate diagonal startup poses calculate rotated/reflected endcap adjacency");
         AssertEqual(8, calculatedPlasmaCores, "Eight Plasma startup cores calculate centered cell geometry");
         int calculatedPlasmaShort = 0;
         foreach (var composition in frames.Values)
-            if (((SpriteComposition)composition).parts is ProjectileSpriteDefinitions.HorizontalPlasmaWaveShortParts)
+            if (((SpriteComposition)composition).parts is HorizontalPlasmaWaveShortParts)
                 calculatedPlasmaShort++;
         AssertEqual(5, calculatedPlasmaShort, "Five horizontal PlasmaWave Short poses calculate cell and lobe geometry");
         var firstCharged = (SpriteComposition)(frames[(ushort)0xec3e] ?? throw new InvalidOperationException("Verification requires frames[(ushort)0xec3e]."));
@@ -716,15 +719,17 @@ internal static class LookupStream2Verification
         var document = RequiredJson.Deserialize<PauseReserveUiDocument>(json,
             ArtworkJson.Options);
         int words = 0;
-        foreach ((string name, PauseReserveLabelVisual label) in document.Labels)
+        foreach (PauseReserveLabel id in PauseReserveUiDefinitions.Labels)
         {
+            string name = PauseReserveUiDefinitions.Name(id);
+            PauseReserveLabelVisual label = document.Labels[name];
             byte[] native = PauseTileGrid.Compile(label.Cells, name);
             int nativeOffset = (label.Anchor.Row * 32 + label.Anchor.Column) * 2;
-            AssertEqual(nativeOffset, PauseReserveUiDefinitions.StockLabelOffset(name), "Native reserve text destination");
+            AssertEqual(nativeOffset, PauseReserveUiDefinitions.StockLabelOffset(id), "Native reserve text destination");
             for (int cell = 0; cell < label.Cells.Length; cell++)
             {
                 AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(cell * 2)),
-                    PauseReserveUiDefinitions.StockLabelWord(name, cell), "Native reserve glyph/palette/priority");
+                    PauseReserveUiDefinitions.StockLabelWord(id, cell), "Native reserve glyph/palette/priority");
                 words++;
             }
             for (int edit = -1; edit < label.Cells.Length; edit++)
@@ -747,7 +752,7 @@ internal static class LookupStream2Verification
                         if (preserve) value = (ushort)(0x5555 & 0xfc00 | value & 0x03ff);
                         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(expected.AsSpan(nativeOffset + cell * 2), value);
                     }
-                    selected.ApplyLabel(actual, name, preserve);
+                    selected.ApplyLabel(actual, id, preserve ? LabelAttributes.Preserve : LabelAttributes.Replace);
                     AssertTrue(expected.SequenceEqual(actual), "Actual reserve label patch preserves edits, attribute policy and surrounding bytes");
                 }
             }
@@ -759,14 +764,14 @@ internal static class LookupStream2Verification
             byte[] movedActual = new byte[32 * 32 * 2];
             byte[] movedExpected = movedActual.ToArray();
             native.CopyTo(movedExpected, nativeOffset + 2);
-            moved.ApplyLabel(movedActual, name);
+            moved.ApplyLabel(movedActual, id);
             AssertTrue(movedExpected.SequenceEqual(movedActual), "Independent reserve label placement edit");
         }
         AssertEqual(22, words, "All native reserve label words");
         var stock = PauseReserveUiPresentation.Load(new MemoryStream(json));
-        AssertThrows<InvalidDataException>(() => stock.ApplyLabel(new byte[2048], "unknown"), "Unknown reserve label rejected");
-        AssertThrows<ArgumentException>(() => stock.ApplyLabel(new byte[1], "Manual"), "Short reserve destination rejected");
-        AssertThrows<ArgumentOutOfRangeException>(() => PauseReserveUiDefinitions.StockLabelWord("Auto", 4), "Reserve glyph upper bound rejected");
+        AssertThrows<InvalidDataException>(() => stock.ApplyLabel(new byte[2048], (PauseReserveLabel)byte.MaxValue), "Unknown reserve label rejected");
+        AssertThrows<ArgumentException>(() => stock.ApplyLabel(new byte[1], PauseReserveLabel.Manual), "Short reserve destination rejected");
+        AssertThrows<ArgumentOutOfRangeException>(() => PauseReserveUiDefinitions.StockLabelWord(PauseReserveLabel.Auto, 4), "Reserve glyph upper bound rejected");
         Console.WriteLine("Reserve labels:22 native words/four destinations,22 independent cell edits,56 actual attribute-preserving/ordinary/moved patches and bounds pass; independent glyph/arrow inputs remain required.");
     }
 
@@ -778,22 +783,24 @@ internal static class LookupStream2Verification
             ArtworkJson.Options);
         var stock = PauseEquipmentLabelPresentation.Load(new MemoryStream(json));
         int words = 0;
-        foreach ((string key, PauseEquipmentLabel label) in document.Labels)
+        foreach (PauseEquipmentLabelId id in Enum.GetValues<PauseEquipmentLabelId>())
         {
+            string key = PauseEquipmentLabelDefinitions.Name(id);
+            PauseEquipmentLabel label = document.Labels[key];
             byte[] native = PauseTileGrid.Compile(label.Cells, key);
             AssertEqual((label.Row * 32 + label.Column) * 2,
-                PauseEquipmentLabelDefinitions.StockDestinationByte(key), "Native semantic label placement");
+                PauseEquipmentLabelDefinitions.StockDestinationByte(id), "Native semantic label placement");
             for (int cell = 0; cell < label.Cells.Length; cell++)
             {
                 AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(cell * 2)),
-                    PauseEquipmentLabelDefinitions.StockWord(key, cell), "Native packed glyph fragment");
+                    PauseEquipmentLabelDefinitions.StockWord(id, cell), "Native packed glyph fragment");
                 words++;
             }
         }
         int changedCells = 0;
         foreach (var identity in PauseEquipmentLabelDefinitions.Labels())
         {
-            string key = identity.Key;
+            string key = PauseEquipmentLabelDefinitions.Name(identity.Label);
             PauseEquipmentLabel label = document.Labels[key];
             for (int edit = -1; edit < label.Cells.Length; edit++)
             {
@@ -828,8 +835,8 @@ internal static class LookupStream2Verification
         }
         byte[] overrun = new byte[32 * 32 * 2];
         stock.ApplyLabel(overrun, PauseEquipmentCategory.Beams, 4, 9, false);
-        PauseEquipmentLabel plasma = document.Labels[PauseEquipmentLabelDefinitions.PlasmaKey];
-        PauseEquipmentLabel varia = document.Labels[PauseEquipmentLabelDefinitions.VariaKey];
+        PauseEquipmentLabel plasma = document.Labels[PauseEquipmentLabelDefinitions.Name(PauseEquipmentLabelId.Plasma)];
+        PauseEquipmentLabel varia = document.Labels[PauseEquipmentLabelDefinitions.Name(PauseEquipmentLabelId.Varia)];
         byte[] tail = PauseTileGrid.Compile(varia.Cells, "Native contiguous Varia tail");
         AssertTrue(tail.AsSpan(0, 8).SequenceEqual(overrun.AsSpan((plasma.Row * 32 + plasma.Column + 5) * 2, 8)),
             "Nine-word Plasma patch retains four exact contiguous Varia words");
@@ -866,9 +873,9 @@ internal static class LookupStream2Verification
             "Independent moved label retains its edited destination and untouched original cell");
         AssertEqual(115, words, "All native equipment glyph words");
         AssertEqual(106, changedCells, "All ordinary label glyph cells edited independently");
-        AssertThrows<ArgumentOutOfRangeException>(() => PauseEquipmentLabelDefinitions.StockWord("unknown", 0), "Unknown label rejected");
-        AssertThrows<ArgumentOutOfRangeException>(() => PauseEquipmentLabelDefinitions.StockWord("Beam.Ice", -1), "Negative label cell rejected");
-        AssertThrows<ArgumentOutOfRangeException>(() => PauseEquipmentLabelDefinitions.StockWord("Beam.Ice", 5), "Label cell upper bound rejected");
+        AssertThrows<ArgumentOutOfRangeException>(() => PauseEquipmentLabelDefinitions.StockWord((PauseEquipmentLabelId)byte.MaxValue, 0), "Unknown label rejected");
+        AssertThrows<ArgumentOutOfRangeException>(() => PauseEquipmentLabelDefinitions.StockWord(PauseEquipmentLabelId.Ice, -1), "Negative label cell rejected");
+        AssertThrows<ArgumentOutOfRangeException>(() => PauseEquipmentLabelDefinitions.StockWord(PauseEquipmentLabelId.Ice, 5), "Label cell upper bound rejected");
         Console.WriteLine("Pause equipment labels:115 native words/15placements,106 ordinary and five Hyper cell edits, disabled recoloring, exact Plasma/Varia overrun, source hashes and bounds pass; glyph artwork remains independent.");
     }
 
@@ -906,7 +913,7 @@ internal static class LookupStream2Verification
                 byte[] blankBytes = PauseTileGrid.Compile(blank, "Reference blank");
                 foreach (var identity in PauseEquipmentLabelDefinitions.Labels())
                 {
-                    PauseEquipmentLabel label = selected.Labels[identity.Key];
+                    PauseEquipmentLabel label = selected.Labels[PauseEquipmentLabelDefinitions.Name(identity.Label)];
                     int destination = (label.Row * 32 + label.Column) * 2;
                     int length = PauseEquipmentLabelDefinitions.WordCount(identity.Category) * 2;
                     blankBytes.AsSpan(0, length).CopyTo(expected.AsSpan(destination, length));
@@ -937,7 +944,7 @@ internal static class LookupStream2Verification
             int source = CartridgeImportSource.Require(rom).ReadCartridgeWord(cursor + 2) - 0xa800;
             int destination = CartridgeImportSource.Require(rom).ReadCartridgeWord(cursor + 5) - 0x2000;
             int length = CartridgeImportSource.Require(rom).ReadCartridgeWord(cursor + 8) + 1;
-            AssertEqual(new DeadTorizoGraphicsCopy(source, destination, length),
+            AssertEqual(new CorpseGraphicsCopy(source, destination, length),
                 DeadTorizoGeometryDefinitions.InitialCopy(row), "Dead Torizo native MVN descriptor");
             ReadDeadTorizoRomBytes(rom, 0xb7a800 + source, length).CopyTo(expected, destination);
         }
@@ -1019,7 +1026,7 @@ internal static class LookupStream2Verification
         Compare(expected, "Actual Dead Torizo installed-art crop");
 
         var state = new DeadTorizoEnemyState(enemies.SlotTable.Slots[0], new CorpseRottingProgram { YLimit = 95, LateMoveEntryIndex = 94, WrapOffset = 0x134 });
-        Action<DeadTorizoEnemyState,ushort,bool> moveRow = enemies.DeadTorizoBehavior.CopyOrMoveDeadTorizoPixelRow;
+        Action<DeadTorizoEnemyState, ushort, CorpseRowOperation> moveRow = enemies.DeadTorizoBehavior.CopyOrMoveDeadTorizoPixelRow;
         foreach (bool move in new[] { false, true })
         for (ushort y = 0; y < 96; y++)
         {
@@ -1042,7 +1049,7 @@ internal static class LookupStream2Verification
                     }
                 }
             }
-            moveRow(state, y, move);
+            moveRow(state, y, move ? CorpseRowOperation.Move : CorpseRowOperation.Copy);
             Compare(expected, "Actual Dead Torizo column row copy/move");
         }
         AssertThrows<ArgumentOutOfRangeException>(() => DeadTorizoGeometryDefinitions.InitialCopy(-1), "Crop negative row rejected");
@@ -1127,7 +1134,7 @@ internal static class LookupStream2Verification
             var context = new HorizontalCameraContext(
                 reversal == 1,
                 reversal == 2 ? SamusMovementType.Moonwalking : 0,
-                reversal == 3 ? (ushort)1 : (ushort)0, facing, mode);
+                reversal == 3 ? SamusAccelerationMode.Turning : SamusAccelerationMode.Accelerating, facing, mode);
             bool right = reversal == 0 ? facing != 4 : facing == 4;
             ushort nativeOffset = ReadVerificationWord(rom, (right ? 0x90963f : 0x909647) + (int)mode);
             AssertEqual(nativeOffset, HorizontalCameraTargetDefinitions.Offset(mode, right), "Native mode/facing target offset");
@@ -1149,7 +1156,7 @@ internal static class LookupStream2Verification
     [CpuBusBoundary("exact bus test: retail ROM oracle for Torizo page dispatch")]
     internal static void VerifyLookupStream2TorizoPageDispatch(ISnesAddressSpace rom)
     {
-        TorizoInstructionTileSheetDefinition[] original =
+        TileSheetDefinition[] original =
         [
             TorizoInstructionVramArtworkDefinitions.SharedDeath, TorizoInstructionVramArtworkDefinitions.StatueCrumble,
             TorizoInstructionVramArtworkDefinitions.LeftAttack, TorizoInstructionVramArtworkDefinitions.RightAttack,
@@ -1218,10 +1225,10 @@ internal static class LookupStream2Verification
         var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
         var state = new KraidEnemyState();
         // The parts read Kraid's room state, which the body's initializer installs; this fixture installs it directly.
-        enemies.KraidBehavior.Kraid = state;
+        enemies.KraidBehavior.Access.Kraid = state;
         enemies.VerificationServices().ReadRandom = () => 1;
-        Action<RoomEnemySlot, KraidEnemyState> finish = enemies.KraidBehavior.FinishKraidGrowth;
-        Action<RoomEnemySlot, KraidPartState> align = enemies.KraidBehavior.AlignKraidPart;
+        Action<RoomEnemySlot, KraidEnemyState> finish = enemies.KraidBehavior.Rise.FinishKraidGrowth;
+        Action<RoomEnemySlot, KraidPartState> align = enemies.KraidBehavior.Projectiles.AlignKraidPart;
         var body = enemies.SlotTable.Slots[0];
         body.Position = body.Position.WithWhole(new(200, 300));
         for (int slot = 2; slot <= 4; slot++) state.Parts[slot].LintTravel = 17;
@@ -1411,11 +1418,11 @@ internal static class LookupStream2Verification
                     authoredSystem.DrawTrails(frame, Position16<RoomPixels>.Zero, catalog, InstalledFixtures.ProjectileArtwork());
                 });
                 AssertTrue(nativeOam.LowTable.SequenceEqual(authoredOam.LowTable), "Trail catalog preserves live command/termination/freeze frame output");
-                foreach (var sides in new[] { (nativeSystem.TrailSlots[0].Left, authoredSystem.TrailSlots[0].Left), (nativeSystem.TrailSlots[0].Right, authoredSystem.TrailSlots[0].Right) })
+                foreach (var sides in new[] { new VerifyLookupStream2TrailProgramsCase(nativeSystem.TrailSlots[0].Left, authoredSystem.TrailSlots[0].Left), new VerifyLookupStream2TrailProgramsCase(nativeSystem.TrailSlots[0].Right, authoredSystem.TrailSlots[0].Right) })
                 {
-                    AssertEqual(sides.Item1.InstructionPointer, sides.Item2.InstructionPointer, "Trail artwork cannot change instruction cursor");
-                    AssertEqual(sides.Item1.InstructionTimer.RawValue, sides.Item2.InstructionTimer.RawValue, "Trail artwork cannot change live timing");
-                    AssertEqual(sides.Item1.Position.Y, sides.Item2.Position.Y, "Trail artwork cannot change sibling-targeted movement");
+                    AssertEqual(sides.First.InstructionPointer, sides.Second.InstructionPointer, "Trail artwork cannot change instruction cursor");
+                    AssertEqual(sides.First.InstructionTimer.RawValue, sides.Second.InstructionTimer.RawValue, "Trail artwork cannot change live timing");
+                    AssertEqual(sides.First.Position.Y, sides.Second.Position.Y, "Trail artwork cannot change sibling-targeted movement");
                 }
             }
         }
@@ -1519,7 +1526,7 @@ internal static class LookupStream2Verification
         Check(stock, original);
         AssertEqual(8, stock.tubeColorSeeds.Length,
             "tube stores only its eight authored seed colors");
-        foreach (var (statue, edits) in new[] { ("wreckedShipEdits", stock.wreckedShipEdits), ("lowerNorfairEdits", stock.lowerNorfairEdits) })
+        foreach (var (statue, edits) in new[] { new VerifyLookupStream2TubeRampCase("wreckedShipEdits", stock.wreckedShipEdits), new VerifyLookupStream2TubeRampCase("lowerNorfairEdits", stock.lowerNorfairEdits) })
             AssertEqual(0, edits.Count, $"stock {statue} store no colors beyond the calculated statue paint");
         AssertEqual(0, stock.tubeColorEdits.Count,
             "stock tube ramp and repeated half need no residuals");
@@ -1972,8 +1979,8 @@ internal static class LookupStream2Verification
         object health = stock.health;
         object secondary = stock.secondary;
         AssertTrue(ReferenceEquals(health, secondary), "Identical Kraid secondary colors share calculated primary source");
-        foreach (var (name, band) in new (string, IReadOnlyList<Bgr555>)[]
-                 { ("health", stock.health), ("roomBackdrop", stock.roomBackdrop), ("initialTarget", stock.initialTarget), ("deathArm", stock.deathArm) })
+        foreach (var (name, band) in new VerifyLookupStream2KraidRampsCase[]
+                 { new VerifyLookupStream2KraidRampsCase("health", stock.health), new VerifyLookupStream2KraidRampsCase("roomBackdrop", stock.roomBackdrop), new VerifyLookupStream2KraidRampsCase("initialTarget", stock.initialTarget), new VerifyLookupStream2KraidRampsCase("deathArm", stock.deathArm) })
         {
             int deviations = band switch
             {
@@ -2145,7 +2152,7 @@ internal static class LookupStream2Verification
     {
         var definitions = EnemyExtendedFrameDefinitions.Frames.ToArray();
         var document = new EnemyIdentityFixture().ExtendedDocument();
-        var selected = new EnemyExtendedFrameDefinition[10];
+        var selected = new EnemySpritemapDefinition[10];
         int nativeBodyParts = 0;
         for (int phase = 0; phase < 10; phase++)
         {
@@ -2179,7 +2186,7 @@ internal static class LookupStream2Verification
             document.Frames[frame.Name] = components;
         }
         AssertEqual(220, nativeBodyParts, "Golden Torizo ten native body-composition extents");
-        EnemyExtendedFrameCatalog Load() => EnemyExtendedFrameCatalog.Load(new MemoryStream(
+        EnemyExtendedFrameCatalog Load() => EnemyExtendedFrameDocuments.Load(new MemoryStream(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
         void Check(EnemyExtendedFrameCatalog catalog)
         {

@@ -12,7 +12,9 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Rooms.Plms;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Compares the Caterpillar frozen-Zero gate clip and nearby controls with native CPU collision results.</summary>
 internal static class FrozenGateGlitchVerification
@@ -105,7 +107,7 @@ internal static class FrozenGateGlitchVerification
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0);
         samus.Position = samus.Position.WithWholeY(FrozenGateY);
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0);
-        samus.PoseMetadata.RefreshCollisionRadii();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
         AssertEqual((ushort)5, samus.Kinematics.Radius.X,
             "standing Samus horizontal collision radius");
         AssertEqual((ushort)21, samus.Kinematics.Radius.Y,
@@ -114,14 +116,15 @@ internal static class FrozenGateGlitchVerification
         samus.Kinematics.InteractiveEnemies =
         [
             new SolidEnemyCollisionBody(
+                zero.SlotIndex,
                 zero.NativeIndex,
                 new(expected.EnemyX, FrozenGateY),
                 new(zero.Radius.X, zero.Radius.Y),
-                expected.Frozen,
-                zero.Properties),
+                expected.Frozen ||
+                zero.Properties.HasAny(EnemyProperties.SolidToSamus)),
         ];
 
-        BlockMoveResult movement = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new HorizontalBlockMove { Displacement = SnesSixteenSixteen.FromWhole(expected.Distance) });
+        BlockMoveResult movement = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = SnesSixteenSixteen.FromWhole(expected.Distance) });
         AssertTrue(movement.Collided,
             $"{expected.Distance}-pixel native case collides with enemy or terrain");
         AssertEqual(expected.EnemyCollision, movement.EnemyCollision.HasValue,

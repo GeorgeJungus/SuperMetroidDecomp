@@ -1,5 +1,4 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Programs;
@@ -11,6 +10,7 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.SpriteObjects;
 
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
@@ -19,7 +19,7 @@ namespace SuperMetroid.Core.Bosses.Botwoon;
 internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    private readonly EnemyFrameResultBuilder _frameResults;
+    private readonly BossFrameResultBuilder _frameResults;
 
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Botwoon];
@@ -41,10 +41,14 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
     private readonly EnemyCollision _collision;
     /// <summary>Spawns the sixteen special drops from the native chance table.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork;
+
 
     /// <summary>Binds Botwoon's head, body, palette, collision, and drop services.</summary>
     internal BotwoonBehavior(BotwoonBehaviorDependencies dependencies)
     {
+        _bossArtwork = dependencies.BossArtwork;
         _frameResults = dependencies.FrameResults;
         _room = dependencies.Room;
         _projectiles = dependencies.Projectiles;
@@ -59,7 +63,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
     private const int BotwoonSpecialDropCount = 16;
 
     /// <summary>Per-room movement, head-animation, body, and wall-collapse state.</summary>
-    internal BotwoonEnemyState? BotwoonState;
+    internal BotwoonEnemyState? BotwoonState { get; set; }
     /// <summary>Last sound selected by Botwoon in the current enemy frame.</summary>
     public SoundEffectId? LastBotwoonSoundEffect { get; internal set; }
 
@@ -78,10 +82,10 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
 
 
     /// <summary>Track three, queued with the native eight-frame delay after wall cleanup.</summary>
-    public BotwoonMusicRequest? LastBotwoonMusicRequest { get; private set; }
+    public DelayedMusicRequest? LastBotwoonMusicRequest { get; private set; }
 
     /// <summary>Ports <c>Botwoon_Init</c> at <c>$B3:9583</c>.</summary>
-    private void InitializeBotwoon(RoomEnemySlot head)
+    internal void InitializeBotwoon(RoomEnemySlot head)
     {
         var state = new BotwoonEnemyState();
         BotwoonState = state;
@@ -210,7 +214,8 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         if (!state.PathComplete)
         {
-            RunBotwoonMovingFrame(head, state, samus, detectHole: true);
+            RunBotwoonMovingFrame(head, state, samus);
+            DetectBotwoonHole(head, state);
             return;
         }
 
@@ -254,7 +259,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
             return;
         }
 
-        RunBotwoonMovingFrame(head, state, samus, detectHole: false);
+        RunBotwoonMovingFrame(head, state, samus);
     }
 
     /// <summary>Waits for the spit timer, then chooses whether the next path begins inside a hole.</summary>
@@ -295,8 +300,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
     private void RunBotwoonMovingFrame(
         RoomEnemySlot head,
         BotwoonEnemyState state,
-        SamusState samus,
-        bool detectHole)
+        SamusState samus)
     {
         RunBotwoonMovement(head, state);
         RecordBotwoonHeadPosition(head, state);
@@ -304,8 +308,6 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         RunBotwoonHeadFunction(head, state, samus);
         OrientBotwoonBody(head, state);
         state.RingIndex = BotwoonNavigationDefinitions.WrapHistoryIndex(state.RingIndex + 1);
-        if (detectHole)
-            DetectBotwoonHole(head, state);
     }
 
     /// <summary>Dispatches movement toward a hole or through an authored path descriptor.</summary>
@@ -454,7 +456,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         bool wasInside = state.SegmentInsideHole[segmentIndex];
         state.SegmentInsideHole[segmentIndex] = !wasInside;
         segment.CanDamageSamus = wasInside;
-        segment.CollisionOption = wasInside ? (ushort)1 : (ushort)2;
+        segment.CollisionOption = wasInside ? EnemyProjectileCollisionOption.IndestructibleDud : EnemyProjectileCollisionOption.NoCollision;
 
         if (segmentIndex != 0)
             return;
@@ -642,15 +644,17 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
             return;
         }
 
-        int position = state.HeadAnimationPosition;
-        AnimationAdvance<BotwoonHeadFrame> advance = BotwoonAnimations.Head(state.HeadProgram)
-            .Advance(ref position, cue => ApplyBotwoonHeadCue(head, state, cue));
-        state.HeadAnimationPosition = position;
+        var cursor = new AnimationProgramCursor<BotwoonHeadProgram>(state.HeadProgram, state.HeadAnimationPosition);
+        AnimationProgramAdvance<BotwoonHeadFrame> advance = BotwoonAnimations.HeadPrograms.Advance(ref cursor,
+            cue => ApplyBotwoonHeadCue(head, state, cue));
+        state.HeadAnimationPosition = cursor.Position;
         // A hold is the native sleep: the timer wraps from zero and the last frame stays.
-        if (advance.Held)
+        if (advance is AnimationProgramAdvance<BotwoonHeadFrame>.Hold)
             return;
-        head.InstructionTimer = NativeCountdown.FromRaw((ushort)advance.Duration);
-        head.Frame = BotwoonVisualDefinitions.HeadFrames.Of(advance.Frame);
+        if (advance is not AnimationProgramAdvance<BotwoonHeadFrame>.Show shown)
+            throw new InvalidOperationException($"Botwoon's head program ended an update with {advance}.");
+        head.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
+        head.Frame = BotwoonVisualDefinitions.HeadFrames.Of(shown.Frame);
         head.ExtraProperties = head.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
     }
 
@@ -699,7 +703,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
 
         int destinationColor = state.PaletteDestinationColor;
         int colorCount = 256 - destinationColor;
-        if (_room.Artwork?.BotwoonColors is { } colors)
+        if (_bossArtwork.Artwork?.BotwoonColors is { } colors)
         {
             // The retail actor owns OBJ palette seven. A restored/non-retail offset
             // would copy past this authored image into adjacent ROM data; do not
@@ -710,7 +714,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
                     $"Botwoon palette destination {destinationColor} is outside the retail sprite palette.");
             int band = state.PalettePhase;
             for (int color = 0; color < colorCount; color++)
-                _presentation.BossPalettes.BotwoonBody.Write(color, colors.HealthColor(band, color));
+                _presentation.BossPalettes().BotwoonBody.Write(color, colors.HealthColor(band, color));
         }
         else throw new InvalidOperationException("Botwoon requires installed health colors.");
         state.PalettePhase++;
@@ -774,7 +778,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
             _room.Services.Bosses.SetDefeated(BossBits.AreaMiniBoss);
             // `$B3:9B32` invokes QueueMusic_Delayed8(3) only after the complete 192-frame
             // wall-explosion phase, not when health first reaches zero.
-            LastBotwoonMusicRequest = new BotwoonMusicRequest(
+            LastBotwoonMusicRequest = new DelayedMusicRequest(
                 MusicCommand.SelectTrack(3),
                 MusicCommandDelay.EightFrames);
             return;
@@ -881,12 +885,6 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         }, EnemyProjectilePreInstruction.BotwoonsSpit);
     }
 
-    /// <summary>Ports Botwoon's initialization AI.</summary>
-    internal void RunBotwoonInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeBotwoon(slot);
-    }
-
     /// <summary>Ports Botwoon's main AI.</summary>
     internal void RunBotwoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
@@ -911,7 +909,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.BotwoonShot)
         {
             ExemptFromGenericDeath = true,
-            AfterCommon = (c, _) =>
+            AfterCommon = c =>
             {
                 RequireBotwoonState(c.Enemy).PreviousHealth = c.HealthBefore;
                 ResolveBotwoonCombatAfterCommon(c.Enemy);
@@ -926,7 +924,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.BotwoonTouch,
             context =>
             {
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, skipDeathAnimation: true);
+                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
                 ResolveBotwoonCombatAfterCommon(context.Slot);
             });
     }
@@ -960,7 +958,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         int segmentIndex = spawnArgument >> 1;
         state.BodySegments[segmentIndex] = segment;
         state.SegmentInsideHole[segmentIndex] = true;
-        segment.CollisionOption = 2;
+        segment.CollisionOption = EnemyProjectileCollisionOption.NoCollision;
         segment.CanDamageSamus = false;
     }
 
@@ -1031,7 +1029,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         int randomEnemyCounter)
     {
         segment.GraphicsIndex = new SnesObjAttributeWord(checked((ushort)segment.GraphicsIndex))
-            .WithPaletteBits(SnesObjPalettes.Index7.PaletteBits);
+            .WithPaletteBits(SnesObjPalettes.Palette(7).PaletteBits);
         RoomEnemySlot head = _slotTable.Slots[0];
         if (!head.FlashTimer.IsZero && (randomEnemyCounter & 2) != 0)
             segment.GraphicsIndex = new SnesObjAttributeWord(checked((ushort)segment.GraphicsIndex))
@@ -1062,7 +1060,7 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         segment.StartAnimation(new MiscDustProjectileAnimation(MiscDustProjectileProgram.BigExplosion));
         segment.GraphicsIndex = EnemyPaletteBits.Palette5;
         segment.CanDamageSamus = false;
-        segment.CollisionOption = 2;
+        segment.CollisionOption = EnemyProjectileCollisionOption.NoCollision;
         LastBotwoonSoundEffect = BotwoonSoundDefinitions.Explosion;
 
         // Native projectile index $0A is the last allocated body point and owns the

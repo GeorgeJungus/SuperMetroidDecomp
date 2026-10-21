@@ -9,6 +9,7 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Enemies.MaridiaSnails;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Oum's extracted display selectors and compiled collision records against ROM and the installed runtime.</summary>
 internal static class MaridiaLargeSnailCollisionDefinitionsVerification
@@ -81,9 +82,9 @@ internal static class MaridiaLargeSnailCollisionDefinitionsVerification
 
             nativeSlot.SpritemapPointer = compiledSlot.SpritemapPointer = frame;
             foreach ((ushort originX, ushort originY) in
-                     new (ushort, ushort)[]
+                     new VerifyMaridiaLargeSnailCollisionDefinitionsCase[]
                      {
-                         (0x0100, 0x0100), (0x0004, 0x0006), (0xfffc, 0xfffa),
+                         new VerifyMaridiaLargeSnailCollisionDefinitionsCase(0x0100, 0x0100), new VerifyMaridiaLargeSnailCollisionDefinitionsCase(0x0004, 0x0006), new VerifyMaridiaLargeSnailCollisionDefinitionsCase(0xfffc, 0xfffa),
                      })
             {
                 compiledSlot.Position = compiledSlot.Position.WithWholeX(originX);

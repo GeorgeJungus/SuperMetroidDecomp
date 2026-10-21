@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Movement;
 namespace SuperMetroid.Core.Samus.Abilities;
 
@@ -14,6 +15,7 @@ namespace SuperMetroid.Core.Samus.Abilities;
 /// <param name="SamusPosition">Samus's whole room-pixel position.</param>
 /// <param name="FacingLeft">Whether Samus's current pose faces left.</param>
 /// <param name="Crouching">Whether Samus's current pose has the crouching movement type.</param>
+[IndependentFlag("independent facts the x-ray display reads")]
 public readonly record struct SamusXrayDisplaySnapshot(
     bool FinishedThisFrame,
     XraySetupStage SetupStage,
@@ -35,7 +37,7 @@ public readonly record struct SamusXrayDisplaySnapshot(
         bool finished = lastBeamStep is { Completed: true, PhaseAtStart: XrayBeamPhase.Finish };
         if (samus is null || !samus.Xray.IsActive && !finished) return null;
         return new(finished, samus.Xray.SetupStage, samus.Xray.BeamPhase, samus.Xray.Angle,
-            samus.Xray.AngularWidth, samus.Position.Whole, samus.PoseMetadata.IsFacingLeft(),
-            samus.PoseMetadata.ReadMovementType() == SamusMovementType.Crouching);
+            samus.Xray.AngularWidth, samus.Position.Whole, SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left),
+            SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Crouching);
     }
 }

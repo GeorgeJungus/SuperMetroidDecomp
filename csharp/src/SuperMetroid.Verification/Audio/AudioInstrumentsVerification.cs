@@ -23,9 +23,9 @@ internal static class AudioInstrumentsVerification
         foreach (AudioUploadAssetDefinition bank in AudioAssetCatalogDefinitions.All)
         {
             var rawPlayer = new ManagedSpcPlayer();
-            rawPlayer.Upload(stock.GetUpload(AudioBank.SpcEngine).Span);
+            rawPlayer.Uploads.Upload(stock.GetUpload(AudioBank.SpcEngine).Span);
             if (bank.Bank != AudioBank.SpcEngine)
-                rawPlayer.Upload(stock.GetUpload(bank.Bank).Span);
+                rawPlayer.Uploads.Upload(stock.GetUpload(bank.Bank).Span);
 
             IReadOnlyList<AudioInstrumentMetadata> definitions =
                 stock.GetInstrumentBank(bank.Bank);
@@ -90,10 +90,10 @@ internal static class AudioInstrumentsVerification
             var stockRenderer = CartridgeAudioSessionAccess.CreateSynthesizing(stock);
             var editedRenderer = CartridgeAudioSessionAccess.CreateSynthesizing(edited);
             CartridgeAudioCommand common =
-                CartridgeAudioCommand.Upload(AudioBank.SpcEngine);
+                new CartridgeAudioCommand.Upload(AudioBank.SpcEngine);
             CartridgeAudioCommand titleUpload =
-                CartridgeAudioCommand.Upload(AudioBank.TitleSequence);
-            CartridgeAudioCommand titleTrack = CartridgeAudioCommand.WritePort(
+                new CartridgeAudioCommand.Upload(AudioBank.TitleSequence);
+            CartridgeAudioCommand titleTrack = new CartridgeAudioCommand.WritePort(
                 ApuPort.Music, AudioRomDataMusicTracks.Title);
             stockRenderer.RenderFrame([common]);
             editedRenderer.RenderFrame([common]);

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Bosses.Artwork;
 
@@ -36,7 +34,7 @@ public sealed class CrocomireColorCatalog
         WallSpikes,
     }
     /// <summary>Independently supplied differences; every unedited stock ink is calculated.</summary>
-    internal readonly Dictionary<(Band Band, int Color), Bgr555> edits = [];
+    internal readonly Dictionary<CrocomireColorKey, Bgr555> edits = [];
 
     /// <summary>Retains only colors that differ from their calculated native material paint.</summary>
     private CrocomireColorCatalog(Bgr555[] fightBody, Bgr555[] initialWall,
@@ -46,7 +44,7 @@ public sealed class CrocomireColorCatalog
         for (int band = 0; band < supplied.Length; band++)
             for (int color = 0; color < supplied[band].Length; color++)
                 if (supplied[band][color] != Stock((Band)band, color))
-                    edits.Add(((Band)band, color), supplied[band][color]);
+                    edits.Add(new CrocomireColorKey((Band)band, color), supplied[band][color]);
     }
 
     /// <summary>Each named material calculates its native paint and transfer overlaps; supplied edits never alias across fields.</summary>
@@ -77,14 +75,6 @@ public sealed class CrocomireColorCatalog
         for (int color = 0; color < transfer.Length; color++) transfer[color] = Get(band, color);
         content.AppendColors(label, transfer);
     }
-    /// <summary>Strict camel-case JSON options for the editable palette document.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
-
     /// <summary>Installs the native initialization transfers in order: seventeen wall words at CGRAM 160–176, then seventeen projectile words at 208–224, retaining each source overlap word.</summary>
     public void ApplyInitial(IPaletteColors cgram)
     {
@@ -111,17 +101,7 @@ public sealed class CrocomireColorCatalog
     {
         Ensure.NotNull(json);
         CrocomireColorDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<CrocomireColorDocument>(JsonOptions)
-                ?? throw new InvalidDataException("Crocomire color JSON is null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Crocomire color JSON.", error);
-        }
+        document = JsonAssetDocument.Read<CrocomireColorDocument>(json, ArtworkJson.Options, "Crocomire color");
         if (document.Version != CrocomireColorFormat.Version)
             throw new InvalidDataException("Crocomire colors require the supported version.");
         return new(
@@ -137,18 +117,14 @@ public sealed class CrocomireColorCatalog
     }
 
     /// <summary>Serializes the five editable color bands as indented camel-case UTF-8 JSON, validating version, transfer lengths, and RGB5 channels before returning the bytes.</summary>
-    public static byte[] Write(CrocomireColorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
-        _ = Load(new MemoryStream(bytes, writable: false));
-        return bytes;
-    }
+    public static byte[] Write(CrocomireColorDocument document) =>
+        JsonAssetDocument.WriteValidated(document, ArtworkJson.Options, json => _ = Load(json));
 
     /// <summary>Returns an edited color or calculates the corresponding native stock paint.</summary>
     internal Bgr555 Get(Band band, int index)
     {
         if ((uint)index >= Count(band)) throw new ArgumentOutOfRangeException(nameof(index));
-        return edits.TryGetValue((band, index), out Bgr555 edited) ? edited : Stock(band, index);
+        return edits.TryGetValue(new CrocomireColorKey(band, index), out Bgr555 edited) ? edited : Stock(band, index);
     }
 
     /// <summary>Writes one complete material band to its selected CGRAM destination.</summary>
@@ -158,25 +134,7 @@ public sealed class CrocomireColorCatalog
             destination.Write(color, Get(band, color));
     }
     /// <summary>Validates a band's length and RGB5 range before packing its color words.</summary>
-    private static Bgr555[] Compile(PaletteRgb5[]? source, int count, string name)
-    {
-        if (source is null || source.Length != count)
-            throw new InvalidDataException($"Crocomire {name} requires {count} RGB5 colors.");
-        var compiled = new Bgr555[count];
-        for (int color = 0; color < count; color++)
-        {
-            PaletteRgb5? rgb = source[color];
-            if (rgb is null || (uint)rgb.Red > 31 || (uint)rgb.Green > 31 ||
-                (uint)rgb.Blue > 31)
-                throw new InvalidDataException(
-                    $"Crocomire {name} color {color} requires RGB5 channels 0..31.");
-            compiled[color] = rgb.ToBgr555();
-        }
-        return compiled;
-    }
+    private static Bgr555[] Compile(PaletteRgb5[]? source, int count, string name) =>
+        Rgb5Rows.Compile(source, count, $"Crocomire {name}");
 
-    /// <summary>Rejects ambiguous property names before deserializing the palette document.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException($"Duplicate Crocomire color property {name}."));
 }

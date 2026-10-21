@@ -11,6 +11,8 @@ using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 
 /// <summary>Checks compiled enemy headers and auxiliary Mother Brain tube placements against retail records.</summary>
 internal static class EnemyDefinitionsVerification
@@ -25,7 +27,7 @@ internal static class EnemyDefinitionsVerification
         {
             int populationAddress = RoomEnemyRomLayout.PopulationBank |
                 RoomEnemyPopulationDefinitions.PointerOf(state.EnemyPopulation);
-            for (int slot = 0; slot < RoomEnemySystem.MaximumEnemyCount; slot++)
+            for (int slot = 0; slot < EnemySlotTable.MaximumEnemyCount; slot++)
             {
                 ushort pointerWord = ReadVerificationWord(bus, populationAddress);
                 if (pointerWord == 0xffff) break;
@@ -113,7 +115,7 @@ internal static class EnemyDefinitionsVerification
             AssertEqual(native, MotherBrainFallingTubePopulationDefinitions.Get(piece),
                 $"Mother Brain falling-tube record {piece} matches the native placement words");
 
-            enemies.MotherBrainBehavior.SpawnMotherBrainFallingTube(piece);
+            enemies.MotherBrainBehavior.FakeDeath.SpawnMotherBrainFallingTube(piece);
             RoomEnemySlot tube = enemies.SlotTable.Slots[index];
             AssertEqual(native, tube.Spawn.Population,
                 $"production tube spawn {index} retains its authored placement and parameters");
@@ -141,7 +143,7 @@ internal static class EnemyDefinitionsVerification
         authoredRecord[3] = 0x12;
         fixture.WriteBytes(fixtureAddress, authoredRecord);
         var fixtureEnemies = new RoomEnemySystem(new EnemySession(), definitions: fixture);
-        fixtureEnemies.MotherBrainBehavior.SpawnMotherBrainFallingTube(MotherBrainTubePiece.BottomLeft);
+        fixtureEnemies.MotherBrainBehavior.FakeDeath.SpawnMotherBrainFallingTube(MotherBrainTubePiece.BottomLeft);
         AssertEqual(0x1234, fixtureEnemies.SlotTable.Slots[0].Position.X.Whole,
             "constructed room fixture retains its authored falling-tube X position");
 

@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Flies.Artwork;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -51,14 +49,14 @@ internal sealed class FliesBehavior : IEnemySpecies, IEnemyEntityFactory
         // $A2:B11F advances the global RNG even though this family does not consume the
         // returned word. The side effect matters when several random enemies share a room.
         _room.Random.Generate();
-        FlyEnemyState state = RequireFlyState(slot);
+        FlyEnemyState state = slot.RequireSpeciesState<FlyEnemyState>();
         switch (state.Function)
         {
             case FlyEnemyFunction.ClockwiseCircle:
-                RunFlyCircle(slot, state, samus, clockwise: true);
+                RunFlyCircle(slot, state, samus, rotation: RotationDirection.Clockwise);
                 return;
             case FlyEnemyFunction.AntiClockwiseCircle:
-                RunFlyCircle(slot, state, samus, clockwise: false);
+                RunFlyCircle(slot, state, samus, rotation: RotationDirection.Counterclockwise);
                 return;
             case FlyEnemyFunction.AttackSamus:
                 RunFlyAttack(slot, state);
@@ -83,7 +81,7 @@ internal sealed class FliesBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         FlyEnemyState state,
         SamusState samus,
-        bool clockwise)
+        RotationDirection rotation)
     {
         if (!state.RetreatTimer.IsZero)
         {
@@ -97,10 +95,10 @@ internal sealed class FliesBehavior : IEnemySpecies, IEnemyEntityFactory
         }
 
         MoveFlyAccordingToAngle(slot, state);
-        state.AdvanceCircle(clockwise);
+        state.AdvanceCircle(rotation == RotationDirection.Clockwise);
         if (state.Angle == SnesAngle.Zero)
         {
-            state.Function = clockwise
+            state.Function = rotation == RotationDirection.Clockwise
                 ? FlyEnemyFunction.AntiClockwiseCircle
                 : FlyEnemyFunction.ClockwiseCircle;
         }
@@ -159,26 +157,15 @@ internal sealed class FliesBehavior : IEnemySpecies, IEnemyEntityFactory
         return EnemyTrigonometryTables.SignedNegativeCosineWord(index);
     }
 
-    /// <summary>Requires the motion state installed for a live fly slot before its AI runs.</summary>
-    private static FlyEnemyState RequireFlyState(RoomEnemySlot slot) =>
-        slot.SpeciesState<FlyEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized fly state.");
-
     /// <summary>Advances Flies's typed animation.</summary>
     internal static void AdvanceFliesTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
     {
         if (!EnemyProgramAnimation.Expire(slot))
             return;
-        FlyEnemyState state = RequireFlyState(slot);
+        FlyEnemyState state = slot.RequireSpeciesState<FlyEnemyState>();
         AnimationProgramCursor<FlyProgram> cursor = state.Program;
         EnemyProgramAnimation.Run(slot, FlyAnimations.Programs, ref cursor, FlyFrameDefinitions.ShownFrames.Of);
         state.Program = cursor;
-    }
-
-    /// <summary>Ports Flies's initialization AI.</summary>
-    internal static void RunFliesInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeFly(slot);
     }
 
     /// <summary>Ports Flies's main AI.</summary>

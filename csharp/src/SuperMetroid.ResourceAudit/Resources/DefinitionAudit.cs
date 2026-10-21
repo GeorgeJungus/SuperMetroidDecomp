@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.ResourceAudit.ClosedContracts.Bosses;
 using SuperMetroid.ResourceAudit.Reports;
+using SuperMetroid.Core.World.Artwork;
 
 namespace SuperMetroid.ResourceAudit.Resources;
 
@@ -34,7 +35,7 @@ internal static class DefinitionAudit
             exports.Add(ResourceDomains.EnemySimple, key);
             exports.Add(ResourceDomains.EnemyDisplay, key);
         }
-        foreach (EnemyExtendedFrameDefinition frame in EnemyExtendedFrameDefinitions.Frames)
+        foreach (EnemySpritemapDefinition frame in EnemyExtendedFrameDefinitions.Frames)
         {
             string key = ResourceIndex.Address(frame.Bank, frame.Pointer);
             exports.Add(ResourceDomains.EnemyExtended, key);

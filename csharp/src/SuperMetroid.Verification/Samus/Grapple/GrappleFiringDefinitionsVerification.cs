@@ -30,8 +30,8 @@ internal static class GrappleFiringDefinitionsVerification
         Suite(nameof(VerifyGrappleLaunchYSelection), () => VerifyGrappleLaunchYSelection(rom));
         Suite(nameof(VerifyGrappleLaunchAngleAlgorithm), () => VerifyGrappleLaunchAngleAlgorithm(rom));
         short Word(int address) => unchecked((short)(SnesLittleEndian.Word(GrappleFiringDefinitionsRomByte(rom, address), GrappleFiringDefinitionsRomByte(rom, address + 1))));
-        var refresh = new Action<SamusState, SamusGrappleState>(SamusGrappleMovement.RefreshFiringDrawOrigins);
-        Func<SamusState, SamusGrappleState, Position16<RoomPixels>, bool, bool, GrappleMovementResult> connect = SamusGrappleMovement.ConnectAcceptedFiring;
+        var refresh = new Action<SamusState, SamusGrappleState>(SamusGrappleBeamDrawing.RefreshFiringDrawOrigins);
+        Func<SamusState, SamusGrappleState, Position16<RoomPixels>, GrappleAnchorKind, GrappleMovementResult> connect = SamusGrappleMovement.ConnectAcceptedFiring;
         SamusPoseId sourcePose = SamusPoseId.FacingRightNormalPose;
         var bus = NewGrappleFiringReadGuard(rom, () => sourcePose);
         var samus = PrepareRetailSamusFixture(new SamusState { Pose = SamusPoseId.FacingRightNormalPose });
@@ -42,8 +42,8 @@ internal static class GrappleFiringDefinitionsVerification
             {
                 Version = ChargeFlarePlacementDefinitions.Version,
                 Offsets = RunningStates.SelectMany(running => Enumerable.Range(0, 16)
-                    .Select(direction => (running, direction))).ToDictionary(
-                        entry => ChargeFlarePlacementDefinitions.Key(entry.running, entry.direction),
+                    .Select(direction => new EditedFlare(running, direction))).ToDictionary(
+                        entry => ChargeFlarePlacementDefinitions.Key(entry.Running, entry.Direction),
                         _ => new ChargeFlareOffset { X = 0x55aa, Y = 0x55aa }),
             })));
         // Exercise each compiled movement family with a real pose instead of rewriting
@@ -184,7 +184,7 @@ internal static class GrappleFiringDefinitionsVerification
             grapple.Anchor = grapple.Anchor.WithY(unchecked((ushort)(coordinate + 8)));
             grapple.RopeLength = 32;
             samus.LiquidPhysics.BeginFrameSoundRequests();
-            connect(samus, grapple, new(coordinate, coordinate), true, false);
+            connect(samus, grapple, new(coordinate, coordinate), GrappleAnchorKind.Block);
             if (grapple.Phase != GrapplePhase.ConnectedLocked) continue;
             locked++;
             AssertEqual(unchecked((ushort)(grapple.RopeStart.X - Word(0x9bc122 + direction * 2))), samus.Position.X.Whole, "Locked connection body X");
@@ -222,7 +222,7 @@ internal static class GrappleFiringDefinitionsVerification
 
     /// <summary>Compares one origin component with native words and rejects unsupported directions.</summary>
     private static void VerifyGrappleOriginField(SuperMetroidAddressSpace rom, int address,
-        bool running, Func<(short X, short Y), short> select, string label)
+        bool running, Func<Offset16<RoomPixels>, short> select, string label)
     {
         for (byte direction = 0; direction < 10; direction++)
         {
@@ -242,17 +242,17 @@ internal static class GrappleFiringDefinitionsVerification
     /// <summary>Checks launch X velocity for every direction.</summary>
     internal static void VerifyGrappleLaunchXSelection(SuperMetroidAddressSpace rom) =>
         Suite(nameof(VerifyGrappleLaunchField), () => VerifyGrappleLaunchField(rom, GrappleFiringDefinitions.XVelocityReferenceAddress,
-            direction => unchecked((ushort)GrappleFiringDefinitions.Launch(direction).XVelocity), "X velocity"));
+            direction => GrappleFiringDefinitions.Launch(direction).Velocity.X.RawValue, "X velocity"));
 
     /// <summary>Checks launch Y velocity for every direction.</summary>
     internal static void VerifyGrappleLaunchYSelection(SuperMetroidAddressSpace rom) =>
         Suite(nameof(VerifyGrappleLaunchField), () => VerifyGrappleLaunchField(rom, GrappleFiringDefinitions.YVelocityReferenceAddress,
-            direction => unchecked((ushort)GrappleFiringDefinitions.Launch(direction).YVelocity), "Y velocity"));
+            direction => GrappleFiringDefinitions.Launch(direction).Velocity.Y.RawValue, "Y velocity"));
 
     /// <summary>Checks initial Grapple angle for every direction.</summary>
     internal static void VerifyGrappleLaunchAngleAlgorithm(SuperMetroidAddressSpace rom) =>
         Suite(nameof(VerifyGrappleLaunchField), () => VerifyGrappleLaunchField(rom, GrappleFiringDefinitions.AngleReferenceAddress,
-            direction => GrappleFiringDefinitions.Launch(direction).Angle, "angle"));
+            direction => GrappleFiringDefinitions.Launch(direction).Angle.RawValue, "angle"));
 
     /// <summary>Compares one launch field with all native table entries and checks selector bounds.</summary>
     private static void VerifyGrappleLaunchField(SuperMetroidAddressSpace rom, int source,

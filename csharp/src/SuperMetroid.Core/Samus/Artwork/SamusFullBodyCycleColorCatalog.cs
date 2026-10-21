@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Samus.Palettes;
@@ -96,13 +94,13 @@ public sealed class SamusFullBodyCycleColorCatalog
                 SamusFullBodyCycleColorFormat.GravitySharedBase(palettes[0][color], palettes[1][color])) continue;
             colors.Add(index, value);
         }
-        powerDim1 = Capture(1, 1, false, 2);
-        powerDim2 = Capture(1, 2, false, 2);
-        powerBright9 = Capture(3, 9, false, 0);
-        powerDim12 = Capture(1, 12, false, 2);
-        variaBright10 = Capture(19, 10, true, 0);
-        variaDim12 = Capture(17, 12, true, 2);
-        gravityDim2 = Capture(33, 2, false, 2);
+        powerDim1 = Capture(1, 1, LoadingPaletteColorDefinitions.TintColor, 2);
+        powerDim2 = Capture(1, 2, LoadingPaletteColorDefinitions.TintColor, 2);
+        powerBright9 = Capture(3, 9, LoadingPaletteColorDefinitions.TintColor, 0);
+        powerDim12 = Capture(1, 12, LoadingPaletteColorDefinitions.TintColor, 2);
+        variaBright10 = Capture(19, 10, LoadingPaletteColorDefinitions.VariaTintColor, 0);
+        variaDim12 = Capture(17, 12, LoadingPaletteColorDefinitions.VariaTintColor, 2);
+        gravityDim2 = Capture(33, 2, LoadingPaletteColorDefinitions.TintColor, 2);
         activePowerMiddle2 = CaptureActive(10, 2);
         activePowerBright2 = CaptureActive(11, 2);
         activePowerDim8 = CaptureActive(9, 8);
@@ -130,23 +128,14 @@ public sealed class SamusFullBodyCycleColorCatalog
             return new(palettes[palette][color], expected);
         }
 
-        LoadingPaletteInputView.Channels Capture(int palette, int color, bool varia, int shade)
+        LoadingPaletteInputView.Channels Capture(int palette, int color, Func<Bgr555, int, Bgr555> tint, int shade)
         {
             Bgr555 basis = palettes[palette / 16 * 16][color];
-            Bgr555 expected = varia ? LoadingPaletteColorDefinitions.VariaTintColor(basis, shade) :
-                LoadingPaletteColorDefinitions.TintColor(basis, shade);
+            Bgr555 expected = tint(basis, shade);
             colors.Remove(palette * 16 + color);
             return new(palettes[palette][color], expected);
         }
     }
-
-    /// <summary>Uses strict camel-case JSON and rejects unknown full-body palette fields.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        WriteIndented = true,
-    };
 
     /// <summary>Returns one BGR555 color at a compiled bank-$9B palette pointer.</summary>
     public Bgr555 Resolve(ushort pointer, int colorIndex)
@@ -238,17 +227,7 @@ public sealed class SamusFullBodyCycleColorCatalog
     {
         Ensure.NotNull(json);
         SamusFullBodyCycleColorDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<SamusFullBodyCycleColorDocument>(JsonOptions)
-                ?? throw new InvalidDataException("Samus full-body cycle color JSON is null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Samus full-body cycle color JSON.", error);
-        }
+        document = JsonAssetDocument.Read<SamusFullBodyCycleColorDocument>(json, ArtworkJson.Options, "Samus full-body cycle color");
         if (document.Version != SamusFullBodyCycleColorFormat.Version)
             throw new InvalidDataException("Samus full-body cycle colors require the supported version.");
 
@@ -261,12 +240,8 @@ public sealed class SamusFullBodyCycleColorCatalog
     }
 
     /// <summary>Validates and serializes a full-body cycle color document as JSON.</summary>
-    public static byte[] Write(SamusFullBodyCycleColorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
-        _ = Load(new MemoryStream(bytes, writable: false));
-        return bytes;
-    }
+    public static byte[] Write(SamusFullBodyCycleColorDocument document) =>
+        JsonAssetDocument.WriteValidated(document, ArtworkJson.Options, json => _ = Load(json));
 
     /// <summary>Validates a family's three suits and four shades, then places RGB5 colors at compiled native pointers.</summary>
     private static void AddFamily(Bgr555[][] destination,
@@ -303,8 +278,4 @@ public sealed class SamusFullBodyCycleColorCatalog
         }
     }
 
-    /// <summary>Rejects repeated JSON property names before deserialization can overwrite an authored palette.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException($"Duplicate full-body color property {name}."));
 }

@@ -2,6 +2,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.KiHunters;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.KiHunters;
 
@@ -19,7 +20,7 @@ internal static class KiHunterMotionDefinitionsVerification
         AssertEqual(high, KiHunterMotionDefinitions.GravityWhole, "Native KiHunter whole acceleration");
         AssertEqual(radius, KiHunterMotionDefinitions.DetachedWingRadius, "Native KiHunter low-byte wing radius");
         var orbit = new Action<RoomEnemySlot, KiHunterEnemyState>(KiHunterBehavior.RunDetachedKiHunterWingOrbit);
-        var delta = new Func<int, bool, ushort>(KiHunterBehavior.ReadKiHunterQuadraticAngleDelta);
+        var delta = new Func<int, QuadraticSpeedHalf, ushort>(KiHunterBehavior.ReadKiHunterQuadraticAngleDelta);
         var cosine = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.ReadEightBitCosineProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
         var sine = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.ReadEightBitNegativeSineProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
         var gravity = KiHunterBehavior.KiHunterGravity;
@@ -34,7 +35,7 @@ internal static class KiHunterMotionDefinitionsVerification
             // The native decrement clamps to this minimum speed; varying arbitrary
             // high-byte indexes would leave the authored quadratic-speed records.
             const ushort speed = 256;
-            ushort angle = unchecked((ushort)(raw + delta(speed, true)));
+            ushort angle = unchecked((ushort)(raw + delta(speed, QuadraticSpeedHalf.Negative)));
             state.WingArcAngle = SnesAngle.FromRaw((ushort)raw);
             state.WingFunction = KiHunterWingFunction.Orbit;
             state.DetachedSpeedIndex = speed;
@@ -60,7 +61,7 @@ internal static class KiHunterMotionDefinitionsVerification
             AssertEqual((ushort)expected, actual.Fraction, "Native gravity fraction wrap");
         }
         AssertEqual(32768, arcChanges, "Detached orbit changes arc for exactly half of all advanced angles");
-        foreach ((int before, int after) in new[] { (1000, 616), (384, 0), (383, 256), (0, 256) })
+        foreach ((int before, int after) in new[] { new VerifyKiHunterMotionDefinitionsCase(1000, 616), new VerifyKiHunterMotionDefinitionsCase(384, 0), new VerifyKiHunterMotionDefinitionsCase(383, 256), new VerifyKiHunterMotionDefinitionsCase(0, 256) })
         {
             state.WingArcAngle = SnesAngle.Zero;
             state.WingFunction = KiHunterWingFunction.Orbit;

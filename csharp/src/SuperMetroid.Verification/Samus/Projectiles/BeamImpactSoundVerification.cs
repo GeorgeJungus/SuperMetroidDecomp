@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -7,9 +8,11 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Verification.Samus.Projectiles;
+
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks the sound queued when a beam reaches a wall and becomes an explosion.</summary>
 internal static class BeamImpactSoundVerification
@@ -40,8 +43,8 @@ internal static class BeamImpactSoundVerification
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(512, 490));
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(400, 350));
         for (int frame = 0; frame < 64; frame++)
             runtime.StepFrame(0);
@@ -55,7 +58,7 @@ internal static class BeamImpactSoundVerification
             if (!exploding && runtime.Projectiles.Slots[0].PackedType.IsFamily(SamusProjectileFamily.BeamExplosion))
             {
                 AssertTrue(runtime.Projectiles.ImpactAudio.ImpactSoundRequests.Contains(
-                        new SamusSoundRequest(SoundEffectLibrary2Sounds.BeamImpact, 6)),
+                        new SoundRequest(SoundEffectLibrary2Sounds.BeamImpact, 6)),
                     "the frame a beam hits the wall queues library-two $0C with Max6");
                 Console.WriteLine("  Beam impact sound: a wall hit queues library-two $0C (Max6).");
                 return;

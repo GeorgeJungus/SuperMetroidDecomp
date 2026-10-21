@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.Plms.CollectiblesVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterPlmProgramsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -13,6 +12,7 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Focused collision-path checks for issue #297's Speed Booster terrain and spawned PLM programs.</summary>
 internal static class SpeedBoosterCollisionBlocksVerification
@@ -41,7 +41,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
             CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(0x0e), AreaId.Crateria);
         SamusState samus = CreateSpeedBoosterCollisionSamus(active: false);
 
-        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
 
         AssertTrue(result.Collided,
             "inactive contact with BTS $0E retains the special-solid collision result");
@@ -59,7 +59,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
             CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(0x0e), AreaId.Crateria);
         SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
 
-        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
 
         AssertTrue(!result.Collided,
             "stage-four downward contact passes through the newly cleared floor block");
@@ -103,7 +103,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
         SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
         samus.Position = samus.Position.WithWhole(new(34, 72));
 
-        BlockMoveResult result = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new HorizontalBlockMove { Displacement = 4 << 16 });
+        BlockMoveResult result = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = 4 << 16 });
 
         AssertTrue(!result.Collided,
             "stage-four horizontal contact passes through permanent speed terrain");
@@ -123,12 +123,12 @@ internal static class SpeedBoosterCollisionBlocksVerification
     /// <summary>Confirms Brinstar BTS $82-$85 choose their distinct respawn, permanent, and Dachora PLM headers through real collision contact.</summary>
     private static void VerifyBrinstarAreaTableVariants()
     {
-        var cases = new (byte Bts, SpeedBoosterBlockPlmDefinition Definition)[]
+        var cases = new SpeedBoosterCollisionBlocksCase[]
         {
-            (0x82, SpeedBoosterBlockPlmDefinitions.BrinstarSlowRespawning),
-            (0x83, SpeedBoosterBlockPlmDefinitions.BrinstarSlowPermanent),
-            (0x84, SpeedBoosterBlockPlmDefinitions.DachoraRespawning),
-            (0x85, SpeedBoosterBlockPlmDefinitions.Permanent),
+            new SpeedBoosterCollisionBlocksCase(0x82, SpeedBoosterBlockPlmDefinitions.BrinstarSlowRespawning),
+            new SpeedBoosterCollisionBlocksCase(0x83, SpeedBoosterBlockPlmDefinitions.BrinstarSlowPermanent),
+            new SpeedBoosterCollisionBlocksCase(0x84, SpeedBoosterBlockPlmDefinitions.DachoraRespawning),
+            new SpeedBoosterCollisionBlocksCase(0x85, SpeedBoosterBlockPlmDefinitions.Permanent),
         };
 
         foreach ((byte bts, SpeedBoosterBlockPlmDefinition expected) in cases)
@@ -136,7 +136,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
             (_, RoomLevelData level, RoomPlmSystem plms, int blockIndex) =
                 CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(bts), AreaId.Brinstar);
             SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
-            BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+            BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
 
             AssertTrue(!result.Collided,
                 $"Brinstar BTS ${bts:X2} clears through the production collision path");
@@ -152,7 +152,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
     }
 
     /// <summary>Places one type-$B speed block at room cell (2,4) with an empty PLM population and bank-$84 instruction fixtures.</summary>
-    internal static (TestAddressSpace Bus, RoomLevelData Level, RoomPlmSystem Plms, int BlockIndex)
+    internal static CreateSpeedBoosterBlockFixtureResult
         CreateSpeedBoosterBlockFixture(RoomBlockBehavior bts, AreaId area)
     {
         const int width = 8;
@@ -175,7 +175,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
         var plms = PlmFixtures.Unbound();
         int parsed = PlmFixtures.LoadPopulation(ref plms, new PlmRoom(level, BgArtworkFixtures.For(new SnesVram()), new Bank80SystemState(), area), RoomPlmPopulationImporter.Read(bus, emptyPopulation), new RoomPlmServices { Samus = new FixtureRoomSamus(() => null), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } });
         AssertEqual(0, parsed, "speed-block fixture begins with an empty room PLM population");
-        return (bus, level, plms, blockIndex);
+        return new CreateSpeedBoosterBlockFixtureResult(bus, level, plms, blockIndex);
     }
 
     /// <summary>Positions Samus for the fixture contact and selects either stage-four boost or the inactive counter.</summary>

@@ -9,14 +9,14 @@ using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Enemies.Grapple;
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>Checks narrow gameplay operation interfaces, the grapple frame's
@@ -39,7 +39,7 @@ internal static class OperationContractsVerification
             ["Camera", "Clock", "ControllerInput", "Level", "Mode7Transform", "NewlyPressedControllerInput", "Samus", "SamusProjectiles",
              "SharedProjectiles", "VramWriteQueue"]),
             "main AI's frame exposes only the ten values main AI reads");
-        AssertEqual(typeof(IEnemyAiFrame), MetadataShape.ParameterTypes(typeof(RoomEnemySystem), nameof(RoomEnemySystem.RunMainAi), shared)[1],
+        AssertEqual(typeof(IEnemyAiFrame), MetadataShape.ParameterTypes(typeof(EnemySlotDispatch), nameof(EnemySlotDispatch.RunMainAi), shared)[1],
             "main AI accepts its narrow frame, not the enemy pass's whole frame");
         AssertEqual(typeof(IEnemyAiFrame), MetadataShape.ParameterTypes(typeof(GrappleBehavior), nameof(GrappleBehavior.RunCommonGrappleAi), instance)[1],
             "the common grapple wrapper accepts main AI's frame");
@@ -72,7 +72,7 @@ internal static class OperationContractsVerification
             MetadataShape.ParameterTypes(typeof(RoomPaletteFxSystem), "RunPreInstruction", instance)[2],
             "palette pre-instructions take only their conditions; the power bomb stays with the step");
         AssertEqual(typeof(VerticalTerrainProbe),
-            MetadataShape.ParameterTypes(typeof(SamusBlockCollision), "ScanVerticalTerrain", shared)[2],
+            MetadataShape.ParameterTypes(typeof(SamusBlockCollision), "ScanVerticalTerrain", shared)[3],
             "the vertical terrain scan takes its probe, not the whole vertical move");
         AssertEqual(typeof(IAreaBossFlagReader),
             MetadataShape.ParameterTypes(typeof(PlmPopulationLoader), "TryRunRoomPopulationSetup", instance)[1],

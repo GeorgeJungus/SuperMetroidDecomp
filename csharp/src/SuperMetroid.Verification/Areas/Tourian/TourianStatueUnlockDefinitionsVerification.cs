@@ -11,7 +11,6 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Fx;
@@ -21,6 +20,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks migrated Tourian statue eye positions and animated-tile control against the cartridge.</summary>
 internal static class TourianStatueUnlockDefinitionsVerification
@@ -43,9 +43,10 @@ internal static class TourianStatueUnlockDefinitionsVerification
         for (int soulValue = 0; soulValue < 2; soulValue++)
         {
             bool soul = soulValue != 0;
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles };
+            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
             enemies.Presentation.BindCgram(new SnesCgram());
-            enemies.TourianUnlockBehavior.SpawnTourianUnlockEffect(parameter, soul);
+            if (soul) enemies.TourianUnlockBehavior.SpawnTourianSoul(parameter);
+            else enemies.TourianUnlockBehavior.SpawnTourianEyeGlow(parameter);
 
             Position16<RoomPixels> expected =
                 TourianStatueUnlockDefinitions.EyePosition(parameter);
@@ -89,9 +90,9 @@ internal static class TourianStatueUnlockDefinitionsVerification
             new MemoryStream(RoomFxAnimatedTileAtlasExtractor.Extract(rom)));
         foreach (TourianStatueAnimatedTileProgramDefinition definition in
                  TourianStatueAnimatedTileMechanicsDefinitions.All)
-        foreach (TourianStatueTilePicture picture in TourianStatueAnimatedTileProgramDefinition.Pictures)
+        foreach (TourianStatueTilePicture picture in TourianStatueTileStripDefinitions.Pictures)
         {
-            int source = TourianStatueAnimatedTileArtworkDefinitions.SourceAddress(definition, picture);
+            int source = TourianStatueTileStripDefinitions.SourceAddress(definition.ObjectPointer, picture);
             byte[] native = ReadNativeTourianStatueFrame(rom, source, definition.TransferByteCount);
             AssertTrue(artwork.TryResolve(source, native.Length,
                     out ReadOnlyMemory<byte> installed) &&
@@ -119,8 +120,8 @@ internal static class TourianStatueUnlockDefinitionsVerification
         var guarded = new MutableCartridgeReadGuard(rom);
         guarded
             .Forbid(address => forbidArtworkReads &&
-                    address >= TourianStatueAnimatedTileArtworkDefinitions.FirstSource &&
-                    address < TourianStatueAnimatedTileArtworkDefinitions.SourceEnd,
+                    address >= TourianStatueTileStripDefinitions.FirstSource &&
+                    address < TourianStatueTileStripDefinitions.SourceEnd,
                 address => $"Installed Tourian statue artwork read cartridge byte ${address:X6}.")
             .Forbid(address => IsTourianStatueProgramByte(programOffsets, address),
                 address => $"Production read Tourian statue program byte {SnesAddress.FromBusAddress(address)}.");

@@ -1,5 +1,8 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Escape.Artwork;
+using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -14,10 +17,14 @@ internal sealed class MotherBrainEncounter
     private readonly EnemyPresentation _presentation;
     /// <summary>Room services supplying installed artwork and mutable memory for native transfers.</summary>
     private readonly EnemyRoomBinding _room;
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork;
+
 
     /// <summary>Binds the encounter's sprite transfers to presentation and room asset owners.</summary>
-    internal MotherBrainEncounter(EnemyPresentation presentation, EnemyRoomBinding room)
+    internal MotherBrainEncounter(EnemyPresentation presentation, EnemyRoomBinding room, BossArtworkBinding bossArtwork)
     {
+        _bossArtwork = bossArtwork;
         _presentation = presentation;
         _room = room;
     }
@@ -42,7 +49,7 @@ internal sealed class MotherBrainEncounter
         {
             int page = sheet.ResolvePage(
                 transfer.SourceAddress, transfer.Size, transfer.VramDestination);
-            if (_room.Artwork.MotherBrainSpecialSprites is null)
+            if (_bossArtwork.Artwork?.MotherBrainSpecialSprites is null)
                 throw new InvalidDataException(
                     $"Installed enemy artwork is missing {sheet.FileName}.");
             _presentation.ObjCharacters.RecordUpload(destination, transfer.Size, new MotherBrainSpecialSpriteCharacters(
@@ -50,28 +57,28 @@ internal sealed class MotherBrainEncounter
                     .Single(index => MotherBrainSpecialSpriteArtworkDefinitions.All[index] == sheet), page, transfer.Size));
             return;
         }
-        if (MotherBrainEscapeTextArtworkDefinitions.ContainsSource(transfer.SourceAddress) &&
+        if (EscapeTextArtworkDefinitions.ContainsSource(transfer.SourceAddress) &&
             _room.Artwork is not null)
         {
             int page = -1;
-            for (int index = 0; index < MotherBrainEscapeTextArtworkDefinitions.PageCount;
+            for (int index = 0; index < EscapeTextArtworkDefinitions.PageCount;
                  index++)
             {
                 if (transfer.SourceAddress ==
-                    MotherBrainEscapeTextArtworkDefinitions.PageSource(index))
+                    EscapeTextArtworkDefinitions.PageSource(index))
                 {
                     page = index;
                     break;
                 }
             }
             if (page < 0 ||
-                transfer.Size != MotherBrainEscapeTextArtworkDefinitions.PageByteCount(page) ||
+                transfer.Size != EscapeTextArtworkDefinitions.PageByteCount(page) ||
                 transfer.VramDestination !=
-                    MotherBrainEscapeTextArtworkDefinitions.PageDestination(page))
+                    EscapeTextArtworkDefinitions.PageDestination(page))
                 throw new InvalidDataException(
                     $"Invalid Mother Brain escape-text sprite transfer {transfer}.");
 
-            if (_room.Artwork.MotherBrainEscapeText is null)
+            if (_bossArtwork.Artwork?.MotherBrainEscapeText is null)
                 throw new InvalidDataException(
                     "Installed enemy artwork is missing mother-brain-escape-text-tiles.png.");
             _presentation.ObjCharacters.RecordUpload(destination, transfer.Size, new MotherBrainEscapeTextCharacters(page));
@@ -101,11 +108,11 @@ internal sealed class MotherBrainEncounter
                 throw new InvalidDataException(
                     $"Invalid Mother Brain corpse sprite transfer {transfer}.");
 
-            _ = _room.MotherBrainCorpseArtwork;
+            _ = _bossArtwork.MotherBrainCorpse;
             _presentation.ObjCharacters.RecordUpload(destination, transfer.Size, new MotherBrainCorpseCharacters(page));
             return;
         }
-        if (_presentation.EscapeTimerArtwork?.TryRecordNativeTransfer(
+        if (_bossArtwork.EscapeTimerArtwork?.TryRecordNativeTransfer(
             _presentation.ObjCharacters, unchecked((int)transfer.SourceAddress), checked((ushort)transfer.Size), checked((ushort)transfer.VramDestination)) == true)
             return;
         if (SnesAddressMath.BankNumber(unchecked((int)transfer.SourceAddress)) is not (126 or 127)) // Banks $7E/$7F: WRAM.
@@ -151,9 +158,9 @@ internal sealed class MotherBrainEncounter
     {
         if (MotherBrain is not null)
         {
-            foreach (MotherBrainMusicRequest request in MotherBrain.MusicRequests)
+            foreach (DelayedMusicRequest request in MotherBrain.MusicRequests)
             {
-                audio.QueueMusic(new EnemyMusicRequest(request.Command, request.Delay));
+                audio.QueueMusic(new DelayedMusicRequest(request.Command, request.Delay));
             }
         }
     }

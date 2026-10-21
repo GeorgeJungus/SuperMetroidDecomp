@@ -115,7 +115,7 @@ internal static class AudioClipExporter
         long start = track.StartSample;
         long clipFrames = pcm.Length / 2;
         var segments = new List<MusicTempoSegment>();
-        foreach ((long sample, byte tempo) in track.TempoChanges)
+        foreach ((long sample, int tempo) in track.TempoChanges)
         {
             if (sample - start < clipFrames)
                 segments.Add(new MusicTempoSegment(sample - start, tempo));
@@ -176,20 +176,20 @@ internal static class AudioClipExporter
         ManagedSpcSoundLibrary Configure(int priority, int mode)
         {
             var library = new ManagedSpcSoundLibrary { Priority = priority, Mode = mode };
-            ManagedSpcPlayer.ConfigureSoundLibrary(libraryIndex, library, configuration);
+            SpcSoundLibraries.ConfigureSoundLibrary(libraryIndex, library, configuration);
             return library;
         }
 
         ManagedSpcSoundLibrary fromLow = Configure(0, 0);
         ManagedSpcSoundLibrary fromHigh = Configure(1, SpcDriverDefinitions.SoundEffects.LowHealthMode);
-        SoundEffectPriorityEffect priority = (fromLow.Priority, fromHigh.Priority) switch
+        SoundEffectPriorityEffect priority = new LowHealthPriorityPair(fromLow.Priority, fromHigh.Priority) switch
         {
             (0, 0) => SoundEffectPriorityEffect.Low,
             (1, 1) => SoundEffectPriorityEffect.High,
             (0, 1) => SoundEffectPriorityEffect.Unchanged,
             _ => throw new InvalidDataException($"Configuration {configuration} sets priority {fromLow.Priority}/{fromHigh.Priority}."),
         };
-        LowHealthModeEffect mode = (fromLow.Mode, fromHigh.Mode) switch
+        LowHealthModeEffect mode = new LowHealthPriorityPair(fromLow.Mode, fromHigh.Mode) switch
         {
             (0, SpcDriverDefinitions.SoundEffects.LowHealthMode) => LowHealthModeEffect.Unchanged,
             (0, 0) => LowHealthModeEffect.Clear,
@@ -202,8 +202,8 @@ internal static class AudioClipExporter
             fromLow.VoicesToSetup,
             priority,
             mode,
-            IgnoresPriority: !ManagedSpcPlayer.RejectsRequest(libraryIndex, command, priority: 1, mode: 0),
-            IgnoresLowHealthMode: libraryIndex == 2 && !ManagedSpcPlayer.RejectsRequest(libraryIndex, command, priority: 0, mode: SpcDriverDefinitions.SoundEffects.LowHealthMode));
+            IgnoresPriority: !SpcSoundLibraries.RejectsRequest(libraryIndex, command, priority: 1, mode: 0),
+            IgnoresLowHealthMode: libraryIndex == 2 && !SpcSoundLibraries.RejectsRequest(libraryIndex, command, priority: 0, mode: SpcDriverDefinitions.SoundEffects.LowHealthMode));
     }
 
     /// <summary>Writes <paramref name="pcm"/> once under its SHA-256 and returns its manifest file record.</summary>
@@ -222,11 +222,7 @@ internal static class AudioClipExporter
     }
 
     /// <summary>The library identity of the manifest's one-based library number.</summary>
-    private static SoundEffectLibrary LibraryOf(int library) => library switch
-    {
-        1 => SoundEffectLibrary.Library1,
-        2 => SoundEffectLibrary.Library2,
-        3 => SoundEffectLibrary.Library3,
-        _ => throw new InvalidDataException($"Unknown sound library {library}."),
-    };
+    private static SoundEffectLibrary LibraryOf(int library) => library is >= 1 and <= SoundEffectLibraries.Count
+        ? SoundEffectLibraries.FromQueueIndex(library - 1)
+        : throw new InvalidDataException($"Unknown sound library {library}.");
 }

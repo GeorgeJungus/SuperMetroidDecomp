@@ -1,10 +1,5 @@
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Rooms.Plms;
 
@@ -20,19 +15,25 @@ internal sealed class CollectiblePlms : IPlmFamilySource
             TryStepCollectible(context.Level, slot) ? PlmStepOutcome.Consumed : PlmStepOutcome.Shared);
     }
 
-    /// <summary>Supplies Samus, persistence, and room-FX owners at pickup time.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>The room's system and event state.</summary>
+    private readonly Bank80SystemState? _system;
+    /// <summary>Samus as the room reads and changes her.</summary>
+    private readonly IRoomSamusAccess? _samus;
+    /// <summary>The room's layer-3 FX.</summary>
+    private readonly IRoomFxMotion? _roomFx;
     /// <summary>Updates level blocks and queues their tilemap draws.</summary>
-    private readonly PlmBlockDrawing _drawing;
+    private readonly IPlmDrawing _drawing;
     /// <summary>Enumerates active item PLMs in native slot order.</summary>
     private readonly PlmSlotTable _slotTable;
     /// <summary>Receives item instruction sound requests.</summary>
     private readonly PlmSoundQueue _sounds;
 
     /// <summary>Connects permanent-item PLMs to room state, drawing, and sound services.</summary>
-    internal CollectiblePlms(PlmRoomBindings bindings, PlmBlockDrawing drawing, PlmSlotTable slotTable, PlmSoundQueue sounds)
+    internal CollectiblePlms(Bank80SystemState? system, IRoomSamusAccess? samus, IRoomFxMotion? roomFx, IPlmDrawing drawing, PlmSlotTable slotTable, PlmSoundQueue sounds)
     {
-        _bindings = bindings;
+        _system = system;
+        _samus = samus;
+        _roomFx = roomFx;
         _drawing = drawing;
         _slotTable = slotTable;
         _sounds = sounds;
@@ -80,7 +81,7 @@ internal sealed class CollectiblePlms : IPlmFamilySource
     {
         if (!_pendingSpeedBoosterPickupContinuation)
             return;
-        RoomLayer3FxState fx = _bindings.RoomFx
+        IRoomFxMotion fx = _roomFx
             ?? throw new InvalidOperationException("Speed Booster pickup has no room-FX owner.");
         fx.ApplyCartridgeMotionWrites(
             packedYVelocity: SpeedBoosterPickupDefinitions.LavaRiseVelocity);
@@ -181,8 +182,9 @@ internal sealed class CollectiblePlms : IPlmFamilySource
         CollectiblePresentation presentation,
         RoomPlmDynamicCollectibleGraphic? suppliedGraphic)
     {
-        (RoomLevelData level, BgArtworkBindings backgrounds, Bank80SystemState system) =
-            (room.Level, room.Backgrounds, room.System);
+        RoomLevelData level = room.Level;
+        BgArtworkBindings backgrounds = room.Backgrounds;
+        Bank80SystemState system = room.System;
         RoomCollisionBlock original = level.GetCollisionBlockByIndex(slot.BlockIndex);
         bool collected = unchecked((short)slot.RoomArgument) >= 0 &&
             system.HasCollectedItemBit(slot.RoomArgument);
@@ -454,7 +456,7 @@ internal sealed class CollectiblePlms : IPlmFamilySource
                     item.Timer = 4;
                     return true;
                 }
-                PlmBlockDrawing.DrawLevelWord(level, slot.BlockIndex, slot.RestoreLevelWord.Raw);
+                PlmLevelWrites.DrawLevelWord(level, slot.BlockIndex, slot.RestoreLevelWord.Raw);
                 item.Phase = CollectiblePhase.ShotBlock;
                 return true;
 
@@ -473,7 +475,7 @@ internal sealed class CollectiblePlms : IPlmFamilySource
                     item.Timer = 4;
                     return true;
                 }
-                PlmBlockDrawing.DrawLevelWord(level, slot.BlockIndex, slot.RestoreLevelWord.Raw);
+                PlmLevelWrites.DrawLevelWord(level, slot.BlockIndex, slot.RestoreLevelWord.Raw);
                 item.Phase = CollectiblePhase.CollectedShotBlock;
                 return true;
 
@@ -497,10 +499,10 @@ internal sealed class CollectiblePlms : IPlmFamilySource
     {
         CollectiblePlmState item = (slot.Family as CollectiblePlmState)
             ?? throw new InvalidOperationException("A non-item PLM attempted acquisition.");
-        SamusState samus = _bindings.Samus?.Current
+        IRoomSamus samus = _samus?.Current
             ?? throw new InvalidOperationException(
                 "A live collectible was triggered before the room owned Samus state.");
-        Bank80SystemState system = _bindings.System
+        Bank80SystemState system = _system
             ?? throw new InvalidOperationException("A live collectible has no persistence owner.");
 
         if (unchecked((short)slot.RoomArgument) >= 0)
@@ -551,7 +553,7 @@ internal sealed class CollectiblePlms : IPlmFamilySource
 
     /// <summary>Applies tank capacity, equipment, or beam ownership, including Spazer/Plasma exclusion.</summary>
     private static void ApplyCollectibleEffect(
-        SamusState samus,
+        IRoomSamus samus,
         InWorldCollectibleKind kind)
     {
         switch (kind)
@@ -720,6 +722,7 @@ internal sealed class CollectiblePlms : IPlmFamilySource
         /// <summary>Frames remaining in the current item instruction hold.</summary>
         public int Timer { get; set; }
         /// <summary>Current visible or respawn animation frame index.</summary>
+        [IntegerQuantity("animation frame index")]
         public int AnimationIndex { get; set; }
         /// <summary>Remaining paired visible frames in the item's animation loop.</summary>
         public int VisibleFramePairsRemaining { get; set; }

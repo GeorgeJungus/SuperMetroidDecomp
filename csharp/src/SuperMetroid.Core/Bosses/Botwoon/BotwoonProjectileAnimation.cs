@@ -5,22 +5,25 @@ using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
 /// <summary>A Botwoon body segment's or spit's typed animation.</summary>
-internal sealed class BotwoonProjectileAnimation : EnemyProjectileAnimation
+internal sealed class BotwoonProjectileAnimation : EnemyProjectileProgramAnimation<BotwoonSegmentProgram, BotwoonProjectileFrame, NoAnimationCue>
 {
-    /// <summary>Uses a segment program when present; null selects the looping spit timeline.</summary>
-    private BotwoonProjectileAnimation(BotwoonSegmentProgram? segment) => Segment = segment;
+    /// <summary>Starts <paramref name="program"/>.</summary>
+    private BotwoonProjectileAnimation(BotwoonSegmentProgram program)
+        : base(program)
+    {
+    }
 
     /// <summary>The segment program shown, or null for a spit.</summary>
-    internal BotwoonSegmentProgram? Segment { get; private set; }
-
-    /// <summary>The next step of the timeline.</summary>
-    internal int Position { get; private set; }
+    internal BotwoonSegmentProgram? Segment => Cursor.Program == BotwoonSegmentProgram.Spit ? null : Cursor.Program;
 
     /// <summary>A spit's cycling animation.</summary>
-    internal static BotwoonProjectileAnimation Spit() => new(null);
+    internal static BotwoonProjectileAnimation Spit() => new(BotwoonSegmentProgram.Spit);
 
     /// <summary>A body segment showing <paramref name="program"/>.</summary>
-    internal static BotwoonProjectileAnimation ForSegment(BotwoonSegmentProgram program) => new(program);
+    internal static BotwoonProjectileAnimation ForSegment(BotwoonSegmentProgram program) =>
+        program == BotwoonSegmentProgram.Spit
+            ? throw new ArgumentOutOfRangeException(nameof(program), program, "A body segment does not run the spit program.")
+            : new(program);
 
     /// <summary>
     /// Switches a segment to <paramref name="program"/> from its first frame. An unchanged program keeps
@@ -29,29 +32,21 @@ internal sealed class BotwoonProjectileAnimation : EnemyProjectileAnimation
     /// <returns>Whether the program changed.</returns>
     internal bool Install(BotwoonSegmentProgram program)
     {
-        if (Segment is null)
+        if (Segment is not { } segment)
             throw new InvalidOperationException("A Botwoon spit animation has no segment program to replace.");
-        if (Segment == program)
+        if (program == BotwoonSegmentProgram.Spit)
+            throw new ArgumentOutOfRangeException(nameof(program), program, "A body segment does not run the spit program.");
+        if (segment == program)
             return false;
-        Segment = program;
-        Position = 0;
+        Cursor = AnimationProgramCursor<BotwoonSegmentProgram>.Start(program);
         return true;
     }
 
-    /// <summary>Advances the segment or spit timeline and maps its frame to installed projectile artwork.</summary>
-    private protected override bool TryShowNextFrame(
-        EnemyProjectileCueContext context, EnemyProjectileHandlerTable handlers, out int duration, out EnemyProjectileFrameId frame)
-    {
-        var timeline = Segment is { } segment ? BotwoonAnimations.Segment(segment) : BotwoonAnimations.Spit;
-        int position = Position;
-        AnimationAdvance<BotwoonProjectileFrame> advance = timeline.Advance(ref position, NoCues);
-        Position = position;
-        duration = advance.Duration;
-        frame = advance.Held ? default : BotwoonVisualDefinitions.ShownProjectileFrames[advance.Frame];
-        return !advance.Held;
-    }
+    /// <inheritdoc/>
+    private protected override AnimationProgramSet<BotwoonSegmentProgram, BotwoonProjectileFrame, NoAnimationCue> Programs =>
+        BotwoonAnimations.SegmentPrograms;
 
-    /// <summary>Rejects unexpected timeline cues; Botwoon projectile frames carry only pose and duration.</summary>
-    private static void NoCues(NoAnimationCue cue) =>
-        throw new InvalidOperationException($"A Botwoon projectile timeline published cue {cue}.");
+    /// <inheritdoc/>
+    private protected override EnemyProjectileFrameId Present(BotwoonProjectileFrame frame) =>
+        BotwoonVisualDefinitions.ShownProjectileFrames[frame];
 }

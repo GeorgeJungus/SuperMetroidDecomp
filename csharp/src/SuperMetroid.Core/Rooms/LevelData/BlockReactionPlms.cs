@@ -1,8 +1,5 @@
-﻿using SuperMetroid.Core.Enemies.Animals;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Projectiles;
+﻿using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Rooms.LevelData;
 
@@ -10,17 +7,17 @@ namespace SuperMetroid.Core.Rooms.LevelData;
 [RoomLifetime]
 internal sealed class BlockReactionPlms
 {
-    /// <summary>Provides room-specific state used when block reaction programs are installed.</summary>
-    private readonly PlmRoomBindings _bindings;
+    /// <summary>The room's area.</summary>
+    private readonly AreaId _area;
     /// <summary>Handles the animal-escape reaction reserved by the shot-block BTS table.</summary>
-    private readonly EscapeAnimalPlms _escapeAnimals;
+    private readonly ICrittersEscapeReaction _escapeAnimals;
     /// <summary>Allocates reaction PLMs in descending native slot order.</summary>
     private readonly PlmSlotTable _slotTable;
 
     /// <summary>Connects block reactions to the active room, escape-animal branch, and shared PLM pool.</summary>
-    internal BlockReactionPlms(PlmRoomBindings bindings, EscapeAnimalPlms escapeAnimals, PlmSlotTable slotTable)
+    internal BlockReactionPlms(AreaId area, ICrittersEscapeReaction escapeAnimals, PlmSlotTable slotTable)
     {
-        _bindings = bindings;
+        _area = area;
         _escapeAnimals = escapeAnimals;
         _slotTable = slotTable;
     }
@@ -148,13 +145,13 @@ internal sealed class BlockReactionPlms
         RoomLevelData level,
         int blockIndex,
         RoomBlockBehavior bts,
-        SamusState samus)
+        IRoomSamus samus)
     {
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (!SpeedBoosterBlockPlmDefinitions.TryResolve(
                 bts,
-                _bindings.Area,
+                _area,
                 out SpeedBoosterBlockPlmDefinition definition))
         {
             return false;
@@ -167,9 +164,8 @@ internal sealed class BlockReactionPlms
         if (_slotTable.IsFull)
             return true;
 
-        bool activeSpeedBooster = samus.HorizontalSpeed.IsActivelySpeedBoosting;
-        bool activeShinespark = samus.Pose is >= SamusPoseId.ShinesparkHorizontalRightPose
-            and <= SamusPoseId.ShinesparkDiagonalLeftPose;
+        bool activeSpeedBooster = samus.IsActivelySpeedBoosting;
+        bool activeShinespark = samus.IsShinesparking;
         if (!activeSpeedBooster && !activeShinespark)
             return false;
 
@@ -262,7 +258,7 @@ internal sealed class BlockReactionPlms
         bool areaDependent = bts.UsesAreaReactionTable;
         if (areaDependent && !bts.IsAreaReactionIndex(8))
         {
-            throw new ArgumentOutOfRangeException(
+            throw new UnsupportedShotBlockReactionException(
                 nameof(bts),
                 "Area-dependent shootable BTS must address one of its eight native entries.");
         }
@@ -270,7 +266,7 @@ internal sealed class BlockReactionPlms
             !bts.IsNormalReactionIndex(16) &&
             !bts.IsShootableCollisionProbe && !bts.IsUnusedShootableReaction)
         {
-            throw new ArgumentOutOfRangeException(
+            throw new UnsupportedShotBlockReactionException(
                 nameof(bts),
                 $"Shootable BTS ${bts.Value:X2} requires a specialized reaction outside the breakable/nothing PLM dispatcher.");
         }

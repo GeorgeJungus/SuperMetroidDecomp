@@ -20,32 +20,13 @@ namespace SuperMetroid.Core.Fx.PaletteFx;
 public static class PlanetZebesTextPaletteFxColorDefinitions
 {
     /// <summary>$8D:C912..C960: eight brightness records per fade.</summary>
-    public const int FrameCount = 8;
+    public static int FrameCount => All[0].Rows.FrameCount;
 
     /// <summary>$8D:C914..C918: three text colors per record.</summary>
     public const int ColorsPerFrame = 3;
 
     /// <summary>The fade-in and fade-out programs in native order without cached definition records.</summary>
-    public static IReadOnlyList<PlanetZebesTextPaletteFxColorDefinition> All { get; } = new DefinitionSequence();
+    public static IReadOnlyList<PlanetZebesTextPaletteFxColorDefinition> All { get; } =
+        [new(PlanetZebesTextPaletteFxProgramOwner.FadeIn), new(PlanetZebesTextPaletteFxProgramOwner.FadeOut)];
 
-    /// <summary>Indexable fade-in and fade-out programs without cached definition records.</summary>
-    private sealed class DefinitionSequence : IReadOnlyList<PlanetZebesTextPaletteFxColorDefinition>
-    {
-        /// <summary>One program for each direction of the PLANET ZEBES text fade.</summary>
-        public int Count => 2;
-        /// <summary>Constructs the fade program at its native definition ordinal.</summary>
-        public PlanetZebesTextPaletteFxColorDefinition this[int index] => index switch
-        {
-            0 => new(PlanetZebesTextPaletteFxProgramOwner.FadeIn),
-            1 => new(PlanetZebesTextPaletteFxProgramOwner.FadeOut),
-            _ => throw new ArgumentOutOfRangeException(nameof(index)),
-        };
-        /// <summary>Yields fade-in before fade-out.</summary>
-        public IEnumerator<PlanetZebesTextPaletteFxColorDefinition> GetEnumerator()
-        {
-            for (int index = 0; index < Count; index++) yield return this[index];
-        }
-        /// <summary>Uses the typed fade sequence for nongeneric callers.</summary>
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-    }
 }

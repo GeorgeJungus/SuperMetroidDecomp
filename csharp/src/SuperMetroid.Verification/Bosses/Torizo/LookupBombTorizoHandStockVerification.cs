@@ -1,8 +1,10 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Bosses.Torizo.Artwork;
 
 namespace SuperMetroid.Verification.Bosses.Torizo;
 
@@ -13,7 +15,7 @@ internal static class LookupBombTorizoHandStockVerification
     internal static void VerifyBombTorizoHandStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmBombTorizoHandVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9877,"intact"),(0x989d,"cleared")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9877,"intact"),new LookupEscapeGateStockFrame(0x989d,"cleared")];
         var native = new Dictionary<ushort, ushort[][]>();
         foreach (var frame in frames)
         {
@@ -32,7 +34,7 @@ internal static class LookupBombTorizoHandStockVerification
             }
             native.Add(frame.Pointer, runs.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmBombTorizoHandVisualEntry(frame.Id,
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id,
             native[frame.Pointer].SelectMany(run => run).ToArray())).ToArray();
         var flat = frames.ToDictionary(frame => frame.Pointer, frame => native[frame.Pointer].SelectMany(run => run).ToArray());
         var stock = RoomPlmBombTorizoHandVisualCatalog.Stock();

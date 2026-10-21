@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
@@ -8,11 +9,11 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Rooms.Xray;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Samus.Abilities;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks X-ray setup's staged BG1 capture and frozen reveal-map lifetime.</summary>
 internal static class XraySetupVerification
@@ -25,15 +26,14 @@ internal static class XraySetupVerification
         var runtime = CreateRetailRuntimeFixture();
         // Change only the installed art for air reveals; the runtime still executes
         // the cartridge's compiled collision lookup and X-ray setup stages.
-        var visualEntries = new List<(RoomCollisionType Type, byte Bts,
-            XrayRevealVisualWords Visual)>();
+        var visualEntries = new List<XrayRevealVisualDefinition>();
         foreach (RoomCollisionType type in Enum.GetValues<RoomCollisionType>())
         for (int bts = 0; bts <= byte.MaxValue; bts++)
         {
             XrayRevealDefinition? native = XrayRevealTable.Find(type, unchecked((byte)bts));
             if (native is not { } definition ||
                 !XrayRevealVisualCatalog.IsDrawable(definition.Command)) continue;
-            visualEntries.Add((type, unchecked((byte)bts), new XrayRevealVisualWords(
+            visualEntries.Add(new(type, unchecked((byte)bts), new XrayRevealVisualWords(
                 type == RoomCollisionType.Air ? (ushort)0x00fe : definition.TopLeft,
                 definition.TopRight, definition.BottomLeft, definition.BottomRight)));
         }
@@ -46,11 +46,11 @@ internal static class XraySetupVerification
         var support = runtime.Enemies.SlotTable.Slots[1];
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         samus.Position = samus.Position.WithWhole(new(support.Position.X.Whole, (ushort)(support.Position.Y.Whole - support.Radius.Y - samus.Kinematics.Radius.Y)));
         runtime.StepFrame(0);
-        AssertTrue(samus.Xray.TryBegin(samus, samus.PoseMetadata.ReadMovementType(), new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }), "setup fixture activates X-ray");
+        AssertTrue(samus.Xray.TryBegin(samus, SamusPoseMetadata.ReadMovementType(samus), new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }), "setup fixture activates X-ray");
         SnesButton held = runtime.Options.ControllerBindings.Dash;
         runtime.StepFrame(held); // Stage one, before either BG1 page is captured.
         RoomLevelData level = runtime.Room.LoadedLevelData;

@@ -122,6 +122,7 @@ using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
 using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.World.Artwork;
 
 namespace SuperMetroid.ResourceAudit.EnemyVisualPrograms;
 
@@ -168,7 +169,7 @@ internal static class EnemyVisualTypedProgramAudit
             where TCue : notnull
         {
             ushort[] frames = [.. Enum.GetValues<TProgram>().SelectMany(program => programs.Steps(program))
-                .Where(step => step.Kind == AnimationProgramStepKind.Show)
+                .OfType<AnimationProgramStep<TProgram, TFrame, TCue>.ShowStep>()
                 .Select(step => spritemap(step.Frame)).Distinct()];
             foreach (ushort frame in frames)
                 report.Require(ResourceDomains.EnemyDisplay, owner, ResourceIndex.Address(bank, frame), source, exports);
@@ -298,7 +299,7 @@ internal static class EnemyVisualTypedProgramAudit
             nameof(EtecoonAnimations), "csharp/src/SuperMetroid.Core/Enemies/Animals/EtecoonAnimations.cs");
         RequireTypedFrames(HibashiAnimations.Programs, HibashiFrameDefinitions.Spritemap, HibashiFrameToolingDefinitions.Bank,
             nameof(HibashiAnimations), "csharp/src/SuperMetroid.Core/Enemies/Hibashi/HibashiAnimations.cs");
-        RequireTypedFrames(TourianEntranceStatueAnimations.Programs, frame => EnemyFrames.Spritemap(TourianEntranceStatueFrameDefinitions.ShownFrames.Of(frame)), TourianEntranceStatueFrameToolingDefinitions.Bank,
+        RequireTypedFrames(TourianEntranceStatueAnimations.Programs, frame => EnemyFrames.Installed.Spritemap(TourianEntranceStatueFrameDefinitions.ShownFrames.Of(frame)), TourianEntranceStatueFrameToolingDefinitions.Bank,
             nameof(TourianEntranceStatueAnimations), "csharp/src/SuperMetroid.Core/Areas/Tourian/TourianEntranceStatueAnimations.cs");
         RequireTypedFrames(WorkRobotAnimations.Programs, WorkRobotFrameToolingDefinitions.Spritemap, WorkRobotFrameToolingDefinitions.Bank,
             nameof(WorkRobotAnimations), "csharp/src/SuperMetroid.Core/Enemies/WorkRobots/WorkRobotAnimations.cs");
@@ -323,7 +324,7 @@ internal static class EnemyVisualTypedProgramAudit
         RequireTypedFrames(NinjaSpacePirateAnimations.Programs, NinjaSpacePirateFrameDefinitions.Spritemap, NinjaSpacePirateFrameToolingDefinitions.Bank,
             nameof(NinjaSpacePirateAnimations), "csharp/src/SuperMetroid.Core/Enemies/SpacePirates/NinjaSpacePirateAnimations.cs");
         int headPoses = Enum.GetValues<KraidHeadProgram>().Sum(program =>
-            KraidHeadAnimations.Programs.Steps(program).Count(step => step.Kind == AnimationProgramStepKind.Show));
+            KraidHeadAnimations.Programs.Steps(program).Count(step => step is AnimationProgramStep<KraidHeadProgram, KraidHeadFrame, KraidHeadCue>.ShowStep));
         for (int pose = 0; pose < headPoses; pose++)
             report.Consumers.Add(new(nameof(KraidHeadAnimations),
                 "csharp/src/SuperMetroid.Core/Bosses/Kraid/KraidHeadAnimations.cs",

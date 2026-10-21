@@ -4,8 +4,8 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Verification.Bosses.Torizo;
 
@@ -56,7 +56,7 @@ internal static class GoldenTorizoRoomSetupVerification
                     EnemyDefinitionId.GoldenTorizo);
             AssertTrue(boss.SpritemapPointer != GoldenTorizoFacingScreenFrame,
                 "forced left-turn starts before the shared facing-screen frame");
-            (game.GameplayRuntimeForVerification.Enemies.BombTorizoBehavior.GoldenTorizo
+            (game.GameplayRuntimeForVerification.Enemies.BombTorizoBehavior.Attacks.GoldenTorizo
                 ?? throw new InvalidOperationException("Verification requires the Golden Torizo state.")).BodyProgram = AnimationProgramCursor<TorizoBodyProgram>.Start(program);
             boss.InstructionTimer = NativeCountdown.Start(1);
         }

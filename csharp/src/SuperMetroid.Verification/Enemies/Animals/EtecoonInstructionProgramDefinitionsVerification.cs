@@ -4,10 +4,11 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Animals;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.Artwork;
 
 /// <summary>Checks the Etecoon's typed animations.</summary>
 internal static class EtecoonInstructionProgramDefinitionsVerification
@@ -29,7 +30,7 @@ internal static class EtecoonInstructionProgramDefinitionsVerification
         {
             (RoomEnemySystem enemies, RoomEnemySlot slot, EtecoonEnemyState state) = NewEtecoon();
             AssertEqual(AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.Initial), state.Program, "real Etecoon initializer");
-            if (EtecoonAnimations.Programs.Steps(program)[^1] is not { Kind: AnimationProgramStepKind.GoTo } last || last.Target != program)
+            if (EtecoonAnimations.Programs.Steps(program)[^1] is not AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.GoToStep last || last.Target != program)
                 continue;
             state.Program = AnimationProgramCursor<EtecoonProgram>.Start(program);
             slot.InstructionTimer = NativeCountdown.Start(1);
@@ -60,14 +61,14 @@ internal static class EtecoonInstructionProgramDefinitionsVerification
     }
 
     /// <summary>An initialized Etecoon in the first enemy slot.</summary>
-    private static (RoomEnemySystem Enemies, RoomEnemySlot Slot, EtecoonEnemyState State) NewEtecoon()
+    private static NewEtecoonResult NewEtecoon()
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.Etecoon, slot.Definition);
         slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa7 });
         EtecoonBehavior.InitializeEtecoon(slot);
-        return (enemies, slot, enemies.EtecoonStates[0] ?? throw new InvalidOperationException("The Etecoon has no state."));
+        return new NewEtecoonResult(enemies, slot, enemies.EtecoonStates[0] ?? throw new InvalidOperationException("The Etecoon has no state."));
     }
 
     /// <summary>Runs the Etecoon animation verification.</summary>

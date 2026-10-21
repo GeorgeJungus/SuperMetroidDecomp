@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies;
@@ -8,15 +9,18 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 /// <param name="species">The MotherBrain species owner.</param>
 /// <param name="slot">The slot the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class MotherBrainEntity(MotherBrainBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
+/// <param name="bossArtwork">The session's installed boss artwork.</param>
+internal sealed class MotherBrainEntity(MotherBrainBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
     : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyBg2Frames, IEnemyPrivateShotCallback
 {
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
     /// <inheritdoc/>
     public EnemyInitializationAiHandler? FindInitialization() => MotherBrainPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
-        MotherBrainPart.Body => species.RunMotherBrainBodyInitializationAi,
-        MotherBrainPart.Head => species.RunMotherBrainHeadInitializationAi,
-        MotherBrainPart.Tubes => species.RunMotherBrainTubesInitializationAi,
+        MotherBrainPart.Body => species.Body.InitializeMotherBrainBody,
+        MotherBrainPart.Head => species.Head.InitializeMotherBrainHead,
+        MotherBrainPart.Tubes => species.FakeDeath.InitializeMotherBrainFallingTube,
         _ => throw new InvalidOperationException($"MotherBrain entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
@@ -25,20 +29,20 @@ internal sealed class MotherBrainEntity(MotherBrainBehavior species, RoomEnemySl
     {
         MotherBrainPart.Body => species.RunMotherBrainBodyMainAi,
         MotherBrainPart.Head => species.RunMotherBrainHeadMainAi,
-        MotherBrainPart.Tubes => species.RunMotherBrainTubesMainAi,
+        MotherBrainPart.Tubes => (enemy, _) => species.FakeDeath.RunMotherBrainFallingTubeMain(enemy),
         _ => throw new InvalidOperationException($"MotherBrain entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
     /// <inheritdoc/>
     public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => MotherBrainPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
-        MotherBrainPart.Tubes => species.AdvanceMotherBrainTubesTypedAnimation,
+        MotherBrainPart.Tubes => (enemy, _) => species.Body.AdvanceMotherBrainTubeAnimation(enemy),
         MotherBrainPart.Body or MotherBrainPart.Head => species.AdvanceMotherBrainBodyTypedAnimation,
         _ => throw new InvalidOperationException($"MotherBrain entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
     /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) => MotherBrainBehavior.FindMotherBrainHitboxCallback(Slot, probe, out callback);
+    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) => MotherBrainCombat.FindMotherBrainHitboxCallback(Slot, probe, out callback);
 
     /// <inheritdoc/>
     public EnemyBg2FrameLookup? FindBg2Frame(ushort selected, EnemyRoomBinding room)
@@ -47,7 +51,7 @@ internal sealed class MotherBrainEntity(MotherBrainBehavior species, RoomEnemySl
             Slot.Definition.Bank != MotherBrainBodyVisualDefinitions.Bank || !MotherBrainBodyVisualDefinitions.HasBg2(selected))
             return null;
         ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = room.InstalledArtwork.MotherBrainBodyBg2Frames?.TryGet(selected, out writes) == true;
+        bool found = _bossArtwork.Installed.MotherBrainBodyBg2Frames?.TryGet(selected, out writes) == true;
         return new("Mother Brain body", found, writes);
     }
 

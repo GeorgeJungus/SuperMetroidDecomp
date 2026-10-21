@@ -16,6 +16,7 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>
 /// #1285: Mother Brain's typed body, brain, Baby, Shitroid, Zebetite, falling-tube and projectile programs against
@@ -57,7 +58,7 @@ internal static class MotherBrainAnimationsVerification
     }
 
     /// <summary>Creates Mother Brain's body and head in a fresh enemy system.</summary>
-    private static (RoomEnemySystem Enemies, MotherBrainEnemyState State) NewMotherBrain()
+    private static NewMotherBrainResult NewMotherBrain()
     {
         var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
         RoomEnemySlot bodySlot = enemies.SlotTable.Slots[0];
@@ -66,7 +67,7 @@ internal static class MotherBrainAnimationsVerification
         headSlot.Bind(EnemyDefinitionId.MotherBrainHead, headSlot.Definition);
         var state = new MotherBrainEnemyState(bodySlot) { Head = headSlot };
         enemies.MotherBrainEncounter.MotherBrain = state;
-        return (enemies, state);
+        return new NewMotherBrainResult(enemies, state);
     }
 
     /// <summary>
@@ -78,18 +79,17 @@ internal static class MotherBrainAnimationsVerification
         foreach (MotherBrainHeadProgram program in new[] { MotherBrainHeadProgram.Initial, MotherBrainHeadProgram.NeutralPhase2, MotherBrainHeadProgram.Laser })
         {
             (RoomEnemySystem enemies, MotherBrainEnemyState state) = NewMotherBrain();
-            MotherBrainBehavior.SetMotherBrainBrainProgram(state, program);
+            MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, program);
             var steps = MotherBrainAnimations.Head.Steps(program);
-            int first = steps.Select((step, index) => (step, index)).First(item => item.step.Kind == AnimationProgramStepKind.Show).index;
-            int duration = steps[first].Duration;
+            var shown = steps.OfType<AnimationProgramStep<MotherBrainHeadProgram, MotherBrainHeadFrame, MotherBrainHeadCue>.ShowStep>().First();
+            int duration = shown.Duration;
             for (int draw = 0; draw < duration; draw++)
-                AssertEqual((MotherBrainHeadFrame?)steps[first].Frame, enemies.MotherBrainBehavior.AdvanceMotherBrainBrain(state, samus: null),
+                AssertEqual((MotherBrainHeadFrame?)shown.Frame, enemies.MotherBrainBehavior.Head.AdvanceMotherBrainBrain(state, samus: null),
                     $"{program} shows its first frame on draw {draw}");
             AssertEqual((ushort)(duration + 1), state.BrainFrameTimer, $"{program}'s timer counts up past the duration");
-            enemies.MotherBrainBehavior.AdvanceMotherBrainBrain(state, samus: null);
+            enemies.MotherBrainBehavior.Head.AdvanceMotherBrainBrain(state, samus: null);
             AssertEqual(1, state.BrainFrameTimer, $"{program} installs its next frame once the timer exceeds the duration");
-            AssertEqual(AnimationProgramStepKind.Show, MotherBrainAnimations.Head.Steps((state.BrainCursor ?? throw new InvalidOperationException("Verification requires state.BrainCursor.")).Program)[state.BrainCursor.Value.Position].Kind,
-                $"{program}'s cursor rests on the frame it shows");
+            AssertTrue(MotherBrainAnimations.Head.Steps((state.BrainCursor ?? throw new InvalidOperationException("Verification requires state.BrainCursor.")).Program)[state.BrainCursor.Value.Position] is AnimationProgramStep<MotherBrainHeadProgram, MotherBrainHeadFrame, MotherBrainHeadCue>.ShowStep, $"{program}'s cursor rests on the frame it shows");
         }
     }
 
@@ -99,24 +99,24 @@ internal static class MotherBrainAnimationsVerification
     /// </summary>
     private static void VerifyBrainRandomHolds()
     {
-        foreach ((ushort random, bool holds) in new[] { ((ushort)61439, true), ((ushort)61440, false) })
+        foreach ((ushort random, bool holds) in new[] { new VerifyBrainRandomHoldsCase(61439, true), new VerifyBrainRandomHoldsCase(61440, false) })
         {
             (RoomEnemySystem enemies, MotherBrainEnemyState state) = NewMotherBrain();
             enemies.VerificationServices().ReadRandom = () => random;
-            MotherBrainBehavior.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.NeutralPhase2Hold);
+            MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.NeutralPhase2Hold);
             for (int draw = 0; draw <= 8; draw++)
-                enemies.MotherBrainBehavior.AdvanceMotherBrainBrain(state, samus: null);
+                enemies.MotherBrainBehavior.Head.AdvanceMotherBrainBrain(state, samus: null);
             AssertEqual(holds ? new AnimationProgramCursor<MotherBrainHeadProgram>(MotherBrainHeadProgram.NeutralPhase2Hold, 0)
                     : new AnimationProgramCursor<MotherBrainHeadProgram>(MotherBrainHeadProgram.NeutralPhase2Hold, 2),
                 state.BrainCursor, $"random {random} {(holds ? "holds" : "leaves")} the phase-two neutral pose");
         }
-        foreach ((ushort random, bool bursts) in new[] { ((ushort)4063, false), ((ushort)4064, true) })
+        foreach ((ushort random, bool bursts) in new[] { new VerifyBrainRandomHoldsCase(4063, false), new VerifyBrainRandomHoldsCase(4064, true) })
         {
             (RoomEnemySystem enemies, MotherBrainEnemyState state) = NewMotherBrain();
             enemies.VerificationServices().ReadRandom = () => random;
-            MotherBrainBehavior.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.DyingDroolLoop);
+            MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.DyingDroolLoop);
             for (int draw = 0; draw <= 2; draw++)
-                enemies.MotherBrainBehavior.AdvanceMotherBrainBrain(state, samus: null);
+                enemies.MotherBrainBehavior.Head.AdvanceMotherBrainBrain(state, samus: null);
             AssertEqual(bursts ? MotherBrainHeadProgram.DyingDroolBurst : MotherBrainHeadProgram.DyingDroolLoop, (state.BrainCursor ?? throw new InvalidOperationException("Verification requires state.BrainCursor.")).Program,
                 $"random {random} {(bursts ? "bursts into more drool" : "keeps the drool loop")}");
         }
@@ -134,10 +134,10 @@ internal static class MotherBrainAnimationsVerification
         Position16<RoomPixels> origin = state.Body.Position.Whole;
         void Run(MotherBrainBodyProgram program)
         {
-            MotherBrainBehavior.SetMotherBrainBodyProgram(state, program);
+            MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, program);
             for (int update = 0; update < 256; update++)
             {
-                enemies.MotherBrainBehavior.AdvanceMotherBrainSlotAnimation(state.Body, samus: null);
+                enemies.MotherBrainBehavior.Body.AdvanceMotherBrainSlotAnimation(state.Body, samus: null);
                 if (state.HasBg2ScrollOverride)
                     scrolls.Add(state.Bg2Scroll);
             }
@@ -190,7 +190,7 @@ internal static class MotherBrainAnimationsVerification
     {
         (RoomEnemySystem enemies, _) = NewMotherBrain();
         RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, MotherBrainTurretDefinitions.GraphicsIndex);
+        FamilyProjectileStarts.Initialize(projectile, kind, MotherBrainTurretDefinitions.GraphicsIndex);
         projectile.StartAnimation(animation);
         var native = new NativeEnemyProjectileListDefinitions.Reader(entry, projectile.InstructionTimer.RawValue);
         int update = 0;
@@ -225,7 +225,7 @@ internal static class MotherBrainAnimationsVerification
         state.HandBeamNextPosition = FixedPosition<RoomPixels>.FromWhole(new(128, 112));
         state.HandBeamNextVelocity = new(new SnesSignedEightEight(256), new SnesSignedEightEight(0));
         RoomEnemyProjectileSlot beam = enemies.Projectiles.EnemyProjectiles[^1];
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(beam, RoomEnemyProjectileKind.MotherBrainHandBeamCharging, 0);
+        FamilyProjectileStarts.Initialize(beam, RoomEnemyProjectileKind.MotherBrainHandBeamCharging, 0);
         beam.StartAnimation(new MotherBrainHandBeamAnimation());
         var native = new NativeEnemyProjectileListDefinitions.Reader(HandBeamProgram, beam.InstructionTimer.RawValue);
         int spawns = 0;

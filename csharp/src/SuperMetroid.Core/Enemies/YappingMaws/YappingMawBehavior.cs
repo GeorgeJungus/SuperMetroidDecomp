@@ -1,5 +1,4 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.YappingMaws.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -8,6 +7,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Enemies.SpriteObjects;
 
 namespace SuperMetroid.Core.Enemies.YappingMaws;
 
@@ -188,7 +188,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
         YappingMawEnemyState state,
         SamusState samus)
     {
-        (ushort distance, SnesBearing bearing) = CalculateYappingMawTarget(
+        (int distance, SnesBearing bearing) = CalculateYappingMawTarget(
             state.Origin,
             samus.Position.Whole);
         state.DistanceToSamus = distance;
@@ -385,18 +385,18 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
         }
         else
         {
-            SamusMovementType movement = samus.PoseMetadata.ReadMovementKind();
+            SamusMovementType movement = SamusPoseMetadata.ReadMovementKind(samus);
             if (movement is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
             {
                 // CallSomeSamusCode(3) selects pose $01/$02 from the current direction,
                 // then runs the ordinary pose metadata and animation initialization path.
                 // Reusing those public ROM-backed helpers prevents a Yapping-Maw-only pose
                 // approximation from drifting away from every other Samus transition.
-                samus.Pose = samus.PoseMetadata.IsFacingLeft()
+                samus.Pose = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
                     ? SamusPoseId.FacingLeftNormalPose
                     : SamusPoseId.FacingRightNormalPose;
-                samus.PoseMetadata.RefreshCollisionRadii();
-                samus.Presentation.InitializeAnimation(initialFrame: 0);
+                SamusPoseMetadata.RefreshCollisionRadii(samus);
+                SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
                 samus.CommitPoseHistory();
             }
         }
@@ -532,19 +532,19 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
         unchecked((short)(camera.Y + 256 - slot.Position.Y.Whole)) < 0;
 
     /// <summary>Ports EnemyFunc_ACA8 at $A0:ACA8 for the one family that consumes it.</summary>
-    private static (ushort Distance, SnesBearing Bearing) CalculateYappingMawTarget(
+    private static YappingMawTarget CalculateYappingMawTarget(
         Position16<RoomPixels> origin,
         Position16<RoomPixels> samus)
     {
         ushort deltaX = unchecked((ushort)(samus.X - origin.X));
         ushort absoluteX = EnemyMath.WrappedMagnitude(deltaX);
         if (unchecked((short)(absoluteX - 255)) >= 0)
-            return (absoluteX, default);
+            return new YappingMawTarget(absoluteX, default);
 
         ushort deltaY = unchecked((ushort)(samus.Y - origin.Y));
         ushort absoluteY = EnemyMath.WrappedMagnitude(deltaY);
         if (unchecked((short)(absoluteY - 255)) >= 0)
-            return (absoluteY, default);
+            return new YappingMawTarget(absoluteY, default);
 
         SnesByteAngle positiveQuadrantAngle = EnemyMath.CalculateCartridgeAngle(
             new(unchecked((short)absoluteX), unchecked((short)absoluteY))).ReinterpretAsTableAngle();
@@ -555,7 +555,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
             EnemyMath.WrappedMagnitude(unchecked((ushort)EnemyMath.ReadEightBitCosineProduct(
                 positiveQuadrantAngle,
                 absoluteY)))));
-        return (distance, EnemyMath.CalculateCartridgeAngle(new(unchecked((short)deltaX), unchecked((short)deltaY))));
+        return new YappingMawTarget(distance, EnemyMath.CalculateCartridgeAngle(new(unchecked((short)deltaX), unchecked((short)deltaY))));
     }
 
     /// <summary>$A8:A73E: X is the Y helper with a minus-64 angle adjustment.</summary>
@@ -583,25 +583,14 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
         return unchecked((ushort)((2 * (SnesLittleEndian.HighByte(negatedProduct))) | EnemyWordMasks.SignExtendedHighByte));
     }
 
-    /// <summary>Requires the state installed by Maw initialization for a given enemy slot.</summary>
-    internal static YappingMawEnemyState RequireYappingMawState(RoomEnemySlot slot) =>
-        slot.SpeciesState<YappingMawEnemyState>() ?? throw new InvalidOperationException(
-            $"Yapping Maw slot {slot.SlotIndex} has no initialized native state.");
-
     /// <summary>Routes bomb hits through the Maw's shared shot callback.</summary>
     internal static void RegisterYappingMawBombReactions(EnemySharedReactions table)
     {
         table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.YappingMaw &&
                                                        c.SelectedShotAi == EnemyInteractionCallback.YappingMawShot)
         {
-            AfterCommon = c => ResolveYappingMawShotAfterCommon(c.Enemy, RequireYappingMawState(c.Enemy), c.Samus),
+            AfterCommon = c => ResolveYappingMawShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<YappingMawEnemyState>(), c.Samus),
         });
-    }
-
-    /// <summary>Ports YappingMaw's initialization AI.</summary>
-    internal void RunYappingMawInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeYappingMaw(slot);
     }
 
     /// <summary>Ports YappingMaw's main AI.</summary>
@@ -609,22 +598,16 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         RunYappingMawMain(
             slot,
-            RequireYappingMawState(slot),
+            slot.RequireSpeciesState<YappingMawEnemyState>(),
             frame.Samus,
             frame.Camera);
     }
 
     /// <summary>Advances YappingMaw's typed animation.</summary>
-    internal void AdvanceYappingMawTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireYappingMawState(slot);
-        AnimationProgramCursor<YappingMawProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, YappingMawAnimations.Programs, ref cursor, YappingMawFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyYappingMawCue(state, cue));
-        state.Program = cursor;
-    }
+    internal void AdvanceYappingMawTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, YappingMawAnimations.Programs, YappingMawFrameDefinitions.ShownFrames.Of,
+            static (YappingMawEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyYappingMawCue(state, cue));
 
     /// <summary>Handles frozen release and death cleanup after common shot damage.</summary>
     internal static void RegisterYappingMawShotReactions(EnemySharedReactions table)
@@ -632,7 +615,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.YappingMaw &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.YappingMawShot)
         {
-            AfterCommon = (c, _) => ResolveYappingMawShotAfterCommon(c.Enemy, RequireYappingMawState(c.Enemy), c.Samus),
+            AfterCommon = c => ResolveYappingMawShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<YappingMawEnemyState>(), c.Samus),
         });
     }
 
@@ -643,7 +626,7 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
         // ownership to the mouth state machine.
         table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.YappingMaw &&
                                EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.YappingMawTouch,
-            context => ResolveYappingMawTouch(RequireYappingMawState(context.Slot), context.Samus));
+            context => ResolveYappingMawTouch(context.Slot.RequireSpeciesState<YappingMawEnemyState>(), context.Samus));
     }
 
     /// <inheritdoc/>
@@ -662,5 +645,5 @@ internal sealed class YappingMawBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Routes frozen palette updates to all body links and the root sprite object.</summary>
     internal static void RegisterYappingMawFrozenAi(EnemySharedReactions table) =>
         table.AddFrozen(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.YappingMaw,
-            slot => RunYappingMawFrozen(slot, RequireYappingMawState(slot)));
+            slot => RunYappingMawFrozen(slot, slot.RequireSpeciesState<YappingMawEnemyState>()));
 }

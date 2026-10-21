@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Artwork;
 
@@ -16,11 +17,15 @@ namespace SuperMetroid.Core.Samus.Projectiles;
 /// </remarks>
 public sealed class SamusPowerBombExplosionState
 {
+    /// <summary>Whether the explosion is active, as rooms and FX read it.</summary>
+    internal IActivePowerBomb Activity => field ??= new SamusPowerBombActivity(this);
+
     /// <summary>Current host-owned explosion colors; excluded from debugger-state serialization.</summary>
     [field: NonSerialized]
     public PowerBombFixedColorCatalog? PresentationColors { get; set; }
 
     /// <summary>The HDMA explosion status, 0 through 65535; the top bit set is the normal active state.</summary>
+    [NativeWord("HDMA explosion status word: zero is no explosion and the top bit set is the active state")]
     public int Status
     {
         get;
@@ -534,9 +539,11 @@ public sealed class SamusPowerBombExplosionState
     /// <summary>Loads the installed fixed-color triplet for a sequence and radius-derived index.</summary>
     private void ReadFixedColor(PowerBombFixedColorSequence sequence, int colorIndex)
     {
-        (FixedColorRed, FixedColorGreen, FixedColorBlue) =
-            (PresentationColors ?? throw new InvalidOperationException(
+        Bgr555 color = (PresentationColors ?? throw new InvalidOperationException(
                 "Power Bomb color requires installed fixed-color definitions."))
             .Resolve(sequence, colorIndex);
+        FixedColorRed = color.Red;
+        FixedColorGreen = color.Green;
+        FixedColorBlue = color.Blue;
     }
 }

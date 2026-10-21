@@ -4,6 +4,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the falling Mother Brain tube's trajectory, hiding, head follow, and landing effects.</summary>
 internal static class MotherBrainTubeDescentVerification
@@ -11,7 +12,7 @@ internal static class MotherBrainTubeDescentVerification
     /// <summary>Compares fractional acceleration and head position every frame through tube deletion and room rebuild.</summary>
     internal static int VerifyMotherBrainTubeDescent()
     {
-        var enemies = new RoomEnemySystem(new EnemySession()) { Presentation = { MotherBrainRoomColors = InstalledFixtures.Maps.MotherBrainRoomColors } };
+        var enemies = new RoomEnemySystem(new EnemySession()) { BossArtworkBinding = { MotherBrainRoomColors = InstalledFixtures.Maps.MotherBrainRoomColors } };
         enemies.Presentation.BindCgram(new SnesCgram());
         var state = new MotherBrainEnemyState(enemies.SlotTable.Slots[0]) { Head = enemies.SlotTable.Slots[1] };
         enemies.MotherBrainEncounter.MotherBrain = state;
@@ -21,8 +22,8 @@ internal static class MotherBrainTubeDescentVerification
         tube.Position = tube.Position.WithWhole(new(128, 128));
         state.Head.Position = state.Head.Position.WithWholeY(72);
         tube.Bind(EnemyDefinitionId.MotherBrainTubes, tube.Definition);
-        enemies.MotherBrainBehavior.InitializeMotherBrainFallingTube(tube);
-        Action<RoomEnemySlot> step = enemies.MotherBrainBehavior.RunMotherBrainFallingTubeMain;
+        enemies.MotherBrainBehavior.FakeDeath.InitializeMotherBrainFallingTube(tube);
+        Action<RoomEnemySlot> step = enemies.MotherBrainBehavior.FakeDeath.RunMotherBrainFallingTubeMain;
         uint expectedPosition = SnesSixteenSixteen.FromWhole((uint)tube.Position.Y.Whole);
         int speed = 0, movingFramesBeforeHide = 0, hiddenFramesBeforeLanding = 0;
         ushort previousHeadY = state.Head.Position.Y.Whole;

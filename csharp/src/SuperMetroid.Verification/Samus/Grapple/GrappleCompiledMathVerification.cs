@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
@@ -22,10 +23,10 @@ internal static class GrappleCompiledMathVerification
 
         // No bus argument is accepted by either production delegate. This makes an
         // accidental ROM dependency a failing contract, not merely equal output.
-        var point = new Func<SamusGrappleState, byte, int, GrappleCollisionPoint>((grapple, angle, distance) => SamusGrappleMovement.CalculateCollisionPoint(grapple, new SnesByteAngle(angle), distance));
-        var release = new Action<SamusState, SamusGrappleState>(SamusGrappleMovement.PropelSamusFromSwing);
+        var point = new Func<SamusGrappleState, byte, int, GrappleCollisionPoint>((grapple, angle, distance) => SamusGrappleSwing.CalculateCollisionPoint(grapple, new SnesByteAngle(angle), distance));
+        var release = new Action<SamusState, SamusGrappleState>(SamusGrappleSwing.PropelSamusFromSwing);
         var state = new SamusState();
-        (ushort X, ushort Y)[] anchors = [(0, 0), (7, 8), (128, 255), (4095, 4096), (65520, 65535), (65535, 0)];
+        MotherBrainRinkaDoorSpawnExpected[] anchors = [new MotherBrainRinkaDoorSpawnExpected(0, 0), new MotherBrainRinkaDoorSpawnExpected(7, 8), new MotherBrainRinkaDoorSpawnExpected(128, 255), new MotherBrainRinkaDoorSpawnExpected(4095, 4096), new MotherBrainRinkaDoorSpawnExpected(65520, 65535), new MotherBrainRinkaDoorSpawnExpected(65535, 0)];
         int pointCount = 0;
         foreach (var anchor in anchors)
         for (int angle = 0; angle < 256; angle++)
@@ -66,7 +67,7 @@ internal static class GrappleCompiledMathVerification
             release(state, state.Grapple);
             if (state.Kinematics.YSpeed.Whole != SnesSixteenSixteen.WholeOf(expectedY) || state.Kinematics.YSpeed.Fraction != SnesSixteenSixteen.FractionOf(expectedY) ||
                 state.Kinematics.YDirection != direction || state.HorizontalSpeed.BaseSpeed.Whole != SnesSixteenSixteen.WholeOf(expectedX) ||
-                state.HorizontalSpeed.BaseSpeed.Fraction != SnesSixteenSixteen.FractionOf(expectedX) || state.HorizontalSpeed.AccelerationMode != 2)
+                state.HorizontalSpeed.BaseSpeed.Fraction != SnesSixteenSixteen.FractionOf(expectedX) || state.HorizontalSpeed.AccelerationMode != SamusAccelerationMode.Decelerating)
                 throw new InvalidDataException($"Compiled grapple release differs: angle={angle:X2}, velocity={velocity}.");
             releaseCount++;
         }

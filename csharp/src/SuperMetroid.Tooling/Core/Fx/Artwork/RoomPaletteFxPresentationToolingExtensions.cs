@@ -1,6 +1,5 @@
 ﻿using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Areas.Escape.Artwork;
 
 namespace SuperMetroid.Core.Fx.Artwork;
 

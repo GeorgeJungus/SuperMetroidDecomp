@@ -8,6 +8,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Bull;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Bull's normal loop and its immune-shot reaction animation.</summary>
 internal static class BullBehaviorVerification
@@ -50,7 +51,7 @@ internal static class BullBehaviorVerification
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.Bull, slot.Definition);
         enemies.BullBehavior.InitializeBull(slot);
-        BullEnemyState state = BullBehavior.RequireBullState(slot);
+        BullEnemyState state = slot.RequireSpeciesState<BullEnemyState>();
         state.Function = BullEnemyFunction.Decelerating;
         state.Speed = 10;
         state.Acceleration = 48;

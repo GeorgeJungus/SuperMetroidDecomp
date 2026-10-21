@@ -1,8 +1,10 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -13,7 +15,7 @@ internal static class LookupMotherBrainGlassStockVerification
     internal static void VerifyMotherBrainGlassStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmMotherBrainGlassVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9717,"initial"),(0x971d,"pane-damage-1"),(0x9731,"pane-damage-2"),(0x9745,"pane-transition"),(0x974f,"shifted-pane-1"),(0x9769,"shifted-pane-2"),(0x9781,"shifted-pane-3"),(0x978f,"shatter-1"),(0x97b7,"shatter-2"),(0x97e7,"shatter-3"),(0x9817,"cleared")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9717,"initial"),new LookupEscapeGateStockFrame(0x971d,"pane-damage-1"),new LookupEscapeGateStockFrame(0x9731,"pane-damage-2"),new LookupEscapeGateStockFrame(0x9745,"pane-transition"),new LookupEscapeGateStockFrame(0x974f,"shifted-pane-1"),new LookupEscapeGateStockFrame(0x9769,"shifted-pane-2"),new LookupEscapeGateStockFrame(0x9781,"shifted-pane-3"),new LookupEscapeGateStockFrame(0x978f,"shatter-1"),new LookupEscapeGateStockFrame(0x97b7,"shatter-2"),new LookupEscapeGateStockFrame(0x97e7,"shatter-3"),new LookupEscapeGateStockFrame(0x9817,"cleared")];
         var native = new Dictionary<ushort, ushort[][]>();
         foreach (var frame in frames)
         {
@@ -32,7 +34,7 @@ internal static class LookupMotherBrainGlassStockVerification
             }
             native.Add(frame.Pointer, runs.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmMotherBrainGlassVisualEntry(frame.Id,
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id,
             native[frame.Pointer].SelectMany(run => run).ToArray())).ToArray();
         var flat = frames.ToDictionary(frame => frame.Pointer, frame => native[frame.Pointer].SelectMany(run => run).ToArray());
         var stock = RoomPlmMotherBrainGlassVisualCatalog.Stock();

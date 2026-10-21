@@ -4,6 +4,7 @@ using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.Torizo;
 
@@ -28,7 +29,7 @@ internal static class BombTorizoStatueFragmentDefinitionsVerification
                 BombTorizoStatueFragmentDefinitions.ForFragment(index);
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
             RoomEnemyProjectileSlot projectile =
-                enemies.BombTorizoBehavior.SpawnBombTorizoStatueBreakingProjectile(
+                enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoStatueBreakingProjectile(
                     new BombTorizoStatueProjectileRequest(
                         index,
                         PlmBlock: new(10, 20))) ??

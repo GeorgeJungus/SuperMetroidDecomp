@@ -15,7 +15,7 @@ public sealed class RoomPlmStationVisualCatalog
         Span<ushort> buffer = stackalloc ushort[2];
         foreach (var frame in RoomPlmStationDrawDefinitions.All.OrderBy(frame => frame.Pointer))
         {
-            RoomPlmStationDrawDefinitions.TryDescribe(frame.Pointer, out var shape);
+            var shape = RoomPlmStationDrawDefinitions.Describe(frame.Pointer);
             content.Append("frame", frame.Pointer);
             content.Append("runs", shape.RunCount);
             for (int run = 0; run < shape.RunCount; run++)
@@ -36,12 +36,12 @@ public sealed class RoomPlmStationVisualCatalog
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> is null.</exception>
     /// <exception cref="InvalidDataException">Coverage, uniqueness, frame identity, array shape, or presentation-only word bits are invalid.</exception>
     public RoomPlmStationVisualCatalog(
-        IEnumerable<RoomPlmStationVisualEntry> entries)
+        IEnumerable<RoomPlmVisualRunEntry> entries)
     {
         Ensure.NotNull(entries);
         var selected = new Dictionary<ushort, ushort[][]>();
         var seen = new HashSet<ushort>();
-        foreach (RoomPlmStationVisualEntry entry in entries)
+        foreach (RoomPlmVisualRunEntry entry in entries)
         {
             if (entry is null || entry.Runs is null ||
                 !RoomPlmStationDrawDefinitions.TryGetByVisualId(entry.Id, out var definition) ||
@@ -61,7 +61,7 @@ public sealed class RoomPlmStationVisualCatalog
             if (!seen.Add(definition.Pointer))
                 throw new InvalidDataException(
                     $"Station visuals repeat frame {entry.Id}.");
-            RoomPlmStationDrawDefinitions.TryDescribe(definition.Pointer, out var shape);
+            var shape = RoomPlmStationDrawDefinitions.Describe(definition.Pointer);
             bool changed = false;
             for (int run = 0; run < shape.RunCount; run++)
             for (int cell = 0; cell < shape.WordCount(run); cell++)

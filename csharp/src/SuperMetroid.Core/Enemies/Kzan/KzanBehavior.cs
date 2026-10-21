@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Kzan.Artwork;
 using SuperMetroid.Core.Samus;
 
@@ -43,7 +41,7 @@ internal sealed class KzanBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
     private static KzanExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, RoomEnemySystem.MaximumEnemyCount).Select(_ => new KzanExtensionWords())];
+        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new KzanExtensionWords())];
 
     /// <summary>Initializes the top's idle list, wrapped speed-table index, fall distance, and low-byte wait timer from its two parameters.</summary>
     internal void InitializeKzanTop(RoomEnemySlot slot)
@@ -74,10 +72,10 @@ internal sealed class KzanBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Places the lower actor twelve pixels below the preceding top during setup.</summary>
-    private void InitializeKzanBottom(RoomEnemySlot slot) => FollowKzanTop(slot);
+    internal void InitializeKzanBottom(RoomEnemySlot slot) => FollowKzanTop(slot);
 
     /// <summary>Keeps the lower actor twelve pixels below the top on every enemy update.</summary>
-    private void RunKzanBottomMain(RoomEnemySlot slot) => FollowKzanTop(slot);
+    internal void RunKzanBottomMain(RoomEnemySlot slot) => FollowKzanTop(slot);
 
     /// <summary>
     /// Reproduces the literal <c>Enemy[-1]</c> reads. Retail populations always place the
@@ -243,44 +241,15 @@ internal sealed class KzanBehavior : IEnemySpecies, IEnemyEntityFactory
         samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, (slot.Position.Whole - state.PreviousPosition).Y);
     }
 
-    /// <summary>Rejects a top AI call before its matching per-slot state has been initialized.</summary>
-    internal static KzanEnemyState RequireKzanState(RoomEnemySlot slot) =>
-        slot.SpeciesState<KzanEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Kzan-top state.");
-
     /// <summary>Advances Kzan's typed animation.</summary>
-    internal static void AdvanceKzanTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireKzanState(slot);
-        AnimationProgramCursor<KzanProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, KzanAnimations.Programs, ref cursor, KzanFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports KzanTop's initialization AI.</summary>
-    internal void RunKzanTopInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeKzanTop(slot);
-    }
-
-    /// <summary>Ports KzanBottom's initialization AI.</summary>
-    internal void RunKzanBottomInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeKzanBottom(slot);
-    }
+    internal static void AdvanceKzanTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, KzanAnimations.Programs, KzanFrameDefinitions.ShownFrames.Of,
+            static (KzanEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports KzanTop's main AI.</summary>
     internal void RunKzanTopMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunKzanTopMain(slot, RequireKzanState(slot), frame.Samus);
-    }
-
-    /// <summary>Ports KzanBottom's main AI.</summary>
-    internal void RunKzanBottomMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
-    {
-        RunKzanBottomMain(slot);
+        RunKzanTopMain(slot, slot.RequireSpeciesState<KzanEnemyState>(), frame.Samus);
     }
 
     /// <summary>Last library-two Kzan landing sound this enemy pass, using the Max6 queue entry; cleared at the next enemy-frame boundary.</summary>

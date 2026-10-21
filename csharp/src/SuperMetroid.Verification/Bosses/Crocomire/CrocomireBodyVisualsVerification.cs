@@ -13,6 +13,8 @@ using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 
@@ -55,8 +57,8 @@ internal static class CrocomireBodyVisualsVerification
     {
         var pointers = new SortedSet<ushort>(CrocomireAnimationsVerification.TypedBodySpritemaps(CrocomireBodyFrameSet.Body)
             .Where(CrocomireBodyVisualDefinitions.HasBg2));
-        EnemyBg2FrameDefinition[] expected = pointers.Select(pointer =>
-            new EnemyBg2FrameDefinition(pointer, $"crocomire_body_bg2_{pointer:X4}")).ToArray();
+        SpritemapFrameDefinition[] expected = pointers.Select(pointer =>
+            new SpritemapFrameDefinition(pointer, $"crocomire_body_bg2_{pointer:X4}")).ToArray();
         AssertEqual(42, expected.Length, "native Crocomire BG2 catalog size");
         AssertEqual(expected.Length, CrocomireBg2FrameDefinitions.Frames.Length, "generated BG2 definition count");
         for (int i = 0; i < expected.Length; i++)
@@ -85,9 +87,9 @@ internal static class CrocomireBodyVisualsVerification
     [CpuBusBoundary("exact bus test: retail ROM oracle for installed Crocomire body visuals")]
     internal static void VerifyInstalledCrocomireBodyVisuals(
         SuperMetroidAddressSpace rom, string stockDirectory,
-        EnemyTileArtworkCatalog stock)
+        InstalledEnemyArtwork stock)
     {
-        AssertTrue(stock.ExtendedFrames is not null && stock.CrocomireBg2Frames is not null,
+        AssertTrue(stock.Enemies.ExtendedFrames is not null && stock.Bosses.CrocomireBg2Frames is not null,
             "installed Crocomire body has both OAM and BG2 presentations");
         Suite(nameof(VerifyCrocomireBodyFrameGeometry), () => VerifyCrocomireBodyFrameGeometry(rom));
         AssertEqual(CrocomireBodyVisualDefinitions.MixedBg2FrameCount,
@@ -96,7 +98,7 @@ internal static class CrocomireBodyVisualsVerification
 
         foreach (ushort pointer in CrocomireBodyVisualDefinitions.Frames)
         {
-            AssertTrue((stock.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.ExtendedFrames.")).TryGetDisplay(
+            AssertTrue((stock.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.ExtendedFrames.")).TryGetDisplay(
                     CrocomireBodyVisualDefinitions.Bank, pointer, out _),
                 $"Crocomire body OAM frame $A4:{pointer:X4} is installed");
             var guard = NewExtendedVisualReadGuard(rom, out Action<byte, ushort> guardBlockFrame);
@@ -115,12 +117,12 @@ internal static class CrocomireBodyVisualsVerification
             }
         }
 
-        foreach (EnemyBg2FrameDefinition frame in CrocomireBg2FrameDefinitions.Frames)
+        foreach (SpritemapFrameDefinition frame in CrocomireBg2FrameDefinitions.Frames)
         {
-            AssertTrue((stock.CrocomireBg2Frames ?? throw new InvalidOperationException("Verification requires stock.CrocomireBg2Frames.")).TryGet(frame.Pointer,
+            AssertTrue((stock.Bosses.CrocomireBg2Frames ?? throw new InvalidOperationException("Verification requires stock.CrocomireBg2Frames.")).TryGet(frame.Pointer,
                     out ReadOnlyMemory<EnemyBg2TilemapWrite> installed),
                 $"Crocomire BG2 half $A4:{frame.Pointer:X4} is installed");
-            var native = new List<(ushort DestinationWord, ushort[] Tiles)>();
+            var native = new List<CrocomireBodyVisualsNative>();
             int componentCount = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank((0xa40000 | frame.Pointer));
             for (int component = 0; component < componentCount; component++)
             {
@@ -147,7 +149,7 @@ internal static class CrocomireBodyVisualsVerification
                     for (int tile = 0; tile < tiles.Length; tile++)
                         tiles[tile] = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank((0xa40000 |
                             unchecked((ushort)(cursor + 4 + tile * 2))));
-                    native.Add((unchecked((ushort)((destination -
+                    native.Add(new CrocomireBodyVisualsNative(unchecked((ushort)((destination -
                         EnemyBg2FrameLayout.WorkingRamBase) >> 1)), tiles));
                     cursor = unchecked((ushort)(cursor + 4 + count * 2));
                 }
@@ -173,14 +175,14 @@ internal static class CrocomireBodyVisualsVerification
         var authored = RequiredJson.Deserialize<EnemyBg2FrameDocument>(
             File.ReadAllBytes(source),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        EnemyBg2FrameDefinition editedFrame = CrocomireBg2FrameDefinitions.Frames[0];
+        SpritemapFrameDefinition editedFrame = CrocomireBg2FrameDefinitions.Frames[0];
         EnemyBg2WriteDocument lastWrite = authored.Frames[editedFrame.Name][^1];
         lastWrite.Tiles[0] ^= 1;
         string overridePath = Path.Combine(overrideDirectory,
             CrocomireBg2FrameDefinitions.FileName);
         File.WriteAllBytes(overridePath, JsonSerializer.SerializeToUtf8Bytes(authored,
             CamelCaseJson));
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(
             stockDirectory, overrideDirectory);
         var editedGuard = NewExtendedVisualReadGuard(rom, out Action<byte, ushort> editedGuardBlockFrame);
         editedGuardBlockFrame(CrocomireBodyVisualDefinitions.Bank, editedFrame.Pointer);
@@ -199,14 +201,14 @@ internal static class CrocomireBodyVisualsVerification
             "  Crocomire body: 236 selectors, 50 mixed/pure OAM roots and 42 BG2 roots match native OAM and VRAM with visual ROM reads denied; BG2 edits obey the new-frame gate.");
 
         // Build cartridge-based OAM and BG2 VRAM references for one selected body frame.
-        (OamBuffer Oam, byte[] Vram) DrawNative(ushort pointer, bool newFrame) =>
-            (DrawReferenceExtendedFrame(rom, 0xa4, pointer, new(0x0080, 0x0080)),
+        DrawNativeResult DrawNative(ushort pointer, bool newFrame) =>
+            new DrawNativeResult(DrawReferenceExtendedFrame(rom, 0xa4, pointer, new(0x0080, 0x0080)),
                 ReadReferenceExtendedBg2Vram(rom, 0xa4, pointer, newFrame));
         // Draw one compiled Crocomire frame through production enemy presentation into fresh OAM and VRAM buffers.
-        static (OamBuffer Oam, byte[] Vram) Draw(EnemyTileArtworkCatalog art,
+        static DrawNativeResult Draw(InstalledEnemyArtwork art,
             ISnesAddressSpace bus, ushort pointer, bool newFrame)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art };
+            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art.Enemies, BossArtwork = art.Bosses, AreaArtwork = art.Areas };
             var vram = new SnesVram();
             enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
             enemies.Drawing.Enqueue(0, 0);
@@ -223,7 +225,7 @@ internal static class CrocomireBodyVisualsVerification
             slot.Position = slot.Position.WithWhole(new(0x0080, 0x0080));
             var oam = new OamBuffer();
             enemies.Drawing.DrawLayersAsOam(oam, new(0, 0), 0, 0);
-            return (oam, vram.Bytes.ToArray());
+            return new DrawNativeResult(oam, vram.Bytes.ToArray());
         }
     }
 }

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Runtime;
@@ -8,8 +9,8 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Rooms.Doors;
+
 using SuperMetroid.Verification.Audio;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
@@ -35,7 +36,7 @@ internal static class DoorMusicTimingVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose, false);
+            var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose.ForRoomCollision(), false);
             if (door.Door?.DestinationRoom != RoomHeaderDefinitions.LandingSite) continue;
             doorX = x; doorY = y; behavior = block.Bts.Value; break;
         }
@@ -46,13 +47,13 @@ internal static class DoorMusicTimingVerification
         samus.Control.Unlock();
         samus.PoseId = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new((ushort)(doorX * 16 + 8), (ushort)(doorY * 16 + 8)));
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose, true);
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
+        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose.ForRoomCollision(), true);
         var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false,
             hostServices: SuperMetroidGameHostServices.Default with { SoundAcknowledgements = PortWriteEchoAcknowledgements.Instance }, random: random);
         game.AdoptRuntime(runtime);
-        game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
+        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
         game.GameState = SuperMetroidGameState.HitDoorBlock;
         var audio = game.Session.audio;
         audio.AdvanceFrame(default);
@@ -70,8 +71,8 @@ internal static class DoorMusicTimingVerification
             // Bank loads and music-port writes are published in the update the CPU issues them.
             foreach (var audioEvent in game.AudioEventsForVerification)
             {
-                if (audioEvent.Kind == AudioEventKind.LoadAudioBank) uploadFrame = frame;
-                if (audioEvent == AudioEvent.WriteMusicPort(MusicCommand.SelectTrack(5)))
+                if (audioEvent is AudioEvent.LoadAudioBank) uploadFrame = frame;
+                if (audioEvent == new AudioEvent.WriteMusicPort(MusicCommand.SelectTrack(5)))
                 {
                     Console.WriteLine($"Destination music at frame {frame}, phase {phase}, music wait frame {musicWaitFrame}.");
                     AssertTrue(musicWaitFrame >= 0, "destination track must not start before door scrolling finishes");
@@ -92,7 +93,7 @@ internal static class DoorMusicTimingVerification
         audio.QueueRoomMusicTrack(6, 0x80);
         var stopCommands = new List<CartridgeAudioCommand>();
         for (int frame = 0; frame < 9; frame++) stopCommands.AddRange(audio.AdvanceFrame(default));
-        AssertTrue(stopCommands.Contains(CartridgeAudioCommand.WritePort(ApuPort.Music, 0)), "nonzero masked track-zero remains an explicit stop");
+        AssertTrue(stopCommands.Contains(new CartridgeAudioCommand.WritePort(ApuPort.Music, 0)), "nonzero masked track-zero remains an explicit stop");
         Console.WriteLine("  Door music: IRQ-only waits preserve queued delays; post-scroll stop/upload and track dispatch timing agree.");
     }
 

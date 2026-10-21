@@ -1,7 +1,7 @@
+using SuperMetroid.Core.Areas.Artwork;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Bosses.Artwork;
 
 namespace SuperMetroid.Core.Areas.Tourian.Artwork;
 
@@ -65,8 +65,8 @@ public sealed class TourianStatueColorCatalog
     /// <summary>Installs all sixteen base-decoration inks at CGRAM 240–255 and all sixteen statue inks at 160–175, matching the entrance initializer's two OBJ palette bands.</summary>
     public void ApplyEntrance(IPaletteColors cgram)
     {
-        baseColors.Apply(new BossPalettes(cgram).TourianStatueBase);
-        statueColors.Apply(new BossPalettes(cgram).TourianStatue);
+        baseColors.Apply(new AreaPalettes(cgram).TourianStatueBase);
+        statueColors.Apply(new AreaPalettes(cgram).TourianStatue);
     }
 
     /// <summary>Installs the selected four-color eye glow at CGRAM 249–252 without altering boss completion or animated-tile state.</summary>
@@ -78,7 +78,7 @@ public sealed class TourianStatueColorCatalog
             throw new ArgumentOutOfRangeException(nameof(doubledBossParameter));
         Ensure.NotNull(cgram);
         for (int color = 0; color < TourianStatuePaletteRomData.EyeColorCount; color++)
-            new BossPalettes(cgram).TourianStatueEye.Write(color, ResolveEye(doubledBossParameter >> 1, color));
+            new AreaPalettes(cgram).TourianStatueEye.Write(color, ResolveEye(doubledBossParameter >> 1, color));
     }
 
     /// <summary>Installs the eight selected grey inks in current CGRAM at the animation instruction's destination; this method does not own target-palette fade progression.</summary>
@@ -94,17 +94,7 @@ public sealed class TourianStatueColorCatalog
     public static TourianStatueColorCatalog Load(Stream json)
     {
         TourianStatueColorDocument document;
-        try
-        {
-            using JsonDocument parsed = JsonDocument.Parse(json);
-            RejectDuplicates(parsed.RootElement);
-            document = parsed.RootElement.Deserialize<TourianStatueColorDocument>(Options)
-                ?? throw new InvalidDataException("Tourian statue colors are null.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Tourian statue color JSON.", error);
-        }
+        document = JsonAssetDocument.Read<TourianStatueColorDocument>(json, Options, "Tourian statue color");
         if (document.Version != TourianStatueColorFormat.Version ||
             document.Eye is null || document.Eye.Length != TourianStatuePaletteRomData.EyeRowCount)
             throw new InvalidDataException("Tourian statue colors require four eye rows at the supported version.");
@@ -120,12 +110,8 @@ public sealed class TourianStatueColorCatalog
     }
 
     /// <summary>Serializes the editable colors as indented camel-case UTF-8 JSON, validating version, palette dimensions, and RGB5 bounds before returning the bytes.</summary>
-    public static byte[] Write(TourianStatueColorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, Options);
-        _ = Load(new MemoryStream(bytes, writable: false));
-        return bytes;
-    }
+    public static byte[] Write(TourianStatueColorDocument document) =>
+        JsonAssetDocument.WriteValidated(document, Options, json => _ = Load(json));
 
     /// <summary>Checks a band's required length and five-bit channels before converting to hardware color words.</summary>
     private static Bgr555[] Compile(PaletteRgb5[]? colors, int count, string label)
@@ -180,8 +166,4 @@ public sealed class TourianStatueColorCatalog
             for (int color = 0; color < count; color++) destination.Write(color, Read(color));
         }
     }
-    /// <summary>Rejects duplicate JSON properties before an authored palette value can be hidden.</summary>
-    private static void RejectDuplicates(JsonElement value) =>
-        JsonAssetDocument.RejectDuplicateProperties(value, StringComparer.Ordinal,
-            name => new InvalidDataException("Duplicate Tourian statue color property."));
 }

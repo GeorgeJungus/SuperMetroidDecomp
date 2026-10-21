@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
@@ -51,7 +50,7 @@ internal static class PauseMapAreaLabelsVerification
             var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = new SamusState(), System = system, AreaIndex = area, RoomMapPosition = new(0, 0) });
             int list = 0x820000 | Read(0x82c74d + (int)area * 2);
             ushort x = unchecked((ushort)(Read(list) - 128)), y = unchecked((ushort)(Read(list + 2) - 100));
-            pause.mapScrollPosition = new Position16<MapPixels>(x, y);
+            pause.MapScrollPosition = new Position16<MapPixels>(x, y);
             var native = new OamBuffer(); native.BeginFrame();
             for (int entry = list; Read(entry) != 0xffff; entry += 6)
             {
@@ -81,7 +80,7 @@ internal static class PauseMapAreaLabelsVerification
                     if (nativePixels[i].A != 0) { visiblePixels++; AssertEqual(nativePixels[i], pixels[i], $"{area} visible native label at {px},{py}"); }
                 }
             AssertTrue(visiblePixels > 0, $"{area} reference label is on screen");
-            pause.AdvanceAnimations(fadingOut: true); _ = pause.Render();
+            pause.AdvanceAnimations(phase: PauseAnimationPhase.FadingOut); _ = pause.Render();
             AssertLabels(0, "outer unpause fade-out");
             var beforeRestore = pause.Render();
             using (var stream = new MemoryStream())
@@ -98,7 +97,7 @@ internal static class PauseMapAreaLabelsVerification
             AssertLabels(0, "map-to-equipment fade-out");
             for (int frame = 0; frame < 29; frame++) pause.Step(0, 0);
             _ = pause.Render();
-            AssertEqual(1, pause.ScreenMode, "equipment page reached");
+            AssertEqual(PauseScreenMode.Equipment, pause.ScreenMode, "equipment page reached");
             AssertTrue(pause.screen.Objects.LastFinalizedSpriteCount * 4 < labelBytes, "equipment page emits no destination names");
             // Page input is accepted only once the equipment fade-in completes (#1266 cadence).
             for (int frame = 0; pause.IsPageTransitionActive; frame++)
@@ -109,7 +108,7 @@ internal static class PauseMapAreaLabelsVerification
             pause.Step(SnesButton.L, 0);
             for (int frame = 0; frame < 16; frame++) pause.Step(0, 0);
             _ = pause.Render();
-            AssertEqual(0, pause.ScreenMode, "map fade-in reached");
+            AssertEqual(PauseScreenMode.Map, pause.ScreenMode, "map fade-in reached");
             AssertLabels(pause.screen.Objects.LastFinalizedSpriteCount * 4 - labelBytes, "equipment-to-map fade-in");
             void AssertLabels(int firstByte, string phase)
             {

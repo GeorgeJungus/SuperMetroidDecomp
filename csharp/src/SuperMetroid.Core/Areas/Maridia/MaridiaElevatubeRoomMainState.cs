@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 
@@ -78,12 +77,12 @@ public sealed class MaridiaElevatubeRoomMainState
     /// the room scratch position and Samus's 16.16 position through the ordinary bank-$94
     /// vertical collision dispatcher, then apply the cartridge's bounded acceleration.
     /// </summary>
-    public BlockMoveResult? Step(
+    internal BlockMoveResult? Step(
 
         RoomLevelData level,
         SamusState? samus,
         int nmiFrameCounter,
-        RoomPlmSystem plms,
+        ISamusRoomPlms plms,
         RoomMainScratchState scratch)
     {
         if (!IsActive)
@@ -104,7 +103,7 @@ public sealed class MaridiaElevatubeRoomMainState
         TrackedPosition = new(0, SnesFixedPosition.WholeOf(unchecked((int)trackedPosition)));
         scratch.Var1 = unchecked((ushort)trackedPosition);
 
-        BlockMoveResult movement = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, activeSamus.Kinematics, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0, IncludeSolidEnemies = false });
+        BlockMoveResult movement = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, activeSamus.Kinematics, activeSamus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0, IncludeSolidEnemies = false });
 
         // The assembly performs an unsigned range test after biasing by $0E20. This is
         // precisely the inclusive signed range -$0E20..+$0E20; a candidate outside it is

@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Hardware;
@@ -5,6 +6,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses;
 
@@ -30,13 +32,18 @@ internal static class BossDisplayBindingsFixtureVerification
         private readonly HitboxQuery hitbox;
         /// <summary>Queries an extended hitbox and returns its callback when touched.</summary>
         private delegate bool HitboxQuery(RoomEnemySlot actor, Position16<RoomPixels> position,
-            Extent16<RoomPixels> radius, bool shot, out EnemyInteractionCallback? callback);
+            Extent16<RoomPixels> radius, HitboxCallbackKind callbackKind, out EnemyInteractionCallback? callback);
 
         /// <summary>Installs one centered boss actor in <paramref name="slot"/> and enqueues it for the production draw path.</summary>
-        internal BossDisplayFixture(EnemyDefinitionId definition, EnemyTileArtworkCatalog artwork, int slot = 0)
+        internal BossDisplayFixture(EnemyDefinitionId definition, InstalledEnemyArtwork artwork, int slot = 0)
         {
             _slot = slot;
-            Enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+            Enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
+            {
+                TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas,
+            };
+            Enemies.Presentation.BindVram(BgArtworkFixtures.For(Vram));
+            Enemies.Presentation.BindCgram(new SnesCgram());
             Actor.Bind(definition, Actor.Definition);
             Actor.Bind(Actor.EnemyDefinitionPointer, RoomEnemyDefinitionCatalog.Get(definition));
             Actor.Position = Actor.Position.WithWhole(new(128, 128));
@@ -71,10 +78,10 @@ internal static class BossDisplayBindingsFixtureVerification
         internal void Step() => instructions(Actor, null, null, Position16<RoomPixels>.Zero, 0);
         /// <summary>Probes the actor's extended hitbox at a two-pixel radius.</summary>
         [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-        internal (bool Hit, ushort Callback) Hitbox(Position16<RoomPixels> probe, bool shot)
+        internal HitboxResult Hitbox(Position16<RoomPixels> probe, bool shot)
         {
-            bool hit = hitbox(Actor, probe, new(2, 2), shot, out EnemyInteractionCallback? callback);
-            return (hit, callback is { } selected ? EnemyInteractionCallbackAccess.Word(selected) : (ushort)0);
+            bool hit = hitbox(Actor, probe, new(2, 2), shot ? HitboxCallbackKind.Shot : HitboxCallbackKind.Touch, out EnemyInteractionCallback? callback);
+            return new HitboxResult(hit, callback is { } selected ? EnemyInteractionCallbackAccess.Word(selected) : (ushort)0);
         }
         /// <summary>Clears the boss BG2 tilemap before a presentation check.</summary>
         [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]

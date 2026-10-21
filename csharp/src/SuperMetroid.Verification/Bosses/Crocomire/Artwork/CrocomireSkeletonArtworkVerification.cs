@@ -8,6 +8,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.Crocomire.Artwork;
 
@@ -18,9 +19,9 @@ internal static class CrocomireSkeletonArtworkVerification
     [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     [CpuBusBoundary("exact bus test: retail ROM oracle for Crocomire skeleton artwork")]
     internal static void VerifyCrocomireSkeletonArtwork(
-        ISnesAddressSpace rom, string stockDirectory, EnemyTileArtworkCatalog stock)
+        ISnesAddressSpace rom, string stockDirectory, InstalledEnemyArtwork stock)
     {
-        CrocomireSkeletonArtwork artwork = stock.CrocomireSkeleton ??
+        CrocomireSkeletonArtwork artwork = stock.Bosses.CrocomireSkeleton ??
             throw new InvalidDataException("Installed enemy art omitted Crocomire skeleton tiles.");
         CrocomireSkeletonTransferSequence frames =
             CrocomireSkeletonTransferDefinitions.Frames;
@@ -90,7 +91,7 @@ internal static class CrocomireSkeletonArtworkVerification
             IndexedPng.Write(output, new(image.Size.X, image.Size.Y),
                 image.Pixels, image.Palette);
         }
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(
             stockDirectory, overrides);
         (byte[] editedCharacters, _, CartridgeReadGuard editedGuard) =
             RunInstalled(edited);
@@ -121,10 +122,9 @@ internal static class CrocomireSkeletonArtworkVerification
         Console.WriteLine("Crocomire skeleton art: six native transfers, OBJ character parity, " +
             "guarded installed upload, isolated visible PNG edit, reload and strict files pass.");
 
-        static (byte[] Characters, CrocomireDeathState State,
-            CartridgeReadGuard Guard) RunInstalled(EnemyTileArtworkCatalog art)
+        static RunInstalledResult RunInstalled(InstalledEnemyArtwork art)
         {
-            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art };
+            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art.Enemies, BossArtwork = art.Bosses, AreaArtwork = art.Areas };
             var vram = new SnesVram();
             var guard = NewCrocomireSkeletonNoReadBus();
             var state = new CrocomireDeathState();
@@ -132,7 +132,7 @@ internal static class CrocomireSkeletonArtworkVerification
             for (int index = 0;
                  index <= CrocomireSkeletonTransferDefinitions.Frames.Length; index++)
                 Upload(system, state);
-            return (new ObjCharacterTablePage().Page(system.Room.Session.ObjCharacters, new EnemyTileTransfers(art)).Characters[..ObjCharacterUploads.TableByteCount].ToArray(),
+            return new RunInstalledResult(new ObjCharacterTablePage().Page(system.Room.Session.ObjCharacters, new EnemyTileTransfers(art)).Characters[..ObjCharacterUploads.TableByteCount].ToArray(),
                 state, guard);
         }
 
@@ -144,7 +144,7 @@ internal static class CrocomireSkeletonArtworkVerification
 
         static void Upload(RoomEnemySystem system, CrocomireDeathState state)
         {
-            system.CrocomireBehavior.UploadNextCrocomireSkeletonTileChunk(state);
+            system.CrocomireBehavior.Skeleton.UploadNextCrocomireSkeletonTileChunk(state);
         }
     }
 

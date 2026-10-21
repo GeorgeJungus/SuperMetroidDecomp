@@ -12,7 +12,6 @@ using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Frontend.Ending;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Frontend.Ending.Artwork;
 using SuperMetroid.Verification.Harness;
@@ -51,13 +50,23 @@ internal static class EndingPaletteArtworkVerification
         // Swapping two complete source columns preserves each temporal fade but changes
         // the endpoint's spatial gradient. Recognition must keep these supplied columns.
         byte[] reordered = (byte[])original.Clone();
-        (background[1], background[2]) = (background[2], background[1]);
+        {
+            var held0 = background[2];
+            var held1 = background[1];
+            background[1] = held0;
+            background[2] = held1;
+        }
         AssertTrue(EndingLogoBackgroundPalette.TryCreate(ToColors(background)) is null, "independent shade order is not replaced");
         for (int step = 0; step < 16; step++)
         for (int lane = 0; lane < 2; lane++)
         {
             int first = (step * 32 + 1) * 2 + lane, second = (step * 32 + 2) * 2 + lane;
-            (reordered[first], reordered[second]) = (reordered[second], reordered[first]);
+            {
+                var held0 = reordered[second];
+                var held1 = reordered[first];
+                reordered[first] = held0;
+                reordered[second] = held1;
+            }
         }
         EndingLogoPaletteFade reorderedFade = EndingLogoPaletteFade.TryCreate(reordered)
             ?? throw new InvalidOperationException("Reordered endpoint shades still have the original temporal fade.");
@@ -126,14 +135,14 @@ internal static class EndingPaletteArtworkVerification
     {
         // Original indexed LDA operands select the six contiguous resources. The gunship
         // uses absolute,X in bank8B; the others use long,X. No production source constants.
-        (EndingPaletteId Role, int Load, bool Long)[] loads =
+        EndingPaletteArtworkLoad[] loads =
         [
-            (EndingPaletteId.Escape, 0x8bd4a5, true),
-            (EndingPaletteId.PostCredits, 0x8bf70c, true),
-            (EndingPaletteId.Credits, 0x8bde8d, true),
-            (EndingPaletteId.Explosion, 0x8bd97e, true),
-            (EndingPaletteId.FinalGunship, 0x8bde37, false),
-            (EndingPaletteId.LogoInitial, 0x8be57d, true),
+            new EndingPaletteArtworkLoad(EndingPaletteId.Escape, 0x8bd4a5, true),
+            new EndingPaletteArtworkLoad(EndingPaletteId.PostCredits, 0x8bf70c, true),
+            new EndingPaletteArtworkLoad(EndingPaletteId.Credits, 0x8bde8d, true),
+            new EndingPaletteArtworkLoad(EndingPaletteId.Explosion, 0x8bd97e, true),
+            new EndingPaletteArtworkLoad(EndingPaletteId.FinalGunship, 0x8bde37, false),
+            new EndingPaletteArtworkLoad(EndingPaletteId.LogoInitial, 0x8be57d, true),
         ];
         foreach (var load in loads)
         {
@@ -144,30 +153,30 @@ internal static class EndingPaletteArtworkVerification
         // Allocation boundaries in pinned bank8C, independent of partial runtime transfers.
         foreach (var allocation in new[]
         {
-            (EndingPaletteId.PostCredits, 0x8ce7e9, 0x8ce9e9),
-            (EndingPaletteId.Credits, 0x8ce9e9, 0x8cebe9),
-            (EndingPaletteId.Explosion, 0x8cebe9, 0x8cede9),
-            (EndingPaletteId.Escape, 0x8cede9, 0x8cefe9),
+            new EndingPaletteArtworkVerificationValue(EndingPaletteId.PostCredits, 0x8ce7e9, 0x8ce9e9),
+            new EndingPaletteArtworkVerificationValue(EndingPaletteId.Credits, 0x8ce9e9, 0x8cebe9),
+            new EndingPaletteArtworkVerificationValue(EndingPaletteId.Explosion, 0x8cebe9, 0x8cede9),
+            new EndingPaletteArtworkVerificationValue(EndingPaletteId.Escape, 0x8cede9, 0x8cefe9),
         })
-            AssertEqual((allocation.Item3 - allocation.Item2) / 2,
-                EndingPaletteDefinitions.ColorCount(allocation.Item1), "complete palette allocation size");
-        foreach (var single in new[] { (EndingPaletteId.FinalGunship, 0x8bde34), (EndingPaletteId.LogoInitial, 0x8be57a) })
+            AssertEqual((allocation.End - allocation.Start) / 2,
+                EndingPaletteDefinitions.ColorCount(allocation.Id), "complete palette allocation size");
+        foreach (var single in new[] { new VerifyEndingPaletteMetadataCase(EndingPaletteId.FinalGunship, 0x8bde34), new VerifyEndingPaletteMetadataCase(EndingPaletteId.LogoInitial, 0x8be57a) })
         {
-            AssertEqual(0xa2, (int)rom.ReadCartridgeByte(single.Item2), "native reverse palette LDX opcode");
-            int lastOffset = rom.ReadCartridgeWord(single.Item2 + 1);
-            AssertEqual(lastOffset / 2 + 1, EndingPaletteDefinitions.ColorCount(single.Item1), "single palette reverse-copy size");
+            AssertEqual(0xa2, (int)rom.ReadCartridgeByte(single.Second), "native reverse palette LDX opcode");
+            int lastOffset = rom.ReadCartridgeWord(single.Second + 1);
+            AssertEqual(lastOffset / 2 + 1, EndingPaletteDefinitions.ColorCount(single.First), "single palette reverse-copy size");
         }
         AssertEqual((0x8be627 - 0x8be5e7) / 2 * 16,
             EndingPaletteDefinitions.ColorCount(EndingPaletteId.LogoCrossfade), "all native crossfade pointer payloads");
-        (EndingPaletteId Role, string Name)[] published =
+        Published[] published =
         [
-            (EndingPaletteId.Escape, "ending-escape-palette.json"),
-            (EndingPaletteId.PostCredits, "ending-post-credits-palette.json"),
-            (EndingPaletteId.Credits, "ending-credits-palette.json"),
-            (EndingPaletteId.Explosion, "ending-explosion-palette.json"),
-            (EndingPaletteId.FinalGunship, "ending-final-gunship-palette.json"),
-            (EndingPaletteId.LogoInitial, "ending-logo-initial-palette.json"),
-            (EndingPaletteId.LogoCrossfade, "ending-logo-crossfade-palette.json"),
+            new Published(EndingPaletteId.Escape, "ending-escape-palette.json"),
+            new Published(EndingPaletteId.PostCredits, "ending-post-credits-palette.json"),
+            new Published(EndingPaletteId.Credits, "ending-credits-palette.json"),
+            new Published(EndingPaletteId.Explosion, "ending-explosion-palette.json"),
+            new Published(EndingPaletteId.FinalGunship, "ending-final-gunship-palette.json"),
+            new Published(EndingPaletteId.LogoInitial, "ending-logo-initial-palette.json"),
+            new Published(EndingPaletteId.LogoCrossfade, "ending-logo-crossfade-palette.json"),
         ];
         foreach (var file in published)
             AssertEqual(file.Name, EndingPaletteDefinitions.FileName(file.Role), "published palette filename compatibility");
@@ -234,16 +243,16 @@ internal static class EndingPaletteArtworkVerification
         var installedAudio = new CartridgeAudioState();
         var nativeState = CreateRetailEndingFixture(nativeAudio, 2, 59);
         var installedState = CreateRetailEndingFixture(installedAudio, 2, 59);
-        installedState.BindPaletteArtwork(stock);
-        installedState.BindPaletteFxColors(maps.RoomPaletteFx);
-        installedState.BindEndingText(maps.EndingText);
-        installedState.BindEndingFont(maps.EndingFont);
-        installedState.BindFlightArtwork(installation.LoadIntroCinematicArt().CeresFlight);
-        installedState.BindMode7Artwork(installation.LoadEndingMode7Art());
-        installedState.BindObjectArtwork(installation.LoadEndingObjectArt());
+        installedState.InstalledArtwork.BindPaletteArtwork(stock);
+        installedState.InstalledArtwork.BindPaletteFxColors(maps.RoomPaletteFx);
+        installedState.InstalledArtwork.BindEndingText(maps.EndingText);
+        installedState.Stage.BindEndingFont(maps.EndingFont);
+        installedState.Flyaway.BindFlightArtwork(installation.LoadIntroCinematicArt().CeresFlight);
+        installedState.Stage.BindMode7Artwork(installation.LoadEndingMode7Art());
+        installedState.InstalledArtwork.BindObjectArtwork(installation.LoadEndingObjectArt());
         CreditsPresentation credits = maps.StaffCredits;
-        nativeState.BindStaffCredits(credits);
-        installedState.BindStaffCredits(credits);
+        nativeState.InstalledArtwork.BindStaffCredits(credits);
+        installedState.InstalledArtwork.BindStaffCredits(credits);
         // This matches the playable host's installed ending bindings. The fallback
         // bus remains available in narrower native-reference tests below, but the
         // production-shaped scene must complete without *any* cartridge read.
@@ -253,15 +262,15 @@ internal static class EndingPaletteArtworkVerification
             "ending ROM guard rejects an otherwise valid non-palette cartridge source");
         var reached = new HashSet<EndingCreditsPhase>();
         for (int frame = 0; frame < 60_000 &&
-            nativeState.Phase != EndingCreditsPhase.SeeYouNextMission; frame++)
+            nativeState.Stage.Phase != EndingCreditsPhase.SeeYouNextMission; frame++)
         {
-            AssertEqual(nativeState.Phase, installedState.Phase,
+            AssertEqual(nativeState.Stage.Phase, installedState.Stage.Phase,
                 $"installed ending palettes preserve phase at frame {frame}");
-            bool first = reached.Add(nativeState.Phase);
+            bool first = reached.Add(nativeState.Stage.Phase);
             if (first || frame % 173 == 0)
             {
-                LayeredRenderSnapshot expected = nativeState.Presentation.CaptureRenderSnapshot();
-                LayeredRenderSnapshot actual = installedState.Presentation.CaptureRenderSnapshot();
+                LayeredRenderSnapshot expected = EndingCreditsPresentation.CaptureRenderSnapshot(nativeState);
+                LayeredRenderSnapshot actual = EndingCreditsPresentation.CaptureRenderSnapshot(installedState);
                 AssertTrue(actual.Memory.Cgram.SequenceEqual(expected.Memory.Cgram) &&
                         actual.Memory.Vram.SequenceEqual(expected.Memory.Vram) &&
                         actual.Brightness == expected.Brightness,
@@ -272,9 +281,9 @@ internal static class EndingPaletteArtworkVerification
             nativeAudio.AdvanceFrame(default);
             installedAudio.AdvanceFrame(default);
         }
-        AssertEqual(EndingCreditsPhase.SeeYouNextMission, nativeState.Phase,
+        AssertEqual(EndingCreditsPhase.SeeYouNextMission, nativeState.Stage.Phase,
             "native ending reaches final hold in palette parity fixture");
-        AssertEqual(nativeState.Phase, installedState.Phase,
+        AssertEqual(nativeState.Stage.Phase, installedState.Stage.Phase,
             "installed ending reaches the same final hold");
         rejectAllCartridgeReads = false;
         foreach (EndingCreditsPhase phase in new[]
@@ -334,8 +343,8 @@ internal static class EndingPaletteArtworkVerification
             {
                 var editedAudio = new CartridgeAudioState();
                 var editedState = CreateRetailEndingFixture(editedAudio, 2, 59);
-                editedState.BindPaletteArtwork(edited);
-                editedState.BindPaletteFxColors(maps.RoomPaletteFx);
+                editedState.InstalledArtwork.BindPaletteArtwork(edited);
+                editedState.InstalledArtwork.BindPaletteFxColors(maps.RoomPaletteFx);
                 var stockAudio = new CartridgeAudioState();
                 var stockState = CreateRetailEndingFixture(stockAudio, 2, 59);
                 // The ending's setup dispatch loads the escape palette only after its own NMI
@@ -346,10 +355,10 @@ internal static class EndingPaletteArtworkVerification
                     stockState.Step();
                 }
                 while (editedState.ResumesAfterNmiWait);
-                AssertTrue(!editedState.Presentation.CaptureRenderSnapshot().Memory.Cgram.SequenceEqual(
-                        stockState.Presentation.CaptureRenderSnapshot().Memory.Cgram) &&
-                    editedState.Presentation.CaptureRenderSnapshot().Memory.Vram.SequenceEqual(
-                        stockState.Presentation.CaptureRenderSnapshot().Memory.Vram),
+                AssertTrue(!EndingCreditsPresentation.CaptureRenderSnapshot(editedState).Memory.Cgram.SequenceEqual(
+                        EndingCreditsPresentation.CaptureRenderSnapshot(stockState).Memory.Cgram) &&
+                    EndingCreditsPresentation.CaptureRenderSnapshot(editedState).Memory.Vram.SequenceEqual(
+                        EndingCreditsPresentation.CaptureRenderSnapshot(stockState).Memory.Vram),
                     "edited escape palette reaches the active CGRAM image");
             }
             if (id is EndingPaletteId.LogoInitial or EndingPaletteId.LogoCrossfade)
@@ -435,35 +444,35 @@ internal static class EndingPaletteArtworkVerification
         var stockAudio = new CartridgeAudioState();
         var editedScene = CreateRetailEndingFixture(editedAudio, 2, 59);
         var stockScene = CreateRetailEndingFixture(stockAudio, 2, 59);
-        editedScene.BindPaletteArtwork(installation.LoadEndingPalettes());
+        editedScene.InstalledArtwork.BindPaletteArtwork(installation.LoadEndingPalettes());
         AreaMapPresentationCatalog maps = installation.LoadMaps();
-        editedScene.BindPaletteFxColors(maps.RoomPaletteFx);
+        editedScene.InstalledArtwork.BindPaletteFxColors(maps.RoomPaletteFx);
         CreditsPresentation credits = maps.StaffCredits;
-        editedScene.BindStaffCredits(credits);
-        stockScene.BindStaffCredits(credits);
+        editedScene.InstalledArtwork.BindStaffCredits(credits);
+        stockScene.InstalledArtwork.BindStaffCredits(credits);
         bool visibleDifference = false;
         bool reboundDuringScene = false;
         for (int frame = 0; frame < 60_000 &&
-            stockScene.Phase != EndingCreditsPhase.Credits; frame++)
+            stockScene.Stage.Phase != EndingCreditsPhase.Credits; frame++)
         {
             if (frame == 20)
             {
-                Bgr555[] before = editedScene.Presentation.CaptureRenderSnapshot().Memory.Cgram.ToArray();
-                editedScene.BindPaletteFxColors(editedColors);
+                Bgr555[] before = EndingCreditsPresentation.CaptureRenderSnapshot(editedScene).Memory.Cgram.ToArray();
+                editedScene.InstalledArtwork.BindPaletteFxColors(editedColors);
                 AssertTrue(before.SequenceEqual(
-                        editedScene.Presentation.CaptureRenderSnapshot().Memory.Cgram),
+                        EndingCreditsPresentation.CaptureRenderSnapshot(editedScene).Memory.Cgram),
                     "rebinding ending palette-FX preserves already-drawn CGRAM state");
                 reboundDuringScene = true;
             }
-            AssertEqual(stockScene.Phase, editedScene.Phase,
+            AssertEqual(stockScene.Stage.Phase, editedScene.Stage.Phase,
                 $"edited ending palette-FX preserves cinematic phase at frame {frame}");
             editedScene.Step();
             stockScene.Step();
             editedAudio.AdvanceFrame(default);
             stockAudio.AdvanceFrame(default);
             if (frame % 3 != 0) continue;
-            LayeredRenderSnapshot changed = editedScene.Presentation.CaptureRenderSnapshot();
-            LayeredRenderSnapshot original = stockScene.Presentation.CaptureRenderSnapshot();
+            LayeredRenderSnapshot changed = EndingCreditsPresentation.CaptureRenderSnapshot(editedScene);
+            LayeredRenderSnapshot original = EndingCreditsPresentation.CaptureRenderSnapshot(stockScene);
             if (changed.Memory.Cgram.SequenceEqual(original.Memory.Cgram)) continue;
             AssertTrue(changed.Memory.Vram.SequenceEqual(original.Memory.Vram),
                 "ending palette-FX edit does not change graphics or transfer timing");
@@ -535,24 +544,24 @@ internal static class EndingPaletteArtworkVerification
         var stockAudio = new CartridgeAudioState();
         var editedState = CreateRetailEndingFixture(editedAudio, 2, 59);
         var stockState = CreateRetailEndingFixture(stockAudio, 2, 59);
-        editedState.BindPaletteArtwork(edited);
+        editedState.InstalledArtwork.BindPaletteArtwork(edited);
         AreaMapPresentationCatalog maps = installation.LoadMaps();
-        editedState.BindPaletteFxColors(maps.RoomPaletteFx);
+        editedState.InstalledArtwork.BindPaletteFxColors(maps.RoomPaletteFx);
         CreditsPresentation credits = maps.StaffCredits;
-        editedState.BindStaffCredits(credits);
-        stockState.BindStaffCredits(credits);
+        editedState.InstalledArtwork.BindStaffCredits(credits);
+        stockState.InstalledArtwork.BindStaffCredits(credits);
         bool visibleDifference = false;
         for (int frame = 0; frame < 60_000 &&
-            stockState.Phase != EndingCreditsPhase.PostCreditsBlank; frame++)
+            stockState.Stage.Phase != EndingCreditsPhase.PostCreditsBlank; frame++)
         {
             editedState.Step();
             stockState.Step();
             editedAudio.AdvanceFrame(default);
             stockAudio.AdvanceFrame(default);
-            if (stockState.Phase != EndingCreditsPhase.Credits || stockState.Brightness == 0 ||
+            if (stockState.Stage.Phase != EndingCreditsPhase.Credits || stockState.Stage.Brightness == 0 ||
                 frame % 19 != 0) continue;
-            LayeredRenderSnapshot changed = editedState.Presentation.CaptureRenderSnapshot();
-            LayeredRenderSnapshot original = stockState.Presentation.CaptureRenderSnapshot();
+            LayeredRenderSnapshot changed = EndingCreditsPresentation.CaptureRenderSnapshot(editedState);
+            LayeredRenderSnapshot original = EndingCreditsPresentation.CaptureRenderSnapshot(stockState);
             AssertTrue(changed.Memory.Vram.SequenceEqual(original.Memory.Vram),
                 "credits palette edit does not alter graphics VRAM");
             if (!SoftwareLayeredSnapshotRenderer.Render(changed).SequenceEqual(
@@ -585,24 +594,24 @@ internal static class EndingPaletteArtworkVerification
         var stockAudio = new CartridgeAudioState();
         var editedState = CreateRetailEndingFixture(editedAudio, 2, 59);
         var stockState = CreateRetailEndingFixture(stockAudio, 2, 59);
-        editedState.BindPaletteArtwork(edited);
+        editedState.InstalledArtwork.BindPaletteArtwork(edited);
         AreaMapPresentationCatalog maps = installation.LoadMaps();
-        editedState.BindPaletteFxColors(maps.RoomPaletteFx);
+        editedState.InstalledArtwork.BindPaletteFxColors(maps.RoomPaletteFx);
         CreditsPresentation credits = maps.StaffCredits;
-        editedState.BindStaffCredits(credits);
-        stockState.BindStaffCredits(credits);
+        editedState.InstalledArtwork.BindStaffCredits(credits);
+        stockState.InstalledArtwork.BindStaffCredits(credits);
         bool visibleDifference = false;
         for (int frame = 0; frame < 60_000 &&
-            stockState.Phase != EndingCreditsPhase.ItemPercentage; frame++)
+            stockState.Stage.Phase != EndingCreditsPhase.ItemPercentage; frame++)
         {
             editedState.Step();
             stockState.Step();
             editedAudio.AdvanceFrame(default);
             stockAudio.AdvanceFrame(default);
-            if (stockState.Phase != EndingCreditsPhase.PostCreditsLogo || frame % 3 != 0)
+            if (stockState.Stage.Phase != EndingCreditsPhase.PostCreditsLogo || frame % 3 != 0)
                 continue;
-            LayeredRenderSnapshot changed = editedState.Presentation.CaptureRenderSnapshot();
-            LayeredRenderSnapshot original = stockState.Presentation.CaptureRenderSnapshot();
+            LayeredRenderSnapshot changed = EndingCreditsPresentation.CaptureRenderSnapshot(editedState);
+            LayeredRenderSnapshot original = EndingCreditsPresentation.CaptureRenderSnapshot(stockState);
             AssertTrue(changed.Memory.Vram.SequenceEqual(original.Memory.Vram),
                 "logo fade color edit does not alter graphics VRAM");
             if (!SoftwareLayeredSnapshotRenderer.Render(changed).SequenceEqual(
@@ -618,13 +627,13 @@ internal static class EndingPaletteArtworkVerification
     }
 
     /// <summary>Cartridge color intervals prohibited during ROM-free installed ending playback.</summary>
-    private static readonly (EndingPaletteId Id, int Start, int End)[] EndingPaletteSourceRanges =
+    private static readonly EndingPaletteArtworkVerificationValue[] EndingPaletteSourceRanges =
         Enum.GetValues<EndingPaletteId>()
             .Where(id => id != EndingPaletteId.LogoCrossfade)
-            .Select(id => (id, EndingPaletteDefinitions.SourceAddress(id),
+            .Select(id => new EndingPaletteArtworkVerificationValue(id, EndingPaletteDefinitions.SourceAddress(id),
                 EndingPaletteDefinitions.SourceAddress(id) +
                 EndingPaletteDefinitions.ColorCount(id) * sizeof(ushort)))
-            .Append((EndingPaletteId.LogoCrossfade, 0x8cefe9, 0x8cf3e9))
+            .Append(new EndingPaletteArtworkVerificationValue(EndingPaletteId.LogoCrossfade, 0x8cefe9, 0x8cf3e9))
             .ToArray();
 
     /// <summary>

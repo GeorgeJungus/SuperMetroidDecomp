@@ -1,7 +1,9 @@
-﻿using SuperMetroid.Core.Rooms;
+﻿using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.Scrolling;
+using SuperMetroid.Core.World.RoomStates;
 
 namespace SuperMetroid.Core.Runtime;
 
@@ -24,7 +26,7 @@ internal static class SuperMetroidRuntimeToolingExtensions
             SuperMetroid.Core.Assets.GameplayBasePaletteCatalog? initialPaletteArt = null,
             SuperMetroid.Core.Progression.CartridgeRandom? random = null) =>
             new(overrides, new SuperMetroid.Core.Frontend.GameArtwork { GameplayBasePalettes = initialPaletteArt },
-                new SuperMetroid.Core.Gameplay.FrameClock(), new SuperMetroid.Core.Bosses.Ridley.Mode7TransferQueueResidue(),
+                new SuperMetroid.Core.Gameplay.FrameClock(), new SuperMetroid.Core.Hardware.Mode7TransferQueueResidue(),
                 random ?? new SuperMetroid.Core.Progression.CartridgeRandom());
     }
 
@@ -64,8 +66,8 @@ internal static class SuperMetroidRuntimeToolingExtensions
                 camera,
                 RoomViewportLoadMode.DisplayInitialViewport);
             self.Player.Samus.LiquidPhysics.RoomIdentity = room.Identity;
-            self.Player.Samus.PoseMetadata.RefreshCollisionRadii();
-            self.Player.Samus.Presentation.PrimeGraphics();
+            SamusPoseMetadata.RefreshCollisionRadii(self.Player.Samus);
+            self.Player.Samus.Presentation.PrimeGraphics(self.Player.Samus);
             self.Player.GroundedSamusMovementEnabled = true;
             return viewport;
         }

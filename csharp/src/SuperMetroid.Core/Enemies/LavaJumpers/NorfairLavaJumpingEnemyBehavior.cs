@@ -1,6 +1,3 @@
-using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies.LavaJumpers.Artwork;
@@ -219,47 +216,26 @@ internal sealed class NorfairLavaJumpingEnemyBehavior : IEnemySpecies, IEnemyEnt
     private static void InstallNorfairLavaJumpingEnemyProgram(
         RoomEnemySlot slot,
         NorfairLavaJumpingEnemyState state,
-        NorfairLavaJumperProgram program)
-    {
-        if (state.InstalledProgram == program)
-            return;
-
-        state.InstalledProgram = program;
-        state.Program = AnimationProgramCursor<NorfairLavaJumperProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Returns the state initialized for this physical enemy slot.</summary>
-    internal static NorfairLavaJumpingEnemyState RequireNorfairLavaJumpingEnemyState(RoomEnemySlot slot) =>
-        slot.SpeciesState<NorfairLavaJumpingEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Norfair lava-jumping state.");
-
-    /// <summary>Ports NorfairLavaJumpingEnemy's initialization AI.</summary>
-    internal void RunNorfairLavaJumpingEnemyInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeNorfairLavaJumpingEnemy(slot);
-    }
+        NorfairLavaJumperProgram program) =>
+        EnemyProgramAnimation.InstallOnce(slot, state.InstalledProgram, program, installed =>
+        {
+            state.InstalledProgram = installed;
+            state.Program = AnimationProgramCursor<NorfairLavaJumperProgram>.Start(installed);
+        });
 
     /// <summary>Ports NorfairLavaJumpingEnemy's main AI.</summary>
     internal void RunNorfairLavaJumpingEnemyMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
         RunNorfairLavaJumpingEnemyMain(
             slot,
-            RequireNorfairLavaJumpingEnemyState(slot));
+            slot.RequireSpeciesState<NorfairLavaJumpingEnemyState>());
     }
 
     /// <summary>Advances NorfairLavaJumpingEnemy's typed animation.</summary>
-    internal static void AdvanceNorfairLavaJumpingEnemyTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireNorfairLavaJumpingEnemyState(slot);
-        AnimationProgramCursor<NorfairLavaJumperProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, NorfairLavaJumperAnimations.Programs, ref cursor, NorfairLavaJumperFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyNorfairLavaJumperCue(state, cue));
-        state.Program = cursor;
-    }
+    internal static void AdvanceNorfairLavaJumpingEnemyTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, NorfairLavaJumperAnimations.Programs, NorfairLavaJumperFrameDefinitions.ShownFrames.Of,
+            static (NorfairLavaJumpingEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyNorfairLavaJumperCue(state, cue));
 
     /// <inheritdoc/>
     public void BeginEnemyFrame(RoomEnemyFrame frame)

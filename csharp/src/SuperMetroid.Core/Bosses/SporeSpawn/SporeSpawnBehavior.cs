@@ -1,19 +1,17 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Rooms.SpriteObjects;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
@@ -22,7 +20,7 @@ namespace SuperMetroid.Core.Bosses.SporeSpawn;
 internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    private readonly EnemyFrameResultBuilder _frameResults;
+    private readonly BossFrameResultBuilder _frameResults;
 
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.SporeSpawn];
@@ -44,10 +42,14 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
     private readonly EnemyCollision _collision;
     /// <summary>Creates item drops from Spore Spawn and its spores.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork;
+
 
     /// <summary>Captures the room and combat systems used by boss and spore behavior.</summary>
     internal SporeSpawnBehavior(SporeSpawnBehaviorDependencies dependencies)
     {
+        _bossArtwork = dependencies.BossArtwork;
         _frameResults = dependencies.FrameResults;
         _room = dependencies.Room;
         _projectiles = dependencies.Projectiles;
@@ -76,13 +78,6 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Last sound requested by the boss or one of its instructions in the current enemy frame.</summary>
     public SoundEffectId? LastSporeSpawnSoundEffect { get; private set; }
-
-    /// <summary>Clears one-frame publications before the next enemy update.</summary>
-    internal void BeginSporeSpawnFrame()
-    {
-        LastSporeSpawnSoundEffect = null;
-        SporeSpawnDropRequests.Clear();
-    }
 
     /// <summary>
     /// Runs the global scrolling-finished callback installed by live Spore Spawn at
@@ -136,10 +131,10 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         // while retaining the independent target copy above.
         for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
-            Bgr555 value = (_room.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
+            Bgr555 value = (_bossArtwork.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
                 "Spore Spawn spore palette requires installed artwork.")).ResolveSpore(color);
             state.WriteTargetColor(SporeSpawnColorRomData.SporeDestination + color, value);
-            _presentation.BossPalettes.SporeSpawnSpores.Write(color, value);
+            _presentation.BossPalettes().SporeSpawnSpores.Write(color, value);
         }
 
         // SpawnEprojWithGfx searches the eighteen-slot pool downward. Four calls therefore
@@ -285,12 +280,12 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
             firstPosition: SporeSpawnDeathCenterX,
             anchor: state.StalkAnchor.X,
             end: body.Position.X.Whole,
-            horizontal: true);
+            axis: Axis.Horizontal);
         WriteSporeSpawnStalkAxis(
             firstPosition: SporeSpawnCeilingY,
             anchor: state.StalkAnchor.Y,
             end: unchecked((ushort)(body.Position.Y.Whole - 40)),
-            horizontal: false);
+            axis: Axis.Vertical);
     }
 
     /// <summary>Interpolates one axis of four physical stalk slots from the ceiling toward the body.</summary>
@@ -298,7 +293,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         ushort firstPosition,
         ushort anchor,
         ushort end,
-        bool horizontal)
+        Axis axis)
     {
         ushort signedDelta = unchecked((ushort)(end - anchor));
         bool negative = unchecked((short)signedDelta) < 0;
@@ -321,7 +316,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         for (int segment = 0; segment < positions.Length; segment++)
         {
             RoomEnemyProjectileSlot stalk = _projectiles.EnemyProjectiles[14 + segment];
-            if (horizontal)
+            if (axis == Axis.Horizontal)
                 stalk.Position = stalk.Position.WithWholeX(positions[segment]);
             else
                 stalk.Position = stalk.Position.WithWholeY(positions[segment]);
@@ -330,7 +325,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Requests the arena ceiling PLM at its fixed room block position.</summary>
     private void PublishSporeSpawnPlm(PlmHeaderId header) =>
-        _frameResults.SporeSpawnCeiling = new SporeSpawnPlmRequest(new(7, 30), header);
+        _frameResults.SporeSpawnCeiling = new PlmSpawnRequest(new(7, 30), header);
 
     /// <summary>Routes accepted bomb hits through the boss-specific post-damage response.</summary>
     internal void RegisterSporeSpawnBombReactions(EnemySharedReactions table)
@@ -388,22 +383,10 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         });
     }
 
-    /// <summary>Ports SporeSpawn's initialization AI.</summary>
-    internal void RunSporeSpawnInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeSporeSpawn(slot);
-    }
-
     /// <summary>Ports SporeSpawn's main AI.</summary>
     internal void RunSporeSpawnMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
     {
         RunSporeSpawnMain(slot, RequireSporeSpawnState(slot));
-    }
-
-    /// <summary>Advances SporeSpawn's typed animation.</summary>
-    internal void AdvanceSporeSpawnTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        AdvanceSporeSpawnAnimation(slot);
     }
 
     /// <summary>Runs Spore Spawn's body program where the enemy instruction interpreter would.</summary>
@@ -454,7 +437,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
                 return false;
             },
             ExemptFromGenericDeath = true,
-            AfterCommon = (c, _) => ResolveSporeSpawnShotAfterCommon(c.Enemy),
+            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy),
         });
     }
 
@@ -474,7 +457,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
                     throw new InvalidDataException(
                         $"Spore Spawn hitbox touch AI {context.HitboxTouchAi?.ToString() ?? "(unnamed)"} is not translated.");
                 }
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, skipDeathAnimation: true);
+                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
                 ResolveSporeSpawnDeathAfterCommon(context.Slot);
             });
     }
@@ -558,51 +541,51 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Carries out one cue of Spore Spawn's body program.</summary>
     internal void ApplySporeSpawnCue(RoomEnemySlot body, SporeSpawnEnemyState state, SporeSpawnCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case SporeSpawnCueKind.IncreaseMaxXRadius:
+            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.IncreaseMaxXRadius }:
                 if (state.MaximumXRadius < SporeSpawnWidenedRadiusLimit)
                     state.MaximumXRadius += SporeSpawnRadiusWidening;
                 return;
-            case SporeSpawnCueKind.ClearDamagedFlag:
+            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.ClearDamagedFlag }:
                 state.Damaged = false;
                 return;
-            case SporeSpawnCueKind.SetMaxXRadiusAndAngleDelta:
-                state.MaximumXRadius = cue.MaximumXRadius;
-                state.AngleDelta = cue.AngleDelta;
+            case SporeSpawnCue.SetMaxXRadiusAndAngleDelta setMaxXRadiusAndAngleDelta:
+                state.MaximumXRadius = setMaxXRadiusAndAngleDelta.MaximumXRadius;
+                state.AngleDelta = setMaxXRadiusAndAngleDelta.AngleDelta;
                 return;
-            case SporeSpawnCueKind.SetSporeGeneration:
-                state.SporeGenerationSuppressed = cue.SporeGenerationSuppressed;
+            case SporeSpawnCue.SetSporeGeneration setSporeGeneration:
+                state.SporeGenerationSuppressed = setSporeGeneration.SporeGenerationSuppressed;
                 return;
-            case SporeSpawnCueKind.Harden:
+            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.Harden }:
                 body.Position = body.Position.WithWhole(new(SporeSpawnDeathCenterX, SporeSpawnDeathCenterY));
                 body.Properties = body.Properties
                     .With(EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions)
                     .Without(EnemyProperties.IgnoreSamusCollision);
                 return;
-            case SporeSpawnCueKind.QueueSound:
-                LastSporeSpawnSoundEffect = cue.Sound ?? throw new InvalidDataException("A Spore Spawn sound cue carries no sound.");
+            case SporeSpawnCue.QueueSound queueSound:
+                LastSporeSpawnSoundEffect = queueSound.Sound ?? throw new InvalidDataException("A Spore Spawn sound cue carries no sound.");
                 return;
-            case SporeSpawnCueKind.RequestDeathDrops:
+            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.RequestDeathDrops }:
                 RequestSporeSpawnDeathDrops(state);
                 return;
-            case SporeSpawnCueKind.SetFunction:
-                state.Function = cue.Function;
+            case SporeSpawnCue.SetFunction setFunction:
+                state.Function = setFunction.Function;
                 return;
-            case SporeSpawnCueKind.LoadDeathPalette:
-                LoadSporeSpawnDeathPalette(DeathPaletteRow(cue.DeathPaletteStep), targetOnly: false);
+            case SporeSpawnCue.LoadDeathPalette loadDeathPalette:
+                LoadSporeSpawnDeathPalette(DeathPaletteRow(loadDeathPalette.DeathPaletteStep), copy: SporeSpawnPaletteCopy.CurrentAndTarget);
                 return;
-            case SporeSpawnCueKind.LoadDeathTargetPalette:
-                LoadSporeSpawnDeathPalette(DeathPaletteRow(cue.DeathPaletteStep), targetOnly: true);
+            case SporeSpawnCue.LoadDeathTargetPalette loadDeathTargetPalette:
+                LoadSporeSpawnDeathPalette(DeathPaletteRow(loadDeathTargetPalette.DeathPaletteStep), copy: SporeSpawnPaletteCopy.TargetOnly);
                 return;
-            case SporeSpawnCueKind.SpawnHardeningDust:
+            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.SpawnHardeningDust }:
                 SpawnSporeSpawnHardeningDust(state);
                 return;
-            case SporeSpawnCueKind.SpawnDyingExplosion:
+            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.SpawnDyingExplosion }:
                 SpawnSporeSpawnDyingExplosion(state);
                 return;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(SporeSpawnCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(SporeSpawnCueKind)} {cue}.");
         }
     }
 
@@ -616,15 +599,15 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
             sourceByteOffset, SporeSpawnColorRomData.HealthFrameCount);
         for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
-            _presentation.BossPalettes.SporeSpawnBody.Write(
+            _presentation.BossPalettes().SporeSpawnBody.Write(
                 color,
-                (_room.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
+                (_bossArtwork.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
                     "Spore Spawn health palette requires installed artwork.")).ResolveHealth(frame, color));
         }
     }
 
     /// <summary>Loads sprite, level, and background death colors into CGRAM or fade targets.</summary>
-    internal void LoadSporeSpawnDeathPalette(ushort sourceByteOffset, bool targetOnly)
+    internal void LoadSporeSpawnDeathPalette(ushort sourceByteOffset, SporeSpawnPaletteCopy copy)
     {
         SporeSpawnEnemyState state = SporeSpawn ?? throw new InvalidOperationException(
             "Spore Spawn palette instruction ran without the boss state.");
@@ -632,17 +615,17 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
             SporeSpawnDeathPaletteLayer.Sprite,
             sourceByteOffset,
             state,
-            targetOnly);
+            copy == SporeSpawnPaletteCopy.TargetOnly);
         CopySporeSpawnPaletteRow(
             SporeSpawnDeathPaletteLayer.Level,
             sourceByteOffset,
             state,
-            targetOnly);
+            copy == SporeSpawnPaletteCopy.TargetOnly);
         CopySporeSpawnPaletteRow(
             SporeSpawnDeathPaletteLayer.Background,
             sourceByteOffset,
             state,
-            targetOnly);
+            copy == SporeSpawnPaletteCopy.TargetOnly);
     }
 
     /// <summary>Writes one installed death-color row to its native destination or target buffer.</summary>
@@ -659,12 +642,12 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         int destination = SporeSpawnColorRomData.DeathDestination(layer);
         for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
         {
-            Bgr555 value = (_room.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
+            Bgr555 value = (_bossArtwork.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
                 "Spore Spawn death palette requires installed artwork.")).ResolveDeath(layer, frame, color);
             if (targetOnly)
                 state.WriteTargetColor(destination + color, value);
             else
-                _presentation.BossPalettes.SporeSpawnDeath(layer).Write(color, value);
+                _presentation.BossPalettes().SporeSpawnDeath(layer).Write(color, value);
         }
     }
 
@@ -833,10 +816,11 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <inheritdoc/>
     public void BeginEnemyFrame(RoomEnemyFrame frame)
     {
-        BeginSporeSpawnFrame();
+        LastSporeSpawnSoundEffect = null;
+        SporeSpawnDropRequests.Clear();
     }
     /// <summary>Single active boss state, absent outside a room containing Spore Spawn.</summary>
-    internal SporeSpawnEnemyState? SporeSpawn;
+    internal SporeSpawnEnemyState? SporeSpawn { get; set; }
 
     /// <summary>Publishes Spore Spawn's pending target palette writes, if the boss is present.</summary>
     internal void ConsumeTargetColors(Action<int, Bgr555> write) => SporeSpawn?.ConsumeTargetColors(write);
@@ -854,7 +838,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         callback = null;
         if (!(enemy.EnemyDefinitionPointer == EnemyDefinitionId.SporeSpawn &&
             enemy.Definition.Bank == DraygonBg2FrameDefinitions.Bank &&
-            SporeSpawnCollisionDefinitions.IsFrame(EnemyFrames.Spritemap(enemy.Frame))))
+            SporeSpawnCollisionDefinitions.IsFrame(probe.Frames.Spritemap(enemy.Frame))))
             return null;
 
         // These twelve OAM frames are selected by Spore Spawn. Old visual
@@ -862,7 +846,7 @@ internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
         // and callback comes from the compiled gameplay catalog.
         foreach (SporeSpawnCollisionComponent component in
                  SporeSpawnCollisionDefinitions.ComponentsAt(
-                     EnemyFrames.Spritemap(enemy.Frame)))
+                     probe.Frames.Spritemap(enemy.Frame)))
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
             ushort componentX = componentOrigin.X;

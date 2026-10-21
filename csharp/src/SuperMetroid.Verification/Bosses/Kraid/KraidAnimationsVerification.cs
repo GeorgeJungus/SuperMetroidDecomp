@@ -13,6 +13,7 @@ namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.World;
 
 /// <summary>
 /// #1284: Kraid's typed foot, arm, lint, fingernail and rock programs against the retail cartridge. The typed part
@@ -54,8 +55,8 @@ internal static class KraidAnimationsVerification
             string at = $"Kraid {program} step {index}";
             if (cursor != entry && PartProgramAt(cursor) is { } next)
             {
-                AssertEqual(AnimationProgramStepKind.FallInto, steps[index].Kind, $"{at}: runs on into the next authored program");
-                AssertEqual(next, steps[index].Target, $"{at}: fall-through target");
+                var fallInto = AssertIs<AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.FallIntoStep>(steps[index], $"{at}: runs on into the next authored program");
+                AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
                 AssertEqual(steps.Count, index + 1, $"{at}: fall-through ends the program");
                 return steps.Count;
             }
@@ -65,19 +66,19 @@ internal static class KraidAnimationsVerification
             switch (NativeEnemyListDefinitions.Classify(word))
             {
                 case NativeEnemyListDefinitions.WordKind.Frame:
-                    AssertEqual(AnimationProgramStepKind.Show, steps[index].Kind, $"{at}: frame");
-                    AssertEqual(word, steps[index].Duration, $"{at}: duration");
-                    AssertEqual(operand, KraidPartFrameDefinitions.Spritemap(steps[index].Frame), $"{at}: spritemap");
+                    var show = AssertIs<AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.ShowStep>(steps[index], $"{at}: frame");
+                    AssertEqual(word, show.Duration, $"{at}: duration");
+                    AssertEqual(operand, KraidPartFrameDefinitions.Spritemap(show.Frame), $"{at}: spritemap");
                     cursor = unchecked((ushort)(cursor + 4));
                     index++;
                     continue;
                 case NativeEnemyListDefinitions.WordKind.GoTo:
-                    AssertEqual(AnimationProgramStepKind.GoTo, steps[index].Kind, $"{at}: goto");
-                    AssertEqual(PartProgramAt(operand), steps[index].Target, $"{at}: goto target");
+                    var goTo = AssertIs<AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.GoToStep>(steps[index], $"{at}: goto");
+                    AssertEqual(PartProgramAt(operand), goTo.Target, $"{at}: goto target");
                     AssertEqual(steps.Count, index + 1, $"{at}: goto ends the program");
                     return steps.Count;
                 case NativeEnemyListDefinitions.WordKind.Sleep:
-                    AssertEqual(AnimationProgramStepKind.Hold, steps[index].Kind, $"{at}: sleep");
+                    AssertTrue(steps[index] is AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.HoldStep, $"{at}: sleep");
                     AssertEqual(steps.Count, index + 1, $"{at}: sleep ends the program");
                     return steps.Count;
                 case NativeEnemyListDefinitions.WordKind.Callback:
@@ -85,8 +86,8 @@ internal static class KraidAnimationsVerification
                     cursor = unchecked((ushort)(cursor + 2));
                     if (cue is not { } expected)
                         continue; // The no-operation callback has no typed step.
-                    AssertEqual(AnimationProgramStepKind.Cue, steps[index].Kind, $"{at}: callback");
-                    AssertEqual(expected, steps[index].Cue, $"{at}: cue");
+                    var cueStep = AssertIs<AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.CueStep>(steps[index], $"{at}: callback");
+                    AssertEqual(expected, cueStep.Cue, $"{at}: cue");
                     index++;
                     continue;
                 case NativeEnemyListDefinitions.WordKind.Stop:
@@ -102,16 +103,16 @@ internal static class KraidAnimationsVerification
     }
 
     /// <summary>Creates Kraid's body and arm in a fresh enemy system.</summary>
-    private static (RoomEnemySystem Enemies, KraidEnemyState State, RoomEnemySlot Body, RoomEnemySlot Arm) NewKraid()
+    private static NewKraidResult NewKraid()
     {
         var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
         var state = new KraidEnemyState { InitialHealth = 104 };
-        enemies.KraidBehavior.Kraid = state;
+        enemies.KraidBehavior.Access.Kraid = state;
         RoomEnemySlot body = enemies.SlotTable.Slots[0];
         body.Bind(EnemyDefinitionId.Kraid, body.Definition);
         RoomEnemySlot arm = enemies.SlotTable.Slots[1];
         arm.Bind(EnemyDefinitionId.KraidArm, arm.Definition);
-        return (enemies, state, body, arm);
+        return new NewKraidResult(enemies, state, body, arm);
     }
 
     /// <summary>
@@ -165,7 +166,7 @@ internal static class KraidAnimationsVerification
         {
             (RoomEnemySystem enemies, _, _, _) = NewKraid();
             enemies.VerificationServices().ReadRandom = () => 32;
-            AssertTrue(enemies.KraidBehavior.SpawnKraidSpitRock(NewRockSource()), "the real spit producer allocates a rock");
+            AssertTrue(enemies.KraidBehavior.Head.SpawnKraidSpitRock(NewRockSource()), "the real spit producer allocates a rock");
             RoomEnemyProjectileSlot rock = enemies.Projectiles.EnemyProjectiles.Single(item => item.Kind == RoomEnemyProjectileKind.KraidSpitRock);
             rock.StartAnimation(new KraidRockAnimation(program));
             var native = new NativeEnemyProjectileListDefinitions.Reader(entry, rock.InstructionTimer.RawValue);
@@ -205,23 +206,23 @@ internal static class KraidAnimationsVerification
         enemies.VerificationServices().ReadRandom = () => random;
         RoomEnemySlot source = NewRockSource();
         random = 32;
-        AssertTrue(enemies.KraidBehavior.SpawnKraidSpitRock(source), "the real spit producer allocates its rock");
+        AssertTrue(enemies.KraidBehavior.Head.SpawnKraidSpitRock(source), "the real spit producer allocates its rock");
         random = 32;
-        AssertTrue(enemies.KraidBehavior.SpawnKraidCeilingRock(96), "the real ceiling producer allocates its rock");
+        AssertTrue(enemies.KraidBehavior.Background.SpawnKraidCeilingRock(96), "the real ceiling producer allocates its rock");
         var state = new KraidEnemyState();
         random = 0;
-        enemies.KraidBehavior.RequestKraidRisingRock(source, state);
+        enemies.KraidBehavior.Rise.RequestKraidRisingRock(source, state);
         random = 16;
-        enemies.KraidBehavior.RequestKraidRisingRock(source, state);
+        enemies.KraidBehavior.Rise.RequestKraidRisingRock(source, state);
         random = 2;
         AssertTrue(enemies.KagoBehavior.SpawnKagoBug(source), "the real Kago producer allocates its bug");
         foreach ((RoomEnemyProjectileKind kind, KraidRockProgram program) in new[]
                  {
-                     (RoomEnemyProjectileKind.KraidSpitRock, KraidRockProgram.SharedPose),
-                     (RoomEnemyProjectileKind.KraidCeilingRock, KraidRockProgram.SharedPose),
-                     (RoomEnemyProjectileKind.KraidRisingRockLeft, KraidRockProgram.SharedPose),
-                     (RoomEnemyProjectileKind.KraidRisingRockRight, KraidRockProgram.RisingRightPose),
-                     (RoomEnemyProjectileKind.KagoBug, KraidRockProgram.SharedPose),
+                     new VerifyRockProducersCase(RoomEnemyProjectileKind.KraidSpitRock, KraidRockProgram.SharedPose),
+                     new VerifyRockProducersCase(RoomEnemyProjectileKind.KraidCeilingRock, KraidRockProgram.SharedPose),
+                     new VerifyRockProducersCase(RoomEnemyProjectileKind.KraidRisingRockLeft, KraidRockProgram.SharedPose),
+                     new VerifyRockProducersCase(RoomEnemyProjectileKind.KraidRisingRockRight, KraidRockProgram.RisingRightPose),
+                     new VerifyRockProducersCase(RoomEnemyProjectileKind.KagoBug, KraidRockProgram.SharedPose),
                  })
         {
             RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles.Single(item => item.Kind == kind);

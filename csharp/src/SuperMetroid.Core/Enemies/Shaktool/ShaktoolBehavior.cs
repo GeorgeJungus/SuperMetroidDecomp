@@ -1,6 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Shaktool.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -65,7 +63,7 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
         state.TargetAngle = SnesAngle.Zero;
         state.ResetOrientation();
         slot.Properties = slot.Properties.With(definition.PropertyMask);
-        state.OwnerSlotIndex = slot.SlotIndex - definition.OwnerNativeOffset / RoomEnemySystem.NativeSlotSize;
+        state.OwnerSlotIndex = slot.SlotIndex - definition.OwnerNativeOffset / EnemySlotTable.NativeSlotSize;
         state.PreInstruction = definition.PreInstruction;
         // Native initialization subtracts the parallel all-zero table; synchronization
         // uses the same authored velocity directly.
@@ -135,11 +133,7 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
         // deleted, but EnemyMain still visits later entries in this frame's
         // prebuilt active list. Their final orbit uses the cleared coordinates.
 
-        (int xDisplacement, int yDisplacement) = ShaktoolOrbitTables.Displacement(
-            state.OrbitAngle.ToByteAngle());
-        slot.Position = previous.Position.Advance(new(
-            SnesSignedSixteenSixteen.FromRaw(xDisplacement),
-            SnesSignedSixteenSixteen.FromRaw(yDisplacement)));
+        slot.Position = previous.Position.Advance(ShaktoolOrbitTables.Displacement(state.OrbitAngle.ToByteAngle()));
     }
 
     /// <summary>Ports the common orbit step at <c>$AA:DCAC</c>.</summary>
@@ -308,7 +302,12 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
 
         RoomEnemySlot head = group[0];
         RoomEnemySlot tail = group[6];
-        (tail.Position, head.Position) = (head.Position, tail.Position);
+        {
+            var held0 = head.Position;
+            var held1 = tail.Position;
+            tail.Position = held0;
+            head.Position = held1;
+        }
 
         for (int index = 1; index < ShaktoolSegmentCount - 1; index++)
         {
@@ -366,7 +365,7 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>The slot of the chain's first segment, which must be one of the room's enemy slots.</summary>
     private RoomEnemySlot OwnerSlot(ShaktoolSegmentState state)
     {
-        if (state.OwnerSlotIndex is < 0 or >= RoomEnemySystem.MaximumEnemyCount)
+        if (state.OwnerSlotIndex is < 0 or >= EnemySlotTable.MaximumEnemyCount)
             throw new ArgumentOutOfRangeException(nameof(state), $"Shaktool owner slot {state.OwnerSlotIndex} is not an enemy slot.");
         return _slotTable.Slots[state.OwnerSlotIndex];
     }
@@ -531,12 +530,6 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
         }, EnemyProjectilePreInstruction.ShaktoolsAttack_MiddleBack_Moving);
     }
 
-    /// <summary>Ports Shaktool's initialization AI.</summary>
-    internal void RunShaktoolInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeShaktool(slot);
-    }
-
     /// <summary>Ports Shaktool's main AI.</summary>
     internal void RunShaktoolMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
@@ -569,7 +562,7 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Shaktool &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.ShaktoolShot)
         {
-            AfterCommon = (c, _) => ResolveShaktoolShotAfterCommon(c.Enemy),
+            AfterCommon = c => ResolveShaktoolShotAfterCommon(c.Enemy),
         });
     }
     /// <summary>Ports front-circle pre-instruction <c>$86:BE03</c>.</summary>
@@ -577,8 +570,8 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemyProjectileSlot projectile,
         RoomLevelData level)
     {
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true) ||
-            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal) ||
+            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
             projectile.Clear();
         }
@@ -598,7 +591,7 @@ internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
             return;
         }
 
-        _ = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: true);
-        _ = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, horizontal: false);
+        _ = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal);
+        _ = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
     }
 }

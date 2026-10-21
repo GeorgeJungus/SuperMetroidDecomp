@@ -48,7 +48,7 @@ internal static class SpcCommandPortsVerification
         using var pcm = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var samples = new short[CartridgeAudioSession.PcmSamplesPerFrame];
         CartridgeAudioAcknowledgements modeledAcknowledgements = default;
-        var starts = new List<(int Frame, AudioEvent Start)>();
+        var starts = new List<StartValue>();
         int uploadFrame = -1, trackFrame = -1, downtimeRequestFrame = -1;
         for (int frame = 0; frame < ScenarioFrames; frame++)
         {
@@ -59,11 +59,11 @@ internal static class SpcCommandPortsVerification
                 $"frame {frame} commands under modeled acknowledgements");
             foreach (CartridgeAudioCommand command in commands)
             {
-                if (command.Kind == CartridgeAudioCommandKind.Upload && frame > 0)
+                if (command is CartridgeAudioCommand.Upload && frame > 0)
                     uploadFrame = frame;
-                else if (command == CartridgeAudioCommand.WritePort(ApuPort.Music, 5))
+                else if (command == new CartridgeAudioCommand.WritePort(ApuPort.Music, 5))
                     trackFrame = frame;
-                else if (command == CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3,
+                else if (command == new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3,
                     SoundEffectLibrary3Sounds.SpeedBoosterEcho.Value))
                     downtimeRequestFrame = frame;
             }
@@ -73,8 +73,9 @@ internal static class SpcCommandPortsVerification
             pcm.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));
             CartridgeAudioAcknowledgements sessionAcknowledgements = session.Acknowledgements;
             // Port zero is the sequencer's music echo, which gameplay never reads; the recording took it from the driver.
-            acknowledgementBytes.AddRange([checked((byte)session.PlayerForVerification.musicPortToSnes), checked((byte)sessionAcknowledgements.Port1),
-                checked((byte)sessionAcknowledgements.Port2), checked((byte)sessionAcknowledgements.Port3)]);
+            acknowledgementBytes.Add(checked((byte)session.PlayerForVerification.Music.musicPortToSnes));
+            foreach (ApuPort port in ApuPorts.SoundLibraryPorts)
+                acknowledgementBytes.Add(checked((byte)sessionAcknowledgements[port]));
 
             List<AudioEvent> expected = ExpectedEvents(ports, commands, out modeledAcknowledgements);
             AssertSequenceEqual(expected, events, $"frame {frame} events equal the port model's writes, ticks and polls");
@@ -83,8 +84,8 @@ internal static class SpcCommandPortsVerification
                 AssertEqual(sessionAcknowledgements[port], modeledAcknowledgements[port],
                     $"frame {frame} {port} acknowledgement");
             }
-            starts.AddRange(events.Where(audioEvent => audioEvent.Kind == AudioEventKind.StartSoundEffect)
-                .Select(audioEvent => (frame, audioEvent)));
+            starts.AddRange(events.OfType<AudioEvent.StartSoundEffect>()
+                .Select(audioEvent => new StartValue(frame, audioEvent)));
         }
 
         // The scripted sequence reaches the cases it names.
@@ -98,11 +99,11 @@ internal static class SpcCommandPortsVerification
         // nothing until the dispatcher sends it once the eight downtime calls end.
         AssertSequenceEqual(new[]
             {
-                (3, SoundEffectLibrary1Sounds.MenuCursor),
-                (5, SoundEffectLibrary2Sounds.CancelAll),
-                (27, SoundEffectLibrary3Sounds.SpeedBoosterEcho),
-                (39, SoundEffectLibrary3Sounds.HardLanding),
-            }, starts.Select(start => (start.Frame, start.Start.SoundEffect)),
+                new VerifySpcCommandPortsMatchEmulatedDriverCase(3, SoundEffectLibrary1Sounds.MenuCursor),
+                new VerifySpcCommandPortsMatchEmulatedDriverCase(5, SoundEffectLibrary2Sounds.CancelAll),
+                new VerifySpcCommandPortsMatchEmulatedDriverCase(27, SoundEffectLibrary3Sounds.SpeedBoosterEcho),
+                new VerifySpcCommandPortsMatchEmulatedDriverCase(39, SoundEffectLibrary3Sounds.HardLanding),
+            }, starts.Select(start => new VerifySpcCommandPortsMatchEmulatedDriverCase(start.Frame, start.Start.SoundEffect)),
             "sound effects start only at the poll after the latch, and none during the music downtime");
         AssertTrue(!starts.Any(start => start.Frame > trackFrame && start.Frame <= trackFrame + AudioRomData.Queues.MusicAndSfxDowntimeFrames),
             "a request queued during the music downtime starts nothing until the downtime ends");
@@ -128,30 +129,29 @@ internal static class SpcCommandPortsVerification
         var expected = new List<AudioEvent>();
         foreach (CartridgeAudioCommand command in commands)
         {
-            if (command.Kind == CartridgeAudioCommandKind.Upload)
+            if (command is CartridgeAudioCommand.Upload upload)
             {
                 ports.ResetForUpload();
-                expected.Add(AudioEvent.LoadAudioBank(command.Bank));
+                expected.Add(new AudioEvent.LoadAudioBank(upload.Bank));
                 continue;
             }
-            ports.WritePort(command.InputPort, command.Value);
-            if (command.InputPort == ApuPort.Music)
-                expected.Add(AudioEvent.WriteMusicPort(MusicCommand.FromCartridge(command.Value)));
+            var write = AssertIs<CartridgeAudioCommand.WritePort>(command, "a cartridge audio command is an upload or a port write");
+            ports.WritePort(write.InputPort, write.Value);
+            if (write.InputPort == ApuPort.Music)
+                expected.Add(new AudioEvent.WriteMusicPort(MusicCommand.FromCartridge(write.Value)));
         }
         Span<SpcDriverTick> schedule = stackalloc SpcDriverTick[SpcCommandPorts.MaximumTicksPerFrame];
         int ticks = ports.AdvanceFrame(schedule);
         foreach (SpcDriverTick tick in schedule[..ticks])
         {
-            expected.Add(AudioEvent.DriverTick(tick.DspCycleOffset, tick.Ticks, tick.SoundEffectsPolled));
+            expected.Add(new AudioEvent.DriverTick(tick.DspCycleOffset, tick.Ticks, tick.SoundEffectsPolled));
             if (!tick.SoundEffectsPolled)
                 continue;
-            (SoundEffectLibrary Library, SpcSoundEffectPoll Poll)[] polls =
-                [(SoundEffectLibrary.Library1, tick.Library1), (SoundEffectLibrary.Library2, tick.Library2),
-                 (SoundEffectLibrary.Library3, tick.Library3)];
-            foreach ((SoundEffectLibrary library, SpcSoundEffectPoll poll) in polls)
+            for (int library = 0; library < SoundEffectLibraries.Count; library++)
             {
+                SpcSoundEffectPoll poll = tick.LibraryPolls[library];
                 if (poll.Changed && poll.Command != 0)
-                    expected.Add(AudioEvent.StartSoundEffect(new SoundEffectId(library, poll.Command), tick.DspCycleOffset));
+                    expected.Add(new AudioEvent.StartSoundEffect(new SoundEffectId(SoundEffectLibraries.FromQueueIndex(library), poll.Command), tick.DspCycleOffset));
             }
         }
         acknowledgements = new CartridgeAudioAcknowledgements(0,

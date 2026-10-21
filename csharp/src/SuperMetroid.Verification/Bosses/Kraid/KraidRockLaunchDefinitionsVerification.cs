@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Kraid spit-rock launch velocity and production spawn behavior.</summary>
 internal static class KraidRockLaunchDefinitionsVerification
@@ -40,7 +41,7 @@ internal static class KraidRockLaunchDefinitionsVerification
         int reads = 0;
         enemies.VerificationServices().ReadRandom = () => { reads++; return random; };
         enemies.VerificationServices().NextRandom = () => throw new InvalidOperationException("Kraid rock must not advance RNG.");
-        Func<RoomEnemySlot, bool> spawn = enemies.KraidBehavior.SpawnKraidSpitRock;
+        Func<RoomEnemySlot, bool> spawn = enemies.KraidBehavior.Head.SpawnKraidSpitRock;
         var body = enemies.SlotTable.Slots[0];
         var rock = enemies.Projectiles.EnemyProjectiles[^1];
         for (int raw = 0; raw <= ushort.MaxValue; raw++)

@@ -3,11 +3,11 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 namespace SuperMetroid.Verification.Frontend;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks file-select map navigation with installed presentation and guarded cartridge reads.</summary>
 internal static class InstalledFileSelectMapVerification
@@ -48,7 +48,7 @@ internal static class InstalledFileSelectMapVerification
         StepBoth(SnesButton.Start);
         for (int i = 0; i < 54; i++) StepBoth(0);
         AssertEqual(FileSelectMapNavigationPhase.Room, installed.Phase, "installed menu reaches room and recreates catalog scroll");
-        ushort ScrollX(FileSelectMapMenuState menu) => (menu.scroll).Scroll.X;
+        ushort ScrollX(FileSelectMapMenuState menu) => (menu.Scroll).Scroll.X;
         ushort initialScrollX = ScrollX(installed);
         for (int i = 0; i < 16; i++) StepBoth(SnesButton.Left);
         AssertTrue(initialScrollX != ScrollX(installed), "installed menu test actually scrolls before saving");

@@ -1,6 +1,9 @@
+using SuperMetroid.Core.Escape;
+
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>One-call debugger witness for the Baby entrance and latch chain.</summary>
+[IndependentFlag("independent requests one cutscene step makes")]
 public readonly record struct BabyMetroidCutsceneStepResult(
     BabyMetroidCutscenePhase PhaseBefore,
     BabyMetroidCutscenePhase PhaseAfter,
@@ -8,7 +11,7 @@ public readonly record struct BabyMetroidCutsceneStepResult(
     bool LatchSoundQueued,
     IReadOnlyList<BabyMetroidReleaseDustRequest> ReleaseDustClouds,
     bool AmbientCrySoundQueued,
-    BabyMetroidDeathExplosionRequest? DeathExplosion,
+    DustExplosionRequest? DeathExplosion,
     BabyMetroidPaletteTransferRequest? BabyPaletteTransfer,
     MotherBrainSpriteTileTransferRequest? AttackTileTransfer,
     MotherBrainBackgroundPaletteTransferRequest? BackgroundPaletteTransfer)

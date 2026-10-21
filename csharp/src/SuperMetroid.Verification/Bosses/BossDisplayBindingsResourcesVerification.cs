@@ -1,3 +1,5 @@
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.BossDisplayBindingsDocumentsVerification;
@@ -17,9 +19,9 @@ internal static class BossDisplayBindingsResourcesVerification
     [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     internal static void VerifyBossDisplayResources(BossDisplayDocuments stock, BossDisplayDocuments edits)
     {
-        foreach ((EnemyDefinitionId definition, EnemyExtendedFrameDefinition[] family) in BossDisplayDocuments.Families())
+        foreach ((EnemyDefinitionId definition, EnemySpritemapDefinition[] family) in BossDisplayDocuments.Families())
         {
-            EnemyExtendedFrameDefinition frame = family.First(frame => edits.Writes(frame.Bank, edits.Selected(frame).Pointer).Length != 0);
+            EnemySpritemapDefinition frame = family.First(frame => edits.Writes(frame.Bank, edits.Selected(frame).Pointer).Length != 0);
             var missing = new BossDisplayFixture(definition, edits.Build(omitBg2Bank: frame.Bank));
             missing.SetFrame(frame.Pointer, fresh: true);
             byte[] unchanged = missing.Vram.Bytes.ToArray();
@@ -34,17 +36,17 @@ internal static class BossDisplayBindingsResourcesVerification
         var bad = new Dictionary<string, EnemyExtendedVisualComponent[]>(stock.Oam.Frames, StringComparer.Ordinal);
         string ordinary = EnemyExtendedFrameDefinitions.Frames.First(frame => !EnemyExtendedFrameDefinitions.IsBg2Only(frame)).Name;
         bad[ordinary] = [];
-        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameCatalog.Load(json.Json(stock.Oam with { Frames = bad })),
+        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameDocuments.Load(json.Json(stock.Oam with { Frames = bad })),
             "empty components are permitted only on declared BG2-only physical roots");
         var cross = new Dictionary<string, string>((edits.Oam.DisplayFrames ?? throw new InvalidOperationException("Verification requires edits.Oam.DisplayFrames.")), StringComparer.Ordinal);
         string phantoon = cross.Keys.First(name => name.StartsWith("phantoon_bg2_", StringComparison.Ordinal));
         string draygon = cross.Keys.First(name => name.StartsWith("draygon_bg2_", StringComparison.Ordinal));
         cross[phantoon] = draygon;
-        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameCatalog.Load(json.Json(edits.Oam with { DisplayFrames = cross })),
+        AssertThrows<InvalidDataException>(() => EnemyExtendedFrameDocuments.Load(json.Json(edits.Oam with { DisplayFrames = cross })),
             "BG2 bindings cannot select another boss's visuals");
         // Version 26 retains every prior user edit/binding and inherits the 56 new
         // stock roots. It must not discard or silently synthesize the new bindings.
-        EnemyExtendedFrameDefinition[] old = EnemyExtendedFrameDefinitions.Frames.ToArray()[..EnemyExtendedFrameDefinitions.PreBg2BossBindingsFrameCount];
+        EnemySpritemapDefinition[] old = EnemyExtendedFrameDefinitions.Frames.ToArray()[..EnemyExtendedFrameDefinitions.PreBg2BossBindingsFrameCount];
         var legacy = edits.Oam with
         {
             Version = (int)EnemyExtendedFrameSchema.PreBg2BossBindings,
@@ -56,12 +58,12 @@ internal static class BossDisplayBindingsResourcesVerification
         string oldDraygon = old.First(frame => frame.Name.StartsWith("draygon_oam_", StringComparison.Ordinal)).Name;
         foreach (string name in legacy.DisplayFrames.Keys.ToArray())
             if (!legacy.Frames.ContainsKey(legacy.DisplayFrames[name])) legacy.DisplayFrames[name] = oldDraygon;
-        EnemyExtendedFrameCatalog baseline = (stock.Build().ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.Build().ExtendedFrames."));
-        EnemyExtendedFrameCatalog merged = EnemyExtendedFrameCatalog.Load(json.Json(legacy), baseline);
-        AssertEqual(merged.ContentIdentity, EnemyExtendedFrameCatalog.Load(json.Json(legacy), baseline).ContentIdentity,
+        EnemyExtendedFrameCatalog baseline = (stock.Build().Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.Build().ExtendedFrames."));
+        EnemyExtendedFrameCatalog merged = EnemyExtendedFrameDocuments.Load(json.Json(legacy), baseline);
+        AssertEqual(merged.ContentIdentity, EnemyExtendedFrameDocuments.Load(json.Json(legacy), baseline).ContentIdentity,
             "schema-26 merge persists identically across reload");
         // Later schema versions also add ordinary OAM roots; only BG2-only roots must stay empty.
-        foreach (EnemyExtendedFrameDefinition frame in EnemyExtendedFrameDefinitions.Frames[EnemyExtendedFrameDefinitions.PreBg2BossBindingsFrameCount..])
+        foreach (EnemySpritemapDefinition frame in EnemyExtendedFrameDefinitions.Frames[EnemyExtendedFrameDefinitions.PreBg2BossBindingsFrameCount..])
         {
             AssertTrue(merged.TryGetDisplay(frame.Bank, frame.Pointer, out var inherited), "legacy file inherits each newly declared root");
             if (EnemyExtendedFrameDefinitions.IsBg2Only(frame))
@@ -87,7 +89,7 @@ internal static class BossDisplayBindingsResourcesVerification
             baseline.Step(); changed.Step(); baseline.Draw(); changed.Draw();
             AssertBossDisplayMechanics(baseline, changed, "boss instruction frame " + frame);
             int index = frame / duration % poseCount;
-            AssertEqual(PhantoonPartFrameSpritemapsConstants.Spritemap(steps[index].Frame), changed.Actor.SpritemapPointer, "exact physical sequence ignores visual remapping");
+            AssertEqual(PhantoonPartFrameSpritemapsConstants.Spritemap(AssertIs<AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.ShowStep>(steps[index], "pose step").Frame), changed.Actor.SpritemapPointer, "exact physical sequence ignores visual remapping");
             AssertEqual((ushort)(duration - frame % duration), changed.Actor.InstructionTimer.RawValue, "exact native hold/goto clock");
             bool fresh = frame % duration == 0;
             AssertEqual(fresh, changed.Actor.ExtraProperties.HasAny(EnemyExtraProperties.NewInstructionFrame), "exact new-frame schedule");
@@ -97,7 +99,7 @@ internal static class BossDisplayBindingsResourcesVerification
     }
 
     /// <summary>Phantoon's tentacles in their own slot beside the body, starting their program on a one-update timer.</summary>
-    private static BossDisplayFixture NewTentacleFixture(EnemyTileArtworkCatalog artwork)
+    private static BossDisplayFixture NewTentacleFixture(InstalledEnemyArtwork artwork)
     {
         var fixture = new BossDisplayFixture(EnemyDefinitionId.PhantoonTentacles, artwork, slot: 2);
         RoomEnemySlot body = fixture.Enemies.SlotTable.Slots[0];
@@ -108,7 +110,7 @@ internal static class BossDisplayBindingsResourcesVerification
             Tentacles = fixture.Actor,
             Mouth = fixture.Enemies.SlotTable.Slots[3],
         };
-        fixture.Enemies.PhantoonBehavior.Phantoon = state;
+        fixture.Enemies.PhantoonBehavior.Combat.Phantoon = state;
         fixture.SetFrame(0, false);
         state.PartProgram(fixture.Actor) = AnimationProgramCursor<PhantoonPartProgram>.Start(PhantoonPartProgram.Tentacles);
         fixture.Actor.InstructionTimer = NativeCountdown.Start(1);

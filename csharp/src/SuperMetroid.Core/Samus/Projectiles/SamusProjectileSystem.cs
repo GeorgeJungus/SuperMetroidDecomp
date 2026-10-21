@@ -9,6 +9,7 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
@@ -139,7 +140,7 @@ public sealed class SamusProjectileSystem
     /// </summary>
     public static void LoadBeamPalette(
         IPaletteColors cgram,
-        SuperMetroid.Core.Samus.Projectiles.SamusBeamFlags equippedBeams,
+        SuperMetroid.Core.Progression.SamusBeamFlags equippedBeams,
         SuperMetroid.Core.Samus.Artwork.BeamPaletteCatalog? palettes)
     {
         Ensure.NotNull(cgram);
@@ -150,7 +151,7 @@ public sealed class SamusProjectileSystem
     /// $90:AC8D/$90:ACCD index their tables by the equipped-beam word's low twelve bits; an
     /// index above $F (unknown bits 4-11 set) selects no beam combination.
     /// </summary>
-    private static SamusBeamCombination SelectedCombination(SuperMetroid.Core.Samus.Projectiles.SamusBeamFlags equippedBeams) =>
+    private static SamusBeamCombination SelectedCombination(SuperMetroid.Core.Progression.SamusBeamFlags equippedBeams) =>
         new SamusBeamLoadoutWord(equippedBeams).Combination ?? throw new ArgumentOutOfRangeException(
             nameof(equippedBeams), equippedBeams, "Equipped-beam index is outside the beam-combination tables.");
 
@@ -363,7 +364,7 @@ public sealed class SamusProjectileSystem
         // nothing: held/released Shoot must leave the charge word untouched.
         // Existing projectiles still advance below. Pose input can leave spin
         // first, making the normal producer eligible on the following alpha.
-        SamusHudHandler hudHandler = SamusHudDefinitions.MovementHandler(samus.PoseMetadata.ReadMovementType());
+        SamusHudHandler hudHandler = SamusHudDefinitions.MovementHandler(SamusPoseMetadata.ReadMovementType(samus));
         bool preservesJumpHandlerCharge = samus.Grapple.Phase == GrapplePhase.Inactive &&
             hudHandler == SamusHudHandler.Jump;
         // Turning HUD dispatch waits for an explicit pose-initializer muzzle handoff.
@@ -414,7 +415,7 @@ public sealed class SamusProjectileSystem
             SlotTable.Slots[initialCollisionSlot].PackedType.IsFamily(
                 SamusProjectileFamily.BeamExplosion);
         bool projectileDeleted = false;
-        List<SamusSoundRequest>? comboSounds = null;
+        List<SoundRequest>? comboSounds = null;
 
         // `$90:AECE` walks the complete ten-slot arrays from byte index $12 down to zero.
         // Bombs were handled by the companion class first; preserve the ordinary half's
@@ -447,7 +448,7 @@ public sealed class SamusProjectileSystem
                 else comboSound = Combos.StepSpazerCombo(samus, slot, sharedProjectiles, layer1.Y);
                 projectileDeleted |= !slot.IsActive;
                 if (comboSound != 0)
-                    (comboSounds ??= []).Add(new SamusSoundRequest(
+                    (comboSounds ??= []).Add(new SoundRequest(
                         SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, comboSound), 6,
                         SoundSuppressed: sharedProjectiles.PowerBombExplosion.IsActive));
             }
@@ -679,8 +680,8 @@ public sealed class SamusProjectileSystem
         for (int slotIndex = TrailSlotCount - 1; slotIndex >= 0; slotIndex--)
         {
             SamusProjectileTrailSlot slot = SlotTable.TrailSlots[slotIndex];
-            ProjectileTrails.AdvanceTrailSide(slot, timeIsFrozen, isLeft: true, artwork);
-            ProjectileTrails.AdvanceTrailSide(slot, timeIsFrozen, isLeft: false, artwork);
+            ProjectileTrails.AdvanceTrailSide(slot, timeIsFrozen, direction: HorizontalDirection.Left, artwork);
+            ProjectileTrails.AdvanceTrailSide(slot, timeIsFrozen, direction: HorizontalDirection.Right, artwork);
         }
     }
 
@@ -699,8 +700,8 @@ public sealed class SamusProjectileSystem
         for (int slotIndex = TrailSlotCount - 1; slotIndex >= 0; slotIndex--)
         {
             SamusProjectileTrailSlot slot = SlotTable.TrailSlots[slotIndex];
-            ProjectileTrails.DrawTrailSide(sprites, slot, slotIndex, layer1, isLeft: true, artwork, objects);
-            ProjectileTrails.DrawTrailSide(sprites, slot, slotIndex, layer1, isLeft: false, artwork, objects);
+            ProjectileTrails.DrawTrailSide(sprites, slot, slotIndex, layer1, direction: HorizontalDirection.Left, artwork, objects);
+            ProjectileTrails.DrawTrailSide(sprites, slot, slotIndex, layer1, direction: HorizontalDirection.Right, artwork, objects);
         }
     }
 

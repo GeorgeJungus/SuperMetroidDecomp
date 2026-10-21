@@ -1,13 +1,14 @@
+using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Assets;
 using static SuperMetroid.Core.Hardware.SnesAddressMath;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Rooms.Plms;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
@@ -92,7 +93,7 @@ public sealed class SamusBombProjectileSystem
     public void AdvancePowerBombHdma(
         SamusState samus,
         SnesButton controllerInput,
-        SuperMetroid.Core.Gameplay.SuperMetroidGameState gameState = SuperMetroid.Core.Gameplay.SuperMetroidGameState.MainGameplay)
+        SuperMetroid.Core.Progression.SuperMetroidGameState gameState = SuperMetroid.Core.Progression.SuperMetroidGameState.MainGameplay)
     {
         Ensure.NotNull(samus);
         // RunOneFrameOfGame invokes HdmaObjectHandler before GameState_8 reaches Samus's
@@ -113,7 +114,7 @@ public sealed class SamusBombProjectileSystem
                     samus,
                     controllerInput,
                     SnesButton.X,
-                    skipInputCheck: false);
+                    inputCheck: CrystalFlashInputCheck.Required);
             if (!crystalFlashStarted)
                 PowerBombExplosion.ReleaseFlag();
         }
@@ -129,13 +130,13 @@ public sealed class SamusBombProjectileSystem
     /// Runs the bomb-owned portion of Samus frame-handler alpha, followed by the bank-$A0
     /// overlap pass that the main gameplay loop invokes before movement-handler beta.
     /// </summary>
-    public BombProjectileFrameResult StepFrame(SamusTerrain terrain, SamusState samus, SnesButton controllerInput, SnesButton controllerNewInput, bool deferSamusOverlap = false, bool advancePowerBombHdma = true)
+    public BombProjectileFrameResult StepFrame(SamusTerrain terrain, SamusState samus, SnesButton controllerInput, SnesButton controllerNewInput, BombJumpOverlapPublication overlap = BombJumpOverlapPublication.Immediate, PowerBombHdmaStep powerBombHdma = PowerBombHdmaStep.Advance)
     {
 
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(samus);
 
-        if (advancePowerBombHdma)
+        if (powerBombHdma == PowerBombHdmaStep.Advance)
             AdvancePowerBombHdma(samus, controllerInput);
 
         // $90:AC1C runs before the movement-type-specific HUD handler. A value of one
@@ -148,7 +149,7 @@ public sealed class SamusBombProjectileSystem
             StepCooldown(samus.Xray.TimeIsFrozen);
 
         bool beamChargeConsumed = false;
-        var soundRequests = new List<SamusSoundRequest>();
+        var soundRequests = new List<SoundRequest>();
         if (samus.Control.Mode.Beta != SamusBetaHandler.ScriptLocked && SamusPoseMetadata.IsStableBallPose(samus.Pose))
         {
             BombSpreadAdmission spread = HandleBombSpreadInput(samus, controllerInput);
@@ -165,7 +166,7 @@ public sealed class SamusBombProjectileSystem
             }
             if (beamChargeConsumed)
             {
-                soundRequests.Add(new SamusSoundRequest(
+                soundRequests.Add(new SoundRequest(
                     SoundEffectLibrary1Sounds.CancelAll,
                     MaximumQueued: 9,
                     SoundSuppressed: PowerBombExplosion.IsActive));
@@ -203,7 +204,7 @@ public sealed class SamusBombProjectileSystem
                 // `$90:C128` publishes this exact Max6 request for every normal bomb
                 // whose fuse expires. Keep the append-only shape because several spread
                 // bombs can expire during one Samus projectile pass.
-                soundRequests.Add(new SamusSoundRequest(
+                soundRequests.Add(new SoundRequest(
                     SoundEffectLibrary2Sounds.BombExplosion,
                     MaximumQueued: 6,
                     SoundSuppressed: PowerBombExplosion.IsActive));
@@ -214,7 +215,7 @@ public sealed class SamusBombProjectileSystem
                 // Max15 entry immediately before setting explosion status `$8000` and
                 // allocating the two HDMA objects. Publish it from the same frame that
                 // Spawn installs the semantic bank-$88 owner.
-                soundRequests.Add(new SamusSoundRequest(
+                soundRequests.Add(new SoundRequest(
                     SoundEffectLibrary1Sounds.PowerBombExplosion,
                     MaximumQueued: 15,
                     SoundSuppressed: soundSuppressedBeforePreInstruction));
@@ -238,7 +239,7 @@ public sealed class SamusBombProjectileSystem
         // same frame's hit-interruption phase can arm the bomb movement handler.
         // Runtime defers this until the humanoid shot producer has also run: a
         // shot this frame may suppress overlap before the bomb direction is stored.
-        SamusBombJumpDirection publishedDirection = deferSamusOverlap ? SamusBombJumpDirection.None : PublishBombJumpOverlap(samus);
+        SamusBombJumpDirection publishedDirection = overlap == BombJumpOverlapPublication.Deferred ? SamusBombJumpDirection.None : PublishBombJumpOverlap(samus);
 
         LastFrameResult = new BombProjectileFrameResult(
             publishedDirection,
@@ -316,11 +317,11 @@ public sealed class SamusBombProjectileSystem
     /// </summary>
     private static void ResumeSoundsAfterPowerBombExplosion(
         SamusState samus,
-        SuperMetroid.Core.Gameplay.SuperMetroidGameState gameState)
+        SuperMetroid.Core.Progression.SuperMetroidGameState gameState)
     {
-        if (gameState != SuperMetroid.Core.Gameplay.SuperMetroidGameState.MainGameplay)
+        if (gameState != SuperMetroid.Core.Progression.SuperMetroidGameState.MainGameplay)
             return;
-        if (samus.PoseMetadata.ReadMovementType() is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
+        if (SamusPoseMetadata.ReadMovementType(samus) is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
         {
             if (SamusSpinSoundCommand.Select(samus) is { } spinSound)
                 samus.LiquidPhysics.QueueMovementSound(spinSound, maximumQueued: 9);
@@ -573,7 +574,7 @@ public sealed class SamusBombProjectileSystem
         RoomLevelData level,
         SamusBombProjectileSlot slot,
         List<BombBlockReaction> blockReactions,
-        RoomPlmSystem? roomPlms,
+        ISamusRoomPlms? roomPlms,
         AreaId areaIndex,
         SamusKinematicsState samusKinematics)
     {
@@ -760,12 +761,12 @@ public sealed class SamusBombProjectileSystem
     /// $94:A06A boundary traversal, shared by every callback that dispatches to it.
     /// Coordinates and radius belong to the global explosion, not the calling slot.
     /// </summary>
-    public static void CollectPowerBombBoundaryReactions(
+    internal static void CollectPowerBombBoundaryReactions(
         RoomLevelData level,
         Position16<RoomPixels> explosion,
         PowerBombRadius explosionRadius,
         List<BombBlockReaction> reactions,
-        RoomPlmSystem? roomPlms,
+        ISamusRoomPlms? roomPlms,
         AreaId areaIndex,
         ushort projectileType)
     {
@@ -799,22 +800,18 @@ public sealed class SamusBombProjectileSystem
         RoomLevelData level,
         SamusBombProjectileSlot slot,
         List<BombBlockReaction> reactions,
-        RoomPlmSystem? roomPlms,
+        ISamusRoomPlms? roomPlms,
         AreaId areaIndex)
     {
         int centerX = slot.Position.X.Whole >> 4;
         int centerY = slot.Position.Y.Whole >> 4;
-        (int X, int Y)[] cross =
-        [
-            (centerX, centerY),
-            (centerX, centerY - 1),
-            (centerX + 1, centerY),
-            (centerX - 1, centerY),
-            (centerX, centerY + 1),
-        ];
+        // The centre, then above, right, left and below, in the native reaction order.
+        Offset16<RoomBlocks>[] cross = [new(0, 0), new(0, -1), new(1, 0), new(-1, 0), new(0, 1)];
 
-        foreach ((int x, int y) in cross)
+        foreach (Offset16<RoomBlocks> member in cross)
         {
+            int x = centerX + member.X;
+            int y = centerY + member.Y;
             if ((uint)x >= level.Size.X || (uint)y >= level.Size.Y)
             {
                 // $94:9CAC first admits the bomb centre through the room's scroll bounds,
@@ -840,7 +837,7 @@ public sealed class SamusBombProjectileSystem
         RoomLevelData level,
         Position16<RoomBlocks> bombedBlock,
         List<BombBlockReaction> reactions,
-        RoomPlmSystem? roomPlms,
+        ISamusRoomPlms? roomPlms,
         AreaId areaIndex,
         ushort projectileType)
     {
@@ -1107,7 +1104,7 @@ public sealed class SamusBombProjectileSystem
                 : unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0
                     ? SamusBombJumpDirection.Left
                     : SamusBombJumpDirection.Right;
-            samus.PoseMetadata.PublishBombJumpDirection(publishedDirection);
+            SamusPoseMetadata.PublishBombJumpDirection(samus, publishedDirection);
         }
 
         return publishedDirection;

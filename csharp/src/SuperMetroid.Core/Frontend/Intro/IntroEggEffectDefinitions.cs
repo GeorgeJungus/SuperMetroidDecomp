@@ -43,23 +43,19 @@ internal static class IntroEggEffectDefinitions
     /// The generic OAM reader consumes the count, X, Y, and attribute word
     /// in that order; the bounded selector reaches only these six records.
     /// </remarks>
-    public static IntroEggEffectActorDefinition Particle(int index)
+    public static CinematicActorDefinition Particle(int index)
     {
         if ((uint)index >= ParticleCount)
             throw new ArgumentOutOfRangeException(nameof(index));
-        return new(
-            CinematicSpritePreInstruction.MetroidEggParticle,
-            index switch
-            {
-                0 => CinematicSpriteProgram.MetroidEggParticle1,
-                1 => CinematicSpriteProgram.MetroidEggParticle2,
-                2 => CinematicSpriteProgram.MetroidEggParticle3,
-                3 => CinematicSpriteProgram.MetroidEggParticle4,
-                4 => CinematicSpriteProgram.MetroidEggParticle5,
-                5 => CinematicSpriteProgram.MetroidEggParticle6,
-                _ => throw new ArgumentOutOfRangeException(nameof(index)),
-            });
+        return new(CinematicSpritePreInstruction.MetroidEggParticle, ParticlePrograms[index]);
     }
+
+    /// <summary>The six particles' programs, indexed by particle.</summary>
+    private static readonly CinematicSpriteProgram[] ParticlePrograms =
+    [
+        CinematicSpriteProgram.MetroidEggParticle1, CinematicSpriteProgram.MetroidEggParticle2, CinematicSpriteProgram.MetroidEggParticle3,
+        CinematicSpriteProgram.MetroidEggParticle4, CinematicSpriteProgram.MetroidEggParticle5, CinematicSpriteProgram.MetroidEggParticle6,
+    ];
 
     /// <summary><c>$8B:CEF1</c>, the shared egg-slime initialization, motion, and list definition.</summary>
     /// <remarks>
@@ -73,6 +69,6 @@ internal static class IntroEggEffectDefinitions
     /// These are authored artwork choices; preserve the five bounded tile
     /// identities and do not infer a sixth frame from adjacent ROM data.
     /// </remarks>
-    public static IntroEggEffectActorDefinition SlimeDrop =>
+    public static CinematicActorDefinition SlimeDrop =>
         new(CinematicSpritePreInstruction.MetroidEggSlimeDrops, CinematicSpriteProgram.MetroidEggParticle7);
 }

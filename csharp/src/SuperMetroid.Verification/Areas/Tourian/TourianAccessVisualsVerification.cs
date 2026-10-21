@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text.Json.Nodes;
@@ -15,6 +16,8 @@ using SuperMetroid.Core.Assets;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Areas.Tourian.Artwork;
 
 /// <summary>Checks Tourian entrance crumble and clear art independently of its physical PLM blocks.</summary>
 internal static class TourianAccessVisualsVerification
@@ -101,8 +104,8 @@ internal static class TourianAccessVisualsVerification
     private static void VerifyTourianAccessStockMapping(SuperMetroidAddressSpace rom,
         RoomPlmTourianAccessVisualCatalog installed)
     {
-        (ushort Pointer, string Id)[] frames = [(0x9297,"crumble-empty-row"), (0x92a3,"crumble-frame-0"),
-            (0x92af,"crumble-frame-1"), (0x92bb,"crumble-frame-2"), (0x92c7,"clear-six-rows")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9297,"crumble-empty-row"), new LookupEscapeGateStockFrame(0x92a3,"crumble-frame-0"),
+            new LookupEscapeGateStockFrame(0x92af,"crumble-frame-1"), new LookupEscapeGateStockFrame(0x92bb,"crumble-frame-2"), new LookupEscapeGateStockFrame(0x92c7,"clear-six-rows")];
         var native = new Dictionary<ushort, ushort[]>();
         foreach (var frame in frames)
         {
@@ -112,7 +115,7 @@ internal static class TourianAccessVisualsVerification
                     0x840000 | (frame.Pointer + index / 4 * 12 + index % 4 * 2 + 2)) & 0xfff);
             native.Add(frame.Pointer, words);
         }
-        var entries = frames.Select(frame => new RoomPlmTourianAccessVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
         var stock = RoomPlmTourianAccessVisualCatalog.Stock();
         var imported = new RoomPlmTourianAccessVisualCatalog(entries.Reverse());
         string Hash(Dictionary<ushort, ushort[]> words) => SuperMetroid.Core.Assets.SelectedPresentationHash.FromWordFrames(
@@ -171,7 +174,7 @@ internal static class TourianAccessVisualsVerification
         RoomLevelData level = CreateRoom(new(width, height), words,
             new byte[words.Length], blockDefinitions: definitions);
         var plms = PlmFixtures.Unbound(new PlmShotBlockVisuals { RoomPlmTourianAccessVisuals = edited });
-        AssertTrue(plms.Tourian.TrySpawnTourianAccess(level, clear),
+        AssertTrue(plms.Tourian.TrySpawnTourianAccess(level, clear ? TourianAccessFloor.Clear : TourianAccessFloor.Crumble),
             $"Tourian {(clear ? "clear" : "crumble")} real PLM allocates");
         var bus = NewTourianAccessSourceGuard(rom);
         // The edited bottom clear row must be inside the camera to assert its

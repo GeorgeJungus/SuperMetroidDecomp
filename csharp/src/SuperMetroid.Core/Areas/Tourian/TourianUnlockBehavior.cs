@@ -17,10 +17,14 @@ internal sealed class TourianUnlockBehavior
     private readonly EnemyAudioQueue _audio;
     /// <summary>CGRAM owner receiving installed statue eye colors.</summary>
     private readonly EnemyPresentation _presentation;
+    /// <summary>The session's installed area artwork.</summary>
+    private readonly AreaArtworkBinding _areaArtwork;
+
 
     /// <summary>Binds the unlock effects to the current room's projectile, audio, FX, and artwork owners.</summary>
-    internal TourianUnlockBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyAudioQueue audio, EnemyPresentation presentation)
+    internal TourianUnlockBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyAudioQueue audio, EnemyPresentation presentation, AreaArtworkBinding areaArtwork)
     {
+        _areaArtwork = areaArtwork;
         _room = room;
         _projectiles = projectiles;
         _earthquake = earthquake;
@@ -40,7 +44,7 @@ internal sealed class TourianUnlockBehavior
         {
             var projectile = _projectiles.AllocateEnemyProjectile();
             if (projectile is null) continue;
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
+            TourianStatueProjectileStarts.Initialize(
                 projectile,
                 RoomEnemyProjectileKind.TourianStatueDescentDust,
                 0);
@@ -49,25 +53,31 @@ internal sealed class TourianUnlockBehavior
         }
     }
 
-    /// <summary>$87:8320/832F use the native bank-$86 definitions and eye-position tables.</summary>
-    public void SpawnTourianUnlockEffect(ushort parameter, bool soul)
+    /// <summary>$87:8320 spawns a statue eye's glow from the bank-$86 definition and lights the eye's colours.</summary>
+    public void SpawnTourianEyeGlow(ushort parameter)
     {
-        Position16<RoomPixels> position =
-            TourianStatueUnlockDefinitions.EyePosition(parameter);
+        if (SpawnAtStatueEye(RoomEnemyProjectileKind.TourianStatueEyeGlow, parameter) is null) return;
+        (_areaArtwork.Artwork?.TourianStatueColors ?? throw new InvalidOperationException(
+            "Tourian statue eye requires installed colors."))
+            .ApplyEye(_presentation.Cgram, parameter);
+    }
+
+    /// <summary>$87:832F spawns a statue's released soul from the bank-$86 definition, rising from the eye.</summary>
+    public void SpawnTourianSoul(ushort parameter)
+    {
+        if (SpawnAtStatueEye(RoomEnemyProjectileKind.TourianStatueSoul, parameter) is not { } soul) return;
+        soul.Velocity = soul.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-1024)));
+    }
+
+    /// <summary>Allocates an unlock effect at the statue's native eye position; null when every slot is busy.</summary>
+    private RoomEnemyProjectileSlot? SpawnAtStatueEye(RoomEnemyProjectileKind kind, ushort parameter)
+    {
+        Position16<RoomPixels> position = TourianStatueUnlockDefinitions.EyePosition(parameter);
         var projectile = _projectiles.AllocateEnemyProjectile();
-        if (projectile is null) return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            soul
-                ? RoomEnemyProjectileKind.TourianStatueSoul
-                : RoomEnemyProjectileKind.TourianStatueEyeGlow,
-            0);
+        if (projectile is null) return null;
+        TourianStatueProjectileStarts.Initialize(projectile, kind, 0);
         projectile.Position = projectile.Position.WithWhole(position);
-        if (soul) projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-1024)));
-        else
-            (_room.Artwork?.TourianStatueColors ?? throw new InvalidOperationException(
-                "Tourian statue eye requires installed colors."))
-                .ApplyEye(_presentation.Cgram, parameter);
+        return projectile;
     }
 
     /// <summary>Spawns a splash, particle, or tail at its parent, applying water height or randomized motion.</summary>
@@ -78,7 +88,7 @@ internal sealed class TourianUnlockBehavior
             throw new InvalidOperationException($"{kind} is not a Tourian statue child projectile.");
         var projectile = _projectiles.AllocateEnemyProjectile();
         if (projectile is null) return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, 0);
+        TourianStatueProjectileStarts.Initialize(projectile, kind, 0);
         projectile.Position = projectile.Position.WithWhole(parent.Position.Whole);
         if (kind == RoomEnemyProjectileKind.TourianStatueSplash)
             projectile.Position = projectile.Position.WithWholeY((TourianStatueWaterSurface + SplashAboveSurface).Y);
@@ -250,32 +260,32 @@ internal sealed class TourianUnlockBehavior
         table.RegisterCue<TourianStatueProjectileCue>((context, cue) =>
         {
             RoomEnemyProjectileSlot projectile = context.Projectile;
-            switch (cue.Kind)
+            switch (cue)
             {
-                case TourianStatueProjectileCueKind.Delete:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Delete }:
                     projectile.Clear();
                     break;
-                case TourianStatueProjectileCueKind.PlayReleaseSound:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.PlayReleaseSound }:
                     _audio.QueueEnemySound(SoundEffectLibrary2Sounds.TourianStatueRelease, maximumQueued: 6);
                     break;
-                case TourianStatueProjectileCueKind.Earthquake:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Earthquake }:
                     _earthquake.EarthquakeType = TourianStatueRomData.ReleaseEarthquakeType;
                     _earthquake.AddTimerBits(TourianStatueRomData.ReleaseEarthquakeTimer);
                     break;
-                case TourianStatueProjectileCueKind.SpawnParticle:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.SpawnParticle }:
                     SpawnTourianParticleChild(projectile, RoomEnemyProjectileKind.TourianStatueParticle);
                     break;
-                case TourianStatueProjectileCueKind.SpawnTail:
+                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.SpawnTail }:
                     SpawnTourianParticleChild(projectile, RoomEnemyProjectileKind.TourianStatueTail);
                     break;
-                case TourianStatueProjectileCueKind.MoveDown:
-                    projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + cue.Pixels)));
+                case TourianStatueProjectileCue.MoveDown moveDown:
+                    projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + moveDown.Pixels)));
                     break;
-                case TourianStatueProjectileCueKind.StartMoving:
-                    projectile.PreInstruction = cue.Movement;
+                case TourianStatueProjectileCue.StartMoving startMoving:
+                    projectile.PreInstruction = startMoving.Movement;
                     break;
                 default:
-                    throw new InvalidOperationException($"The Tourian statue projectiles have no {cue.Kind} cue.");
+                    throw new InvalidOperationException($"The Tourian statue projectiles have no {cue} cue.");
             }
         });
     }

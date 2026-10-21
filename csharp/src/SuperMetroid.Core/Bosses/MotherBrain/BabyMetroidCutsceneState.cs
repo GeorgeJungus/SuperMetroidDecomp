@@ -5,6 +5,7 @@ using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -148,12 +149,12 @@ public sealed class BabyMetroidCutsceneState
     /// cartridge's carry out of its 16-bit accumulator: the slowing rainbow advances one palette
     /// frame on every carry and keeps the remainder.
     /// </summary>
-    internal static (int Fraction, bool FrameCompleted) AdvanceSamusRainbowFraction(int fraction)
+    internal static SamusRainbowFractionStep AdvanceSamusRainbowFraction(int fraction)
     {
         int sum = Ensure.BetweenInclusive(0, SamusRainbowPaletteFractionsPerFrame - 1, fraction) + 768;
         return sum >= SamusRainbowPaletteFractionsPerFrame
-            ? (sum - SamusRainbowPaletteFractionsPerFrame, true)
-            : (sum, false);
+            ? new SamusRainbowFractionStep(sum - SamusRainbowPaletteFractionsPerFrame, true)
+            : new SamusRainbowFractionStep(sum, false);
     }
 
     /// <summary>Which of the two native rainbow-palette handlers is currently installed.</summary>
@@ -233,7 +234,7 @@ public sealed class BabyMetroidCutsceneState
         var releaseDustClouds = new List<BabyMetroidReleaseDustRequest>(capacity: 3);
         bool ambientCrySoundQueued = false;
         bool samusRainbowActivated = false;
-        BabyMetroidDeathExplosionRequest? deathExplosion = null;
+        DustExplosionRequest? deathExplosion = null;
         BabyMetroidPaletteTransferRequest? babyPaletteTransfer = null;
         MotherBrainSpriteTileTransferRequest? attackTileTransfer = null;
         MotherBrainBackgroundPaletteTransferRequest? backgroundPaletteTransfer = null;
@@ -345,7 +346,7 @@ public sealed class BabyMetroidCutsceneState
             {
                 int shakingIndex = (enemyFrameCounter & 6) >> 1;
                 Position = Position.WithWhole(head + ShakingOffsets[shakingIndex] + BrainLatchOffset);
-                if (motherBrain.Phase2CorpseState != MotherBrainPhase2CorpseState.Living)
+                if (motherBrain.State.Phase2CorpseState != MotherBrainPhase2CorpseState.Living)
                 {
                     Phase = BabyMetroidCutscenePhase.StopDraining;
                     FunctionTimer = NativeCountdown.Start(64);
@@ -865,7 +866,7 @@ public sealed class BabyMetroidCutsceneState
     }
 
     /// <summary>Emits a dust explosion every five calls using the shared Ridley scatter pattern.</summary>
-    private BabyMetroidDeathExplosionRequest? StepDeathExplosion()
+    private DustExplosionRequest? StepDeathExplosion()
     {
         DeathExplosionTimer = DeathExplosionTimer.Decrement().Remaining;
         if (!DeathExplosionTimer.IsNegative)
@@ -877,7 +878,7 @@ public sealed class BabyMetroidCutsceneState
             DeathExplosionPatternIndex = 0;
         // `$A9:CDFC` holds the scatter shared with Ridley's death. The handler increments its
         // index before looking up a pair, so a freshly cleared counter begins at entry one.
-        return new BabyMetroidDeathExplosionRequest(
+        return new DustExplosionRequest(
             Position: Position.Whole + DeathExplosionScatterDefinitions.Offset(DeathExplosionPatternIndex),
             Animation: MiscDustAnimation.SmallExplosion,
             SoundEffect: MotherBrainSoundDefinitions.Explosion);

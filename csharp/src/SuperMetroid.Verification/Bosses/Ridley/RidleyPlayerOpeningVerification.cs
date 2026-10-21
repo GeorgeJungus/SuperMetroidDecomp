@@ -11,6 +11,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks the reported first Ridley-room trajectory against a captured player movie segment.</summary>
 internal static class RidleyPlayerOpeningVerification
@@ -22,7 +23,7 @@ internal static class RidleyPlayerOpeningVerification
     /// <summary>Checks arrival collision edges, then compares boss motion while feeding recorded Samus position and RNG as isolated inputs.</summary>
     internal static void VerifyRidleyPlayerOpening()
     {
-        Func<RoomEnemySlot, Position16<RoomPixels>, Extent16<RoomPixels>, bool> overlaps = CeresRidleyBehavior.IsWithinRidleyRectangle;
+        Func<RoomEnemySlot, Position16<RoomPixels>, Extent16<RoomPixels>, bool> overlaps = CeresRidleyFlight.IsWithinRidleyRectangle;
         var bounds = new RoomEnemySystem(new EnemySession()).SlotTable.Slots[0];
         bounds.Radius = new(8, 8);
         // Native $A9:EF06 adds both radii plus one before its unsigned comparison.
@@ -68,7 +69,7 @@ internal static class RidleyPlayerOpeningVerification
         {
             var expected = Read(frame);
             samus.Position = samus.Position.WithWhole(new(W(expected, 0xaf6), W(expected, 0xafa)));
-            samus.Pose = (SamusPoseId)W(expected, 0xa1c); samus.PoseMetadata.RefreshCollisionRadii();
+            samus.Pose = (SamusPoseId)W(expected, 0xa1c); SamusPoseMetadata.RefreshCollisionRadii(samus);
             random = W(expected, 0x5e5);
             enemies.StepFrame(new RoomEnemyFrame { Camera = new(W(expected, 0x911), W(expected, 0x915)), TimeIsFrozen = false, Samus = samus, Level = runtime.Room.LevelData, ControllerInput = (SnesButton)W(expected, 0x8b), SamusProjectiles = runtime.Projectiles, SharedProjectiles = runtime.BombProjectiles });
             string actual = $"{(ushort)(state ?? throw new InvalidOperationException("Verification requires state.")).Function:X4},{body.Position.X.Whole:X4},{body.Position.X.Fraction:X4},{body.Position.Y.Whole:X4},{body.Position.Y.Fraction:X4},{state.Velocity.X.RawValue:X4},{state.Velocity.Y.RawValue:X4}";

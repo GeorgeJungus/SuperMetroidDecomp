@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -8,8 +9,8 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Frontend;
@@ -36,12 +37,12 @@ internal static class MotherBrainRinkaDoorSpawnVerification
         samus.PoseId = SamusPoseId.FacingLeftNormalPose;
         samus.Position = samus.Position.WithWhole(new(0x14, 0x028b));
         samus.Control.LockHandlers();
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false,
             hostServices: SuperMetroidGameHostServices.Default with { DoorLoaderProgress = new CameraReachedLoaderProgress(runtime, 0x038c) }, random: random);
         game.AdoptRuntime(runtime);
-        game.Session.lastAudioRoomState = runtime.Room.LoadedRoom.State;
+        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
 
         var level = runtime.Room.LoadedLevelData;
         bool selected = false;
@@ -50,10 +51,10 @@ internal static class MotherBrainRinkaDoorSpawnVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock ||
-                level.ResolveDoorCollision(block.Bts.Value, samus.Pose, publishDoorSideEffects: false)
+                level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), publishDoorSideEffects: false)
                     .Door?.DestinationRoom != RoomHeaderDefinitions.MotherBrain)
                 continue;
-            level.ResolveDoorCollision(block.Bts.Value, samus.Pose, publishDoorSideEffects: true);
+            level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), publishDoorSideEffects: true);
             selected = true;
         }
         AssertTrue(selected, "the shaft has a door into Mother Brain's room");
@@ -68,7 +69,7 @@ internal static class MotherBrainRinkaDoorSpawnVerification
             .OrderBy(slot => slot.SlotIndex)
             .ToArray();
         AssertEqual(3, rinkas.Length, "Mother Brain's room has three special Rinkas");
-        (ushort X, ushort Y)[] expected = [(0x03e7, 0x0026), (0x03e7, 0x00a6), (0x0337, 0x0036)];
+        MotherBrainRinkaDoorSpawnExpected[] expected = [new MotherBrainRinkaDoorSpawnExpected(0x03e7, 0x0026), new MotherBrainRinkaDoorSpawnExpected(0x03e7, 0x00a6), new MotherBrainRinkaDoorSpawnExpected(0x0337, 0x0036)];
         for (int index = 0; index < rinkas.Length; index++)
         {
             AssertEqual(expected[index].X, rinkas[index].Position.X.Whole, $"Rinka {index} X follows the loader's camera");

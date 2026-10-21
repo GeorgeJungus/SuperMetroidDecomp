@@ -1,4 +1,6 @@
-﻿using SuperMetroid.Core.Frontend.Pause;
+﻿using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.Core.Frontend.Options;
+using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Input;
 using System.Globalization;
 using SuperMetroid.Core.Frontend;
@@ -7,11 +9,12 @@ using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Verification.Frontend.Intro;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.TestSupport.ScenarioFixtures;
+using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>Runs complete converted controller timelines against native checkpoints without importing later gameplay state.</summary>
@@ -106,7 +109,7 @@ internal static class FullMovieReplayVerification
     /// its native checkpoint and failing at the first divergence.
     /// </summary>
     /// <returns>The game and the native WRAM after <paramref name="lastUpdate"/>, which must have a checkpoint.</returns>
-    internal static (SuperMetroidGame Game, NativeCheckpointMemory Memory, int UncheckpointedUpdates) ReplayConvertedMovie(
+    internal static ReplayConvertedMovieResult ReplayConvertedMovie(
         ReplayMovie movie, NativeMovieCheckpoints checkpoints, int? traceFromUpdate, int lastUpdate,
         MovieUpdateChecks? movieChecks = null, MovieReplayVideo? video = null)
     {
@@ -125,6 +128,7 @@ internal static class FullMovieReplayVerification
             DoorMusicUploadNmis = uploadNmis,
             DoorLoaderProgress = loaderProgress,
             SoundAcknowledgements = soundAcknowledgements,
+            GameplayFrames = CapturedGameplayFrames.Instance,
         };
         SuperMetroidGame game;
         if (movie.Snapshot is not null)
@@ -282,7 +286,7 @@ internal static class FullMovieReplayVerification
         }
         if (lastUpdate != 0 && updates[lastUpdate - 1].ExpectedRecord is null)
             throw new InvalidOperationException($"Update {lastUpdate} has no native checkpoint to stop at.");
-        return (game, memory, uncheckpointedUpdates);
+        return new ReplayConvertedMovieResult(game, memory, uncheckpointedUpdates);
     }
 
     /// <summary>Prints port and native state at a converted update to diagnose the first replay divergence.</summary>
@@ -292,19 +296,19 @@ internal static class FullMovieReplayVerification
         string Native(int address) => Word(memory, address).ToString("X4");
         Console.WriteLine($"trace {update}@{step.SourceFrame} in={step.Input:X4} state={(ushort)game.GameState:X2}/{Native(MovieDesyncMemory.GameState)} " +
             $"door={game.DoorTransitionPhaseForVerification}/{Native(0x099c)} rng={game.DispatcherRandomNumber:X4}/{Native(MovieDesyncMemory.Random)}");
-        if (game.Session.intro is { } intro)
+        if (game.Session.ScreenAs<IntroCinematicState>() is { } intro)
             Console.WriteLine($"  intro port={intro.Phase} native cinematic={Native(0x1f51)}");
-        if (game.Session.options is { } options)
+        if (game.Session.ScreenAs<GameOptionsMenuState>() is { } options)
             Console.WriteLine($"  options port phase={options.Phase} item={options.SelectedItem}");
         if (samus is null) return;
         Console.WriteLine($"  port   pose={(int)samus.Pose:X2} X={samus.Position.X.Whole:X4}.{samus.Kinematics.Position.X.Fraction:X4} Y={samus.Position.Y.Whole:X4}.{samus.Kinematics.Position.Y.Fraction:X4} " +
-            $"vs={samus.Kinematics.YSpeed.Whole:X4}.{samus.Kinematics.YSpeed.Fraction:X4} total={samus.HorizontalSpeed.TotalSpeed.Whole:X4}.{samus.HorizontalSpeed.TotalSpeed.Fraction:X4} slope={(samus.Kinematics.PositionAdjustedBySlope ? 1 : 0)} base={samus.HorizontalSpeed.BaseSpeed.Whole:X4}.{samus.HorizontalSpeed.BaseSpeed.Fraction:X4} extra={samus.HorizontalSpeed.ExtraRunSpeed.Whole:X4}.{samus.HorizontalSpeed.ExtraRunSpeed.Fraction:X4} accel={samus.HorizontalSpeed.AccelerationMode:X4} anim={samus.AnimationFrame:X4}/{samus.AnimationFrameTimer.RawValue:X4}");
+            $"vs={samus.Kinematics.YSpeed.Whole:X4}.{samus.Kinematics.YSpeed.Fraction:X4} total={samus.HorizontalSpeed.TotalSpeed.Whole:X4}.{samus.HorizontalSpeed.TotalSpeed.Fraction:X4} slope={(samus.Kinematics.PositionAdjustedBySlope ? 1 : 0)} base={samus.HorizontalSpeed.BaseSpeed.Whole:X4}.{samus.HorizontalSpeed.BaseSpeed.Fraction:X4} extra={samus.HorizontalSpeed.ExtraRunSpeed.Whole:X4}.{samus.HorizontalSpeed.ExtraRunSpeed.Fraction:X4} accel={SamusAccelerationModeCodec.ToNative(samus.HorizontalSpeed.AccelerationMode):X4} anim={samus.AnimationFrame:X4}/{samus.AnimationFrameTimer.RawValue:X4}");
         Console.WriteLine($"  native pose={Native(MovieDesyncMemory.SamusPose)} X={Native(MovieDesyncMemory.SamusX)}.{Native(MovieDesyncMemory.SamusXFraction)} Y={Native(MovieDesyncMemory.SamusY)}.{Native(MovieDesyncMemory.SamusYFraction)} " +
             $"vs={Native(0x0b2e)}.{Native(0x0b2c)} total={Native(0x0dbc)}.{Native(0x0dbe)} slope={Native(0x0dba)} base={Native(0x0b46)}.{Native(0x0b48)} extra={Native(0x0b42)}.{Native(0x0b44)} accel={Native(0x0b4a)} anim={Native(0x0a96)}/{Native(0x0a94)}");
         Console.WriteLine($"  hurt port inv={samus.InvincibilityTimer.RawValue:X4} kb={samus.KnockbackTimer.RawValue:X4} div={samus.XSpeedDivisor:X4} hp={samus.Health:X4}");
         if (game.CeresDestructionForVerification is { } boom)
             Console.WriteLine($"  cinematic port={boom.Phase} native={Native(0x1f51)}");
-        if (game.Session.pauseMenu is { } pause)
+        if (game.Session.ScreenAs<PauseMenuState>() is { } pause)
             Console.WriteLine($"  pause port mode={pause.ScreenMode} cat={(int)pause.SelectedCategory} item={pause.SelectedItem} transition={pause.IsPageTransitionActive} " +
                 $"held cur={(ushort)game.Session.GameplayRuntime.Controller1.Current:X4} new={(ushort)game.Session.GameplayRuntime.Controller1.NewlyPressed:X4} hp={(ushort)game.Session.GameplayRuntime.System.HeldInputPrevious:X4} tt={game.Session.GameplayRuntime.System.TimedHeldInputTimer.RawValue:X4} th={(ushort)game.Session.GameplayRuntime.System.TimedHeldInput:X4} tn={(ushort)game.Session.GameplayRuntime.System.NewlyTimedHeldInput:X4} tp={(ushort)game.Session.GameplayRuntime.System.TimedHeldInputPrevious:X4}");
         Console.WriteLine($"  nmi port={(game.RuntimeForVerification?.Clock.Counter ?? game.MenuNmiFrameCounterForVerification):X4} native={Native(0x05b6)}");
@@ -324,22 +328,22 @@ internal static class FullMovieReplayVerification
         Console.WriteLine("  music port   " + game.AudioForVerification.MusicQueueForVerification());
         Console.WriteLine($"  music native {Word(memory, 0x063b) / 2:X}/{Word(memory, 0x0639) / 2:X} t={Word(memory, 0x063f):X} d=" +
             string.Join(",", Enumerable.Range(0, 8).Select(slot => Word(memory, 0x0629 + 2 * slot).ToString("X"))));
-        string Queues(Func<int, (byte, byte, byte)> read) => string.Join(" ",
-            Enumerable.Range(0, 3).Select(queue => read(queue)).Select(q => $"{q.Item1:X}/{q.Item2:X}/{q.Item3}"));
+        string Queues(Func<int, SoundQueueState> read) => string.Join(" ",
+            Enumerable.Range(0, 3).Select(queue => read(queue)).Select(q => $"{q.Start:X}/{q.Next:X}/{q.State}"));
         Console.WriteLine("  sfx port   " + Queues(queue =>
         {
             var q = game.AudioForVerification.SoundQueueForVerification(queue);
-            return (q.Start, q.Next, q.State);
+            return new SoundQueueState(q.Start, q.Next, q.State);
         }));
         Console.WriteLine("  sfx native " + Queues(queue =>
-            (memory[0x0643 + queue], memory[0x0646 + queue], memory[0x0649 + queue])));
+            new SoundQueueState(memory[0x0643 + queue], memory[0x0646 + queue], memory[0x0649 + queue])));
         if (game.RuntimeForVerification?.Enemies is { } traceEnemies)
         {
             // $1997 IDs, $1A4B X, $1A93 Y: one word per slot.
-            var portProjectiles = traceEnemies.Projectiles.EnemyProjectiles.Select((projectile, slot) => (projectile, slot))
-                .Where(entry => entry.projectile.IsActive)
-                .Select(entry => $"{entry.slot}:{(ushort)entry.projectile.Kind:X4}@{entry.projectile.Position.X.Whole:X}/{entry.projectile.Position.Y.Whole:X}" +
-                    $"#{entry.projectile.Animation?.GetType().Name}/{entry.projectile.InstructionTimer.RawValue:X}");
+            var portProjectiles = traceEnemies.Projectiles.EnemyProjectiles.Select((projectile, slot) => new PortProjectile(projectile, slot))
+                .Where(entry => entry.Projectile.IsActive)
+                .Select(entry => $"{entry.Slot}:{(ushort)entry.Projectile.Kind:X4}@{entry.Projectile.Position.X.Whole:X}/{entry.Projectile.Position.Y.Whole:X}" +
+                    $"#{entry.Projectile.Animation?.GetType().Name}/{entry.Projectile.InstructionTimer.RawValue:X}");
             var nativeProjectiles = Enumerable.Range(0, 18).Where(slot => Word(memory, 0x1997 + 2 * slot) != 0)
                 .Select(slot => $"{slot}:{Native(0x1997 + 2 * slot)}@{Word(memory, 0x1a4b + 2 * slot):X}/{Word(memory, 0x1a93 + 2 * slot):X}" +
                     $"#{Word(memory, 0x1b47 + 2 * slot):X4}/{Word(memory, 0x1b8f + 2 * slot):X}");

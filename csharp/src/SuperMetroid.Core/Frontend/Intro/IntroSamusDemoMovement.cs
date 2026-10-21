@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -43,11 +44,11 @@ internal static class IntroSamusDemoMovement
                 // definition byte two only once both base-speed halves reach exact zero.
                 fallback = samus.HorizontalSpeed.BaseFixed != 0
                     ? samus.Pose
-                    : samus.PoseMetadata.ReadNoInputFallbackPose();
+                    : SamusPoseMetadata.ReadNoInputFallbackPose(samus);
             }
             else if (SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose))
             {
-                SamusPoseId noInputPose = samus.PoseMetadata.ReadNoInputFallbackPose();
+                SamusPoseId noInputPose = SamusPoseMetadata.ReadNoInputFallbackPose(samus);
                 if (noInputPose != SamusMovementRomData.Poses.RetainCurrentPoseFallback && noInputPose != samus.Pose)
                     fallback = noInputPose;
             }
@@ -57,7 +58,7 @@ internal static class IntroSamusDemoMovement
         GroundedMovementResult movement;
         if (SamusPoseMetadata.IsLeftFacingRunningPose(poseAtFrameStart))
         {
-            movement = SamusGroundedMovement.StepRunningLeft(
+            movement = SamusGroundedMovement.StepRunning(
 
                 level,
                 samus,
@@ -68,7 +69,7 @@ internal static class IntroSamusDemoMovement
         {
             // The demo handler has written its held word into the controller input that
             // $90:A3BA tests, so a held shot holds the standing animation here too.
-            movement = SamusGroundedMovement.StepStandingLeft(level, samus, nmiFrameCounter,
+            movement = SamusGroundedMovement.StepStanding(level, samus, nmiFrameCounter,
                 heldInput);
         }
         else
@@ -79,7 +80,7 @@ internal static class IntroSamusDemoMovement
                 $"SR388 intro demo reached invalid grounded-left pose ${(int)poseAtFrameStart:X2}.");
         }
 
-        samus.Presentation.AnimateNoFx(new SamusAnimationStep { ControllerInput = heldInput, NmiFrameCounter = nmiFrameCounter, Random = random });
+        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { ControllerInput = heldInput, NmiFrameCounter = nmiFrameCounter, Random = random });
 
         // Native pose commit probes a proposed run before installing it. The clear
         // probe retains its movement; this is shared gameplay behavior, not cosmetic
@@ -87,11 +88,11 @@ internal static class IntroSamusDemoMovement
         SamusPoseId? candidate = prospective is { } proposed
             ? proposed.ProspectivePose
             : fallback;
-        SamusPoseId? wallPose = samus.PoseTransitions.CheckProspectiveRunningPoseForWall(level, candidate,
+        SamusPoseId? wallPose = SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(samus, level, candidate,
             movement.Horizontal.Collided, out _);
         if (wallPose is { } stoppedPose)
         {
-            samus.PoseTransitions.ApplyRanIntoWallPoseChange(stoppedPose);
+            SamusGroundedPoseTransitions.ApplyRanIntoWallPoseChange(samus, stoppedPose);
             samus.CommitPoseHistory();
             return;
         }
@@ -108,11 +109,11 @@ internal static class IntroSamusDemoMovement
             // Momentum command one rechecks speed after beta movement. A remaining residue
             // selects deceleration mode two; exact zero lets next frame choose standing.
             samus.HorizontalSpeed.AccelerationMode =
-                samus.HorizontalSpeed.BaseFixed != 0 ? (ushort)2 : (ushort)0;
+                samus.HorizontalSpeed.BaseFixed != 0 ? SamusAccelerationMode.Decelerating : SamusAccelerationMode.Accelerating;
         }
         else if (fallback is { } fallbackPose)
         {
-            samus.HorizontalSpeed.AccelerationMode = 0;
+            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
             ApplyPoseTransition(samus, poseAtFrameStart, fallbackPose);
         }
 
@@ -135,21 +136,21 @@ internal static class IntroSamusDemoMovement
         if ((SamusPoseMetadata.IsLeftFacingRunningPose(sourcePose) && targetPose == SamusPoseId.SpinJumpLeftPose) ||
             (SamusPoseMetadata.IsLeftFacingStandingPose(sourcePose) && targetPose == SamusPoseId.NeutralJumpTransitionLeftPose))
         {
-            samus.PoseTransitions.ApplyOrdinaryJumpTransition(targetPose);
+            SamusAerialPoseTransitions.ApplyOrdinaryJumpTransition(samus, targetPose);
             return;
         }
 
         if (sourcePose == SamusPoseId.FacingLeftNormalPose &&
             targetPose == SamusPoseId.MovingLeftNormalPose)
         {
-            samus.PoseTransitions.ApplyStandingLeftToRunningLeft();
+            SamusGroundedPoseTransitions.ApplyStandingLeftToRunningLeft(samus);
             return;
         }
 
         if (sourcePose == SamusPoseId.MovingLeftNormalPose &&
             targetPose == SamusPoseId.FacingLeftNormalPose)
         {
-            samus.PoseTransitions.ApplyRunningLeftToStandingLeft();
+            SamusGroundedPoseTransitions.ApplyRunningLeftToStandingLeft(samus);
             return;
         }
 
@@ -158,7 +159,7 @@ internal static class IntroSamusDemoMovement
             (SamusPoseMetadata.IsLeftFacingStandingPose(targetPose) ||
              SamusPoseMetadata.IsLeftFacingRunningPose(targetPose)))
         {
-            samus.PoseTransitions.ApplyGroundedAimTransition(targetPose);
+            SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, targetPose);
             return;
         }
 

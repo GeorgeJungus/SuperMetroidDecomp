@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Enemies.EnemyDropsVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseEquipmentRulesVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileSoundRoutingVerification;
@@ -142,8 +141,8 @@ internal static class MurderBeamVerification
         var phaseBoundary = new MotherBrainRainbowBeamAttackSequence();
         phaseBoundary.StartFinishOffSequence();
         phaseBoundary.BeginPhase3RecoveryFromBabyCutscene();
-        AssertEqual(MotherBrainRainbowBeamAttackPhase.Phase3RecoverFromCutsceneMakeSomeDistance,
-            phaseBoundary.Phase, "Mother Brain enters the phase-three recovery boundary");
+        AssertEqual(MotherBrainBodyFunction.ThirdPhaseRecoverMakeSomeDistance,
+            phaseBoundary.State.Phase, "Mother Brain enters the phase-three recovery boundary");
         for (int frame = 0; frame < 120; frame++)
         {
             shared.StepFrame(new SamusTerrain { Level = level }, samus, 0, 0);

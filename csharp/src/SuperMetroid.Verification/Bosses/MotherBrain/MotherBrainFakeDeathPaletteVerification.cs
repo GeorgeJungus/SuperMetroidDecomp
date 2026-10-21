@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -33,8 +34,8 @@ internal static class MotherBrainFakeDeathPaletteVerification
                 FakeDeathExplosionTimer = NativeCountdown.Start(100),
             };
             Action<MotherBrainEnemyState> step = toGrey
-                ? enemies.MotherBrainBehavior.RunMotherBrainFadeToGray
-                : enemies.MotherBrainBehavior.TransitionMotherBrainFromGray;
+                ? enemies.MotherBrainBehavior.FakeDeath.RunMotherBrainFadeToGray
+                : enemies.MotherBrainBehavior.FakeDeath.TransitionMotherBrainFromGray;
             int table = toGrey ? MotherBrainFakeDeathPaletteRomData.ToGreyPointerTable :
                 MotherBrainFakeDeathPaletteRomData.FromGreyPointerTable;
             for (int frame = 0; frame < MotherBrainRainbowPaletteFormat.GreyFrameCount; frame++)
@@ -70,14 +71,14 @@ internal static class MotherBrainFakeDeathPaletteVerification
     private static RoomEnemySystem CreateFakeDeathPaletteEnemy(
         MotherBrainRainbowPalettePresentation colors, SnesCgram cgram)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { MotherBrainRainbowColors = colors } };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { MotherBrainRainbowColors = colors } };
         enemies.Presentation.BindCgram(cgram);
         return enemies;
     }
 
     /// <summary>Captures one production fake-death fade update for palette and state comparisons.</summary>
     [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    internal static (Bgr555[] Colors, ushort FunctionTimer, MotherBrainBodyFunction Function)
+    internal static CaptureFakeDeathPaletteFrameResult
         CaptureFakeDeathPaletteFrame(MotherBrainRainbowPalettePresentation colors, bool toGrey)
     {
         var cgram = new SnesCgram();
@@ -91,9 +92,9 @@ internal static class MotherBrainFakeDeathPaletteVerification
             FakeDeathExplosionTimer = NativeCountdown.Start(100),
         };
         Action<MotherBrainEnemyState> step = toGrey
-            ? enemies.MotherBrainBehavior.RunMotherBrainFadeToGray
-            : enemies.MotherBrainBehavior.TransitionMotherBrainFromGray;
+            ? enemies.MotherBrainBehavior.FakeDeath.RunMotherBrainFadeToGray
+            : enemies.MotherBrainBehavior.FakeDeath.TransitionMotherBrainFromGray;
         step(state);
-        return (cgram.Colors.ToArray(), state.FunctionTimer.RawValue, state.Function);
+        return new CaptureFakeDeathPaletteFrameResult(cgram.Colors.ToArray(), state.FunctionTimer.RawValue, state.Function);
     }
 }

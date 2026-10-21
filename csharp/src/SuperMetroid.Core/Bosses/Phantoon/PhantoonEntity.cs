@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
@@ -9,14 +10,17 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// <param name="species">The Phantoon species owner.</param>
 /// <param name="slot">The slot the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class PhantoonEntity(PhantoonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
+/// <param name="bossArtwork">The session's installed boss artwork.</param>
+internal sealed class PhantoonEntity(PhantoonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
     : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyBg2Frames, IEnemyContactHooks, IEnemyPrivateShotCallback
 {
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
     /// <inheritdoc/>
     public EnemyInitializationAiHandler? FindInitialization() => PhantoonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
-        PhantoonPart.Body => species.RunPhantoonBodyInitializationAi,
-        PhantoonPart.Eye or PhantoonPart.Tentacles or PhantoonPart.Mouth => species.RunPhantoonEyeInitializationAi,
+        PhantoonPart.Body => species.InitializePhantoonBody,
+        PhantoonPart.Eye or PhantoonPart.Tentacles or PhantoonPart.Mouth => species.InitializePhantoonPart,
         _ => throw new InvalidOperationException($"Phantoon entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
@@ -24,16 +28,18 @@ internal sealed class PhantoonEntity(PhantoonBehavior species, RoomEnemySlot slo
     public EnemyMainAiHandler? FindMain() => PhantoonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
         PhantoonPart.Body => species.RunPhantoonBodyMainAi,
-        PhantoonPart.Eye => PhantoonBehavior.RunPhantoonEyeMainAi,
-        PhantoonPart.Tentacles or PhantoonPart.Mouth => PhantoonBehavior.RunPhantoonTentaclesMainAi,
+        // The eye's main is the literal RTL at the start of bank $A7; the body positions it and its own list animates it.
+        PhantoonPart.Eye => EnemyNoOpAi.Main,
+        // $A7:E011 is a literal RTL; these drawing parts animate through their own bank-$A7 lists.
+        PhantoonPart.Tentacles or PhantoonPart.Mouth => EnemyNoOpAi.Main,
         _ => throw new InvalidOperationException($"Phantoon entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvancePhantoonTypedAnimation;
+    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => (enemy, _) => species.AdvancePhantoonPartAnimation(enemy);
 
     /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) => PhantoonBehavior.FindPhantoonHitboxCallback(Slot, probe, out callback);
+    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) => PhantoonCombat.FindPhantoonHitboxCallback(Slot, probe, out callback);
 
     /// <inheritdoc/>
     public EnemyBg2FrameLookup? FindBg2Frame(ushort selected, EnemyRoomBinding room)
@@ -41,7 +47,7 @@ internal sealed class PhantoonEntity(PhantoonBehavior species, RoomEnemySlot slo
         if (Slot.Definition.Bank != PhantoonBg2FrameDefinitions.Bank || !PhantoonBg2FrameDefinitions.IsFrame(selected))
             return null;
         ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = room.InstalledArtwork.PhantoonBg2Frames?.TryGet(selected, out writes) == true;
+        bool found = _bossArtwork.Installed.PhantoonBg2Frames?.TryGet(selected, out writes) == true;
         return new("Phantoon", found, writes);
     }
 
@@ -53,7 +59,7 @@ internal sealed class PhantoonEntity(PhantoonBehavior species, RoomEnemySlot slo
     {
         if (Slot.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody &&
             frame.SamusProjectiles is not null && frame.SharedProjectiles is not null)
-            _ = species.ResolvePhantoonProjectileHits(frame.SamusProjectiles, frame.SharedProjectiles);
+            _ = species.Combat.ResolvePhantoonProjectileHits(frame.SamusProjectiles, frame.SharedProjectiles);
     }
 
     /// <inheritdoc/>

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using System.Text;
 
@@ -29,6 +30,8 @@ public static class IndexedPng
     }
 
     /// <summary>Checks PNG chunk framing, CRCs, palette order, transparency, and format before inflating indexed rows.</summary>
+    [SuppressMessage("Design", "SME6433", Justification =
+        "PNG chunk types are four-character ASCII names fixed by the PNG specification; this switch is the decoder that reads them off the wire, not an internal identity.")]
     private static IndexedPngImage ReadCore(Stream input, Extent16<ImagePixels> size)
     {
         Span<byte> signature = stackalloc byte[8];
@@ -141,7 +144,12 @@ public static class IndexedPng
                 if (index >= palette.Length) throw new InvalidDataException("PNG pixel references a missing palette entry.");
                 pixels[size.RowMajorIndex(new(checked((ushort)x), checked((ushort)y)))] = index;
             }
-            (previous, current) = (current, previous);
+            {
+                var held0 = current;
+                var held1 = previous;
+                previous = held0;
+                current = held1;
+            }
         }
         if (zlib.ReadByte() != -1) throw new InvalidDataException("PNG contains excess decompressed image data.");
         return new(size, pixels, palette);

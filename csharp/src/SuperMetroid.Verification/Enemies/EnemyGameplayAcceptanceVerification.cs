@@ -21,6 +21,8 @@ using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
 
 /// <summary>Confirms the compiled enemy catalog closes its references and keeps editable enemy art outside gameplay state.</summary>
 internal static class EnemyGameplayAcceptanceVerification
@@ -71,7 +73,7 @@ internal static class EnemyGameplayAcceptanceVerification
         string stockPath = Path.Combine(temporary.Root, "stock");
         string overridePath = Path.Combine(temporary.Root, "overrides");
         EnemyTileArtworkFiles.Extract(source, stockPath, SupportedCartridge.Sha256);
-        EnemyTileArtworkCatalog stock = EnemyTileArtworkFiles.Load(stockPath, null);
+        InstalledEnemyArtwork stock = EnemyTileArtworkFiles.Load(stockPath, null);
 
         // Body/wing adjacency is gameplay-visible: the wing initializer aliases the
         // immediately preceding physical slot. Choose one complete retail pair list,
@@ -83,13 +85,13 @@ internal static class EnemyGameplayAcceptanceVerification
         RoomEnemyPopulationDefinition population = state.EnemyPopulation;
         (RoomEnemySystem baseline, SnesVram beforeVram, SnesCgram beforeColors) = Load(stock);
         AssertEqual(population.Records.Length, baseline.SlotTable.EnemyCount, "compiled population publishes its exact count");
-        AssertEqual(population.Records.Length * RoomEnemySystem.NativeSlotSize, baseline.SlotTable.FirstFreeEnemyIndex,
+        AssertEqual(population.Records.Length * EnemySlotTable.NativeSlotSize, baseline.SlotTable.FirstFreeEnemyIndex,
             "compiled population publishes its physical first-free offset");
         AssertEqual(population.DeathQuota, baseline.PopulationLoader.DeathQuota, "compiled population publishes its authored death quota");
         for (int index = 0; index < population.Records.Length; index++)
         {
             RoomEnemySlot slot = baseline.SlotTable.Slots[index];
-            AssertEqual(index * RoomEnemySystem.NativeSlotSize, slot.NativeIndex, "linked population physical slot order");
+            AssertEqual(index * EnemySlotTable.NativeSlotSize, slot.NativeIndex, "linked population physical slot order");
             AssertEqual(population.Records.Span[index], slot.Spawn.Population, "linked population preserves every spawn word");
             AssertEqual(RoomEnemyDefinitionCatalog.Get(slot.EnemyDefinitionPointer), slot.Definition, "linked slot uses compiled header");
             AssertEqual(slot.Definition.Health, slot.Health, "linked slot starts at compiled health");
@@ -124,10 +126,10 @@ internal static class EnemyGameplayAcceptanceVerification
         }
         byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockPath, EnemyTileArtworkFormat.FileName(editedPointer)));
         string stockHash = Convert.ToHexString(SHA256.HashData(stockBytes));
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(stockPath, overridePath);
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockPath, overridePath);
         (RoomEnemySystem changed, SnesVram afterVram, SnesCgram afterColors) = Load(edited);
         byte[] expectedVram = beforeVram.Bytes.ToArray();
-        foreach (RoomEnemyGraphicsSetEntry entry in baseline.GraphicsSet
+        foreach (RoomEnemyGraphicsSetEntry entry in baseline.GraphicsSet.Entries
                      .Where(entry => entry.Definition.TileDataAddress == editedDefinition.TileDataAddress &&
                          entry.Definition.TileDataSize == editedDefinition.TileDataSize))
             expectedVram[RoomEnemyRomLayout.VramByteBase + entry.StagingOffset] ^= 0x80;
@@ -149,13 +151,13 @@ internal static class EnemyGameplayAcceptanceVerification
         Console.WriteLine($"Enemy population binding: {population.Records.Length} linked slots at {population.Name} " +
             "initialize with RAM-only memory; PNG edits change VRAM, not any slot field or quota.");
 
-        (RoomEnemySystem, SnesVram, SnesCgram) Load(EnemyTileArtworkCatalog artwork)
+        LoadResult Load(InstalledEnemyArtwork artwork)
         {
             var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => 1)) { TileArtwork = artwork };
+            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => 1)) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
             var vram = new SnesVram(); var colors = new SnesCgram();
             enemies.Load(new RoomEnemyLoadRequest(state.EnemyPopulation, state.EnemyGraphicsSet, BgArtworkFixtures.For(vram), colors));
-            return (enemies, vram, colors);
+            return new LoadResult(enemies, vram, colors);
         }
 
         static bool IsKiHunterPairList(ushort pointer)

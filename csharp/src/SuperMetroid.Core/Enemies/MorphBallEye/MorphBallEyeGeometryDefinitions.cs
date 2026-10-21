@@ -8,12 +8,12 @@ internal static class MorphBallEyeGeometryDefinitions
     /// Parameter two's low nibble names left, right, up or down; the mount is one tile
     /// from the eye center along that direction.
     /// </summary>
-    internal static (short X, short Y, MorphBallEyeProgram Program) Mount(int direction) => direction switch
+    internal static MorphBallEyeMountDefinition Mount(int direction) => direction switch
     {
-        0 => (-8, 0, MorphBallEyeProgram.MountFacingLeft),
-        1 => (8, 0, MorphBallEyeProgram.MountFacingRight),
-        2 => (0, -8, MorphBallEyeProgram.MountFacingUp),
-        3 => (0, 8, MorphBallEyeProgram.MountFacingDown),
+        0 => new(new(-8, 0), MorphBallEyeProgram.MountFacingLeft),
+        1 => new(new(8, 0), MorphBallEyeProgram.MountFacingRight),
+        2 => new(new(0, -8), MorphBallEyeProgram.MountFacingUp),
+        3 => new(new(0, 8), MorphBallEyeProgram.MountFacingDown),
         _ => throw new InvalidDataException($"Morph-ball eye mount direction {direction} exceeds its four directions."),
     };
 
@@ -22,10 +22,10 @@ internal static class MorphBallEyeGeometryDefinitions
     /// Both active channels trace intensity16 down to8 and back to15 in sixteen steps.
     /// Channel selector bits must remain present because the native fade decrements raw bytes.
     /// </summary>
-    internal static (byte Red, byte Green) BeamColor(int phase)
+    internal static RedGreenLevels BeamColor(int phase)
     {
         if ((uint)phase >= 16) throw new ArgumentOutOfRangeException(nameof(phase));
         int intensity = 8 + Math.Abs(phase - 8);
-        return ((byte)(0x20 | intensity), (byte)(0x40 | intensity));
+        return new RedGreenLevels((byte)(0x20 | intensity), (byte)(0x40 | intensity));
     }
 }

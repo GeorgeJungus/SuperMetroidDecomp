@@ -3,6 +3,7 @@ using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.Torizo;
 
@@ -62,7 +63,7 @@ internal static class BombTorizoAttackDefinitionsVerification
                 BombTorizoAttackDefinitions.Swipe(parameter);
             (RoomEnemySystem enemies, RoomEnemySlot torizo) =
                 CreateBombTorizoAttackFixture(facingRight);
-            enemies.BombTorizoBehavior.SpawnBombTorizoExplosiveSwipe(torizo, parameter);
+            enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoExplosiveSwipe(torizo, parameter);
             RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
 
             AssertTrue(projectile.IsActive,
@@ -83,7 +84,7 @@ internal static class BombTorizoAttackDefinitionsVerification
                     BombTorizoAttackDefinitions.LowHealthExplosion(parameter, facingRight);
                 (RoomEnemySystem enemies, RoomEnemySlot torizo) =
                     CreateBombTorizoAttackFixture(facingRight);
-                enemies.BombTorizoBehavior.SpawnBombTorizoLowHealthExplosion(torizo, parameter);
+                enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoLowHealthExplosion(torizo, parameter);
                 RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
 
                 AssertTrue(projectile.IsActive,
@@ -111,14 +112,14 @@ internal static class BombTorizoAttackDefinitionsVerification
     }
 
     /// <summary>Creates a Torizo at a fixed room position with the requested facing bit.</summary>
-    private static (RoomEnemySystem Enemies, RoomEnemySlot Torizo)
+    private static CreateBombTorizoAttackFixtureResult
         CreateBombTorizoAttackFixture(bool facingRight)
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
         RoomEnemySlot torizo = enemies.SlotTable.Slots[0];
         torizo.Position = torizo.Position.WithWhole(new(1000, 500));
         enemies.BombTorizoBehavior.BindFixtureState(torizo, facingRight ? 0x8000 : 0);
-        return (enemies, torizo);
+        return new CreateBombTorizoAttackFixtureResult(enemies, torizo);
     }
 
     /// <summary>Rejects runtime reads from the migrated swipe and explosion offset tables.</summary>

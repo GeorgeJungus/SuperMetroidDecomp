@@ -11,6 +11,8 @@ using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Areas.Ceres;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
 /// <summary>Checks Ceres and Norfair Ridley palette installation against native CGRAM rows.</summary>
@@ -80,28 +82,30 @@ internal static class CeresRidleyColorsVerification
             "Ceres Ridley palette edit changes installed identity");
         var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
         runtime.Artwork.MapPresentation = edited;
-        AssertTrue(ReferenceEquals(edited.CeresRidleyColors, runtime.EnemySession.CeresRidleyColors),
+        AssertTrue(ReferenceEquals(edited.CeresRidleyColors, runtime.BossArtwork.CeresRidleyColors),
             "installed runtime binds Ceres Ridley colors to enemy owner");
         runtime.Artwork.MapPresentation = original;
-        AssertTrue(ReferenceEquals(original.CeresRidleyColors, runtime.EnemySession.CeresRidleyColors),
+        AssertTrue(ReferenceEquals(original.CeresRidleyColors, runtime.BossArtwork.CeresRidleyColors),
             "runtime rebind drops previous Ceres Ridley colors");
         var guarded = NewCeresRidleyColorReadGuard(rom, forbidden);
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
         {
-            Presentation = { CeresRidleyColors = edited.CeresRidleyColors },
-            TileArtwork = fixtureAssets.EnemyTiles,
+            BossArtworkBinding = { CeresRidleyColors = edited.CeresRidleyColors },
+            TileArtwork = fixtureAssets.EnemyTiles.Enemies,
+            BossArtwork = fixtureAssets.EnemyTiles.Bosses,
+            AreaArtwork = fixtureAssets.EnemyTiles.Areas,
         };
         var cgram = new SnesCgram();
         enemies.Presentation.BindCgram(cgram);
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        Action<RoomEnemySlot> initialize = enemies.CeresRidleyBehavior.InitializeCeresRidley;
+        Action<RoomEnemySlot> initialize = enemies.CeresRidleyBehavior.Flight.InitializeCeresRidley;
         initialize(slot);
         CheckCgram(document.Start.Length, CeresRidleyPaletteRomData.StartCgramIndex,
             edited.CeresRidleyColors.ResolveStart, "Ceres Ridley initialization");
 
-        Action<RidleyEnemyState> eyeTick = enemies.CeresRidleyBehavior.TickCeresRidleyEyeFade;
-        Action<RoomEnemySlot, RidleyEnemyState> bodyTick = enemies.CeresRidleyBehavior.TickCeresRidleyBodyFade;
-        Action<RidleyEnemyState> healthTick = enemies.CeresRidleyBehavior.UpdateCeresRidleyHealthPalette;
+        Action<RidleyEnemyState> eyeTick = enemies.CeresRidleyBehavior.Fades.TickCeresRidleyEyeFade;
+        Action<RoomEnemySlot, RidleyEnemyState> bodyTick = enemies.CeresRidleyBehavior.Fades.TickCeresRidleyBodyFade;
+        Action<RidleyEnemyState> healthTick = enemies.CeresRidleyBehavior.Hits.UpdateCeresRidleyHealthPalette;
         var state = new RidleyEnemyState { Function = RidleyAiFunction.FadeInEyes };
         for (ushort step = 0; step < CeresRidleyEyeFadeDefinitions.PaletteStepCount; step++)
         {
@@ -223,25 +227,25 @@ internal static class CeresRidleyColorsVerification
         {
             // Compare every callback, including the three skipped frame counters
             // between each alarm color upload. Only the authored RGB5 row is editable.
-            var nativeEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyColors = original.CeresRidleyColors } };
-            var stockEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyColors = original.CeresRidleyColors } };
-            var editedEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyColors = edited.CeresRidleyColors } };
+            var nativeEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
+            var stockEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
+            var editedEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = edited.CeresRidleyColors } };
             var nativeCgram = new SnesCgram();
             var stockCgram = new SnesCgram();
             var editedCgram = new SnesCgram();
             foreach ((RoomEnemySystem owner, ISnesAddressSpace addressSpace, SnesCgram palette)
-                in new (RoomEnemySystem, ISnesAddressSpace, SnesCgram)[]
+                in new VerifyCeresAlarmPaletteCase[]
                 {
-                    (nativeEnemy, rom, nativeCgram),
-                    (stockEnemy, guarded, stockCgram),
-                    (editedEnemy, guarded, editedCgram),
+                    new VerifyCeresAlarmPaletteCase(nativeEnemy, rom, nativeCgram),
+                    new VerifyCeresAlarmPaletteCase(stockEnemy, guarded, stockCgram),
+                    new VerifyCeresAlarmPaletteCase(editedEnemy, guarded, editedCgram),
                 })
             {
                 owner.Presentation.BindCgram(palette);
             }
-            var nativeTick = new Action<RidleyEnemyState, int>(nativeEnemy.CeresRidleyBehavior.UpdateCeresSelfDestructPalette);
-            var stockTick = new Action<RidleyEnemyState, int>(stockEnemy.CeresRidleyBehavior.UpdateCeresSelfDestructPalette);
-            var editedTick = new Action<RidleyEnemyState, int>(editedEnemy.CeresRidleyBehavior.UpdateCeresSelfDestructPalette);
+            var nativeTick = new Action<RidleyEnemyState, int>(nativeEnemy.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette);
+            var stockTick = new Action<RidleyEnemyState, int>(stockEnemy.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette);
+            var editedTick = new Action<RidleyEnemyState, int>(editedEnemy.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette);
             var nativeState = new RidleyEnemyState();
             var stockState = new RidleyEnemyState();
             var editedState = new RidleyEnemyState();
@@ -280,25 +284,25 @@ internal static class CeresRidleyColorsVerification
             // Drive the real Norfair palette callback at both sides of every
             // health threshold. The extracted stock catalog supplies full-CGRAM
             // parity; the guarded installed path proves no copied ROM colors are read.
-            var nativeEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyColors = original.CeresRidleyColors } };
-            var stockEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyColors = original.CeresRidleyColors } };
-            var editedEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { Presentation = { CeresRidleyColors = edited.CeresRidleyColors } };
+            var nativeEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
+            var stockEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
+            var editedEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = edited.CeresRidleyColors } };
             var nativeCgram = new SnesCgram();
             var stockCgram = new SnesCgram();
             var editedCgram = new SnesCgram();
             foreach ((RoomEnemySystem owner, ISnesAddressSpace addressSpace, SnesCgram palette)
-                in new (RoomEnemySystem, ISnesAddressSpace, SnesCgram)[]
+                in new VerifyCeresAlarmPaletteCase[]
                 {
-                    (nativeEnemy, rom, nativeCgram),
-                    (stockEnemy, guarded, stockCgram),
-                    (editedEnemy, guarded, editedCgram),
+                    new VerifyCeresAlarmPaletteCase(nativeEnemy, rom, nativeCgram),
+                    new VerifyCeresAlarmPaletteCase(stockEnemy, guarded, stockCgram),
+                    new VerifyCeresAlarmPaletteCase(editedEnemy, guarded, editedCgram),
                 })
             {
                 owner.Presentation.BindCgram(palette);
             }
-            var nativeTick = new Action<RoomEnemySlot, RidleyEnemyState>(nativeEnemy.RidleyBehavior.UpdateNorfairRidleyHealthPalette);
-            var stockTick = new Action<RoomEnemySlot, RidleyEnemyState>(stockEnemy.RidleyBehavior.UpdateNorfairRidleyHealthPalette);
-            var editedTick = new Action<RoomEnemySlot, RidleyEnemyState>(editedEnemy.RidleyBehavior.UpdateNorfairRidleyHealthPalette);
+            var nativeTick = new Action<RoomEnemySlot, RidleyEnemyState>(nativeEnemy.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette);
+            var stockTick = new Action<RoomEnemySlot, RidleyEnemyState>(stockEnemy.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette);
+            var editedTick = new Action<RoomEnemySlot, RidleyEnemyState>(editedEnemy.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette);
             RoomEnemySlot nativeSlot = nativeEnemy.SlotTable.Slots[0];
             RoomEnemySlot stockSlot = stockEnemy.SlotTable.Slots[0];
             RoomEnemySlot editedSlot = editedEnemy.SlotTable.Slots[0];

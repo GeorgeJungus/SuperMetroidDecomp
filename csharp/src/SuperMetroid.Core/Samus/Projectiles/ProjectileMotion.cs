@@ -1,7 +1,7 @@
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
@@ -31,7 +31,7 @@ internal sealed class ProjectileMotion
         RoomLevelData level,
         SamusProjectileSlot slot,
         Position16<RoomPixels> layer1,
-        RoomPlmSystem? roomPlms,
+        ISamusRoomPlms? roomPlms,
         SamusPowerBombExplosionState powerBomb)
     {
         if (slot.PackedDirection.HasLowByteLifecycleState)
@@ -94,7 +94,7 @@ internal sealed class ProjectileMotion
         RoomLevelData level,
         SamusProjectileSlot slot,
         Position16<RoomPixels> layer1,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         if (slot.PackedDirection.HasLowByteLifecycleState)
         {
@@ -124,7 +124,7 @@ internal sealed class ProjectileMotion
         RoomLevelData level,
         SamusProjectileSlot slot,
         Position16<RoomPixels> layer1,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         if (slot.PackedDirection.HasLowByteLifecycleState)
         {
@@ -143,7 +143,7 @@ internal sealed class ProjectileMotion
         RoomLevelData level,
         SamusProjectileSlot slot,
         Position16<RoomPixels> layer1,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         int direction = slot.PackedDirection.DirectionIndex;
         slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((short)(slot.Velocity.X.SignedRawValue +
@@ -179,7 +179,7 @@ internal sealed class ProjectileMotion
         SamusProjectileSlot slot,
         Position16<RoomPixels> layer1,
         SamusBombProjectileSystem sharedProjectiles,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         if (slot.PackedDirection.HasLowByteLifecycleState)
         {
@@ -251,7 +251,7 @@ internal sealed class ProjectileMotion
         SamusProjectileSlot slot,
         Position16<RoomPixels> layer1,
         SamusBombProjectileSystem sharedProjectiles,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         if (slot.PackedDirection.HasLowByteLifecycleState)
         {
@@ -300,7 +300,7 @@ internal sealed class ProjectileMotion
             if (collided)
                 _terrainCollision.KillMissile(slot, sharedProjectiles);
             UpdateSuperMissileLinkAxis(
-                level, slot, vertical: false, sharedProjectiles, roomPlms);
+                level, slot, axis: Axis.Horizontal, sharedProjectiles, roomPlms);
         }
         if (!collided && direction is 0 or 4 or 5 or 9 or 1 or 3 or 6 or 8)
         {
@@ -308,7 +308,7 @@ internal sealed class ProjectileMotion
             if (collided)
                 _terrainCollision.KillMissile(slot, sharedProjectiles);
             UpdateSuperMissileLinkAxis(
-                level, slot, vertical: true, sharedProjectiles, roomPlms);
+                level, slot, axis: Axis.Vertical, sharedProjectiles, roomPlms);
         }
 
         if (DeleteIfOutsideMovementWindow(slot, layer1))
@@ -390,9 +390,9 @@ internal sealed class ProjectileMotion
     private void UpdateSuperMissileLinkAxis(
         RoomLevelData level,
         SamusProjectileSlot owner,
-        bool vertical,
+        Axis axis,
         SamusBombProjectileSystem sharedProjectiles,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         if ((SnesLittleEndian.HighByteInPlace(owner.Variable)) == 0)
             return;
@@ -404,7 +404,7 @@ internal sealed class ProjectileMotion
         if (!link.IsActive)
             return;
 
-        short velocity = vertical ? owner.Velocity.Y.SignedRawValue : owner.Velocity.X.SignedRawValue;
+        short velocity = axis == Axis.Vertical ? owner.Velocity.Y.SignedRawValue : owner.Velocity.X.SignedRawValue;
         int wholeMagnitude = SnesEightEight.WholeOf(Math.Abs((int)velocity));
         bool ownerExploded = owner.PackedType.IsFamily(SamusProjectileFamily.MissileExplosion);
         if (wholeMagnitude < 11)
@@ -416,7 +416,7 @@ internal sealed class ProjectileMotion
                 _animation.ClearProjectile(link);
                 return;
             }
-            if (vertical)
+            if (axis == Axis.Vertical)
                 link.Position = link.Position.WithWholeY(owner.Position.Y.Whole);
             else
                 link.Position = link.Position.WithWholeX(owner.Position.X.Whole);
@@ -428,16 +428,16 @@ internal sealed class ProjectileMotion
         // just exploded; only then is it cleared. A missile that skips a door cap and
         // strikes the door behind it still opens the cap through its link.
         int offset = wholeMagnitude - 10;
-        ushort ownerPosition = vertical ? owner.Position.Y.Whole : owner.Position.X.Whole;
+        ushort ownerPosition = axis == Axis.Vertical ? owner.Position.Y.Whole : owner.Position.X.Whole;
         ushort linkPosition = unchecked((ushort)(ownerPosition + (velocity < 0 ? offset : -offset)));
-        if (vertical)
+        if (axis == Axis.Vertical)
             link.Position = link.Position.WithWholeY(linkPosition);
         else
             link.Position = link.Position.WithWholeX(linkPosition);
         if (MissilePointReaction(
                 level,
                 link,
-                horizontalMovement: !vertical,
+                horizontalMovement: axis != Axis.Vertical,
                 roomPlms: roomPlms))
             _terrainCollision.KillMissile(link, sharedProjectiles);
         if (ownerExploded)
@@ -459,7 +459,7 @@ internal sealed class ProjectileMotion
     private static bool MoveMissileHorizontally(
         RoomLevelData level,
         SamusProjectileSlot slot,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         slot.Position = slot.Position.AdvanceX(ProjectileTerrainCollision.EightEightDelta(slot.Velocity.X.SignedRawValue));
 
@@ -477,7 +477,7 @@ internal sealed class ProjectileMotion
     private static bool MoveMissileVertically(
         RoomLevelData level,
         SamusProjectileSlot slot,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         slot.Position = slot.Position.AdvanceY(ProjectileTerrainCollision.EightEightDelta(slot.Velocity.Y.SignedRawValue));
 
@@ -493,7 +493,7 @@ internal sealed class ProjectileMotion
         RoomLevelData level,
         SamusProjectileSlot slot,
         bool horizontalMovement,
-        RoomPlmSystem? roomPlms)
+        ISamusRoomPlms? roomPlms)
     {
         int blockX = slot.Position.X.Whole >> 4;
         int blockY = slot.Position.Y.Whole >> 4;

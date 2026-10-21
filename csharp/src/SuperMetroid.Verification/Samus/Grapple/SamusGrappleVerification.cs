@@ -16,6 +16,7 @@ using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Grapple;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Audio;
 
 /// <summary>Checks grapple firing, swing geometry, wall contacts, beam drawing, and release poses.</summary>
 internal static class SamusGrappleVerification
@@ -226,7 +227,7 @@ firingLevel, firingSamus, SnesButton.X);
         firingLevel,
         deferredConnectionSamus,
         SnesButton.X,
-        deferConnectionPoseChange: true);
+        connectionPoseChange: GrapplePoseChange.Deferred);
     AssertTrue(deferredConnection.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked && !deferredConnection.OwnsMovement,
         "connection publishes its pose without prematurely taking beta movement");
     AssertEqual(GrapplePhase.ConnectedSwinging, deferredConnectionSamus.Grapple.Phase,
@@ -347,9 +348,9 @@ solidLevel, solidCollisionSamus, SnesButton.X);
     // and queues one whole periodic-damage unit before returning carry+overflow to connect.
     foreach ((byte behavior, bool expectedConnection, bool expectedCancellation, ushort expectedDamage) in new[]
     {
-        ((byte)0x00, false, true, (ushort)0),
-        ((byte)0x03, true, false, (ushort)1),
-        ((byte)0x83, false, false, (ushort)0),
+        new VerifySamusGrappleSwingAndReleaseCase(0x00, false, true, 0),
+        new VerifySamusGrappleSwingAndReleaseCase(0x03, true, false, 1),
+        new VerifySamusGrappleSwingAndReleaseCase(0x83, false, false, 0),
     })
     {
         var spikeBlocks = new ushort[8 * 8];
@@ -383,10 +384,10 @@ spikeLevel, spikeSamus, SnesButton.X);
         // `$94:A85B` runs all four fractional probes unless a carry+overflow connection
         // is accepted. Both air type four and solid type C therefore allocate four
         // one-handler native no-op slots; only the fourth reaction decides cancellation.
-        ((ushort)0x4000, false, 4),
-        ((ushort)0x7000, false, 0),
-        ((ushort)0xc000, true, 4),
-        ((ushort)0xf000, true, 0),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0x4000, false, 4),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0x7000, false, 0),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0xc000, true, 4),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0xf000, true, 0),
     })
     {
         var endpointBlocks = new ushort[8 * 8];
@@ -506,7 +507,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
                 // be cleared by the shared special-pose-command tail after connection.
                 connectionSamus.Kinematics.YSpeed = connectionSamus.Kinematics.YSpeed.WithFraction(1);
             }
-            connectionSamus.HorizontalSpeed.AccelerationMode = 7;
+            connectionSamus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
             connectionSamus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 2);
             connectionSamus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(3, 4);
 
@@ -540,7 +541,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
                 "connection clears whole extra run speed");
             AssertEqual(0, connectionSamus.HorizontalSpeed.ExtraRunSpeed.Fraction,
                 "connection clears fractional extra run speed");
-            AssertEqual(7, connectionSamus.HorizontalSpeed.AccelerationMode,
+            AssertEqual(SamusAccelerationMode.Turning, connectionSamus.HorizontalSpeed.AccelerationMode,
                 "connection leaves acceleration mode untouched");
             AssertEqual(0, connectionSamus.Kinematics.YSpeed.Whole,
                 "connection clears whole Y speed");
@@ -614,7 +615,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
     AssertEqual(SamusPoseId.GrappleSwingRightPose, samus.Pose, "grapple connection pose");
     AssertEqual(
         SamusMovementType.Grappling,
-        samus.PoseMetadata.ReadMovementType(),
+        SamusPoseMetadata.ReadMovementType(samus),
         "grapple movement type from pose record");
     AssertEqual(200, samus.Grapple.BeamStart.X, "initial grapple beam-start X");
     AssertEqual(154, samus.Grapple.BeamStart.Y, "initial grapple beam-start Y");
@@ -638,15 +639,15 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // function-pointer test selects beam-specific graphics only through `$9B:C832`. The
     // later one-frame functions must therefore suppress both ordinary charge flare and rope
     // while still falling through to the normal atmosphere/body/cannon/echo subroutine.
-    AssertTrue(SamusGrappleMovement.UsesGrappleDrawingHandler(GrapplePhase.Firing),
+    AssertTrue(SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(GrapplePhase.Firing),
         "grapple firing owns replacement draw handler");
-    AssertTrue(SamusGrappleMovement.UsesBeamSpecificDrawingPath(GrapplePhase.WallGrabRelease),
+    AssertTrue(SamusGrappleBeamDrawing.UsesBeamSpecificDrawingPath(GrapplePhase.WallGrabRelease),
         "grapple wall-release remains inside beam-specific pointer range");
-    AssertTrue(SamusGrappleMovement.UsesGrappleDrawingHandler(GrapplePhase.CancelPending),
+    AssertTrue(SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(GrapplePhase.CancelPending),
         "grapple cancel keeps replacement draw handler for pending frame");
-    AssertTrue(!SamusGrappleMovement.UsesBeamSpecificDrawingPath(GrapplePhase.CancelPending),
+    AssertTrue(!SamusGrappleBeamDrawing.UsesBeamSpecificDrawingPath(GrapplePhase.CancelPending),
         "grapple cancel takes ordinary body-and-echo fallback");
-    AssertTrue(!SamusGrappleMovement.UsesGrappleDrawingHandler(GrapplePhase.Inactive),
+    AssertTrue(!SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(GrapplePhase.Inactive),
         "inactive grapple restores default draw handler");
 
     // Give bank-$93 table index 16 one deliberately recognizable one-piece spritemap.
@@ -661,7 +662,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
         new MemoryStream(ChargeFlareSpriteExtractor.Extract(bus)));
     var grappleFlareOamFrame = new SpriteFrameBuffer();
     grappleFlareOamFrame.BeginFrame();
-    AssertTrue(SamusGrappleMovement.DrawFlareBeforeSamus(
+    AssertTrue(SamusGrappleBeamDrawing.DrawFlareBeforeSamus(
             samus, grappleFlareOamFrame, layer1: new(100, 50), compositions: fixtureFlareSprites,
             standardObjects: SpriteFrameTestArtwork.StandardObjects),
         "connected grapple flare passes unsigned screen-Y gate");
@@ -691,7 +692,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
 
     var grappleOamFrame = new SpriteFrameBuffer();
     grappleOamFrame.BeginFrame();
-    SamusGrappleMovement.DrawConnectedBeam(
+    SamusGrappleBeamDrawing.DrawConnectedBeam(
         samus.Grapple,
         grappleOamFrame,
         layer1: new(100, 50),
@@ -745,7 +746,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
     };
     var zeroLengthOamFrame = new SpriteFrameBuffer();
     zeroLengthOamFrame.BeginFrame();
-    SamusGrappleMovement.DrawConnectedBeam(
+    SamusGrappleBeamDrawing.DrawConnectedBeam(
         zeroLengthGrapple,
         zeroLengthOamFrame,
         layer1: new(100, 50),
@@ -768,7 +769,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
     AssertEqual(SamusVerticalDirection.Up, samus.Kinematics.YDirection, "positive swing with negative cosine launches up");
     AssertEqual(2, samus.HorizontalSpeed.BaseSpeed.Whole, "grapple release whole X speed");
     AssertEqual(0x13d0, samus.HorizontalSpeed.BaseSpeed.Fraction, "grapple release fractional X speed");
-    AssertEqual(2, samus.HorizontalSpeed.AccelerationMode, "release selects deceleration mode");
+    AssertEqual(SamusAccelerationMode.Decelerating, samus.HorizontalSpeed.AccelerationMode, "release selects deceleration mode");
 
     GrappleMovementResult released = SamusGrappleMovement.Step(new SamusTerrain { Level = swingLevel }, samus, 0, 0);
     AssertTrue(released.Phase == GrapplePhase.Inactive, "queued grapple release completes");
@@ -822,10 +823,10 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // `$18A8` does not mask the next fixture's first contact.
     foreach ((byte behavior, ushort expectedDamage) in new[]
     {
-        ((byte)0x00, (ushort)0x003c),
-        ((byte)0x01, (ushort)0x0010),
-        ((byte)0x02, (ushort)0x0000),
-        ((byte)0x80, (ushort)0x0000),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x00, 0x003c),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x01, 0x0010),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x02, 0x0000),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x80, 0x0000),
     })
     {
         var spikeBlockWords = new ushort[16 * 16];
@@ -862,9 +863,9 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // proves the first sample's invincibility timer suppresses later samples in this frame.
     foreach ((byte behavior, ushort expectedDamage) in new[]
     {
-        ((byte)0x00, (ushort)0x0000),
-        ((byte)0x02, (ushort)0x0010),
-        ((byte)0x82, (ushort)0x0000),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x00, 0x0000),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x02, 0x0010),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x82, 0x0000),
     })
     {
         var spikeAirWords = new ushort[16 * 16];
@@ -1055,7 +1056,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
         "grapple wall jump preserves Dash momentum flag");
     AssertEqual(0, wallGrabSamus.ProjectileFlareCounter,
         "grapple wall jump clears the active projectile flare counter");
-    AssertEqual(new SamusSoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x07), 15), wallGrabSamus.LiquidPhysics.SoundRequests.Single(),
+    AssertEqual(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x07), 15), wallGrabSamus.LiquidPhysics.SoundRequests.Single(),
         "grapple wall jump queues generic library-one sound seven");
     AssertEqual(0, wallGrabSamus.Grapple.RopeLength,
         "grapple wall jump removes rope state");

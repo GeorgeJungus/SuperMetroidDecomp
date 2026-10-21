@@ -1,13 +1,19 @@
-namespace SuperMetroid.Core.Programs;
+﻿namespace SuperMetroid.Core.Programs;
 
 /// <summary>
 /// A family of typed animation programs that jump into one another (#641): frames with durations, cues whose
 /// handlers may redirect to another program, gotos, fall-through into the next authored program, waits, counted
 /// repeats, holds and stops. Owners keep the cartridge's timer gate themselves, so a frame shown here lasts exactly
-/// as long as the native frame did. Use <see cref="AnimationTimeline{TFrame, TCue}"/> for a self-contained animation.
+/// as long as the native frame did. A self-contained looping animation is one program that goes to its own start.
 /// </summary>
+/// <typeparam name="TProgram">
+/// The family's program identity: an enum, whose every member must be a program, or a value type naming its programs
+/// by the keys given, such as a program kind with a facing.
+/// </typeparam>
+/// <typeparam name="TFrame">The family's frame identity.</typeparam>
+/// <typeparam name="TCue">The family's cue type.</typeparam>
 internal sealed class AnimationProgramSet<TProgram, TFrame, TCue>
-    where TProgram : struct, Enum
+    where TProgram : struct
     where TFrame : struct
     where TCue : notnull
 {
@@ -21,31 +27,29 @@ internal sealed class AnimationProgramSet<TProgram, TFrame, TCue>
     internal bool CountsLoops { get; }
 
     /// <summary>
-    /// Creates a set; every program of <typeparamref name="TProgram"/> must be present and end in a hold, stop, goto
-    /// or fall-through, and only those steps may end a program.
+    /// Creates a set; every program must end in a hold, stop, goto or fall-through, and only those steps may end a
+    /// program. When <typeparamref name="TProgram"/> is an enum, every member must be present.
     /// </summary>
     internal AnimationProgramSet(IReadOnlyDictionary<TProgram, AnimationProgramStep<TProgram, TFrame, TCue>[]> programs)
     {
         Ensure.NotNull(programs);
-        foreach (TProgram program in Enum.GetValues<TProgram>())
+        IEnumerable<TProgram> required = typeof(TProgram).IsEnum
+            ? Enum.GetValues(typeof(TProgram)).Cast<TProgram>()
+            : programs.Keys;
+        foreach (TProgram program in required)
         {
             if (!programs.TryGetValue(program, out var steps) || steps.Length == 0)
                 throw new ArgumentException($"Animation program {program} has no steps.", nameof(programs));
-            if (!EndsProgram(steps[^1].Kind))
+            if (!steps[^1].EndsProgram)
                 throw new ArgumentException($"Animation program {program} must end with a hold, stop, goto or fall-through.", nameof(programs));
-            if (steps.Take(steps.Length - 1).Any(step => EndsProgram(step.Kind)))
+            if (steps.Take(steps.Length - 1).Any(step => step.EndsProgram))
                 throw new ArgumentException($"Only the last step of animation program {program} may hold, stop or jump.", nameof(programs));
         }
         this.programs = programs.ToDictionary(pair => pair.Key, pair => pair.Value);
         stepLimit = this.programs.Values.Sum(steps => steps.Length) + 1;
         CountsLoops = this.programs.Values.Any(steps => steps.Any(step =>
-            step.Kind is AnimationProgramStepKind.SetCounter or AnimationProgramStepKind.RepeatWhileCounting));
+            step is AnimationProgramStep<TProgram, TFrame, TCue>.SetCounterStep or AnimationProgramStep<TProgram, TFrame, TCue>.RepeatWhileCountingStep));
     }
-
-    /// <summary>Whether a step of <paramref name="kind"/> ends its program.</summary>
-    private static bool EndsProgram(AnimationProgramStepKind kind) => kind is
-        AnimationProgramStepKind.Hold or AnimationProgramStepKind.Stop or
-        AnimationProgramStepKind.GoTo or AnimationProgramStepKind.FallInto;
 
     /// <summary>The steps of <paramref name="program"/>.</summary>
     internal IReadOnlyList<AnimationProgramStep<TProgram, TFrame, TCue>> Steps(TProgram program) => programs[program];
@@ -56,8 +60,25 @@ internal sealed class AnimationProgramSet<TProgram, TFrame, TCue>
     /// </summary>
     internal TProgram ResidentProgram(AnimationProgramCursor<TProgram> cursor)
     {
-        AnimationProgramStep<TProgram, TFrame, TCue> step = Step(cursor);
-        return step.Kind == AnimationProgramStepKind.FallInto ? step.Target : cursor.Program;
+        return Step(cursor) is AnimationProgramStep<TProgram, TFrame, TCue>.FallIntoStep fallInto ? fallInto.Target : cursor.Program;
+    }
+
+    /// <summary>
+    /// Runs from <paramref name="cursor"/> for an owner that keeps no loop counter, which a set without counted loops
+    /// never reads. Each cue goes to <paramref name="publish"/>, which carries it out.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The set counts loops, so its owner must keep the counter.</exception>
+    internal AnimationProgramAdvance<TFrame> Advance(ref AnimationProgramCursor<TProgram> cursor, Action<TCue> publish)
+    {
+        Ensure.NotNull(publish);
+        if (CountsLoops)
+            throw new InvalidOperationException("This program set counts loops; its owner must keep the loop counter.");
+        NativeCountdown counter = default;
+        return Advance(ref cursor, ref counter, (cue, _) =>
+        {
+            publish(cue);
+            return null;
+        });
     }
 
     /// <summary>
@@ -77,7 +98,7 @@ internal sealed class AnimationProgramSet<TProgram, TFrame, TCue>
     }
 
     /// <summary>
-    /// Like <see cref="Advance"/>, but a cue may resume anywhere: <paramref name="publish"/> returns the cursor the
+    /// Like <see cref="Advance(ref AnimationProgramCursor{TProgram}, ref NativeCountdown, Func{TCue, AnimationProgramCursor{TProgram}, TProgram?})"/>, but a cue may resume anywhere: <paramref name="publish"/> returns the cursor the
     /// program continues at, as a native return to a saved instruction pointer does, or null to run on.
     /// </summary>
     internal AnimationProgramAdvance<TFrame> AdvanceTo(
@@ -89,39 +110,41 @@ internal sealed class AnimationProgramSet<TProgram, TFrame, TCue>
         for (int visited = 0; visited < stepLimit; visited++)
         {
             AnimationProgramStep<TProgram, TFrame, TCue> step = Step(cursor);
-            switch (step.Kind)
+            switch (step)
             {
-                case AnimationProgramStepKind.Show:
+                case AnimationProgramStep<TProgram, TFrame, TCue>.ShowStep show:
                     cursor = cursor with { Position = cursor.Position + 1 };
-                    return new(AnimationProgramAdvanceKind.Show, step.Frame, step.Duration);
-                case AnimationProgramStepKind.Wait:
+                    return new AnimationProgramAdvance<TFrame>.Show(show.Frame, show.Duration);
+                case AnimationProgramStep<TProgram, TFrame, TCue>.WaitStep wait:
                     cursor = cursor with { Position = cursor.Position + 1 };
-                    return new(AnimationProgramAdvanceKind.Wait, default, step.Duration);
-                case AnimationProgramStepKind.Cue:
+                    return new AnimationProgramAdvance<TFrame>.Wait(wait.Duration);
+                case AnimationProgramStep<TProgram, TFrame, TCue>.CueStep cue:
                     cursor = cursor with { Position = cursor.Position + 1 };
-                    if (publish(step.PublishedCue, cursor) is { } redirect)
+                    if (publish(cue.Cue, cursor) is { } redirect)
                         cursor = Validate(redirect);
                     break;
-                case AnimationProgramStepKind.SetCounter:
-                    counter = NativeCountdown.FromRaw((ushort)step.Duration);
+                case AnimationProgramStep<TProgram, TFrame, TCue>.SetCounterStep setCounter:
+                    counter = NativeCountdown.FromRaw((ushort)setCounter.Count);
                     cursor = cursor with { Position = cursor.Position + 1 };
                     break;
-                case AnimationProgramStepKind.RepeatWhileCounting:
+                case AnimationProgramStep<TProgram, TFrame, TCue>.RepeatWhileCountingStep repeat:
                     counter = counter.Decrement().Remaining;
                     cursor = !counter.IsZero
-                        ? AnimationProgramCursor<TProgram>.Start(step.Target)
+                        ? AnimationProgramCursor<TProgram>.Start(repeat.Target)
                         : cursor with { Position = cursor.Position + 1 };
                     break;
-                case AnimationProgramStepKind.Hold:
-                    return new(AnimationProgramAdvanceKind.Hold, default, 0);
-                case AnimationProgramStepKind.Stop:
-                    return new(AnimationProgramAdvanceKind.Stop, default, 0);
-                case AnimationProgramStepKind.GoTo:
-                case AnimationProgramStepKind.FallInto:
-                    cursor = AnimationProgramCursor<TProgram>.Start(step.Target);
+                case AnimationProgramStep<TProgram, TFrame, TCue>.HoldStep:
+                    return AnimationProgramAdvance<TFrame>.Hold.Instance;
+                case AnimationProgramStep<TProgram, TFrame, TCue>.StopStep:
+                    return AnimationProgramAdvance<TFrame>.Stop.Instance;
+                case AnimationProgramStep<TProgram, TFrame, TCue>.GoToStep goTo:
+                    cursor = AnimationProgramCursor<TProgram>.Start(goTo.Target);
+                    break;
+                case AnimationProgramStep<TProgram, TFrame, TCue>.FallIntoStep fallInto:
+                    cursor = AnimationProgramCursor<TProgram>.Start(fallInto.Target);
                     break;
                 default:
-                    throw new InvalidOperationException($"Undefined {nameof(AnimationProgramStepKind)} {step.Kind}.");
+                    throw new InvalidOperationException($"Undefined animation program step {step}.");
             }
         }
         throw new InvalidOperationException($"Animation program {cursor.Program} ran {stepLimit} steps without showing a frame.");

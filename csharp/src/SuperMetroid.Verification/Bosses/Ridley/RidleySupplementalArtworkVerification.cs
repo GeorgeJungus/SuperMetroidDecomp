@@ -1,13 +1,14 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
@@ -16,7 +17,7 @@ internal static class RidleySupplementalArtworkVerification
 {
     /// <summary>Compares all wing phases and tail directions with native selectors and rendered OAM.</summary>
     internal static void VerifyInstalledRidleySupplementalArtwork(
-        SuperMetroidAddressSpace rom, EnemyTileArtworkCatalog stock)
+        SuperMetroidAddressSpace rom, InstalledEnemyArtwork stock)
     {
         AssertEqual(20, RidleySupplementalVisualDefinitions.WingPointerCount,
             "Ridley wing table retains twenty animation selections");
@@ -66,9 +67,9 @@ internal static class RidleySupplementalArtworkVerification
 
     /// <summary>Constructs a Ridley state and draws its installed wing or articulated-tail supplement.</summary>
     internal static OamBuffer DrawInstalledRidleySupplement(
-        EnemyTileArtworkCatalog artwork, RidleyFacing facing, ushort wingFrame, int? tailDirection)
+        InstalledEnemyArtwork artwork, RidleyFacing facing, ushort wingFrame, int? tailDirection)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
         RoomEnemySlot slot = enemies.SlotTable.Slots[0];
         slot.Bind(EnemyDefinitionId.RidleyCeres, slot.Definition);
         slot.Position = slot.Position.WithWhole(new(200, 100));
@@ -77,7 +78,7 @@ internal static class RidleySupplementalArtworkVerification
             MovementAnimationEnabled = true,
             FacingDirection = facing,
             WingFrame = wingFrame,
-            SpritemapPaletteIndex = SnesObjPalettes.Index1,
+            SpritemapPaletteIndex = SnesObjPalettes.Palette(1),
             TailSegments = tailDirection is null ? [] :
                 [.. Enumerable.Range(0, 7).Select(index => new RidleyTailSegment
                 {
@@ -89,7 +90,7 @@ internal static class RidleySupplementalArtworkVerification
         };
         enemies.RidleyEncounter.Ridley = state;
         var oam = new OamBuffer();
-        oam.AppendDrawn(frame => enemies.CeresRidleyBehavior.DrawRidleySupplementalSprites(
+        oam.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawRidleySupplementalSprites(
             frame, EnemyFormatDrawAccess.BlankObjectPage, slot, Position16<RoomPixels>.Zero));
         return oam;
     }

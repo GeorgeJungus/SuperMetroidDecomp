@@ -8,6 +8,7 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Draygon;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Draygon intro latency and movement definitions against ROM and the full Evir trajectory.</summary>
 internal static class DraygonIntroDanceDefinitionsVerification
@@ -103,7 +104,7 @@ internal static class DraygonIntroDanceDefinitionsVerification
     {
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
-        Action<DraygonEnemyState, SamusState?, byte> run = enemies.DraygonBehavior.RunDraygonIntroDance;
+        Action<DraygonEnemyState, SamusState?, byte> run = enemies.DraygonBehavior.Intro.RunDraygonIntroDance;
         var state = new DraygonEnemyState(enemies.SlotTable.Slots[0]);
 
         ushort[] expectedX = new ushort[4];
@@ -182,7 +183,7 @@ internal static class DraygonIntroDanceDefinitionsVerification
         // duration. Exercise the production dispatcher so this cannot regress into an
         // arbitrary bank-$A5 read hidden behind a catalog-only unit test.
         var malformedEnemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<DraygonEnemyState, SamusState?, byte> malformedRun = malformedEnemies.DraygonBehavior.RunDraygonIntroDance;
+        Action<DraygonEnemyState, SamusState?, byte> malformedRun = malformedEnemies.DraygonBehavior.Intro.RunDraygonIntroDance;
         var malformedState = new DraygonEnemyState(malformedEnemies.SlotTable.Slots[0])
         {
             // Slot 31 subtracts $0200, selecting invalid offset one immediately.

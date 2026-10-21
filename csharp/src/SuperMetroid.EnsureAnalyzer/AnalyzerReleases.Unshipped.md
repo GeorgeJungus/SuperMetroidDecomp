@@ -1,4 +1,4 @@
-; Unshipped analyzer release
+﻿; Unshipped analyzer release
 ; https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
 
 ### New Rules
@@ -10,6 +10,27 @@ SME6302 | Design | Warning | FrontendPpuMemoryAnalyzer
 SME6303 | Design | Warning | PlmSlotAllocationAnalyzer
 SME6413 | Architecture | Error | LooseCommentAnalyzer
 SME6414 | Architecture | Error | PragmaWarningDisableAnalyzer
+SME6415 | Design | Error | NumberedSequenceAnalyzer
+SME6416 | Design | Error | NumberedSequenceAnalyzer
+SME6417 | Design | Error | NumberedSequenceAnalyzer
+SME6418 | Design | Error | MirroredMethodPairAnalyzer
+SME6419 | Design | Error | StructuralCloneAnalyzer
+SME6420 | Design | Error | StructuralCloneAnalyzer
+SME6421 | Design | Error | IntegerCodedModeAnalyzer
+SME6422 | Design | Error | IntegerCodedModeAnalyzer
+SME6423 | Design | Error | BoolFlagAnalyzer
+SME6424 | Design | Error | BoolFlagAnalyzer
+SME6425 | Design | Error | BoolFlagAnalyzer
+SME6426 | Design | Error | ForwardingContractAnalyzer
+SME6427 | Design | Error | ForwardingContractAnalyzer
+SME6428 | Design | Error | DuplicateConceptAnalyzer
+SME6429 | Design | Error | DuplicateConceptAnalyzer
+SME6431 | Design | Error | KindTaggedRecordAnalyzer
+SME6432 | Design | Error | KindTaggedRecordAnalyzer
+SME6433 | Design | Error | StringIdentityAnalyzer
+SME6434 | Design | Error | StringIdentityAnalyzer
+SME6435 | Design | Error | StringIdentityAnalyzer
+SME6436 | Design | Error | StringIdentityAnalyzer
 SME6340 | Design | Warning | CartridgeEncodingAnalyzer
 SME6341 | Design | Warning | CartridgeEncodingAnalyzer
 SME6342 | Design | Warning | CartridgeEncodingAnalyzer
@@ -19,3 +40,4 @@ SME6347 | Design | Warning | CartridgeEncodingAnalyzer
 SME6348 | Design | Warning | CartridgeEncodingAnalyzer
 SME6349 | Design | Warning | CartridgeEncodingAnalyzer
 SME6392 | Design | Warning | SpeciesIdentityAnalyzer
+SME6437 | Design | Error | TupleAnalyzer

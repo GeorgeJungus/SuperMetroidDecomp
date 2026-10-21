@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -25,7 +26,10 @@ internal static class GoldenTorizoCartridgeFallbackVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         var runtime = CreateRetailRuntimeFixture();
-        runtime.EnemySession.TileArtwork = installation.LoadEnemyTiles();
+        InstalledEnemyArtwork installedArtwork = installation.LoadEnemyTiles();
+        runtime.EnemySession.TileArtwork = installedArtwork.Enemies;
+        runtime.BossArtwork.Artwork = installedArtwork.Bosses;
+        runtime.AreaArtwork.Artwork = installedArtwork.Areas;
         runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         runtime.RoomLoader.InitializeStartingCeresRoom();
         runtime.RoomLoader.InitializeCeresStartSamus();
@@ -36,7 +40,7 @@ internal static class GoldenTorizoCartridgeFallbackVerification
         samus.Health = 1499;
         RoomEnemySlot boss = runtime.Enemies.SlotTable.Slots.Single(slot =>
             slot.EnemyDefinitionPointer == EnemyDefinitionId.GoldenTorizo);
-        TorizoEnemyState state = runtime.Enemies.BombTorizoBehavior.GoldenTorizo
+        TorizoEnemyState state = runtime.Enemies.BombTorizoBehavior.Attacks.GoldenTorizo
             ?? throw new InvalidOperationException("Verification requires the Golden Torizo state.");
         bool enteredCombat = false;
         for (int frame = 0; frame < 850; frame++)

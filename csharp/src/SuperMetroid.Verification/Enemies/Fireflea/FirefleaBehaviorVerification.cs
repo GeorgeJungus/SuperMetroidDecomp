@@ -7,6 +7,7 @@ using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Fireflea;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks that Fireflea starts and runs its typed animation (#641).</summary>
 internal static class FirefleaBehaviorVerification
@@ -41,7 +42,7 @@ internal static class FirefleaBehaviorVerification
         var frame = new ClockedEnemyAiFrame(
             new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false },
             new FrameCounters(0));
-        foreach ((ushort y, int expectedSpeedTableIndex) in new (ushort, int)[] { (4, 4), (65531, 0), (12, 0) })
+        foreach ((ushort y, int expectedSpeedTableIndex) in new VerifyFirefleaVerticalExtentsWrapCase[] { new VerifyFirefleaVerticalExtentsWrapCase(4, 4), new VerifyFirefleaVerticalExtentsWrapCase(65531, 0), new VerifyFirefleaVerticalExtentsWrapCase(12, 0) })
         {
             var enemies = new RoomEnemySystem(new EnemySession());
             RoomEnemySlot slot = enemies.SlotTable.Slots[0];
@@ -50,7 +51,7 @@ internal static class FirefleaBehaviorVerification
             slot.SetSpawnParameter2(0);
             slot.Position = slot.Position.WithWhole(new(128, 4));
             enemies.FirefleaBehavior.InitializeFireflea(slot);
-            FirefleaEnemyState state = FirefleaBehavior.RequireFirefleaState(slot);
+            FirefleaEnemyState state = slot.RequireSpeciesState<FirefleaEnemyState>();
             AssertEqual(new Position16<RoomPixels>(0, 65532), state.MinimumYExtent, "the upper extent wraps past the room's top edge");
             AssertEqual(new Position16<RoomPixels>(0, 12), state.MaximumYExtent, "the lower extent is the spawn Y plus the radius");
             slot.Position = slot.Position.WithWholeY(y);

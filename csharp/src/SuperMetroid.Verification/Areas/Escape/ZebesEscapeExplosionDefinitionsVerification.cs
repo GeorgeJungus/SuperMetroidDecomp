@@ -1,10 +1,11 @@
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Areas.Escape;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Verification.Areas.Escape;
 
@@ -48,7 +49,7 @@ internal static class ZebesEscapeExplosionDefinitionsVerification
                 $"production escape sound count choice {choice}, inherited {inherited}");
             if (queuesSound)
             {
-                AssertEqual(new EnemySoundRequest(
+                AssertEqual(new SoundRequest(
                         SoundEffectId.FromCartridge(
                             SoundEffectLibrary.Library2,
                             expected.SoundEffect),

@@ -1,6 +1,4 @@
 ﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.Zoa.Artwork;
 using SuperMetroid.Core.Samus;
 
@@ -16,11 +14,11 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemyEntityFactory
     public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ZoaEntity(slot, common);
 
     /// <summary>Advances Zoa's typed animation (#641) where the interpreter would run its native list.</summary>
-    private static void AdvanceZoaAnimation(RoomEnemySlot slot)
+    internal static void AdvanceZoaAnimation(RoomEnemySlot slot)
     {
         if (!EnemyProgramAnimation.Expire(slot))
             return;
-        ZoaEnemyState state = RequireZoaState(slot);
+        ZoaEnemyState state = slot.RequireSpeciesState<ZoaEnemyState>();
         AnimationProgramCursor<ZoaProgram> cursor = state.Program;
         EnemyProgramAnimation.Run(slot, ZoaAnimations.Programs, ref cursor, ZoaFrameDefinitions.ShownFrames.Of,
             (cue, _) => ApplyZoaCue(state, cue));
@@ -176,26 +174,9 @@ internal sealed class ZoaBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Fails if an AI or instruction callback reaches a room slot before Zoa initialization.</summary>
-    internal static ZoaEnemyState RequireZoaState(RoomEnemySlot slot) =>
-        slot.SpeciesState<ZoaEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Zoa state.");
-
-    /// <summary>Ports Zoa's initialization AI.</summary>
-    internal static void RunZoaInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeZoa(slot);
-    }
-
     /// <summary>Ports Zoa's main AI.</summary>
     internal static void RunZoaMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunZoaMain(slot, RequireZoaState(slot), frame.Samus, frame.Camera);
-    }
-
-    /// <summary>Advances Zoa's typed animation.</summary>
-    internal static void AdvanceZoaTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        AdvanceZoaAnimation(slot);
+        RunZoaMain(slot, slot.RequireSpeciesState<ZoaEnemyState>(), frame.Samus, frame.Camera);
     }
 }

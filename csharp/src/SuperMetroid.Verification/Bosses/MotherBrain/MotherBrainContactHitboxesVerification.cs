@@ -35,7 +35,7 @@ internal static class MotherBrainContactHitboxesVerification
             for (int index = 0; index < hitboxes.Count; index++)
             {
                 int record = address + 2 + index * 8;
-                MotherBrainContactHitbox hitbox = hitboxes[index];
+                EnemyHitboxRectangle hitbox = hitboxes[index];
                 AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(record)), hitbox.Left,
                     $"Mother Brain {part} hitbox {index} left");
                 AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((record + 2))), hitbox.Top,
@@ -51,7 +51,7 @@ internal static class MotherBrainContactHitboxesVerification
         var body = new RoomEnemySlot(0, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0200))};
         var state = new MotherBrainEnemyState(body);
         Func<MotherBrainEnemyState, SamusState, MotherBrainContactPart,
-                Position16<RoomPixels>, bool> resolve = MotherBrainBehavior.ResolveMotherBrainSamusCollisionPart;
+                Position16<RoomPixels>, bool> resolve = MotherBrainBody.ResolveMotherBrainSamusCollisionPart;
 
         const ushort originX = 0x0200;
         const ushort originY = 0x0200;
@@ -93,12 +93,12 @@ internal static class MotherBrainContactHitboxesVerification
     }
 
     /// <summary>Computes expected contact and minimum horizontal shove from the compiled part rectangles.</summary>
-    private static (bool Collides, ushort XDisplacement) ExpectedMotherBrainContact(
+    private static ExpectedMotherBrainContactResult ExpectedMotherBrainContact(
         MotherBrainContactPart part,
         Offset16<RoomPixels> delta,
         Extent16<RoomPixels> radius)
     {
-        foreach (MotherBrainContactHitbox hitbox in MotherBrainContactHitboxDefinitions.Get(part))
+        foreach (EnemyHitboxRectangle hitbox in MotherBrainContactHitboxDefinitions.Get(part))
         {
             int yExtent = delta.Y >= 0 ? hitbox.Bottom : hitbox.Top;
             if (radius.Y + Math.Abs(yExtent) - Math.Abs((int)delta.Y) < 0)
@@ -107,10 +107,10 @@ internal static class MotherBrainContactHitboxesVerification
             int xExtent = delta.X >= 0 ? hitbox.Right : hitbox.Left;
             int overlap = radius.X + Math.Abs(xExtent) - Math.Abs((int)delta.X);
             if (overlap >= 0)
-                return (true, unchecked((ushort)Math.Max(overlap, 4)));
+                return new ExpectedMotherBrainContactResult(true, unchecked((ushort)Math.Max(overlap, 4)));
         }
 
-        return (false, 0);
+        return new ExpectedMotherBrainContactResult(false, 0);
     }
 
     /// <summary>Runs the catalog comparison and production collision probes for Mother Brain's body, brain, and neck.</summary>

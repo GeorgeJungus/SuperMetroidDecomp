@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
@@ -8,14 +9,17 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 /// <param name="species">The Crocomire species owner.</param>
 /// <param name="slot">The slot the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
+/// <param name="bossArtwork">The session's installed boss artwork.</param>
+internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
     : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyNormalBombAdmission, IEnemyBg2Frames, IEnemyPrivateShotCallback
 {
+    /// <summary>The session's installed boss artwork.</summary>
+    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
     /// <inheritdoc/>
     public EnemyInitializationAiHandler? FindInitialization() => CrocomirePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
-        CrocomirePart.Crocomire => species.RunCrocomireInitializationAi,
-        CrocomirePart.Tongue => species.RunCrocomireTongueInitializationAi,
+        CrocomirePart.Crocomire => species.Fight.InitializeCrocomire,
+        CrocomirePart.Tongue => species.Fight.InitializeCrocomireTongue,
         _ => throw new InvalidOperationException($"Crocomire entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
@@ -23,7 +27,8 @@ internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot s
     public EnemyMainAiHandler? FindMain() => CrocomirePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
         CrocomirePart.Crocomire => species.RunCrocomireMainAi,
-        CrocomirePart.Tongue => CrocomireBehavior.RunCrocomireTongueMainAi,
+        // $A4:F6BB is a literal RTL; the tongue follows the body through its instruction list and extended map.
+        CrocomirePart.Tongue => EnemyNoOpAi.Main,
         _ => throw new InvalidOperationException($"Crocomire entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
@@ -31,7 +36,7 @@ internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot s
     public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => CrocomirePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
     {
         CrocomirePart.Crocomire => species.AdvanceCrocomireTypedAnimation,
-        CrocomirePart.Tongue => species.AdvanceCrocomireTongueTypedAnimation,
+        CrocomirePart.Tongue => (enemy, _) => species.Fight.AdvanceCrocomireTongueAnimation(enemy),
         _ => throw new InvalidOperationException($"Crocomire entity bound to {Slot.EnemyDefinitionPointer}."),
     };
 
@@ -39,8 +44,8 @@ internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot s
     public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
     {
         callback = null;
-        return CrocomireBehavior.FindCrocomireBodyHitboxCallback(Slot, probe, out callback) ??
-            CrocomireBehavior.FindCrocomireTongueHitboxCallback(Slot, probe, out callback);
+        return CrocomireCombat.FindCrocomireBodyHitboxCallback(Slot, probe, out callback) ??
+            CrocomireCombat.FindCrocomireTongueHitboxCallback(Slot, probe, out callback);
     }
 
     /// <summary>The Crocomire body takes normal bombs on its extended frames although its header names no shot callback.</summary>
@@ -54,7 +59,7 @@ internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot s
             Slot.Definition.Bank != CrocomireBodyVisualDefinitions.Bank || !CrocomireBodyVisualDefinitions.HasBg2(selected))
             return null;
         ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = room.InstalledArtwork.CrocomireBg2Frames?.TryGet(selected, out writes) == true;
+        bool found = _bossArtwork.Installed.CrocomireBg2Frames?.TryGet(selected, out writes) == true;
         return new("Crocomire body", found, writes);
     }
 

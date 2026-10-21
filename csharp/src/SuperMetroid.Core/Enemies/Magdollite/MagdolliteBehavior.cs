@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Magdollite.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
@@ -43,22 +41,16 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Eight-frame countdown for the singleton graphics-drawn palette hook.</summary>
-    internal NativeCountdown MagdollitePaletteAnimationTimer;
+    internal NativeCountdown MagdollitePaletteAnimationTimer { get; set; }
     /// <summary>The palette cycle's current row, 0 through <see cref="MagdollitePaletteRomData.FrameCount"/> minus one; each step advances it around the cycle.</summary>
-    internal int MagdollitePaletteFrame;
+    internal int MagdollitePaletteFrame { get; set; }
     /// <summary>OBJ palette byte offset selected by the final initialized Magdollite record.</summary>
-    internal int MagdollitePaletteBaseColor;
+    internal int MagdollitePaletteBaseColor { get; set; }
     /// <summary>Whether any Magdollite initializer installed the room's palette hook.</summary>
-    internal bool MagdollitePaletteAnimationInstalled;
+    internal bool MagdollitePaletteAnimationInstalled { get; set; }
 
     /// <summary>Last library-two sound emitted by throw opcode $A8:AE12 this frame.</summary>
     public SoundEffectId? LastMagdolliteSoundEffect { get; private set; }
-
-    /// <summary>Clears events whose public meaning is limited to one enemy frame.</summary>
-    internal void ResetMagdolliteFrameEvents()
-    {
-        LastMagdolliteSoundEffect = null;
-    }
 
     /// <summary>Ports <c>NorfairLavaMan_Init</c> at $A8:AF8B.</summary>
     internal void InitializeMagdollite(RoomEnemySlot slot, SamusState? samus)
@@ -224,7 +216,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         InstallMagdolliteInstructionList(head, state);
 
         (_, _, RoomEnemySlot overlay) = RequireMagdolliteComposite(head);
-        MagdolliteEnemyState overlayState = RequireMagdolliteState(overlay);
+        MagdolliteEnemyState overlayState = overlay.RequireSpeciesState<MagdolliteEnemyState>();
         if (!EnemyMath.IsNegative16(overlayState.AttackTimer.RawValue))
             return;
 
@@ -250,7 +242,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
 
         (_, RoomEnemySlot body, _) = RequireMagdolliteComposite(head);
         state.HeadWaitsForBodyLanding = true;
-        RequireMagdolliteState(body).BodyWakeRequested = false;
+        body.RequireSpeciesState<MagdolliteEnemyState>().BodyWakeRequested = false;
         state.Function = MagdolliteEnemyFunction.HeadWaitingForBodyLanding;
     }
 
@@ -314,7 +306,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         // The native arm reads velocity at X-$40: the preceding head owns the
         // population speed parameter. The arm's own parameter is zero in retail.
         (RoomEnemySlot head, _, _) = RequireMagdolliteComposite(body);
-        MagdolliteEnemyState speedOwner = RequireMagdolliteState(head);
+        MagdolliteEnemyState speedOwner = head.RequireSpeciesState<MagdolliteEnemyState>();
         state.RiseDisplacement += AddMagdolliteY(body, speedOwner.UpwardVelocity);
 
         ushort upwardDistance = unchecked((ushort)-state.RiseDisplacement.Y);
@@ -354,14 +346,14 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         MagdolliteEnemyState state)
     {
         (RoomEnemySlot speedHead, _, _) = RequireMagdolliteComposite(body);
-        MagdolliteEnemyState speedOwner = RequireMagdolliteState(speedHead);
+        MagdolliteEnemyState speedOwner = speedHead.RequireSpeciesState<MagdolliteEnemyState>();
         state.RiseDisplacement += AddMagdolliteY(body, speedOwner.DownwardVelocity);
 
         if (state.RiseDisplacement.Y >= 0)
         {
             state.BodyWakeRequested = true;
             (RoomEnemySlot head, _, _) = RequireMagdolliteComposite(body);
-            RequireMagdolliteState(head).HeadWaitsForBodyLanding = false;
+            head.RequireSpeciesState<MagdolliteEnemyState>().HeadWaitsForBodyLanding = false;
             state.Function = MagdolliteEnemyFunction.BodyDormant;
             return;
         }
@@ -384,7 +376,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         MagdolliteEnemyState state)
     {
         (RoomEnemySlot head, _, _) = RequireMagdolliteComposite(overlay);
-        if (RequireMagdolliteState(head).Function ==
+        if (head.RequireSpeciesState<MagdolliteEnemyState>().Function ==
             MagdolliteEnemyFunction.HeadWaitingForAttackAnimation)
         {
             state.Function = MagdolliteEnemyFunction.OverlayTrackingRisingBody;
@@ -399,7 +391,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         if (!state.AnimationBusy)
         {
             (_, RoomEnemySlot body, _) = RequireMagdolliteComposite(overlay);
-            MagdolliteEnemyState bodyState = RequireMagdolliteState(body);
+            MagdolliteEnemyState bodyState = body.RequireSpeciesState<MagdolliteEnemyState>();
             state.DesiredProgram = MagdolliteProgram.PillarCap;
             InstallMagdolliteInstructionList(overlay, state);
             bodyState.Function = MagdolliteEnemyFunction.BodyFalling;
@@ -418,7 +410,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         SamusState? samus)
     {
         (_, RoomEnemySlot body, _) = RequireMagdolliteComposite(overlay);
-        MagdolliteEnemyState bodyState = RequireMagdolliteState(body);
+        MagdolliteEnemyState bodyState = body.RequireSpeciesState<MagdolliteEnemyState>();
         if (bodyState.BodyReachedApex)
         {
             bool samusIsRight = samus is not null &&
@@ -447,8 +439,8 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         MagdolliteEnemyState state)
     {
         (RoomEnemySlot head, RoomEnemySlot body, _) = RequireMagdolliteComposite(overlay);
-        MagdolliteEnemyState headState = RequireMagdolliteState(head);
-        MagdolliteEnemyState bodyState = RequireMagdolliteState(body);
+        MagdolliteEnemyState headState = head.RequireSpeciesState<MagdolliteEnemyState>();
+        MagdolliteEnemyState bodyState = body.RequireSpeciesState<MagdolliteEnemyState>();
         if (headState.Function == MagdolliteEnemyFunction.HeadWaiting)
         {
             state.Function = MagdolliteEnemyFunction.OverlayWaitingForAttack;
@@ -501,17 +493,11 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         slot.Timer = NativeCountdown.Start(0);
     }
 
-    /// <summary>Rejects a physical enemy slot that has no Magdollite state for the current room.</summary>
-    internal static MagdolliteEnemyState RequireMagdolliteState(RoomEnemySlot slot) =>
-        slot.SpeciesState<MagdolliteEnemyState>() ?? throw new InvalidDataException(
-            $"Magdollite slot {slot.SlotIndex} has no typed state.");
-
     /// <summary>Finds and validates the retail-ordered head, body and overlay around any one component.</summary>
-    private (RoomEnemySlot Head, RoomEnemySlot Body, RoomEnemySlot Overlay)
-        RequireMagdolliteComposite(RoomEnemySlot member)
+    private MagdolliteComposite RequireMagdolliteComposite(RoomEnemySlot member)
     {
         int headIndex = member.SlotIndex - checked(member.Spawn.Population.Parameter1);
-        if (headIndex < 0 || headIndex + 2 >= RoomEnemySystem.MaximumEnemyCount)
+        if (headIndex < 0 || headIndex + 2 >= EnemySlotTable.MaximumEnemyCount)
             throw new InvalidDataException($"Magdollite slot {member.SlotIndex} has no complete composite.");
 
         RoomEnemySlot head = _slotTable.Slots[headIndex];
@@ -524,7 +510,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
             throw new InvalidDataException(
                 $"Magdollite slot {member.SlotIndex} is not inside a retail-ordered 0/1/2 composite.");
         }
-        return (head, body, overlay);
+        return new(head, body, overlay);
     }
 
     /// <summary>Ports the global graphics-drawn palette hook at $A8:B0B2.</summary>
@@ -556,7 +542,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         MagdolliteCue cue,
         Position16<RoomPixels> camera)
     {
-        MagdolliteEnemyState state = RequireMagdolliteState(slot);
+        MagdolliteEnemyState state = slot.RequireSpeciesState<MagdolliteEnemyState>();
         switch (cue.Kind)
         {
             case MagdolliteCueKind.PlaySoundIfOnScreen:
@@ -649,7 +635,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Resolves the next physical record used by paired base-and-pillar animation opcodes.</summary>
     private RoomEnemySlot NextMagdolliteSlot(RoomEnemySlot slot)
     {
-        if (slot.SlotIndex + 1 >= RoomEnemySystem.MaximumEnemyCount)
+        if (slot.SlotIndex + 1 >= EnemySlotTable.MaximumEnemyCount)
             throw new InvalidDataException($"Magdollite slot {slot.SlotIndex} has no following component.");
         return _slotTable.Slots[slot.SlotIndex + 1];
     }
@@ -660,10 +646,10 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         // The native callback literally addresses current+$40 and current+$80. Ordinary
         // touch/shot reaches only the collision-enabled head, but power bombs may expose
         // this retail cross-record quirk, so do not silently normalize current to a group.
-        RoomEnemySlot? following = current.SlotIndex + 1 < RoomEnemySystem.MaximumEnemyCount
+        RoomEnemySlot? following = current.SlotIndex + 1 < EnemySlotTable.MaximumEnemyCount
             ? _slotTable.Slots[current.SlotIndex + 1]
             : null;
-        RoomEnemySlot? secondFollowing = current.SlotIndex + 2 < RoomEnemySystem.MaximumEnemyCount
+        RoomEnemySlot? secondFollowing = current.SlotIndex + 2 < EnemySlotTable.MaximumEnemyCount
             ? _slotTable.Slots[current.SlotIndex + 2]
             : null;
 
@@ -728,28 +714,22 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Ports Magdollite's initialization AI.</summary>
-    internal void RunMagdolliteInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? samus, SnesButton _1, ushort _2)
+    internal void RunMagdolliteInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
     {
-        InitializeMagdollite(slot, samus);
+        InitializeMagdollite(slot, surroundings.Samus);
     }
 
     /// <summary>Ports Magdollite's main AI.</summary>
     internal void RunMagdolliteMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunMagdolliteMain(slot, RequireMagdolliteState(slot), frame.Samus);
+        RunMagdolliteMain(slot, slot.RequireSpeciesState<MagdolliteEnemyState>(), frame.Samus);
     }
 
     /// <summary>Advances Magdollite's typed animation.</summary>
-    internal void AdvanceMagdolliteTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireMagdolliteState(slot);
-        AnimationProgramCursor<MagdolliteProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, MagdolliteAnimations.Programs, ref cursor, MagdolliteFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyMagdolliteCue(slot, cue, context.Camera));
-        state.Program = cursor;
-    }
+    internal void AdvanceMagdolliteTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
+        EnemyProgramAnimation.Advance(slot, MagdolliteAnimations.Programs, MagdolliteFrameDefinitions.ShownFrames.Of,
+            static (MagdolliteEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
+            (state, cue, _) => ApplyMagdolliteCue(slot, cue, context.Camera));
 
     /// <summary>Propagates common power-bomb death and freezing effects to following composite records.</summary>
     internal void RegisterMagdollitePowerBombReactions(EnemySharedReactions table)
@@ -767,7 +747,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
         table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Magdollite &&
                                                      EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.MagdolliteShot)
         {
-            AfterCommon = (c, _) => ResolveMagdolliteCombatAfterCommon(c.Enemy),
+            AfterCommon = c => ResolveMagdolliteCombatAfterCommon(c.Enemy),
         });
     }
 
@@ -843,7 +823,7 @@ internal sealed class MagdolliteBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <inheritdoc/>
     public void BeginEnemyFrame(RoomEnemyFrame frame)
     {
-        ResetMagdolliteFrameEvents();
+        LastMagdolliteSoundEffect = null;
     }
 
     /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>

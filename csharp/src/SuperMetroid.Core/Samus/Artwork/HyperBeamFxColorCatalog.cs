@@ -126,10 +126,10 @@ public sealed class HyperBeamFxColorCatalog
     /// it as red, while shadow inks3/7 use the red endpoint's green minimum.
     /// All relationships are between supplied RGB5 inputs; differing edits
     /// stay explicit. Independent shade intensities have the class-level art disposition.</remarks>
-    private static (int? Red, int? Green) SharedEndpointChannels(int frame, int color, Bgr555 white, Bgr555 red) =>
-        frame == 0 ? (white.Red, null) :
-        frame == 4 ? (null, red.Red) :
-        color is 3 or 7 ? (null, red.Green) : (red.Red, null);
+    private static HyperBeamEndpointChannels SharedEndpointChannels(int frame, int color, Bgr555 white, Bgr555 red) =>
+        frame == 0 ? new HyperBeamEndpointChannels(white.Red, null) :
+        frame == 4 ? new HyperBeamEndpointChannels(null, red.Red) :
+        color is 3 or 7 ? new HyperBeamEndpointChannels(null, red.Green) : new HyperBeamEndpointChannels(red.Red, null);
     /// <summary>Stores independent endpoint channels while deriving the paired blue hue channel.</summary>
     internal readonly struct PairedChannels
     {
@@ -221,12 +221,8 @@ public sealed class HyperBeamFxColorCatalog
     /// <summary>Serializes the projectile-color document as indented camel-case UTF-8 JSON, then validates it through <see cref="Load"/> before returning the bytes.</summary>
     /// <param name="document">Document containing the supported version and all ten eight-color RGB5 rows.</param>
     /// <returns>Validated JSON bytes suitable for the projectile-color asset file.</returns>
-    public static byte[] Write(HyperBeamFxColorDocument document)
-    {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, Options);
-        _ = Load(new MemoryStream(bytes, writable: false));
-        return bytes;
-    }
+    public static byte[] Write(HyperBeamFxColorDocument document) =>
+        JsonAssetDocument.WriteValidated(document, Options, json => _ = Load(json));
 
     /// <summary>Rejects duplicate palette properties before document deserialization.</summary>
     private static void RejectDuplicateProperties(JsonElement value) =>

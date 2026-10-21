@@ -41,10 +41,10 @@ internal static class RuntimeCartridgeBoundaryVerification
         AssertTrue(!MetadataShape.ParameterTypes(typeof(VramWriteQueue), nameof(VramWriteQueue.DrainTo))
                 .Any(type => typeof(ISnesMemoryBus).IsAssignableFrom(type) || typeof(ISnesMutableMemory).IsAssignableFrom(type)),
             "NMI queue drainage takes no memory source");
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundLoader), "ExecuteNativeForVerification", BindingFlags.Static | BindingFlags.NonPublic),
+        AssertTrue(!MetadataShape.DeclaresMethod(typeof(SuperMetroid.Core.World.LibraryBackgroundLoader), "ExecuteNativeForVerification", BindingFlags.Static | BindingFlags.NonPublic),
             "Core must not contain a native background byte decoder, even behind a diagnostic-only entry point");
         AssertEqual(typeof(SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinition),
-            MetadataShape.ParameterTypes(typeof(SuperMetroid.Core.Rooms.Plms.PlmPopulationLoader), "LoadRoomPopulation")[1],
+            MetadataShape.ParameterTypes(typeof(SuperMetroid.Core.World.PlmPopulationLoader), "LoadRoomPopulation")[1],
             "the sequential PLM allocator requires typed decoded placements, not a native pointer/read flag");
         foreach (string importOnlyType in new[]
                  { "SuperMetroid.AssetExtraction.Compression.SmCompression", "SuperMetroid.AssetExtraction.ReferenceRendering.RoomRenderer" })

@@ -1,7 +1,5 @@
 using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Areas.Escape.Artwork;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Fx.PaletteFx;
 
 namespace SuperMetroid.Core.Fx.Artwork;

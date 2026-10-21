@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
 using System.Diagnostics.CodeAnalysis;
@@ -172,11 +170,11 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
                 ResetNorfairPipeBugIfOffScreen(slot, state, camera);
                 return;
             case PipeBugEnemyFunction.NorfairFlyLeft:
-                AddPipeBugLinearVelocity(slot, horizontal: true, state.LinearSpeedTableOffset + 4);
+                AddPipeBugLinearVelocity(slot, axis: Axis.Horizontal, state.LinearSpeedTableOffset + 4);
                 ResetNorfairPipeBugIfOffScreen(slot, state, camera);
                 return;
             case PipeBugEnemyFunction.NorfairFlyRight:
-                AddPipeBugLinearVelocity(slot, horizontal: true, state.LinearSpeedTableOffset);
+                AddPipeBugLinearVelocity(slot, axis: Axis.Horizontal, state.LinearSpeedTableOffset);
                 ResetNorfairPipeBugIfOffScreen(slot, state, camera);
                 return;
 
@@ -189,17 +187,17 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
                 return;
             case PipeBugEnemyFunction.YellowFlyLeft:
                 RequirePipeBugSamus(samus);
-                RunYellowPipeBugStraightFlight(slot, state, samus, camera, movingLeft: true);
+                RunYellowPipeBugStraightFlight(slot, state, samus, camera, direction: HorizontalDirection.Left);
                 return;
             case PipeBugEnemyFunction.YellowFlyRight:
                 RequirePipeBugSamus(samus);
-                RunYellowPipeBugStraightFlight(slot, state, samus, camera, movingLeft: false);
+                RunYellowPipeBugStraightFlight(slot, state, samus, camera, direction: HorizontalDirection.Right);
                 return;
             case PipeBugEnemyFunction.YellowArcLeft:
-                RunYellowPipeBugArc(slot, state, camera, movingLeft: true);
+                RunYellowPipeBugArc(slot, state, camera, direction: HorizontalDirection.Left);
                 return;
             case PipeBugEnemyFunction.YellowArcRight:
-                RunYellowPipeBugArc(slot, state, camera, movingLeft: false);
+                RunYellowPipeBugArc(slot, state, camera, direction: HorizontalDirection.Right);
                 return;
             default:
                 throw new InvalidDataException(
@@ -306,7 +304,7 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
             return;
         RoomEnemySlot[] formation = RequireNorfairPipeBugFormation(slot);
         if (formation.All(member =>
-                RequirePipeBugState(member).Function == PipeBugEnemyFunction.NorfairWaitForFormation))
+                member.RequireSpeciesState<PipeBugEnemyState>().Function == PipeBugEnemyFunction.NorfairWaitForFormation))
         {
             state.Function = PipeBugEnemyFunction.NorfairWaitForSamus;
         }
@@ -335,15 +333,15 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot[] formation = RequireNorfairPipeBugFormation(leader);
         foreach (RoomEnemySlot member in formation)
         {
-            RequirePipeBugState(member).Program = AnimationProgramCursor<PipeBugProgram>.Start(samusIsRight
+            member.RequireSpeciesState<PipeBugEnemyState>().Program = AnimationProgramCursor<PipeBugProgram>.Start(samusIsRight
                 ? PipeBugProgram.GametRisingRight
                 : PipeBugProgram.GametRisingLeft);
-            RequirePipeBugState(member).Function = PipeBugEnemyFunction.NorfairRise;
+            member.RequireSpeciesState<PipeBugEnemyState>().Function = PipeBugEnemyFunction.NorfairRise;
         }
 
         for (int index = 0; index < formation.Length; index++)
         {
-            PipeBugEnemyState memberState = RequirePipeBugState(formation[index]);
+            PipeBugEnemyState memberState = formation[index].RequireSpeciesState<PipeBugEnemyState>();
             memberState.StaggerTarget = PipeBugDefinitions.NorfairStaggerTarget(index);
             memberState.NorfairPostRiseFunction = PipeBugDefinitions.NorfairPostRiseFunction(index);
         }
@@ -356,7 +354,7 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
         SamusState samus)
     {
         slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
-        AddPipeBugLinearVelocity(slot, horizontal: false, byteOffset: 132);
+        AddPipeBugLinearVelocity(slot, axis: Axis.Vertical, byteOffset: 132);
         if (unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole)) >= 0)
             return;
 
@@ -379,7 +377,7 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
         // with entry 64. The native routine clamps exactly at emergenceY +/- 16/32.
         AddPipeBugLinearVelocity(
             slot,
-            horizontal: false,
+            axis: Axis.Vertical,
             byteOffset: signedOffset < 0 ? 132 : 128);
         Position16<RoomPixels> target = state.RiseEnd + new Offset16<RoomPixels>(0, signedOffset);
         short distancePastTarget = (slot.Position.Whole - target).Y;
@@ -436,7 +434,7 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Finds the leader's four following physical slots and rejects an incomplete or unrelated formation.</summary>
     private RoomEnemySlot[] RequireNorfairPipeBugFormation(RoomEnemySlot leader)
     {
-        if (leader.SlotIndex + NorfairFormationSize > RoomEnemySystem.MaximumEnemyCount)
+        if (leader.SlotIndex + NorfairFormationSize > EnemySlotTable.MaximumEnemyCount)
             throw new InvalidDataException("Norfair Pipe Bug formation overruns the physical enemy pool.");
         var formation = new RoomEnemySlot[NorfairFormationSize];
         for (int index = 0; index < formation.Length; index++)
@@ -506,27 +504,27 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
         PipeBugEnemyState state,
         SamusState samus,
         Position16<RoomPixels> camera,
-        bool movingLeft)
+        HorizontalDirection direction)
     {
-        AddYellowPipeBugHorizontalVelocity(slot, state, movingLeft);
+        AddYellowPipeBugHorizontalVelocity(slot, state, direction == HorizontalDirection.Left);
         if (ResetYellowPipeBugIfOffScreen(slot, state, camera))
             return;
         if (state.ArcCompleted)
             return;
 
-        bool passedSamus = movingLeft
+        bool passedSamus = direction == HorizontalDirection.Left
             ? unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole - YellowPipeBugArcTriggerDistance)) < 0
             : unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole - YellowPipeBugArcTriggerDistance)) < 0;
         if (!passedSamus)
             return;
 
-        state.Function = movingLeft
+        state.Function = direction == HorizontalDirection.Left
             ? PipeBugEnemyFunction.YellowArcLeft
             : PipeBugEnemyFunction.YellowArcRight;
         state.ArcCounter = YellowPipeBugArcCounterStart;
         state.ArcRising = true;
         InstallPipeBugProgram(slot, state,
-            movingLeft
+            direction == HorizontalDirection.Left
                 ? PipeBugProgram.GeegaArcingLeft
                 : PipeBugProgram.GeegaArcingRight);
     }
@@ -536,11 +534,11 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
         RoomEnemySlot slot,
         PipeBugEnemyState state,
         Position16<RoomPixels> camera,
-        bool movingLeft)
+        HorizontalDirection direction)
     {
         if (ResetYellowPipeBugIfOffScreen(slot, state, camera))
             return;
-        AddYellowPipeBugHorizontalVelocity(slot, state, movingLeft);
+        AddYellowPipeBugHorizontalVelocity(slot, state, direction == HorizontalDirection.Left);
         if (state.ArcRising)
         {
             // The cartridge decrements and ends the rise when the record would go below zero, holding it at zero; the
@@ -552,16 +550,16 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
             else
             {
                 state.ArcCounter--;
-                AddPipeBugDisplacement(slot, horizontal: false,
+                AddPipeBugDisplacement(slot, axis: Axis.Vertical,
                     EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)state.ArcCounter), negative: false));
             }
             return;
         }
 
         state.ArcCounter++;
-        AddPipeBugDisplacement(slot, horizontal: false,
+        AddPipeBugDisplacement(slot, axis: Axis.Vertical,
             EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)state.ArcCounter), negative: true));
-        bool returnedToSpawnY = movingLeft
+        bool returnedToSpawnY = direction == HorizontalDirection.Left
             ? unchecked((short)(slot.Position.Y.Whole - state.SpawnPosition.Y)) < 0
             : unchecked((short)(state.SpawnPosition.Y - slot.Position.Y.Whole)) >= 0;
         if (!returnedToSpawnY)
@@ -569,11 +567,11 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
 
         state.ArcCompleted = true;
         state.ArcRising = true;
-        state.Function = movingLeft
+        state.Function = direction == HorizontalDirection.Left
             ? PipeBugEnemyFunction.YellowFlyLeft
             : PipeBugEnemyFunction.YellowFlyRight;
         InstallPipeBugProgram(slot, state,
-            movingLeft
+            direction == HorizontalDirection.Left
                 ? PipeBugProgram.GeegaFlyingLeft
                 : PipeBugProgram.GeegaFlyingRight);
     }
@@ -611,11 +609,11 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Reads a native linear-speed entry and adds it to one axis, carrying the fraction into the whole.</summary>
     private static void AddPipeBugLinearVelocity(
         RoomEnemySlot slot,
-        bool horizontal,
+        Axis axis,
         int byteOffset)
     {
         SnesSignedSixteenSixteen velocity = ReadPipeBugLinearVelocity(unchecked((ushort)byteOffset));
-        slot.Position = horizontal ? slot.Position.AdvanceX(velocity) : slot.Position.AdvanceY(velocity);
+        slot.Position = axis == Axis.Horizontal ? slot.Position.AdvanceX(velocity) : slot.Position.AdvanceY(velocity);
     }
 
     /// <summary>The signed 16.16 entry of the common linear speed table at <paramref name="byteOffset"/>.</summary>
@@ -628,14 +626,14 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Adds a wrapped signed 16.16 displacement to one position axis.</summary>
     private static void AddPipeBugDisplacement(
         RoomEnemySlot slot,
-        bool horizontal,
+        Axis axis,
         int displacement)
     {
-        uint position = horizontal
+        uint position = axis == Axis.Horizontal
             ? slot.Position.X.RawValue
             : slot.Position.Y.RawValue;
         position = unchecked(position + (uint)displacement);
-        if (horizontal)
+        if (axis == Axis.Horizontal)
         {
             slot.Position = slot.Position.WithX(SnesFixedPosition.FromRaw(unchecked(position)));
         }
@@ -653,11 +651,6 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
         return state;
     }
 
-    /// <summary>Finds initialized state for a callback and rejects an unrelated or uninitialized slot.</summary>
-    private static PipeBugEnemyState RequirePipeBugState(RoomEnemySlot slot) =>
-        slot.SpeciesState<PipeBugEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Pipe Bug state.");
-
     /// <summary>Restarts an animation at timer one and clears its animation frame timer.</summary>
     internal static void InstallPipeBugProgram(RoomEnemySlot slot, PipeBugEnemyState state, PipeBugProgram program)
     {
@@ -674,40 +667,16 @@ internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Advances PipeBugs's typed animation.</summary>
-    internal static void AdvancePipeBugsTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequirePipeBugState(slot);
-        AnimationProgramCursor<PipeBugProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, PipeBugAnimations.Programs, ref cursor, PipeBugFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Zeb's initialization AI.</summary>
-    internal static void RunZebInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeBrinstarPipeBug(slot);
-    }
-
-    /// <summary>Ports Gamet's initialization AI.</summary>
-    internal static void RunGametInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeNorfairPipeBug(slot);
-    }
-
-    /// <summary>Ports Geega's initialization AI.</summary>
-    internal static void RunGeegaInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeYellowPipeBug(slot);
-    }
+    internal static void AdvancePipeBugsTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, PipeBugAnimations.Programs, PipeBugFrameDefinitions.ShownFrames.Of,
+            static (PipeBugEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports PipeBugs's main AI.</summary>
     internal void RunPipeBugsMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
         RunPipeBugMain(
             slot,
-            RequirePipeBugState(slot),
+            slot.RequireSpeciesState<PipeBugEnemyState>(),
             frame.Samus,
             frame.Camera);
     }

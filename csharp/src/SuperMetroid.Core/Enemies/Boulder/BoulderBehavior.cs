@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Boulder.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -161,7 +160,7 @@ internal sealed class BoulderBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Accelerates down toward the recorded spawn height, then clamps and starts the first rebound.</summary>
     private static void RunBoulderInitialFall(RoomEnemySlot slot, BoulderEnemyState state)
     {
-        AddBoulderVerticalVelocity(slot, state.BounceSpeedAccumulator, negative: false);
+        AddBoulderVerticalVelocity(slot, state.BounceSpeedAccumulator, direction: VerticalDirection.Down);
         if (unchecked((short)(slot.Position.Y.Whole - state.InitialPosition.Y)) < 0)
         {
             state.BounceSpeedAccumulator = AddAndCap(
@@ -179,7 +178,7 @@ internal sealed class BoulderBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Applies upward quadratic motion while reducing bounce speed, adding sideways travel, then returns to falling.</summary>
     private static void RunBoulderRebound(RoomEnemySlot slot, BoulderEnemyState state)
     {
-        AddBoulderVerticalVelocity(slot, state.BounceSpeedAccumulator, negative: true);
+        AddBoulderVerticalVelocity(slot, state.BounceSpeedAccumulator, direction: VerticalDirection.Up);
 
         // The cartridge subtracts one record and branches on the sign of the result, storing zero in place of a
         // result below zero, so the clock never keeps a value below zero past this update.
@@ -296,11 +295,11 @@ internal sealed class BoulderBehavior : IEnemySpecies, IEnemyEntityFactory
             negative: state.DirectionSelector != 0);
 
     /// <summary>Adds or subtracts a quadratic table sample from the actor's wrapped 16.16 Y position.</summary>
-    private static void AddBoulderVerticalVelocity(RoomEnemySlot slot, int accumulator, bool negative)
+    private static void AddBoulderVerticalVelocity(RoomEnemySlot slot, int accumulator, VerticalDirection direction)
     {
         int displacement = EnemyMath.ReadQuadraticEnemySpeed(
             unchecked((byte)(SnesEightEight.WholeOf(accumulator))),
-            negative);
+            direction == VerticalDirection.Up);
         uint position = slot.Position.Y.RawValue;
         position = unchecked(position + (uint)displacement);
         slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked(position)));
@@ -312,32 +311,15 @@ internal sealed class BoulderBehavior : IEnemySpecies, IEnemyEntityFactory
     /// </summary>
     private static int AddAndCap(int value, int increment, int maximum) => Math.Min(value + increment, maximum);
 
-    /// <summary>Rejects main AI before the slot's Boulder state has been initialized.</summary>
-    internal static BoulderEnemyState RequireBoulderState(RoomEnemySlot slot) =>
-        slot.SpeciesState<BoulderEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Boulder state.");
-
     /// <summary>Advances Boulder's typed animation.</summary>
-    internal static void AdvanceBoulderTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireBoulderState(slot);
-        AnimationProgramCursor<BoulderProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, BoulderAnimations.Programs, ref cursor, BoulderFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports Boulder's initialization AI.</summary>
-    internal static void RunBoulderInitializationAi(RoomEnemySlot slot, RoomLevelData? _, SamusState? _1, SnesButton _2, ushort _3)
-    {
-        InitializeBoulder(slot);
-    }
+    internal static void AdvanceBoulderTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
+        EnemyProgramAnimation.Advance(slot, BoulderAnimations.Programs, BoulderFrameDefinitions.ShownFrames.Of,
+            static (BoulderEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
 
     /// <summary>Ports Boulder's main AI.</summary>
     internal void RunBoulderMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
     {
-        RunBoulderMain(slot, RequireBoulderState(slot), frame.Samus, frame.Level);
+        RunBoulderMain(slot, slot.RequireSpeciesState<BoulderEnemyState>(), frame.Samus, frame.Level);
     }
 
     /// <inheritdoc/>

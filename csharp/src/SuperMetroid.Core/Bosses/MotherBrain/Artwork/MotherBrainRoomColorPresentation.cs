@@ -31,7 +31,7 @@ public sealed class MotherBrainRoomColorPresentation
         this.finalRoom = finalRoom;
         this.phaseTwoAttack = new AttackPalette(phaseTwoAttack);
         this.phaseTwoRearLeg = phaseTwoRearLeg.Where((word, color) =>
-            word != MotherBrainHealthPalettePresentation.StockBaseColor(backLeg: true, color)).Any() ? phaseTwoRearLeg : null;
+            word != MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.BackLeg, color)).Any() ? phaseTwoRearLeg : null;
         this.initialGlassShard = initialGlassShard;
         this.initialTubeProjectile = initialTubeProjectile;
         this.recoveryLights = recoveryLights;
@@ -72,7 +72,7 @@ public sealed class MotherBrainRoomColorPresentation
             new MotherBrainPalettes(cgram).PhaseTwoAttack.Write(index,
                 phaseTwoAttack.Color(index));
             new MotherBrainPalettes(cgram).PhaseTwoRearLegs.Write(index,
-                phaseTwoRearLeg?[index] ?? MotherBrainHealthPalettePresentation.StockBaseColor(backLeg: true, index));
+                phaseTwoRearLeg?[index] ?? MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.BackLeg, index));
         }
     }
 
@@ -224,7 +224,7 @@ public sealed class MotherBrainRoomColorPresentation
                 return InterpolateRgb5(MotherBrainFinalRoomPaintDefinitions.MetalLight, MotherBrainFinalRoomPaintDefinitions.MetalLow, color - MotherBrainRoomColorRomData.RoomGrayFirst,
                     MotherBrainRoomColorRomData.RoomGrayCount - 1);
             if (!Enum.IsDefined((AccentColor)color))
-                return MotherBrainHealthPalettePresentation.StockBaseColor(false, MotherBrainRoomColorRomData.WhiteColor);
+                return MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.Body, MotherBrainRoomColorRomData.WhiteColor);
             return (AccentColor)color switch
             {
                 // Metal contour shadow is half the low gray surface intensity.
@@ -255,8 +255,8 @@ public sealed class MotherBrainRoomColorPresentation
         /// <summary>The final-room color indexes between the shadow ramp and the gray ramp that own individual paint; the rest are black.</summary>
         private enum PanelColor
         {
-            /// <summary>Amber panel light.</summary>
-            Amber = MotherBrainRoomColorRomData.RoomAmberColor,
+            /// <summary>Amber panel light, $A9:D096 between black slots at D092/D094/D098; its pixel role remains unresolved.</summary>
+            Amber = 10,
             /// <summary>Panel outline field.</summary>
             Outline = MotherBrainRoomColorRomData.RoomOutlineColor,
         }
@@ -310,10 +310,10 @@ public sealed class MotherBrainRoomColorPresentation
                     color - MotherBrainRoomColorRomData.AttackFlameFirst,
                     MotherBrainRoomColorRomData.AttackFlameCount - 1);
             if (color < MotherBrainRoomColorRomData.AttackGrayFirst)
-                return MotherBrainHealthPalettePresentation.StockBaseColor(false,
+                return MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.Body,
                     MotherBrainRoomColorRomData.AttackBodyTissueFirst + color - MotherBrainRoomColorRomData.AttackTissueFirst);
             if (color == MotherBrainRoomColorRomData.WhiteColor)
-                return MotherBrainHealthPalettePresentation.StockBaseColor(false, MotherBrainRoomColorRomData.WhiteColor);
+                return MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.Body, MotherBrainRoomColorRomData.WhiteColor);
             return InterpolateShade(MotherBrainRecoveryPaintDefinitions.SharedCasingHighlight, MotherBrainAttackPaintDefinitions.ShellOutline,
                 color - MotherBrainRoomColorRomData.AttackGrayFirst
                 - (color > MotherBrainRoomColorRomData.WhiteColor ? 1 : 0),
@@ -351,7 +351,7 @@ public sealed class MotherBrainRoomColorPresentation
                 return InterpolateRgb5(MotherBrainGlassPaintDefinitions.FaceHighlight, room[MotherBrainRoomColorRomData.RoomOutlineColor],
                     color - MotherBrainRoomColorRomData.GlassRampFirst, MotherBrainRoomColorRomData.GlassRampCount - 1);
             if (!Enum.IsDefined((AccentColor)color))
-                return MotherBrainHealthPalettePresentation.StockBaseColor(false, color);
+                return MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.Body, color);
             return (AccentColor)color switch
             {
                 AccentColor.DarkGray => room[MotherBrainRoomColorRomData.RoomDarkGrayColor],
@@ -366,7 +366,7 @@ public sealed class MotherBrainRoomColorPresentation
             /// <summary>Glass dark gray, shared with the room's metal contour shadow.</summary>
             DarkGray = MotherBrainRoomColorRomData.GlassDarkGrayColor,
             /// <summary>Glass neutral casing highlight.</summary>
-            Neutral = MotherBrainRoomColorRomData.GlassNeutralColor,
+            Neutral = 12,
         }
     }
     /// <summary>Relates tube-projectile casing and outline shades to the final room palette.</summary>
@@ -388,7 +388,7 @@ public sealed class MotherBrainRoomColorPresentation
         /// <summary>Uses shared casing highlight, stock black, and room outline colors.</summary>
         private Bgr555 Calculate(int color) => color < MotherBrainRoomColorRomData.TubeNeutralCount
             ? MotherBrainRecoveryPaintDefinitions.SharedCasingHighlight : color == MotherBrainRoomColorRomData.RoomEntryBlackColor
-                ? MotherBrainHealthPalettePresentation.StockBaseColor(false, color)
+                ? MotherBrainHealthPalettePresentation.StockBaseColor(MotherBrainPalettePart.Body, color)
                 : room[MotherBrainRoomColorRomData.RoomOutlineColor + color - MotherBrainRoomColorRomData.TubeNeutralCount];
     }
     /// <summary>Background highlight interpolation paired with darkening level colors.</summary>

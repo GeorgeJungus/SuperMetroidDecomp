@@ -8,6 +8,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.Magdollite;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks compiled Magdollite animation programs through real head, hand, and pillar behavior.</summary>
 internal static class MagdolliteInstructionProgramDefinitionsVerification
@@ -119,11 +120,10 @@ internal static class MagdolliteInstructionProgramDefinitionsVerification
             RunFrames(enemies, slot, 3);
             // The cursor rests on the program's sleep step.
             AssertEqual(program, state.Program.Program, $"Magdollite {name} stays in its program");
-            AssertEqual(AnimationProgramStepKind.Hold, MagdolliteAnimations.Programs.Steps(program)[state.Program.Position].Kind,
-                $"Magdollite {name} reaches terminal sleep");
+            AssertTrue(MagdolliteAnimations.Programs.Steps(program)[state.Program.Position] is AnimationProgramStep<MagdolliteProgram, MagdolliteFrame, MagdolliteCue>.HoldStep, $"Magdollite {name} reaches terminal sleep");
         }
 
-        (RoomEnemySystem Enemies, RoomEnemySlot Slot, MagdolliteEnemyState State) CreateSystem(
+        CreateSystemResult CreateSystem(
             MagdollitePart selectedPart)
         {
             var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
@@ -140,7 +140,7 @@ internal static class MagdolliteInstructionProgramDefinitionsVerification
             }
 
             RoomEnemySlot selected = enemies.SlotTable.Slots[(int)selectedPart];
-            return (enemies, selected, (enemies.MagdolliteStates[(int)selectedPart] ?? throw new InvalidOperationException("Verification requires the initialized Magdollite state.")));
+            return new CreateSystemResult(enemies, selected, (enemies.MagdolliteStates[(int)selectedPart] ?? throw new InvalidOperationException("Verification requires the initialized Magdollite state.")));
         }
 
         static void Install(RoomEnemySlot slot, MagdolliteEnemyState state, MagdolliteProgram program)

@@ -9,6 +9,7 @@ using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Samus.Movement;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks Speed Booster contact damage while a mockball remains in motion.</summary>
 internal static class MockballBoostContactVerification
@@ -27,7 +28,7 @@ internal static class MockballBoostContactVerification
                 EquippedItems = (SamusEquipmentFlags.SpeedBooster | SamusEquipmentFlags.MorphBall),
             };
             var fixture = CreateEnemyDropFixture(samus, [1]);
-            samus.PoseMetadata.RefreshCollisionRadii();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
             ushort[] blocks = new ushort[32 * 8];
             for (int x = 0; x < 32; x++) blocks[4 * 32 + x] = 0x8000;
             var floor = CreateRoom(new(32, 8), blocks, new byte[blocks.Length]);
@@ -65,7 +66,7 @@ internal static class MockballBoostContactVerification
             speed.ContactDamageIndex = SamusContactDamageIndex.None;
             samus.Pose = pose == SamusPoseId.MorphBallMovingRightPose
                 ? SamusPoseId.MorphBallGroundRightPose : SamusPoseId.SpringBallGroundRightPose;
-            speed.AccelerationMode = 0;
+            speed.AccelerationMode = SamusAccelerationMode.Accelerating;
             SamusMorphBallMovement.StepGrounded(floor, samus, 5);
             AssertEqual(SamusContactDamageIndex.None, speed.ContactDamageIndex, "stationary ball does not run the moving-ball boost publication");
             AssertEqual(0, speed.SpeedBoostCounter.RawValue, "stopping retains native boost cancellation");

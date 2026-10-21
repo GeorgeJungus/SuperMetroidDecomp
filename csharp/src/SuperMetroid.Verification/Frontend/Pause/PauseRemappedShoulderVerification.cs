@@ -1,9 +1,7 @@
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Frontend.Pause;
-using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -24,7 +22,7 @@ internal static class PauseRemappedShoulderVerification
     /// </summary>
     internal static void VerifyPauseRemappedShoulder()
     {
-        foreach ((SnesButton held, bool opensEquipment) in new[] { (SnesButton.R, true), (SnesButton.L, false) })
+        foreach ((SnesButton held, bool opensEquipment) in new[] { new VerifyPauseRemappedShoulderCase(SnesButton.R, true), new VerifyPauseRemappedShoulderCase(SnesButton.L, false) })
         {
             var random = new CartridgeRandom();
             var runtime = CreateRetailRuntimeFixture(random: random);
@@ -35,9 +33,9 @@ internal static class PauseRemappedShoulderVerification
             SamusState samus = runtime.Player.IntroducedSamus;
             runtime.FrameBoundary.BeginAcceptedFrame(0);
             var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = samus, System = runtime.System, AreaIndex = AreaId.Crateria, RoomMapPosition = new(0, 0), GameplayLayer3 = runtime.AcceptedLayer3Plane });
-            var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, renderGameplayFrames: true, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random) { GameState = SuperMetroidGameState.PausedB };
+            var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random) { GameState = SuperMetroidGameState.PausedB };
             game.AdoptRuntime(runtime);
-            game.Session.pauseMenu = pause;
+            game.Session.Show(pause);
             long sequence = 0;
             for (int frame = 0; frame < 8 && !pause.IsPageTransitionActive; frame++)
                 game.StepCaptured(held, ++sequence, 1);

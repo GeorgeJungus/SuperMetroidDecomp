@@ -12,6 +12,7 @@ using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.World;
 
 /// <summary>Retail and synthetic checks for installed library-background command execution.</summary>
 internal static class RoomBackgroundLibraryParityVerification
@@ -137,8 +138,8 @@ internal static class RoomBackgroundLibraryParityVerification
 
         foreach ((int sourceAddress, ushort byteCount) in new[]
         {
-            (RoomSkyTilemapFormat.FirstSourceAddress, (ushort)2),
-            (0x8a8000, (ushort)2),
+            new VerifyInstalledBackgroundTransferFailuresCase(RoomSkyTilemapFormat.FirstSourceAddress, 2),
+            new VerifyInstalledBackgroundTransferFailuresCase(0x8a8000, 2),
         })
         {
             TestAddressSpace bus = CreateSingleTransferBackgroundCartridge(listPointer, sourceAddress, byteCount);

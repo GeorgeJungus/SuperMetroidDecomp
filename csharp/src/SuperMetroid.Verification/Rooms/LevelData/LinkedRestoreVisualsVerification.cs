@@ -1,3 +1,4 @@
+using SuperMetroid.Verification.Areas.Escape;
 using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
@@ -12,6 +13,7 @@ using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Rooms.LevelData;
 
 /// <summary>Checks bomb and crumble block restore artwork against native draw lists and production PLM behavior.</summary>
@@ -20,8 +22,8 @@ internal static class LinkedRestoreVisualsVerification
     /// <summary>Compares six flattened stock layouts with bank-$84 draw words and checks catalog bounds and edit isolation.</summary>
     private static void VerifyLinkedRestoreStockMapping(SuperMetroidAddressSpace rom)
     {
-        (ushort Pointer, string Id)[] frames = [(0xa4c7,"bomb-horizontal"), (0xa4cf,"bomb-vertical"),
-            (0xa4d7,"bomb-square"), (0xa4a1,"crumble-horizontal"), (0xa4a9,"crumble-vertical"), (0xa4b1,"crumble-square")];
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0xa4c7,"bomb-horizontal"), new LookupEscapeGateStockFrame(0xa4cf,"bomb-vertical"),
+            new LookupEscapeGateStockFrame(0xa4d7,"bomb-square"), new LookupEscapeGateStockFrame(0xa4a1,"crumble-horizontal"), new LookupEscapeGateStockFrame(0xa4a9,"crumble-vertical"), new LookupEscapeGateStockFrame(0xa4b1,"crumble-square")];
         var native = new Dictionary<ushort, ushort[]>();
         foreach (var frame in frames)
         {
@@ -39,7 +41,7 @@ internal static class LinkedRestoreVisualsVerification
             }
             native.Add(frame.Pointer, words.ToArray());
         }
-        var entries = frames.Select(frame => new RoomPlmLinkedRestoreVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
+        var entries = frames.Select(frame => new RoomPlmVisualEntry(frame.Id, native[frame.Pointer].ToArray())).ToArray();
         var stock = RoomPlmLinkedRestoreVisualCatalog.Stock();
         var imported = new RoomPlmLinkedRestoreVisualCatalog(entries);
         string expectedHash = SuperMetroid.Core.Assets.SelectedPresentationHash.FromWordFrames(nameof(RoomPlmLinkedRestoreVisualCatalog), native);
@@ -103,7 +105,7 @@ internal static class LinkedRestoreVisualsVerification
                 "stock crumble restore selects cartridge block 0BC");
             AssertThrows<InvalidDataException>(
                 () => new RoomPlmLinkedRestoreVisualCatalog(
-                    [new RoomPlmLinkedRestoreVisualEntry("bomb-horizontal",
+                    [new RoomPlmVisualEntry("bomb-horizontal",
                         new ushort[2])]),
                 "restore catalog rejects missing linked layouts");
 
@@ -156,9 +158,9 @@ internal static class LinkedRestoreVisualsVerification
     internal static void VerifyLinkedRestoreVisualSeparation(
         SuperMetroidAddressSpace rom, HashSet<int> forbidden, bool bomb)
     {
-        RoomPlmLinkedRestoreVisualEntry[] entries =
+        RoomPlmVisualEntry[] entries =
             RoomPlmLinkedRestoreDrawDefinitions.All.Select(draw =>
-                new RoomPlmLinkedRestoreVisualEntry(
+                new RoomPlmVisualEntry(
                     RoomPlmLinkedRestoreDrawDefinitions.VisualId(draw.Pointer),
                     draw.VisualWords()))
                 .ToArray();

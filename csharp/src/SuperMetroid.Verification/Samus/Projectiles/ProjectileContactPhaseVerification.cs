@@ -5,12 +5,12 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Bosses.Ridley;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks enemy-projectile contact ordering, damage, and delayed hurt movement.</summary>
 internal static class ProjectileContactPhaseVerification
@@ -48,17 +48,17 @@ internal static class ProjectileContactPhaseVerification
 
         // Original CPU trace: beta first, inert projectile contact afterward, timers last.
         // Include subpositions: a standing floor collision snaps the fraction to FFFF.
-        (uint X, uint Y, SamusPoseId Pose, ushort Timer, ushort Direction)[] expected =
+        ProjectileContactPhaseExpected[] expected =
         [
-            (0x00800000, 0x00ebffff, SamusPoseId.FacingRightNormalPose, 4, 0),
-            (0x00800000, 0x00ebffff, SamusPoseId.KnockbackRightPose, 3, 2),
-            (0x00818000, 0x00e6ffff, SamusPoseId.KnockbackRightPose, 2, 2),
+            new ProjectileContactPhaseExpected(0x00800000, 0x00ebffff, SamusPoseId.FacingRightNormalPose, 4, 0),
+            new ProjectileContactPhaseExpected(0x00800000, 0x00ebffff, SamusPoseId.KnockbackRightPose, 3, 2),
+            new ProjectileContactPhaseExpected(0x00818000, 0x00e6ffff, SamusPoseId.KnockbackRightPose, 2, 2),
         ];
         var failures = new List<string>();
         for (int frame = 0; frame < expected.Length; frame++)
         {
             runtime.StepFrame(0);
-            var actual = (samus.Kinematics.Position.X.RawValue, samus.Kinematics.Position.Y.RawValue, samus.Pose,
+            var actual = new ProjectileContactPhaseExpected(samus.Kinematics.Position.X.RawValue, samus.Kinematics.Position.Y.RawValue, samus.Pose,
                 samus.KnockbackTimer.RawValue, (ushort)samus.KnockbackDirection);
             Console.WriteLine($"CONTACT_FRAME {frame} x={samus.Kinematics.Position.X.RawValue:X8} y={samus.Kinematics.Position.Y.RawValue:X8} pose={(int)samus.Pose:X2} health={samus.Health} timer={samus.KnockbackTimer.RawValue} direction={samus.KnockbackDirection}");
             if (actual != expected[frame] || samus.Health != 79)
@@ -82,7 +82,7 @@ internal static class ProjectileContactPhaseVerification
             samus.Position = samus.Position.WithWhole(new(120, 120));
             samus.Health = 99;
             samus.EquippedItems = suit;
-            samus.PoseMetadata.RefreshCollisionRadii();
+            SamusPoseMetadata.RefreshCollisionRadii(samus);
             var projectile = runtime.Enemies.Projectiles.EnemyProjectiles[^1];
             projectile.Kind = RoomEnemyProjectileKind.CeresRidleyFireball;
             projectile.StartAnimation(new RidleyFireballAnimation(RidleyFireballProgram.Fireball));

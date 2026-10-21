@@ -2,7 +2,6 @@ using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.Plms.LookupNoobTubeStockVerification;
 using static SuperMetroid.Verification.Rooms.Plms.LookupTubeDrawsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -19,6 +18,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Rooms.Plms;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Noob Tube draw geometry and editable visual tiles through production PLM drawing.</summary>
 internal static class NoobTubePlmDrawDefinitionsVerification
@@ -33,11 +33,11 @@ internal static class NoobTubePlmDrawDefinitionsVerification
 
         RoomPlmShotBlockDrawDefinitions.DrawList[] lists =
             NoobTubePlmDrawDefinitions.All.OrderBy(list => list.Pointer).ToArray();
-        RoomPlmNoobTubeVisualEntry[] entries = lists.Select(draw =>
-            new RoomPlmNoobTubeVisualEntry(
+        RoomPlmVisualEntry[] entries = lists.Select(draw =>
+            new RoomPlmVisualEntry(
                 NoobTubePlmDrawDefinitions.VisualId(draw.Pointer),
                 draw.VisualWords())).ToArray();
-        RoomPlmNoobTubeVisualEntry cleared = entries.Single(entry =>
+        RoomPlmVisualEntry cleared = entries.Single(entry =>
             entry.Id == "cleared");
         ushort originalWord = cleared.Blocks[24];
         cleared.Blocks[24] = 0x0059;

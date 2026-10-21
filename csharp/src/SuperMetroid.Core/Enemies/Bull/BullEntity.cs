@@ -1,7 +1,3 @@
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus;
-
 namespace SuperMetroid.Core.Enemies.Bull;
 
 /// <summary>
@@ -15,7 +11,7 @@ internal sealed class BullEntity(BullBehavior species, RoomEnemySlot slot, Enemy
     : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
 {
     /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => Initialize;
+    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeBull;
 
     /// <inheritdoc/>
     public EnemyMainAiHandler? FindMain() => RunMain;
@@ -34,13 +30,9 @@ internal sealed class BullEntity(BullBehavior species, RoomEnemySlot slot, Enemy
     public override EnemyBombReaction? FindBombCommon(EnemyBombContext context) =>
         species.BombReaction.Matches(context) ? species.BombReaction : base.FindBombCommon(context);
 
-    /// <summary>Ports <c>InitAI_Bull</c>.</summary>
-    private void Initialize(RoomEnemySlot slot, RoomLevelData? level, SamusState? samus, SnesButton controllerInput, ushort cameraX) =>
-        species.InitializeBull(slot);
-
     /// <summary>Ports <c>MainAI_Bull</c>.</summary>
     private void RunMain(RoomEnemySlot slot, IEnemyAiFrame frame) =>
-        BullBehavior.RunBullMain(slot, BullBehavior.RequireBullState(slot), frame.Samus);
+        BullBehavior.RunBullMain(slot, slot.RequireSpeciesState<BullEnemyState>(), frame.Samus);
 
     /// <summary>The Bull's own shot callback, which normal bombs dispatch like the common one.</summary>
     /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>

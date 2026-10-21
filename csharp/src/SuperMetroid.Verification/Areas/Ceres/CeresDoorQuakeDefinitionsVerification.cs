@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World.Artwork;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text.Json;
@@ -18,6 +19,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Ceres;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Ceres Ridley's private door quake offsets and editable overlay art.</summary>
 internal static class CeresDoorQuakeDefinitionsVerification
@@ -50,7 +52,7 @@ internal static class CeresDoorQuakeDefinitionsVerification
         var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
         {
             RidleyEncounter = { CeresStatus = CeresEscapeStatus.RidleyEscaped },
-            TileArtwork = InstalledFixtures.EnemyTiles,
+            TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork,
         };
         enemies.SlotTable.Slots[0].Bind(EnemyDefinitionId.RidleyCeres, enemies.SlotTable.Slots[0].Definition);
         enemies.RidleyEncounter.Ridley = new RidleyEnemyState { MovementAnimationEnabled = false };
@@ -60,7 +62,7 @@ internal static class CeresDoorQuakeDefinitionsVerification
         door.SetSpeciesState(doorState, doorState.ClearWithRecord);
         door.Position = door.Position.WithWhole(new(100, 80));
         byte[] stockJson = EnemySpritemapFiles.Extract(rom);
-        EnemySpritemapCatalog installed = EnemySpritemapCatalog.Load(
+        EnemySpritemapCatalog installed = EnemySpritemapDocuments.Load(
             new MemoryStream(stockJson, writable: false));
         enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), Spritemaps = installed });
         short[] expectedOffsets = [0, 0, -4, -1];
@@ -70,7 +72,7 @@ internal static class CeresDoorQuakeDefinitionsVerification
             enemies.Earthquake.EarthquakeTimer = NativeCountdown.FromRaw(phase);
             var oam = new OamBuffer();
             oam.BeginFrame();
-            oam.AppendDrawn(frame => enemies.CeresRidleyBehavior.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
+            oam.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
             oam.FinalizeFrame();
             baseX ??= oam.GetEntry(0).Position.X;
             AssertEqual(baseX.Value + expectedOffsets[phase], oam.GetEntry(0).Position.X,
@@ -84,7 +86,7 @@ internal static class CeresDoorQuakeDefinitionsVerification
         nativeOverlay.FinalizeFrame();
         var installedOverlay = new OamBuffer();
         installedOverlay.BeginFrame();
-        installedOverlay.AppendDrawn(frame => enemies.CeresRidleyBehavior.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
+        installedOverlay.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
         installedOverlay.FinalizeFrame();
         AssertTrue(nativeOverlay.ImageEquals(installedOverlay),
             "Ceres private overlay matches native OAM with ROM frame reads forbidden");
@@ -98,11 +100,11 @@ internal static class CeresDoorQuakeDefinitionsVerification
         };
         byte[] editedJson = JsonSerializer.SerializeToUtf8Bytes(visual,
             CamelCaseJson);
-        enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), Spritemaps = EnemySpritemapCatalog.Load(
+        enemies.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), Spritemaps = EnemySpritemapDocuments.Load(
                 new MemoryStream(editedJson, writable: false)) });
         var editedOverlay = new OamBuffer();
         editedOverlay.BeginFrame();
-        editedOverlay.AppendDrawn(frame => enemies.CeresRidleyBehavior.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
+        editedOverlay.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawCeresRidleyImmediateBabyAndDoor(frame, EnemyFormatDrawAccess.BlankObjectPage, new(0, 0)));
         editedOverlay.FinalizeFrame();
         AssertEqual(nativeOverlay.GetEntry(0).Position.X, editedOverlay.GetEntry(0).Position.X,
             "private-overlay visual edit preserves the native quake/X coordinate");

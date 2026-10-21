@@ -1,6 +1,7 @@
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Enemies.WreckedShip;
+using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Verification.Fx;
 
@@ -12,8 +13,8 @@ internal static class LookupTreadmillArtworkVerification
     {
         var right = WreckedShipTreadmillMechanicsDefinitions.ForDirection(WreckedShipTreadmillDirection.Rightwards);
         var left = WreckedShipTreadmillMechanicsDefinitions.ForDirection(WreckedShipTreadmillDirection.Leftwards);
-        int[] aliases = [WreckedShipTreadmillRomData.Frame0Source, WreckedShipTreadmillRomData.Frame1Source,
-            WreckedShipTreadmillRomData.Frame2Source, WreckedShipTreadmillRomData.Frame3Source];
+        int[] aliases = [WreckedShipTreadmillRomData.Frame0Source, WreckedShipTreadmillRomData.FrameSource(1),
+            WreckedShipTreadmillRomData.FrameSource(2), WreckedShipTreadmillRomData.FrameSource(3)];
         for (int index = 0; index < 4; index++)
         {
             int source = 0x870000 | ReadVerificationWord(rom, 0x8781e5 + 4 * index);
@@ -24,7 +25,7 @@ internal static class LookupTreadmillArtworkVerification
             AssertEqual("frameIndex", AssertThrows<ArgumentOutOfRangeException>(
                 () => WreckedShipTreadmillRomData.FrameSource(invalid), "Treadmill frame domain").ParamName,
                 "Preserved rejection parameter");
-        foreach (var pair in new[] { (Definition: right, First: 0x81e3), (Definition: left, First: 0x81f9) })
+        foreach (var pair in new[] { new VerifyTreadmillArtworkSourcesCase(Definition:right, First:0x81e3), new VerifyTreadmillArtworkSourcesCase(Definition:left, First:0x81f9) })
         {
             for (int pointer = 0; pointer <= ushort.MaxValue; pointer++)
             {

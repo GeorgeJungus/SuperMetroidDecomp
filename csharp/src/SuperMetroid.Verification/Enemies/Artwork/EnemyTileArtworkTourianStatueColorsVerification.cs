@@ -17,6 +17,7 @@ using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
@@ -27,9 +28,9 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
     [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     [CpuBusBoundary("exact bus test: retail ROM oracle for installed Tourian statue palette sources")]
     internal static void VerifyInstalledTourianStatueColors(ISnesAddressSpace bus,
-        string stockDirectory, EnemyTileArtworkCatalog stock)
+        string stockDirectory, InstalledEnemyArtwork stock)
     {
-        TourianStatueColorCatalog colors = stock.TourianStatueColors ??
+        TourianStatueColorCatalog colors = stock.Areas.TourianStatueColors ??
             throw new InvalidDataException("Installed enemy artwork lacks Tourian statue colors.");
         var forbidden = new HashSet<int>();
         for (int color = 0; color < TourianStatuePaletteRomData.BaseColorCount; color++)
@@ -69,7 +70,7 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
             SnesCgram nativeCgram = SeedColors();
             (RoomEnemySystem installed, SnesCgram installedCgram) = CreateEnemy(guard, stock);
             ReferenceEye(nativeCgram, parameter);
-            installed.TourianUnlockBehavior.SpawnTourianUnlockEffect(parameter, soul: false);
+            installed.TourianUnlockBehavior.SpawnTourianEyeGlow(parameter);
             AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
                 $"Tourian eye parameter {parameter} preserves full native CGRAM");
             AssertEqual(new ushort[] { 0x84, 0x7a, 0x9e, 0x68 }[parameter / 2],
@@ -92,21 +93,21 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         changed.Required("statue").Required(1)["green"] = changed.Required("statue").Required(1).Required("green").GetValue<int>() ^ 1;
         changed.Required("eye").Required(2).Required(1)["blue"] = changed.Required("eye").Required(2).Required(1).Required("blue").GetValue<int>() ^ 1;
         File.WriteAllBytes(overridePath, Encoding.UTF8.GetBytes(changed.ToJsonString()));
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
         SnesCgram nativeEntryCgram = SeedColors();
         (RoomEnemySystem editedEntry, SnesCgram editedEntryCgram) = CreateEnemy(guard, edited);
         ReferenceEntrance(nativeEntryCgram);
         Initialize(editedEntry, 0);
         CheckOnlyDifferences(nativeEntryCgram, editedEntryCgram,
-            [(TourianStatuePaletteRomData.BaseCgramIndex + 1, 1),
-             (TourianStatuePaletteRomData.StatueCgramIndex + 1, 1 << 5)],
+            [new Difference(TourianStatuePaletteRomData.BaseCgramIndex + 1, 1),
+             new Difference(TourianStatuePaletteRomData.StatueCgramIndex + 1, 1 << 5)],
             "Tourian entrance edit");
         SnesCgram nativeEyeCgram = SeedColors();
         (RoomEnemySystem editedEye, SnesCgram editedEyeCgram) = CreateEnemy(guard, edited);
         ReferenceEye(nativeEyeCgram, 4);
-        editedEye.TourianUnlockBehavior.SpawnTourianUnlockEffect(4, soul: false);
+        editedEye.TourianUnlockBehavior.SpawnTourianEyeGlow(4);
         CheckOnlyDifferences(nativeEyeCgram, editedEyeCgram,
-            [(TourianStatuePaletteRomData.EyeCgramIndex + 1, 1 << 10)],
+            [new Difference(TourianStatuePaletteRomData.EyeCgramIndex + 1, 1 << 10)],
             "Tourian eye edit");
 
         // The $87:837F grey instruction is reached on re-entry after each
@@ -117,7 +118,7 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
             greyOnly.Required("grey").Required(1).Required("blue").GetValue<int>() ^ 1;
         byte[] greyBytes = Encoding.UTF8.GetBytes(greyOnly.ToJsonString());
         File.WriteAllBytes(overridePath, greyBytes);
-        EnemyTileArtworkCatalog editedGrey = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
+        InstalledEnemyArtwork editedGrey = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
         string romPath = Path.GetFullPath("Super Metroid.smc");
         var installedRoom = CreateGreyRoom(
             NewTourianStatueColorGuard(
@@ -144,7 +145,7 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         AssertTrue(new CgramPalettes(nativeGreyCgram).ImageEquals(new CgramPalettes(installedRoom.Cgram)),
             "Tourian grey room instruction preserves full native CGRAM");
         var differences = greyDestinations
-            .Select(destination => (Index: destination + 1, Mask: 1 << 10)).ToArray();
+            .Select(destination => new Difference(Index:destination + 1, Mask:1 << 10)).ToArray();
         CheckOnlyDifferences(nativeGreyCgram, editedRoom.Cgram, differences,
             "Tourian grey room instruction edit");
         AssertEqual(0, guard.ForbiddenReadAttempts,
@@ -153,9 +154,9 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         EnemyTileArtworkFiles.Extract(bus, stockDirectory, SupportedCartridge.Sha256);
         AssertTrue(greyBytes.SequenceEqual(File.ReadAllBytes(overridePath)),
             "Stock re-extraction preserves Tourian statue override");
-        EnemyTileArtworkCatalog reloaded = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        AssertEqual((editedGrey.TourianStatueColors ?? throw new InvalidOperationException("Verification requires editedGrey.TourianStatueColors.")).ResolveGrey(1),
-            (reloaded.TourianStatueColors ?? throw new InvalidOperationException("Verification requires reloaded.TourianStatueColors.")).ResolveGrey(1),
+        InstalledEnemyArtwork reloaded = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
+        AssertEqual((editedGrey.Areas.TourianStatueColors ?? throw new InvalidOperationException("Verification requires editedGrey.TourianStatueColors.")).ResolveGrey(1),
+            (reloaded.Areas.TourianStatueColors ?? throw new InvalidOperationException("Verification requires reloaded.TourianStatueColors.")).ResolveGrey(1),
             "Tourian statue grey edit survives reload");
         File.WriteAllText(overridePath, "broken");
         AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
@@ -211,13 +212,13 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
             return cgram;
         }
 
-        static (RoomEnemySystem, SnesCgram) CreateEnemy(
-            ISnesAddressSpace source, EnemyTileArtworkCatalog artwork)
+        static CreateEnemyResult CreateEnemy(
+            ISnesAddressSpace source, InstalledEnemyArtwork artwork)
         {
-            var enemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork };
+            var enemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
             SnesCgram cgram = SeedColors();
             enemy.Presentation.BindCgram(cgram);
-            return (enemy, cgram);
+            return new CreateEnemyResult(enemy, cgram);
         }
 
         static void Initialize(RoomEnemySystem enemy, ushort parameter)
@@ -229,10 +230,12 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         }
 
         static SuperMetroidRuntime CreateGreyRoom(
-            ISnesAddressSpace source, EnemyTileArtworkCatalog artwork)
+            ISnesAddressSpace source, InstalledEnemyArtwork artwork)
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.EnemySession.TileArtwork = artwork;
+            runtime.EnemySession.TileArtwork = artwork.Enemies;
+            runtime.BossArtwork.Artwork = artwork.Bosses;
+            runtime.AreaArtwork.Artwork = artwork.Areas;
             runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
             runtime.RoomLoader.InitializeStartingCeresRoom();
             runtime.RoomLoader.InitializeCeresStartSamus();
@@ -260,7 +263,7 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
     /// <summary>Requires an edited CGRAM image to differ only at the specified RGB5 channel bits.</summary>
     [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     private static void CheckOnlyDifferences(SnesCgram reference, SnesCgram edited,
-        IReadOnlyList<(int Index, int Mask)> differences, string context)
+        IReadOnlyList<Difference> differences, string context)
     {
         for (int color = 0; color < SnesCgram.ColorCount; color++)
         {

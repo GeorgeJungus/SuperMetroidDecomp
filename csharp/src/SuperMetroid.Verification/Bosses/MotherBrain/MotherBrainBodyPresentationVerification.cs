@@ -1,3 +1,6 @@
+using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Programs;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -36,7 +39,7 @@ internal static class MotherBrainBodyPresentationVerification
             .Where(frame => MotherBrainBodyVisualDefinitions.HasBg2(frame.Pointer)).ToArray();
         var physicalFrames = Enum.GetValues<MotherBrainBodyProgram>()
             .SelectMany(program => MotherBrainAnimations.Body.Steps(program))
-            .Where(step => step.Kind == AnimationProgramStepKind.Show)
+            .OfType<AnimationProgramStep<MotherBrainBodyProgram, MotherBrainBodyFrame, MotherBrainBodyCue>.ShowStep>()
             .Select(step => MotherBrainBodyVisualDefinitions.Frame(step.Frame.Index).Pointer).ToHashSet();
         AssertTrue(physicalFrames.SetEquals(MotherBrainBodyVisualDefinitions.Frames
             .Select(frame => frame.Pointer)), "installed body inventory covers every compiled program selector, not only exercised paths");
@@ -44,7 +47,7 @@ internal static class MotherBrainBodyPresentationVerification
         for (int index = 0; index < mixed.Length; index++)
             (editedOam.DisplayFrames ?? throw new InvalidOperationException("Verification requires editedOam.DisplayFrames."))[mixed[index].Name] = mixed[(index + 1) % mixed.Length].Name;
         var replacement = new MotherBrainPresentationFixture(Build(editedOam, editedBg2));
-        foreach (EnemyExtendedFrameDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
+        foreach (EnemySpritemapDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
         {
             baseline.SetFrame(frame.Pointer, fresh: true);
             replacement.SetFrame(frame.Pointer, fresh: true);
@@ -81,7 +84,7 @@ internal static class MotherBrainBodyPresentationVerification
             }
         }
         AssertTrue(baseline.ScrollCalls.Count > 0, "production body bytecode actually moves and counter-scrolls");
-        var missing = new MotherBrainPresentationFixture(EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), ExtendedFrames = EnemyExtendedFrameCatalog.Load(author.Json(stockOam)) }));
+        var missing = new MotherBrainPresentationFixture(new InstalledEnemyArtwork(EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>(), ExtendedFrames = EnemyExtendedFrameDocuments.Load(author.Json(stockOam)) }), new BossArtworkCatalog(), new AreaArtworkCatalog()));
         missing.SetFrame(mixed[0].Pointer, fresh: true);
         AssertThrows<InvalidDataException>(() => missing.Draw(), "missing mixed-frame BG2 art fails explicitly");
         // Installed artwork is not part of debugger states: the room binding holds it as non-serialized, and the host
@@ -89,15 +92,15 @@ internal static class MotherBrainBodyPresentationVerification
         Console.WriteLine($"PASS Mother Brain: all 17 exact OAM/BG2 poses, mixed remaps, new-frame gating, " +
             $"{steps} production instruction steps with unchanged movement/timing/scroll/physics, and missing-art rejection. RAM-only.");
 
-        EnemyTileArtworkCatalog Build(EnemyExtendedFrameDocument oam, EnemyBg2FrameDocument bg2) => author.Build(
-            extendedFrames: EnemyExtendedFrameCatalog.Load(author.Json(oam)),
+        InstalledEnemyArtwork Build(EnemyExtendedFrameDocument oam, EnemyBg2FrameDocument bg2) => author.Build(
+            extendedFrames: EnemyExtendedFrameDocuments.Load(author.Json(oam)),
             motherBrainBodyBg2Frames: MotherBrainBodyBg2FrameCatalog.Load(author.Json(bg2)));
 
         EnemyExtendedFrameDocument BodyOam(bool edited)
         {
             EnemyExtendedFrameDocument document = author.ExtendedDocument();
             int index = 0;
-            foreach (EnemyExtendedFrameDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
+            foreach (EnemySpritemapDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
             {
                 SpriteVisualPart part = document.Frames[frame.Name][0].Parts[0] with
                 { OffsetX = 2, OffsetY = 3, Size = 16, TileColumn = index % 16, TileRow = index / 16,
@@ -163,10 +166,10 @@ internal static class MotherBrainBodyPresentationVerification
         var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         MotherBrainBodyBg2FrameCatalog bg2 = MotherBrainBodyBg2FrameCatalog.Load(new MemoryStream(
             MotherBrainBodyBg2FrameFiles.Extract(source), writable: false));
-        EnemyExtendedFrameCatalog oam = EnemyExtendedFrameCatalog.Load(new MemoryStream(
+        EnemyExtendedFrameCatalog oam = EnemyExtendedFrameDocuments.Load(new MemoryStream(
             EnemyExtendedFrameFiles.Extract(source), writable: false));
         int limbs = 0, sprites = 0, runs = 0, tiles = 0;
-        foreach (EnemyExtendedFrameDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
+        foreach (EnemySpritemapDefinition frame in MotherBrainBodyVisualDefinitions.Frames)
         {
             AssertTrue(oam.TryGet(frame.Bank, frame.Pointer, out var parts), frame.Name + " imports its OAM half");
             limbs += parts.Length;
@@ -182,10 +185,10 @@ internal static class MotherBrainBodyPresentationVerification
         string stockPath = Path.Combine(temporary.Root, "stock"), overridePath = Path.Combine(temporary.Root, "overrides");
         EnemyTileArtworkFiles.Extract(source, stockPath, SupportedCartridge.Sha256);
         EnemyTileArtworkFiles.ValidateStock(stockPath);
-        EnemyTileArtworkCatalog installed = EnemyTileArtworkFiles.Load(stockPath, null);
-        AssertEqual(bg2.ContentIdentity, (installed.MotherBrainBodyBg2Frames ?? throw new InvalidOperationException("Verification requires installed.MotherBrainBodyBg2Frames.")).ContentIdentity,
+        InstalledEnemyArtwork installed = EnemyTileArtworkFiles.Load(stockPath, null);
+        AssertEqual(bg2.ContentIdentity, (installed.Bosses.MotherBrainBodyBg2Frames ?? throw new InvalidOperationException("Verification requires installed.MotherBrainBodyBg2Frames.")).ContentIdentity,
             "manifest loads the exact imported Mother Brain body catalog");
-        AssertEqual(oam.ContentIdentity, (installed.ExtendedFrames ?? throw new InvalidOperationException("Verification requires installed.ExtendedFrames.")).ContentIdentity,
+        AssertEqual(oam.ContentIdentity, (installed.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires installed.ExtendedFrames.")).ContentIdentity,
             "manifest loads the complete current multipart catalog");
         string file = Path.Combine(stockPath, MotherBrainBodyVisualDefinitions.Bg2FileName);
         var author = new EnemyIdentityFixture();
@@ -197,9 +200,9 @@ internal static class MotherBrainBodyPresentationVerification
         Directory.CreateDirectory(overridePath);
         string selectedFile = Path.Combine(overridePath, MotherBrainBodyVisualDefinitions.Bg2FileName);
         using (var json = author.Json(document)) File.WriteAllBytes(selectedFile, json.ToArray());
-        EnemyTileArtworkCatalog edited = EnemyTileArtworkFiles.Load(stockPath, overridePath);
+        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockPath, overridePath);
         AssertTrue(installed.ContentIdentity != edited.ContentIdentity, "selected Mother Brain BG2 edit changes installed bundle identity");
-        AssertEqual(installed.ExtendedFrames.ContentIdentity, (edited.ExtendedFrames ?? throw new InvalidOperationException("Verification requires edited.ExtendedFrames.")).ContentIdentity,
+        AssertEqual(installed.Enemies.ExtendedFrames.ContentIdentity, (edited.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires edited.ExtendedFrames.")).ContentIdentity,
             "a BG2-only override does not alter limb compositions");
         using (var json = author.Json(document with { Version = document.Version + 1 }))
             File.WriteAllBytes(selectedFile, json.ToArray());

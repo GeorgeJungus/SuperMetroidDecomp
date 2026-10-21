@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
@@ -5,6 +6,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.TestSupport.ScenarioFixtures;
 
@@ -48,7 +50,11 @@ internal sealed class ShutterBombArcScenario
     /// <param name="duration">Updates spent rolling away, followed by the same number rolling back toward the shutter.</param>
     private ShutterBombArcScenario(SuperMetroidRuntime runtime, int slotIndex, bool approach, int interval, int rollAt, int duration)
     {
-        (SlotIndex, Approach, Interval, RollAt, Duration) = (slotIndex, approach, interval, rollAt, duration);
+        SlotIndex = slotIndex;
+        Approach = approach;
+        Interval = interval;
+        RollAt = rollAt;
+        Duration = duration;
         Runtime = runtime;
         Runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
         Runtime.RoomLoader.InitializeStartingCeresRoom();
@@ -59,8 +65,8 @@ internal sealed class ShutterBombArcScenario
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.MorphBallGroundRightPose;
         samus.EquippedItems |= SamusEquipmentFlags.Bombs;
-        samus.PoseMetadata.RefreshCollisionRadii();
-        samus.Presentation.InitializeAnimation();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
         samus.Position = samus.Position.WithWhole(new((ushort)(platform.Position.X.Whole - (approach ? Toward * 32 : 0)), (ushort)(platform.Position.Y.Whole - platform.Radius.Y - samus.Kinematics.Radius.Y)));
         Runtime.StepFrame(0, new RuntimeFrameRequest());
     }

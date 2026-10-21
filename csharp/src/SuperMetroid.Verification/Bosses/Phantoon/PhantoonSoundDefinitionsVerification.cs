@@ -5,6 +5,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Bosses.Phantoon;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Core.World;
 
 /// <summary>Checks Phantoon's three materialization sounds and their production callback cycle.</summary>
 internal static class PhantoonSoundDefinitionsVerification
@@ -35,7 +36,7 @@ internal static class PhantoonSoundDefinitionsVerification
             Tentacles = enemies.SlotTable.Slots[2],
             Mouth = enemies.SlotTable.Slots[3],
         };
-        enemies.PhantoonBehavior.Phantoon = state;
+        enemies.PhantoonBehavior.Combat.Phantoon = state;
         Action<RoomEnemySlot, PhantoonPartCue> process = enemies.PhantoonBehavior.ApplyPhantoonPartCue;
 
         for (int call = 0; call < 6; call++)
